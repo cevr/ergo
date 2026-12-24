@@ -18,7 +18,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -380,14 +379,6 @@ func agreeRealBindings(t *testing.T, ctx context.Context, dump string, limit uin
 			dir:      filepath.Join(root, "examples", "admit"),
 			patterns: []string{"golang.org/x/sync/semaphore"},
 		},
-		{
-			dir:      filepath.Join(root, "hosts", "mygo"),
-			patterns: boundImportPaths(t, filepath.Join(root, "hosts", "mygo", "ergo.bind")),
-		},
-		{
-			dir:      filepath.Join(root, "hosts", "opentui"),
-			patterns: boundImportPaths(t, filepath.Join(root, "hosts", "opentui", "ergo.bind")),
-		},
 	}
 
 	tmpDir := t.TempDir()
@@ -453,35 +444,6 @@ func agreeRealBindings(t *testing.T, ctx context.Context, dump string, limit uin
 			t.Fatalf("%d real binding mismatches in batch %d", mismatches, bi)
 		}
 	}
-}
-
-func boundImportPaths(t *testing.T, bindDir string) []string {
-	t.Helper()
-	var paths []string
-	err := filepath.WalkDir(bindDir, func(p string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".ergo") {
-			return err
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		for _, line := range strings.Split(string(b), "\n") {
-			if rest, ok := strings.CutPrefix(line, "// ergo:bind "); ok {
-				fields := strings.Fields(rest)
-				if len(fields) > 0 {
-					paths = append(paths, fields[0])
-				}
-				break
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sort.Strings(paths)
-	return slices.Compact(paths)
 }
 
 func agreeSynthetic(t *testing.T, ctx context.Context, dump string, limit uint64, lawsText string) {

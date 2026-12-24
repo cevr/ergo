@@ -9,8 +9,7 @@
       "from": "\tif !Counters.On() {\n",
       "to": "\tif false {\n",
       "rule": "Off, a region is one On() branch and its body: it begins, ends and reads nothing.",
-      "killers": ["std/profile:law:DisabledProfilerCostsOneBranch"],
-      "gap": "not-run-crunch"
+      "killers": ["std/profile:law:DisabledProfilerCostsOneBranch"]
     },
     {
       "name": "profile-memory-readings-fall",
@@ -20,8 +19,7 @@
       "from": "Instructions: s.now.Instructions + step.Instructions",
       "to": "Instructions: s.now.Instructions - step.Instructions",
       "rule": "A counter tree's readings never fall.",
-      "killers": ["std/profile/memory:law:profile.Counters.CountsAreMonotonic under onCounters"],
-      "gap": "not-run-crunch"
+      "killers": ["std/profile/memory:law:profile.Counters.CountsAreMonotonic"]
     },
     {
       "name": "profile-whole-converts-before-bound",
@@ -51,7 +49,7 @@
       "from": "\tcase fs.NotFound:\n\t\tfail Off{Reason: \"write \" + path + \": open \" + path + \": \" + os.ErrnoText(2)}\n",
       "to": "\tcase fs.NotFound:\n\t\treturn\n",
       "rule": "A write under a missing parent fails Off named \"write \" + path, as the Go binding does; it is not ignored as a success.",
-      "killers": ["std/profile:law:RegionsPathAndWriteAgreeWithGo"]
+      "killers": ["std/profile:law:regionsCheck.RegionsPathAndWriteAgreeWithGo"]
     },
     {
       "name": "profile-native-sample-drops-chain-words",
@@ -59,9 +57,49 @@
       "file": "std/profile/native.ergo",
       "decl": "nativeSamples",
       "from": "\t\t\tchains = chains.Append(nativeWordAt(words, at))\n",
-      "to": "",
+      "to": "\t\t\tchains = chains.Concat([]uint64{})\n",
       "rule": "sampleVia decodes every chain word of ErgoProfileSample's samples into Chains; it never drops them while keeping the chain lengths.",
       "killers": ["std/profile:law:HostReadAndSampleViaDecodeReadingSamplesAndFailures"]
+    },
+    {
+      "name": "profile-native-request-packs-the-folder-first",
+      "origin": "wf10 STD-NATIVE-EXTERNS-THE-SIX-MODEL-ROWS-CMD-ERGO-REACHES-HAVE-COMPILED-BODIES-WHERE-ITS-NATIVE-BUILD-IS-REFUSED r1",
+      "file": "std/profile/native.ergo",
+      "decl": "nativeRequest",
+      "from": "nativeField(path) + nativeField(dir)",
+      "to": "nativeField(dir) + nativeField(path)",
+      "rule": "The request packs the path, then the folder, as ergo_profile_sample reads them.",
+      "killers": ["std/profile:law:HostReadAndSampleViaDecodeReadingSamplesAndFailures"]
+    },
+    {
+      "name": "profile-native-reason-drops-the-path-of-not-a-directory",
+      "origin": "wf10 STD-NATIVE-EXTERNS-THE-SIX-MODEL-ROWS-CMD-ERGO-REACHES-HAVE-COMPILED-BODIES-WHERE-ITS-NATIVE-BUILD-IS-REFUSED r1",
+      "file": "std/profile/native.ergo",
+      "decl": "nativeReason",
+      "from": "\t\treturn \"fork/exec \" + path + \": \" + reason\n",
+      "to": "\t\treturn reason\n",
+      "rule": "A run in a folder that is a file fails with Go's words, fork/exec and the path, not the C half's bare reason.",
+      "killers": ["std/profile:law:HostReadAndSampleViaDecodeReadingSamplesAndFailures"]
+    },
+    {
+      "name": "profile-host-twin-answers-no-counter-for-off",
+      "origin": "wf10 STD-NATIVE-EXTERNS-THE-SIX-MODEL-ROWS-CMD-ERGO-REACHES-HAVE-COMPILED-BODIES-WHERE-ITS-NATIVE-BUILD-IS-REFUSED r1",
+      "file": "runtime/v1/profile/profile.go",
+      "decl": "ProfileHostRead",
+      "from": "return hostOff, 0, 0, \"\", e.Reason",
+      "to": "return hostNoCounter, 0, 0, \"\", e.Reason",
+      "rule": "ProfileHostRead's status is Off's where ProfileRead fails Off, never NoCounter's.",
+      "killers": ["std/profile:law:hostCheck.HostBodiesAgreeWithGo"]
+    },
+    {
+      "name": "profile-host-twin-swaps-kind-and-status",
+      "origin": "wf10 STD-NATIVE-EXTERNS-THE-SIX-MODEL-ROWS-CMD-ERGO-REACHES-HAVE-COMPILED-BODIES-WHERE-ITS-NATIVE-BUILD-IS-REFUSED r1",
+      "file": "runtime/v1/profile/profile.go",
+      "decl": "ProfileHostSample",
+      "from": "return sampleOK, r.Status,",
+      "to": "return r.Status, sampleOK,",
+      "rule": "ProfileHostSample's first word is the kind and its second the program's status, as in ErgoProfileSample.",
+      "killers": ["std/profile:law:hostCheck.HostBodiesAgreeWithGo"]
     }
   ]
 }

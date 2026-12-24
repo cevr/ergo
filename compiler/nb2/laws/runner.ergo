@@ -3,6 +3,7 @@
 // laws (RunLoadedInterp) on mir-interp, with a scratch in-memory folder as
 // each test's ambient folder.
 
+import bits
 import compiler/check/bind
 import compiler/check/load
 import compiler/check/modcheck
@@ -39,10 +40,11 @@ func Judge(n NativeRunner, prog load.Program, root string, externs string, filte
 // label is one of names, each matched as a whole string (Options.Names): ergo
 // test's second tier hands on the obligations the evaluator left undecided
 // as a set, never as one -k pattern, which the pattern's size can refuse.
-// With the cases it returns the names of the laws the interpreter hands on
-// to the compiled tier (LawResult.HandOn: a spent step budget, a C call),
-// for JudgeNative to judge next.
-func JudgeNames(prog load.Program, root string, externs string, names []string) ([]backend.TestCase, []string) fails backend.Refused {
+// With the cases it returns the handed-on laws (HandedOn: their names and
+// already-lowered state for LawResult.HandOn, e.g. a spent step budget or a C
+// call) for JudgeHandedOnNative to judge directly without repeating
+// collectCandidates, lowerLaw, or judgeInterp.
+func JudgeNames(prog load.Program, root string, externs string, names []string) ([]backend.TestCase, HandedOn) fails backend.Refused {
 	let (cases, _, handOn) = try runnerJudgeOn(prog, root, externs, "", names, option.None)
 	(cases, handOn)
 }
@@ -61,15 +63,17 @@ func JudgeNames(prog load.Program, root string, externs string, names []string) 
 // confines each host operation of a case to the folder it is given
 // (interp.CallHostIn). runIn is run with the arguments the case reads
 // (caseArgs); run gives it the list of the source the host was made for
-// (ForSource), none until then. sockets is interp.CallSockets: the host of
-// a case in no test folder whose entry holds TestLoopback
-// (runnerSocketsHost), which holds loopback sockets and nothing else.
+// (ForSource), none until then. sockets is interp.CallFolderless: the host
+// of a case in no test folder (runnerSocketsHost), which answers the random
+// draws, with its last argument (the case's entry holds TestLoopback)
+// loopback sockets, and nothing else.
 type LawHost {
 	run          func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string) interp.Result,
 	runIn        func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string, caseArgs []string) interp.Result,
 	openFolder   func() string fails fs.NotFound | fs.Denied | fs.Failed,
 	removeFolder func(string) fails fs.Denied | fs.Failed,
-	sockets      func(m mut interp.Machine, fi int, args []interp.V, inits bool) interp.Result,
+	sockets      func(m mut interp.Machine, fi int, args []interp.V, inits bool, loopback bool) interp.Result,
+	sandbox      option.Option[exec.Host],
 }
 
 // NewLawHost is the host of the providers in force at its call; a case's
@@ -97,9 +101,12 @@ func NewLawHost(cores int, links option.Option[fs.Host], sandbox option.Option[e
 				try fs.RemoveAll(dir)
 			}
 		},
-		sockets: func(m mut interp.Machine, fi int, args []interp.V, inits bool) interp.Result {
-			interp.CallSockets(m, fi, args, inits)
+		sockets: func(m mut interp.Machine, fi int, args []interp.V, inits bool, loopback bool) interp.Result {
+			with ctx {
+				interp.CallFolderless(m, fi, args, inits, loopback)
+			}
 		},
+		sandbox: sandbox,
 	}
 }
 
@@ -135,7 +142,8 @@ law ForSourceNamesEachPackageItsOwn(a string, b string) {
 		runIn:        func(_ mut interp.Machine, _ int, _ []interp.V, _ bool, _ string, caseArgs []string) interp.Result { runnerSaid(caseArgs) },
 		openFolder:   func() string fails fs.NotFound | fs.Denied | fs.Failed { "" },
 		removeFolder: func(_ string) fails fs.Denied | fs.Failed {},
-		sockets:      func(_ mut interp.Machine, _ int, _ []interp.V, _ bool) interp.Result { runnerSaid([]string{"sockets"}) },
+		sockets:      func(_ mut interp.Machine, _ int, _ []interp.V, _ bool, _ bool) interp.Result { runnerSaid([]string{"sockets"}) },
+		sandbox:      option.None,
 	}
 	let ha = h.ForSource(a)
 	let hb = h.ForSource(b)
@@ -185,60 +193,64 @@ law ACaseGetsTheHostOnlyInATestFolder(folder string, h int) {
 	got == option.Some[int]{Value: h}
 }
 
-// runnerSocketsHost is the host a law case in no test folder whose entry
-// holds TestLoopback may ask (casefolderHoldsLoopback): host's
-// sockets-only run, interp.CallSockets, which performs the case's loopback
-// socket calls on the in-memory model and refuses every other host
-// operation by name, as the Go route's test binary gets loopback sockets
-// from TestLoopback and nothing else (rows.md, Test loopback); none when
-// the runner has no host.
-func runnerSocketsHost(host option.Option[LawHost]) option.Option[LawHost] {
+// runnerSocketsHost is the host a law case in no test folder may ask when it
+// draws at random or its entry holds TestLoopback (loopback:
+// casefolderHoldsLoopback): host's folderless run, interp.CallFolderless,
+// which draws from the host's randomness as the Go route's test binary does
+// from its runtime's, with loopback performs the case's loopback socket
+// calls on the in-memory model (rows.md, Test loopback), and refuses every
+// other host operation by name; none when the runner has no host.
+func runnerSocketsHost(host option.Option[LawHost], loopback bool) option.Option[LawHost] {
 	match host {
 	case option.Some as hv:
-		option.Some[LawHost]{Value: hv.Value.runnerSocketsOnly()}
+		option.Some[LawHost]{Value: hv.Value.runnerSocketsOnly(loopback)}
 	case option.None:
 		option.None
 	}
 }
 
-// runnerSocketsOnly is h whose runs are its sockets member's.
-func runnerSocketsOnly(h LawHost) LawHost {
+// runnerSocketsOnly is h whose runs are its sockets member's, with loopback.
+func runnerSocketsOnly(h LawHost, loopback bool) LawHost {
 	let sockets = h.sockets
 	LawHost{
 		..h,
 		run: func(m mut interp.Machine, fi int, args []interp.V, inits bool, _ string) interp.Result {
-			sockets(m, fi, args, inits)
+			sockets(m, fi, args, inits, loopback)
 		},
 		runIn: func(m mut interp.Machine, fi int, args []interp.V, inits bool, _ string, _ []string) interp.Result {
-			sockets(m, fi, args, inits)
+			sockets(m, fi, args, inits, loopback)
 		},
 	}
 }
 
 // AFolderlessCaseHoldsSocketsOnlyUnderTestLoopback: a case with or
 // without a test folder, whose entry holds TestLoopback or not, performs
-// a socket, a file or a process operation (runnerOpProgram) on a runner
-// whose host answers each run it is asked with a marked value. A case in
-// a folder gets that host's answer. A case in none never asks it: its TCP socket call is performed
-// by the in-memory model (a descriptor from 3) only when its entry holds
-// TestLoopback, and every other operation is refused by its name.
+// a socket, a file or a process operation or a random draw
+// (runnerOpProgram) on a runner whose host answers each run it is asked
+// with a marked value. A case in a folder gets that host's answer. A case
+// in none never asks it: its draw is the provider's in force, its TCP
+// socket call is performed by the in-memory model (a descriptor from 3)
+// only when its entry holds TestLoopback, and every other operation is
+// refused by its name.
 //
-// Kills mutants 'laws-a-folderless-loopback-case-reaches-a-file-operation'
-// and 'laws-a-case-with-no-testloopback-gets-the-sockets-host'.
+// Kills mutants 'laws-a-folderless-loopback-case-reaches-a-file-operation',
+// 'laws-a-case-with-no-testloopback-gets-the-sockets-host' and
+// 'laws-a-folderless-draw-finds-no-host'.
 law AFolderlessCaseHoldsSocketsOnlyUnderTestLoopback(inFolder bool, loopback bool, cls uint8) {
-	let c = int(cls % 3)
+	let c = int(cls % 4)
 	let ran = interp.Result{Kind: interp.RValue, V: interp.IntV(7), Fail: -1, Msg: "the runner's host", Muts: []interp.V{}}
 	let host = LawHost{
 		run:          func(_ mut interp.Machine, _ int, _ []interp.V, _ bool, _ string) interp.Result { ran },
 		runIn:        func(_ mut interp.Machine, _ int, _ []interp.V, _ bool, _ string, _ []string) interp.Result { ran },
 		openFolder:   func() string fails fs.NotFound | fs.Denied | fs.Failed { "/case" },
 		removeFolder: func(_ string) fails fs.Denied | fs.Failed {},
-		sockets:      func(m mut interp.Machine, fi int, args []interp.V, inits bool) interp.Result {
-			interp.CallSockets(m, fi, args, inits)
+		sockets:      func(m mut interp.Machine, fi int, args []interp.V, inits bool, tcp bool) interp.Result {
+			with context { rand.Random: rand.Seeded(5), rand.Secure: rand.NewSeededSecure(5) } { interp.CallFolderless(m, fi, args, inits, tcp) }
 		},
+		sandbox: option.None,
 	}
 	let (judged, folders) = casefolderProgram(runnerOpProgram(c, loopback))
-	let cs = if inFolder { casefolderCase{fn: 0, capTy: 0, loopback: folders.loopback} } else { folders }
+	let cs = if inFolder { casefolderCase{..folders, fn: 0, capTy: 0} } else { folders }
 	let mut m = interp.New(judged, 100000)
 	let mut inited = false
 	let mut folder = ""
@@ -248,6 +260,9 @@ law AFolderlessCaseHoldsSocketsOnlyUnderTestLoopback(inFolder bool, loopback boo
 	}
 	if r.Msg == ran.Msg {
 		return false
+	}
+	if c == 3 {
+		return r.Kind == interp.RValue && r.V.N == int(bits.Signed64(rand.Seeded(5).Uint64()))
 	}
 	if loopback && c == 0 {
 		return r.Kind == interp.RValue && r.V.Xs.Len() == 2 && r.V.Xs[0].N == 3
@@ -264,7 +279,7 @@ law AFolderlessCaseHoldsSocketsOnlyUnderTestLoopback(inFolder bool, loopback boo
 }
 
 // runnerOpProgram is Main performing one host operation of the class cls
-// (0 a TCP socket, 1 a file write, 2 the process id) and returning its
+// (0 a TCP socket, 1 a file write, 2 the process id, 3 a random draw) and returning its
 // answer; with loopback its frame holds a TestLoopback token, as the case
 // of a context that needs it does (fromcheck's capsRunnerGrant).
 func runnerOpProgram(cls int, loopback bool) mir.Program {
@@ -279,8 +294,10 @@ func runnerOpProgram(cls int, loopback bool) mir.Program {
 		[]mir.Ins{num(0, 2), num(1, 524289), ext(2, []int{0, 1}, "ergo_net_socket"), ret(2)}
 	case 1:
 		[]mir.Ins{str(0, 0), str(1, 1), num(2, 420), num(3, 0), ext(4, []int{0, 1, 2, 3}, "ergo_fs_write_file"), ret(4)}
-	case _:
+	case 2:
 		[]mir.Ins{ext(0, []int{}, "ergo_os_getpid"), ret(0)}
+	case _:
+		[]mir.Ins{ext(0, []int{}, "ergo_rand_u64"), ret(0)}
 	}
 	let locals = []int{mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TInt}
 	let f = mir.NewFunc("Main", 0, if loopback { locals.Append(tl) } else { locals }, mir.TInt, []int{}, code, 0)
@@ -406,7 +423,7 @@ law ACaseOutsideATestFolderGetsNoHost() {
 
 // JudgeOnHost is JudgeNames whose laws ask h for the host operations their
 // cases reach.
-func JudgeOnHost(h LawHost, prog load.Program, root string, externs string, names []string) ([]backend.TestCase, []string) fails backend.Refused {
+func JudgeOnHost(h LawHost, prog load.Program, root string, externs string, names []string) ([]backend.TestCase, HandedOn) fails backend.Refused {
 	let (cases, _, handOn) = try runnerJudgeOn(prog, root, externs, "", names, option.Some[LawHost]{Value: h})
 	(cases, handOn)
 }
@@ -422,8 +439,16 @@ func runnerJudgeCounted(prog load.Program, root string, externs string, filter s
 // runnerJudgeOn is runnerJudgeCounted whose laws ask host, when there is
 // one, for the host operations their cases reach, keeping the obligations
 // filter (a -k pattern) and names (Options.Names) both select, and the
-// names of the laws it hands on (runnerHandOnNames).
-func runnerJudgeOn(prog load.Program, root string, externs string, filter string, names []string, host option.Option[LawHost]) ([]backend.TestCase, int, []string) fails backend.Refused {
+// handed-on batch of laws (HandedOn) for the native tier.
+func runnerJudgeOn(prog load.Program, root string, externs string, filter string, names []string, host option.Option[LawHost]) ([]backend.TestCase, int, HandedOn) fails backend.Refused {
+	let (cases, judged, handOn, _) = try runnerJudgeOnBudget(prog, root, externs, filter, names, host, 0)
+	(cases, judged, handOn)
+}
+
+// runnerJudgeOnBudget is runnerJudgeOn with an explicit interpreter step budget
+// (0 uses DefaultStepBudget) and work counts for collectCandidates and
+// judgeInterp.
+func runnerJudgeOnBudget(prog load.Program, root string, externs string, filter string, names []string, host option.Option[LawHost], stepBudget int) ([]backend.TestCase, int, HandedOn, lawsWorkCounts) fails backend.Refused {
 	let _ = testplan.CompileRegex("-k", filter) catch {
 	case testplan.PatternError as e:
 		return backend.Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
@@ -437,7 +462,8 @@ func runnerJudgeOn(prog load.Program, root string, externs string, filter string
 		[]nativert.Row{}
 	}
 	let loaded = Loaded{Program: prog, Targets: []string{root}, Rows: rows, StdDir: ""}
-	let opts = Options{..DefaultOptions(""), RunNative: false, Filter: filter, Names: names, Host: host}
+	let budget = if stepBudget > 0 { stepBudget } else { DefaultStepBudget }
+	let opts = Options{..DefaultOptions(""), StepBudget: budget, RunNative: false, Filter: filter, Names: names, Host: host}
 	let scratch = fstest.NewMemory()
 	let asserts = with context { fs.Files: scratch, fs.Writes: scratch } {
 		RunAsserts(loaded, opts)
@@ -456,12 +482,12 @@ func runnerJudgeOn(prog load.Program, root string, externs string, filter string
 		}
 		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Name, Outcome: outcome})
 	}
-	let lawSum = RunLoadedInterp(loaded, opts)
+	let (lawSum, handOn) = lawsRunLoadedInterp(loaded, opts)
 	for r in lawSum.Results {
 		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Label, Outcome: runnerLawOutcome(r)})
 	}
 	out = out.Concat(runnerUnlistedCases(lawSum))
-	(out, asserts.Judged + lawSum.Judged, runnerHandOnNames(lawSum.Results))
+	(out, asserts.Judged + lawSum.Judged, handOn, lawsWorkCounts{collectCandidates: lawSum.lawsCollectRuns, judgeInterp: lawSum.lawsInterpRuns})
 }
 
 // runnerHandOnNames is the name of each law of results the interpreter
@@ -639,6 +665,30 @@ func JudgeNative(n NativeImageRunner, prog load.Program, root string, externs st
 	out.Concat(runnerUnlistedCases(lawSum))
 }
 
+// JudgeHandedOnNative judges the laws that JudgeNames or JudgeOnHost handed on
+// (handed) directly on the native route via lawsBudgetNative, without
+// repeating collectCandidates, lowerLaw, or judgeInterp.
+func JudgeHandedOnNative(n NativeImageRunner, prog load.Program, root string, handed HandedOn) []backend.TestCase needs fs.Files | fs.Writes | exec.Runner {
+	let (cases, _) = n.runnerJudgeHandedOnCounted(prog, root, handed)
+	cases
+}
+
+// runnerJudgeHandedOnCounted is JudgeHandedOnNative together with its work
+// counts for collectCandidates and judgeInterp.
+func runnerJudgeHandedOnCounted(n NativeImageRunner, prog load.Program, root string, handed HandedOn) ([]backend.TestCase, lawsWorkCounts) needs fs.Files | fs.Writes | exec.Runner {
+	if handed.entries.Len() == 0 {
+		return ([]backend.TestCase{}, lawsWorkCounts{collectCandidates: 0, judgeInterp: 0})
+	}
+	let loaded = Loaded{Program: prog, Targets: []string{root}, Rows: []nativert.Row{}, StdDir: ""}
+	let opts = n.runnerNativeOptions(handed.Names)
+	let lawSum = lawsRunHandedOnNative(loaded, handed, opts)
+	let mut out = []backend.TestCase{}
+	for r in lawSum.Results {
+		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Label, Outcome: runnerLawNativeOutcome(r)})
+	}
+	(out.Concat(runnerUnlistedCases(lawSum)), lawsWorkCounts{collectCandidates: lawSum.lawsCollectRuns, judgeInterp: lawSum.lawsInterpRuns})
+}
+
 // runnerNativeOptions is the options JudgeNative judges the obligations
 // names selects with: n's folder, runtime, seed (1 for none), host and link
 // c lines.
@@ -676,16 +726,22 @@ func runnerLawNativeOutcome(r LawResult) backend.CaseOutcome {
 		return runnerBudgetOutcome(r)
 	case option.None:
 	}
-	if r.NativeStatus == VRefused || r.RCStatus == VRefused {
+	// A run the runner's bound cut judged nothing, so the law is refused by
+	// that name, unless the other native tier did answer against it.
+	let cut = nativeCutOf(r.NativeWhy, r.RCWhy)
+	if cut == "" && (r.NativeStatus == VRefused || r.RCStatus == VRefused) {
 		return runnerLawOutcome(r)
 	}
-	if r.NativeStatus != VHolds {
+	if cut != "" && (r.NativeStatus == VHolds || r.NativeStatus == VRefused) && (r.RCStatus == VHolds || r.RCStatus == VRefused) {
+		return backend.CaseRefused{cut}
+	}
+	if r.NativeStatus != VHolds && r.NativeStatus != VRefused {
 		if r.NativeStatus == VDisagree {
 			return backend.CaseDisagree{r.NativeWhy}
 		}
 		return backend.CaseFail{Why: r.NativeWhy, At: r.NativeInput}
 	}
-	if r.RCStatus != VHolds {
+	if r.RCStatus != VHolds && r.RCStatus != VRefused {
 		if r.RCStatus == VDisagree {
 			return backend.CaseDisagree{r.RCWhy}
 		}
@@ -844,4 +900,46 @@ law FilteredJudgeRunsOnlyTheSelectedObligations(n int where 2 <= n && n <= 4) {
 		RunLoaded(loaded, Options{..DefaultOptions(""), RunNative: false, Filter: "^L0$"})
 	}
 	sum.Results.Len() == 1 && sum.Results[0].Name == "L0" && sum.Judged == 1
+}
+
+// HandedOnLawSkipsSecondCollectAndInterp: a law whose case spends the
+// interpreter's step budget (both holding and false) runs through Tier-2
+// hand-on (runnerJudgeOnBudget) and Tier-3 native judging
+// (runnerJudgeHandedOnCounted), giving its native verdict while executing
+// collectCandidates exactly once and judgeInterp exactly once across both
+// tiers (never twice).
+// Mutant: nb2-laws-handed-on-reruns-collect-and-interp.
+law HandedOnLawSkipsSecondCollectAndInterp(holds bool) {
+	let want = if holds { "780" } else { "781" }
+	let src = "law Sum() {\n\tlet mut s = 0\n\tfor i in 0..40 {\n\t\ts = s + i\n\t}\n\ts == " + want + "\n}\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let (tier2Cases, _, handed, tier2Work) = runnerJudgeOnBudget(prog, "p", "", "", []string{"Sum"}, option.None, 50) catch {
+	case backend.Refused:
+		return false
+	}
+	if tier2Cases.Len() != 1 || handed.Names.Len() != 1 || handed.Names[0] != "Sum" {
+		return false
+	}
+	let scratch = fstest.NewMemory()
+	let cmd = nativeDefaultBound.nodeCommand("/native/law_0", 1, 1)
+	let stdout = if holds { "0\n" } else { "1\n" }
+	let script = exec.Script{Results: Map[string, exec.Result]{}.Put(exec.Key(cmd), exec.Result{Status: 0, Stdout: stdout, Stderr: ""})}
+	let runner = NativeImageRunner{NativeDir: "/native", RuntimeObjs: [][]byte{}, Seed: uint64(1), Host: option.None, Links: []driver.CLink{}}
+	let (tier3Cases, tier3Work) = with context { fs.Files: scratch, fs.Writes: scratch, exec.Runner: script } {
+		runner.runnerJudgeHandedOnCounted(prog, "p", handed)
+	}
+	let collectCandidatesCount = tier2Work.collectCandidates + tier3Work.collectCandidates
+	let interpCasePassCount = tier2Work.judgeInterp + tier3Work.judgeInterp
+	if collectCandidatesCount != 1 || interpCasePassCount != 1 || tier3Cases.Len() != 1 {
+		return false
+	}
+	match tier3Cases[0].Outcome {
+	case backend.CasePass:
+		holds
+	case backend.CaseFail as f:
+		!holds && f.Why == "the law is false (native)"
+	case backend.CaseRefused | backend.CaseDisagree | backend.CaseUnlisted:
+		false
+	}
 }

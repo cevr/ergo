@@ -20,7 +20,10 @@
 //     or of an element or a field of a local (R35, R36, R39);
 //  7. a held context made in the block of a with that builds or lends a
 //     resource, leaving the block (heldCheck; resources, Context
-//     ownership 7).
+//     ownership 7);
+//  8. a use of a mapped text after the value it borrows is handed off, a
+//     hand-off of that value in a call the text is lent to, and a text of
+//     a temporary or of a let mut (flowTextUse; types.md, Borrows 8).
 //
 // A hand-off is a let, an assignment, a return or a block's value, a part
 // of a tuple or composite literal that is handed off (R14), an argument for
@@ -35,15 +38,18 @@
 // interface value (R23); a with owns the new resource providers of an
 // inline context whose capabilities its block names, and borrows the ones
 // that name a place (withProviders); a match clause that binds a resource
-// by name from a whole local this frame owns moves the local into the
-// binding (patternClauses). Where it cannot tell,
+// or a resource part by name from a whole local this frame owns moves the
+// local into the bindings (patternClauses). Where it cannot tell,
 // it says nothing: an untyped value is not tracked, an unknown callee lends
 // its arguments, and these forms are not walked yet: another pattern's
 // bindings (a lent subject's, a let pattern's, a queue's for-in elements,
 // a field pattern's), a provider its
-// with's block reaches only through a callee's needs, a function literal
-// or block that may escape, and the lends a value keeps (R31). The Go
-// checker's release plan is the lowering's and is not built here.
+// with's block reaches only through a callee's needs, and the lends a
+// value keeps (R31). The body of every function literal and trailing block
+// is walked as a frame of its own, wherever the value goes (flowLiteral);
+// what a task's body captures moves into its frame or is lent to it
+// (flowTaskFrame). The Go checker's release plan is the lowering's and is
+// not built here.
 
 import compiler/check/bind
 import compiler/check/expr
@@ -167,6 +173,15 @@ type walker {
 	// row with the declaration row it hands off.
 	owned Map[int, bool],
 	hands Map[int, int],
+	// tasks is the package's calls that start work (flowTaskFrame).
+	tasks flowTasks,
+	// texts is each local that holds a mapped text, by its declaration's
+	// row, with the row of the local whose value it borrows (flowLetText;
+	// types.md, Borrows 8). borrows is, by import path ("" for the package
+	// itself), the types whose declaration names the runtime's mapped text
+	// (flowTextNames), read once for each package a text's type names.
+	texts   Map[int, int],
+	borrows Map[string, []string],
 }
 
 // ReleasePoints is the ownership flow's record of a package, for a
@@ -229,7 +244,7 @@ func flowRun(s store.Store, k expr.Pkg, t expr.Typer, srcs []string, deps Map[st
 	for src in srcs {
 		lines = lines.Append(syntax.LinesOf(src))
 	}
-	let mut w = walker{res: res, infos: infos, types: ts, calls: cs, fn: 0, file: 0, lines: lines, st: state{reached: false, slots: []slot{}}, vars: []local{}, depth: 0, first: 0, name: "", nested: "", loops: []loopFrame{}, catches: [][]state{}, memos: Map[int, memo]{}, diags: []fdiag{}, tl: frameTail(), serial: 0, active: []int{}, lenders: Map[int, string]{}, pkgLets: []int{}, own: []bool{}, tries: 0, tryCatch: -1, lends: []int{}, lendAt: []int{}, carry: carriers(s, k, infos, names), owned: Map[int, bool]{}, hands: Map[int, int]{}, held: []int{}, deps: deps}
+	let mut w = walker{res: res, infos: infos, types: ts, calls: cs, fn: 0, file: 0, lines: lines, st: state{reached: false, slots: []slot{}}, vars: []local{}, depth: 0, first: 0, name: "", nested: "", loops: []loopFrame{}, catches: [][]state{}, memos: Map[int, memo]{}, diags: []fdiag{}, tl: frameTail(), serial: 0, active: []int{}, lenders: Map[int, string]{}, pkgLets: []int{}, own: []bool{}, tries: 0, tryCatch: -1, lends: []int{}, lendAt: []int{}, carry: carriers(s, k, infos, names), owned: Map[int, bool]{}, hands: Map[int, int]{}, tasks: flowTasks{starts: lendsStarts(k, t.Calls), files: Map[int, flowTaskFile]{}}, texts: Map[int, int]{}, borrows: Map[string, []string]{}, held: []int{}, deps: deps}
 	w.pkgLets = letsHolding(&w, s, k, t)
 	let mut out = []Diag{}
 	for fi, f in k.Fns {
@@ -518,6 +533,28 @@ func flowOf(src string) []Diag {
 	Flow(s, k, t, []string{src}, Map[string, Map[string, bool]]{})
 }
 
+// flowOfDep is Flow's diagnostics on the package main of the file mainSrc,
+// which imports the package lib of the file libSrc, its resources read as
+// deps.
+func flowOfDep(libSrc string, mainSrc string) []Diag {
+	let libParsed = syntax.Parse(libSrc)
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libParsed}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut sLib = libBound
+	let kLib = expr.Load(&sLib, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifcLib = types.Interface(sLib, []syntax.Parsed{libParsed}, kLib.Kinds, kLib.Ext, kLib.Foreign, []types.Iface{})
+	let deps = Map[string, Map[string, bool]]{"lib": Resources(sLib, kLib, Map[string, Map[string, bool]]{})}
+	let mainFiles = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}}
+	let mainPs = bind.BuildParents(mainFiles)
+	let (mainBound, mainU) = bind.Bind(bind.Collect("main", mainFiles), []store.Frozen{store.Freeze(sLib)}, mainPs, mainFiles, 1)
+	let mut sMain = mainBound
+	let k0 = expr.Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), []types.Foreign{}, []types.Iface{ifcLib}, false)
+	let kMain = expr.WithDeps(k0, []expr.Dep{expr.Dep{Path: "lib", S: sLib, K: kLib}})
+	let t = expr.Check(&sMain, kMain)
+	Flow(sMain, kMain, t, []string{mainSrc}, deps)
+}
+
 // flowHas is whether some diag's message holds sub.
 func flowHas(ds []Diag, sub string) bool {
 	for d in ds {
@@ -541,43 +578,42 @@ func flowHas(ds []Diag, sub string) bool {
 // path, a try does not leak into a block passed to a call, and a
 // diagnostic's span stays on its first line. An empty want is a
 // source Flow admits clean.
-test FlowTrackingAndMovesHold {
-	let pre = "type Closer { Close() }\n\ntype Res { id int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc open(n int) Res { Res{id: n} }\n\nfunc lend(r Res) {}\n\nfunc keep(r own Res) {}\n\nfunc take(r own Res) int { 0 }\n\nfunc both(r Res, n int) {}\n\nfunc cond(n int) bool { n > 2 }\n\nfunc run(f func()) { f() }\n\n"
-	let boxPre = "type Closer { Close() }\n\ntype Res { id int } implements Closer\n\ntype Box { r Res, n int }\n\nfunc Close(r Res) {}\n\nfunc open(n int) Res { Res{id: n} }\n\nfunc lend(r Res) {}\n\nfunc lendBox(b Box) {}\n\n"
-	let heldPre = "type Closer { Close() }\n\ntype Res { id int } implements Closer\n\ntype Empty {}\n\ntype Held = Res | Empty\n\nfunc Close(r Res) {}\n\nfunc open(n int) Res { Res{id: n} }\n\nfunc lend(r Res) {}\n\nfunc keep(r own Res) {}\n\nfunc run(f func()) { f() }\n\n"
-	let ownPre = "func lendT[T own](x T) {}\n\nfunc keepT[T own](x own T) T { x }\n\nfunc cond(n int) bool { n > 2 }\n\n"
+// Each program is one case of the law and declares only what it calls, so a
+// case runs inside the interpreter's step budget and its mutants are judged.
+law FlowTrackingAndMovesHold(pick int where 0 <= pick && pick < 20) {
+	let res = "type Closer { Close() }\n\ntype Res { id int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc open(n int) Res { Res{id: n} }\n\n"
+	if pick == 19 {
+		for d in flowOf(res + "func spanCase() {\n\topen(\n\t\t1)\n}\n") {
+			if d.Length == 5 && strings.Contains(d.Message, "discarded") {
+				return true
+			}
+		}
+		return false
+	}
 	let cases = []flowCase{
-		flowCase{src: pre + "func maybe(n int) {\n\tlet a = open(1)\n\tif cond(n) {\n\t\tlend(a)\n\t} else {\n\t\tkeep(a)\n\t}\n\tlend(a)\n}\n", sub: "may have been handed off at"},
-		flowCase{src: pre + "func moved() {\n\tlet a = open(1)\n\tlet b = a\n\tlend(a)\n\tkeep(b)\n}\n", sub: "was handed off at"},
-		flowCase{src: pre + "func lentP(p Res) {\n\tkeep(p)\n}\n", sub: "is lent to lentP, so it cannot hand"},
-		flowCase{src: pre + "func nested() {\n\tlet a = open(1)\n\trun() {\n\t\ta.Close()\n\t}\n}\n", sub: "belongs to the enclosing function, which releases it"},
-		flowCase{src: pre + "func crossed() {\n\tlet a = open(1)\n\tboth(a, take(a))\n}\n", sub: "in the same call (resources R17)"},
-		flowCase{src: pre + "func lentElements() {\n\tlet l = []Res{open(1)}\n\tfor e in l {\n\t\tkeep(e)\n\t}\n}\n", sub: "is lent from l, so it cannot be handed off"},
-		flowCase{src: boxPre + "func fieldClosed() {\n\tlet b = Box{r: open(1), n: 1}\n\tb.r.Close()\n\tlendBox(b)\n}\n", sub: "cannot be used whole (resources R39, Gap 38)"},
-		flowCase{src: boxPre + "func fieldJoined(n int) {\n\tlet b = Box{r: open(1), n: n}\n\tif n > 1 {\n\t\tlend(b.r)\n\t} else {\n\t\tb.r.Close()\n\t}\n\tlendBox(b)\n}\n", sub: "cannot be used whole (resources R39, Gap 38)"},
+		flowCase{src: res + "func lend(r Res) {}\n\nfunc keep(r own Res) {}\n\nfunc cond(n int) bool { n > 2 }\n\nfunc maybe(n int) {\n\tlet a = open(1)\n\tif cond(n) {\n\t\tlend(a)\n\t} else {\n\t\tkeep(a)\n\t}\n\tlend(a)\n}\n", sub: "may have been handed off at"},
+		flowCase{src: res + "func lend(r Res) {}\n\nfunc keep(r own Res) {}\n\nfunc moved() {\n\tlet a = open(1)\n\tlet b = a\n\tlend(a)\n\tkeep(b)\n}\n", sub: "was handed off at"},
+		flowCase{src: res + "func keep(r own Res) {}\n\nfunc lentP(p Res) {\n\tkeep(p)\n}\n", sub: "is lent to lentP, so it cannot hand"},
+		flowCase{src: res + "func run(f func()) { f() }\n\nfunc nested() {\n\tlet a = open(1)\n\trun() {\n\t\ta.Close()\n\t}\n}\n", sub: "belongs to the enclosing function, which releases it"},
+		flowCase{src: res + "func take(r own Res) int { 0 }\n\nfunc both(r Res, n int) {}\n\nfunc crossed() {\n\tlet a = open(1)\n\tboth(a, take(a))\n}\n", sub: "in the same call (resources R17)"},
+		flowCase{src: res + "func keep(r own Res) {}\n\nfunc lentElements() {\n\tlet l = []Res{open(1)}\n\tfor e in l {\n\t\tkeep(e)\n\t}\n}\n", sub: "is lent from l, so it cannot be handed off"},
+		flowCase{src: res + "type Box { r Res, n int }\n\nfunc lendBox(b Box) {}\n\nfunc fieldClosed() {\n\tlet b = Box{r: open(1), n: 1}\n\tb.r.Close()\n\tlendBox(b)\n}\n", sub: "cannot be used whole (resources R39, Gap 38)"},
+		flowCase{src: res + "type Box { r Res, n int }\n\nfunc lend(r Res) {}\n\nfunc lendBox(b Box) {}\n\nfunc fieldJoined(n int) {\n\tlet b = Box{r: open(1), n: n}\n\tif n > 1 {\n\t\tlend(b.r)\n\t} else {\n\t\tb.r.Close()\n\t}\n\tlendBox(b)\n}\n", sub: "cannot be used whole (resources R39, Gap 38)"},
 		flowCase{src: "type Closer { Close() }\n\ntype Res { id int } implements Closer, Store\n\ntype Store { Get() int }\n\nfunc Close(r Res) {}\n\nfunc Get(r Res) int { r.id }\n\nfunc open(n int) Res { Res{id: n} }\n\nfunc closedWhileLent() {\n\tlet a = open(1)\n\twith context { Store: a } {\n\t\ta.Close()\n\t\tlet _ = Store.Get()\n\t}\n}\n", sub: "is lent to the with at"},
-		flowCase{src: heldPre + "func matched() {\n\tlet h Held = open(1)\n\tmatch h {\n\tcase Res as v:\n\t\tkeep(v)\n\tcase Empty:\n\t}\n\tmatch h {\n\tcase Res as v:\n\t\tlend(v)\n\tcase Empty:\n\t}\n}\n", sub: "the match pattern moves it"},
-		flowCase{src: heldPre + "func outerSubject() {\n\tlet h Held = open(1)\n\trun() {\n\t\tmatch h {\n\t\tcase Res as v:\n\t\t\tlend(v)\n\t\tcase Empty:\n\t\t}\n\t}\n}\n", sub: ""},
-		flowCase{src: ownPre + "func moved[T own](a own T) {\n\tlet b = a\n\tlendT(a)\n\tkeepT(b)\n}\n", sub: "is marked own, so its value has one owner"},
-		flowCase{src: ownPre + "func dropped[T own](a own T) {}\n", sub: "dropped at the end of its scope"},
-		flowCase{src: ownPre + "type Bad {}\n\nfunc failTake[T own](c bool, x own T) int fails Bad {\n\tif c {\n\t\treturn Bad\n\t}\n\tkeepT(x)\n\t0\n}\n", sub: "dropped at the end of its scope"},
-		flowCase{src: ownPre + "func brk[T own](mk func() T, n int) {\n\tfor _ in 0..n {\n\t\tlet b = mk()\n\t\tif cond(n) {\n\t\t\tbreak\n\t\t}\n\t\tkeepT(b)\n\t}\n}\n", sub: "dropped at the end of its scope"},
-		flowCase{src: "type Closer { Close() }\n\ntype File { fd int } implements Closer\n\nfunc Close(f File) {}\n\ntype MySome[T own] { Value T }\n\ntype MyHeld { F File }\n\ntype MyNone {}\n\ntype MyOpt[T own] = MySome[T] | MyNone\n\ntype Mixed[T own] = MySome[T] | MyHeld | MyNone\n\nfunc lendT[T own](x T) {}\n\nfunc keepT[T own](x own T) T { x }\n\nfunc toOpt[T own](o own MyOpt[T]) int {\n\tmatch o {\n\tcase MySome{Value: v}:\n\t\tlet _ = keepT(v)\n\t\t0\n\tcase MyNone:\n\t\t0\n\t}\n}\n", sub: ""},
+		flowCase{src: res + "type Empty {}\n\ntype Held = Res | Empty\n\nfunc lend(r Res) {}\n\nfunc keep(r own Res) {}\n\nfunc matched() {\n\tlet h Held = open(1)\n\tmatch h {\n\tcase Res as v:\n\t\tkeep(v)\n\tcase Empty:\n\t}\n\tmatch h {\n\tcase Res as v:\n\t\tlend(v)\n\tcase Empty:\n\t}\n}\n", sub: "the match pattern moves it"},
+		flowCase{src: res + "type Empty {}\n\ntype Held = Res | Empty\n\nfunc lend(r Res) {}\n\nfunc run(f func()) { f() }\n\nfunc outerSubject() {\n\tlet h Held = open(1)\n\trun() {\n\t\tmatch h {\n\t\tcase Res as v:\n\t\t\tlend(v)\n\t\tcase Empty:\n\t\t}\n\t}\n}\n", sub: ""},
+		flowCase{src: "func lendT[T own](x T) {}\n\nfunc keepT[T own](x own T) T { x }\n\nfunc moved[T own](a own T) {\n\tlet b = a\n\tlendT(a)\n\tkeepT(b)\n}\n", sub: "is marked own, so its value has one owner"},
+		flowCase{src: "func dropped[T own](a own T) {}\n", sub: "dropped at the end of its scope"},
+		flowCase{src: "func keepT[T own](x own T) T { x }\n\ntype Bad {}\n\nfunc failTake[T own](c bool, x own T) int fails Bad {\n\tif c {\n\t\treturn Bad\n\t}\n\tkeepT(x)\n\t0\n}\n", sub: "dropped at the end of its scope"},
+		flowCase{src: "func cond(n int) bool { n > 2 }\n\nfunc keepT[T own](x own T) T { x }\n\nfunc brk[T own](mk func() T, n int) {\n\tfor _ in 0..n {\n\t\tlet b = mk()\n\t\tif cond(n) {\n\t\t\tbreak\n\t\t}\n\t\tkeepT(b)\n\t}\n}\n", sub: "dropped at the end of its scope"},
+		flowCase{src: "type MySome[T own] { Value T }\n\ntype MyNone {}\n\ntype MyOpt[T own] = MySome[T] | MyNone\n\nfunc keepT[T own](x own T) T { x }\n\nfunc toOpt[T own](o own MyOpt[T]) int {\n\tmatch o {\n\tcase MySome{Value: v}:\n\t\tlet _ = keepT(v)\n\t\t0\n\tcase MyNone:\n\t\t0\n\t}\n}\n", sub: ""},
 		flowCase{src: "type Closer { Close() }\n\ntype File { fd int } implements Closer\n\nfunc Close(f File) {}\n\ntype MySome[T own] { Value T }\n\ntype MyHeld { F File }\n\ntype MyNone {}\n\ntype Mixed[T own] = MySome[T] | MyHeld | MyNone\n\nfunc dropMixed[T own](o own Mixed[T]) {}\n", sub: "dropped at the end of its scope"},
-		flowCase{src: pre + "func retJoin(n int) {\n\tlet a = open(1)\n\tif cond(n) {\n\t\tkeep(a)\n\t\treturn\n\t}\n\tlend(a)\n}\n", sub: ""},
-		flowCase{src: ownPre + "type Bad {}\n\nfunc fail(n int) int fails Bad {\n\tif n > 5 {\n\t\treturn Bad\n\t}\n\tn\n}\n\nfunc runMk[T own](mk func() T, f func(func() T) fails Bad) fails Bad { try f(mk) }\n\nfunc tryBlock[T own](mk func() T, n int) fails Bad {\n\ttry runMk(mk, func(m func() T) fails Bad {\n\t\tlet b = m()\n\t\tlet _ = fail(n)\n\t\tkeepT(b)\n\t})\n}\n", sub: ""},
+		flowCase{src: res + "func lend(r Res) {}\n\nfunc keep(r own Res) {}\n\nfunc cond(n int) bool { n > 2 }\n\nfunc retJoin(n int) {\n\tlet a = open(1)\n\tif cond(n) {\n\t\tkeep(a)\n\t\treturn\n\t}\n\tlend(a)\n}\n", sub: ""},
+		flowCase{src: "func keepT[T own](x own T) T { x }\n\ntype Bad {}\n\nfunc fail(n int) int fails Bad {\n\tif n > 5 {\n\t\treturn Bad\n\t}\n\tn\n}\n\nfunc runMk[T own](mk func() T, f func(func() T) fails Bad) fails Bad { try f(mk) }\n\nfunc tryBlock[T own](mk func() T, n int) fails Bad {\n\ttry runMk(mk, func(m func() T) fails Bad {\n\t\tlet b = m()\n\t\tlet _ = fail(n)\n\t\tkeepT(b)\n\t})\n}\n", sub: ""},
 	}
-	let mut ok = true
-	for c in cases {
-		let ds = flowOf(c.src)
-		ok = ok && if c.sub == "" { ds.Len() == 0 } else { flowHas(ds, c.sub) }
-	}
-	let spanDs = flowOf(pre + "func spanCase() {\n\topen(\n\t\t1)\n}\n")
-	let mut spanOk = false
-	for d in spanDs {
-		spanOk = spanOk || (d.Length == 5 && strings.Contains(d.Message, "discarded"))
-	}
-	assert ok && spanOk
+	let c = cases[pick]
+	let ds = flowOf(c.src)
+	if c.sub == "" { ds.Len() == 0 } else { flowHas(ds, c.sub) }
 }
 
 // flowCase is one source and the message fragment Flow must report on
@@ -624,7 +660,11 @@ func declOf(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID
 
 // slotOf is the slot of the local x uses, -1 for none.
 func slotOf(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) int {
-	let d = declOf(w, ws, wk, wt, x)
+	w.flowSlot(declOf(w, ws, wk, wt, x))
+}
+
+// flowSlot is the slot of the local declared at the row d, -1 for none.
+func flowSlot(w mut walker, d int) int {
 	if d < 0 {
 		return -1
 	}
@@ -1125,10 +1165,10 @@ func stmt(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, s dense.ID[s
 // it.
 // patternClauses walks a match's clauses on subject (ownpattern.go
 // patternClauses): where the subject is a whole local this frame owns and
-// a clause's first pattern binds a resource by name (`case Res as v`),
-// the clause moves the subject into the binding, which owns it there.
-// Another binding (of a lent subject, or a resource part of a pattern
-// that names fields) is not walked yet: it is not tracked.
+// a clause's first pattern binds a resource by name (`case Res as v`) or
+// binds a resource part by a field (`case Some[Res]{Value: v}`, narrow),
+// the clause moves the subject into the bindings, which own it there.
+// The binding of a lent subject is not walked yet: it is not tracked.
 func patternClauses(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, subject dense.ID[syntax.Node], l syntax.List, yield bool) {
 	let count = syntax.Len(l)
 	if count == 0 {
@@ -1181,16 +1221,17 @@ func patternClauses(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, su
 }
 
 // narrow is a clause's one pattern, of type name tx and, when fields, the
-// keyed fields elts, on subj, a whole local this frame owns whose type holds a value
-// of an own type parameter (GEN9-GAP42 D; ownpattern.go patternClauses):
-// a field bound by name to a tracked part moves the subject into the
-// bindings, which own their parts there; a pattern that binds none and
-// narrows to a variant that holds no T (vt, its type when the typer gave
-// one; paramFreeType) leaves the subject owned but holding nothing of T
-// (paramFree). The subject is a local or the statement's temporary
-// (flowSubjectSlot).
+// keyed fields elts, on subj, a whole local this frame owns
+// (ownpattern.go patternClauses): a field bound by name to a tracked part,
+// at any depth of the pattern (flowNarrowBinds), moves the subject into
+// the bindings, which own their parts there, whatever the subject's type
+// (a concrete Option[R] as much as one over an own type parameter); a
+// pattern that binds none and narrows a subject whose type holds a value
+// of an own type parameter to a variant that holds no T (vt, its type when
+// the typer gave one; paramFreeType; GEN9-GAP42 D) leaves the subject
+// owned but holding nothing of T (paramFree). The subject is a local or
+// the statement's temporary (flowSubjectSlot).
 func narrow(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, subj dense.ID[syntax.Node], tx dense.ID[syntax.Node], vt option.Option[dense.ID[store.TKey]], elts syntax.List, fields bool) {
-	let tr = wk.Parsed[w.file].Tree
 	if !w.st.reached {
 		return
 	}
@@ -1198,37 +1239,375 @@ func narrow(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, subj dense
 	if si < 0 || !live(w.st.slots[si]) {
 		return
 	}
-	match w.vars[si].ty {
+	let ownParam = match w.vars[si].ty {
 	case option.Some{Value: t}:
-		if !holdsOwnParam(w, ws, wk, t) {
-			return
-		}
+		holdsOwnParam(w, ws, wk, t)
 	case option.None:
-		return
+		false
 	}
-	let mut binds = []local{}
-	let count = if fields { syntax.Len(elts) } else { 0 }
-	for j in 0..count {
-		match syntax.ViewOf(tr, syntax.Item(tr, elts, j)) {
-		case syntax.KeyValueExpr as kv:
-			if syntax.KindOf(tr, kv.Value) == syntax.KIdent && syntax.NodeText(wk.Parsed[w.file], kv.Value) != "_" {
-				let d = bind.PNodeOf(wk.Ps, w.file, kv.Value)
-				let ty = defType(w, ws, wk, wt, d)
-				if tracked(w, ws, wk, wt, ty) {
-					binds = binds.Append(local{decl: dense.Index(d), name: syntax.NodeText(wk.Parsed[w.file], kv.Value), lent: false, depth: 0, param: 0, ty: ty, site: dense.OptOf(kv.Value), from: ""})
-				}
-			}
-		case _:
-		}
-	}
+	let binds = if fields { w.flowNarrowBinds(ws, wk, wt, elts, []local{}) } else { []local{} }
 	if binds.Len() > 0 {
 		move(w, ws, wk, wt, si, subj, handAt(at(w, ws, wk, wt, subj), "the match pattern moves it"))
 		for b in binds {
 			acquire(w, ws, wk, wt, b)
 		}
-	} else if w.paramFreeType(ws, wk, tx, vt) {
+	} else if ownParam && w.paramFreeType(ws, wk, tx, vt) {
 		w.st.slots[si].paramFree = true
 	}
+}
+
+// flowNarrowBinds is acc and then the names the fields elts of a pattern
+// (keyed or positional) bind to a tracked part, in the pattern's order, as
+// ownpattern.go patternParts and resourceParts read them: a field bound
+// by name (not _) and a nested record pattern's fields. An as pattern
+// nested in a field is not read: the typer gives its name no type
+// (expr.DefType), so the flow cannot track it (stage 0 moves on it).
+func flowNarrowBinds(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, elts syntax.List, acc []local) []local {
+	let tr = wk.Parsed[w.file].Tree
+	let mut out = acc
+	for j in 0..syntax.Len(elts) {
+		match syntax.ViewOf(tr, syntax.Item(tr, elts, j)) {
+		case syntax.KeyValueExpr as kv:
+			out = w.flowNarrowPart(ws, wk, wt, kv.Value, out)
+		case _:
+			out = w.flowNarrowPart(ws, wk, wt, syntax.Item(tr, elts, j), out)
+		}
+	}
+	out
+}
+
+// flowNarrowPart is acc and then the names pattern x0 binds to a tracked
+// part (flowNarrowBinds).
+func flowNarrowPart(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x0 dense.ID[syntax.Node], acc []local) []local {
+	let tr = wk.Parsed[w.file].Tree
+	let x = un(w, ws, wk, wt, x0)
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KIdent {
+		return w.flowNarrowName(ws, wk, wt, x, acc)
+	}
+	if kd == syntax.KCompositeLit {
+		return w.flowNarrowBinds(ws, wk, wt, syntax.CompositeLitOf(tr, x).Elts, acc)
+	}
+	if kd == syntax.KTupleExpr {
+		let l = syntax.TupleExprOf(tr, x).Elts
+		let mut out = acc
+		for j in 0..syntax.Len(l) {
+			out = w.flowNarrowPart(ws, wk, wt, syntax.Item(tr, l, j), out)
+		}
+		return out
+	}
+	acc
+}
+
+// flowNarrowName is acc and then the binding name, when it is not _ and
+// its type is tracked.
+func flowNarrowName(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, name dense.ID[syntax.Node], acc []local) []local {
+	let text = syntax.NodeText(wk.Parsed[w.file], name)
+	if syntax.KindOf(wk.Parsed[w.file].Tree, name) != syntax.KIdent || text == "_" {
+		return acc
+	}
+	let d = bind.PNodeOf(wk.Ps, w.file, name)
+	let ty = defType(w, ws, wk, wt, d)
+	if !tracked(w, ws, wk, wt, ty) {
+		return acc
+	}
+	acc.Append(local{decl: dense.Index(d), name: text, lent: false, depth: 0, param: 0, ty: ty, site: dense.OptOf(name), from: ""})
+}
+
+// NarrowMovesTheSubjectAsStageZero: over a match on a whole local this
+// frame owns (an own parameter or a let), by each pattern form (a field
+// bound by name to a resource part of a concrete Option-like variant, the
+// same field bound to _, a field that is no resource, a nested record
+// pattern, a record with its own Close bound whole, a variant over an own
+// type parameter, a pattern that binds nothing, and a whole as pattern),
+// with the bound part handed off, closed, lent and dropped, or returned
+// wrapped, and the subject used after the match or not, the flow's S108s
+// are the Go checker's (stage 0, ownpattern.go patternClauses) word for
+// word, and the release record hands the subject off exactly where stage
+// 0 gives the clause pattern owners, so a backend that places releases
+// from the record (compiler/eval) never closes a subject whose part a
+// clause took. flowNarrowGo is stage 0's answers for the 128 programs
+// (check.CheckSource; its Info.PatternOwners and its S108s).
+// Mutants: diag-flow-narrow-moves-only-for-an-own-type-parameter,
+// diag-flow-narrow-skips-a-nested-record-pattern,
+// diag-flow-narrow-binds-the-blank-name,
+// diag-flow-narrow-binds-a-part-that-is-no-resource.
+law NarrowMovesTheSubjectAsStageZero(f uint8, k bool, u uint8, a bool) {
+	let fi = int(f % 8)
+	let ki = if k { 1 } else { 0 }
+	let ui = int(u % 4)
+	let ai = if a { 1 } else { 0 }
+	let body = flowNarrowExtras + flowNarrowProgram(fi, ki, ui, ai)
+	let want = flowNarrowGo[((fi*2+ki)*4+ui)*2+ai]
+	let (moved, msgs) = strings.CutOrAll(want, "|")
+	let got = strings.Join(flowRulesMessages(body), "\n")
+	got == msgs && flowNarrowHandsSubject(body) == (moved == "1")
+}
+
+// flowNarrowExtras is the declarations NarrowMovesTheSubjectAsStageZero's
+// programs add to flowRulesPrelude's.
+let flowNarrowExtras = "type MySome[T own] { Value T }\n\ntype MyNone {}\n\ntype MyOpt[T own] = MySome[T] | MyNone\n\ntype Two { r Res, n int }\n\ntype TwoNone {}\n\ntype TwoOpt = Two | TwoNone\n\ntype Held { r Res } implements Closer\n\nfunc Close(h own Held) {}\n\nfunc keepHeld(h own Held) {}\n\nfunc lendT[T own](x T) {}\n\n"
+
+// flowNarrowProgram is the function f of form fi on subject ki (0 an own
+// parameter, 1 a let), bound part use ui (0 handed off, 1 closed, 2 lent
+// and dropped, 3 returned wrapped) and after-use ai (1: the subject is
+// lent after the match).
+func flowNarrowProgram(fi int, ki int, ui int, ai int) string {
+	let subjects = []string{"MyOpt[Res]", "MyOpt[Res]", "TwoOpt", "MyOpt[Box]", "MyOpt[Held]", "MyOpt[T]", "MyOpt[Res]", "MyOpt[Res]"}
+	let patterns = []string{"MySome[Res]{Value: v}", "MySome[Res]{Value: _}", "Two{n: v}", "MySome[Box]{Value: Box{r: v, n: _}}", "MySome[Held]{Value: v}", "MySome[T]{Value: v}", "MyNone", "MySome[Res] as v"}
+	let others = []string{"MyNone", "MyNone", "TwoNone", "MyNone", "MyNone", "MyNone", "_", "MyNone"}
+	let binds = []string{"res", "", "int", "res", "held", "t", "", "some"}
+	let makes = []string{"MySome[Res]{Value: open(1)}", "MySome[Res]{Value: open(1)}", "Two{r: open(1), n: 1}", "MySome[Box]{Value: Box{r: open(1), n: 1}}", "MySome[Held]{Value: Held{r: open(1)}}", "MySome[T]{Value: x}", "MySome[Res]{Value: open(1)}", "MySome[Res]{Value: open(1)}"}
+	let wraps = []string{"MySome[Res]{Value: v}", "", "", "MySome[Box]{Value: Box{r: v, n: 1}}", "MySome[Held]{Value: v}", "MySome[T]{Value: v}", "", "v"}
+	let b = binds[fi]
+	let ret = ui == 3 && b != "" && b != "int"
+	let use = if b == "int" {
+		"\t\tlet _ = v\n"
+	} else if b == "" {
+		""
+	} else if ui == 0 {
+		if b == "res" { "\t\tkeep(v)\n" } else if b == "held" { "\t\tkeepHeld(v)\n" } else { "\t\tlet _ = keepT(v)\n" }
+	} else if ui == 1 {
+		if b == "res" || b == "held" { "\t\tv.Close()\n" } else { "\t\tlendT(v)\n\t\tlendT(v)\n" }
+	} else if ui == 2 {
+		"\t\tlendT(v)\n"
+	} else {
+		"\t\treturn " + wraps[fi] + "\n"
+	}
+	let other = if ret { "\t\treturn MyNone\n" } else { "" }
+	let tp = if fi == 5 { "[T own]" } else { "" }
+	let sig = if ki == 0 { "(o own " + subjects[fi] + ")" } else if fi == 5 { "(x own T)" } else { "()" }
+	let mut s = "func f" + tp + sig + (if ret { " " + subjects[fi] } else { "" }) + " {\n"
+	if ki == 1 {
+		s = s + "\tlet o " + subjects[fi] + " = " + makes[fi] + "\n"
+	}
+	s = s + "\tmatch o {\n\tcase " + patterns[fi] + ":\n" + use + "\tcase " + others[fi] + ":\n" + other + "\t}\n"
+	if !ret && ai == 1 {
+		s = s + "\tlendT(o)\n"
+	}
+	s + "}\n"
+}
+
+// flowNarrowHandsSubject is whether the release record of
+// flowRulesPrelude's package with body hands off o, the first name o
+// declared in it (a parameter or a let).
+func flowNarrowHandsSubject(body string) bool {
+	let src = flowRulesPrelude() + body
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, un0) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, un0, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let p = files[0].Parsed
+	let mut first = -1
+	let mut decl = -1
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, x) == syntax.KIdent && syntax.NodeText(p, x) == "o" {
+			let at = syntax.NodePos(p, x)
+			if first < 0 || at < first {
+				first = at
+				decl = dense.Index(bind.PNodeOf(ps, 0, x))
+			}
+		}
+	}
+	for _, d in Releases(s, k, t, Map[string, Map[string, bool]]{}).Hands {
+		if d == decl {
+			return true
+		}
+	}
+	false
+}
+
+// flowNarrowGo is stage 0's answer for each program of
+// NarrowMovesTheSubjectAsStageZero, at ((fi*2+ki)*4+ui)*2+ai: "1|" when a
+// clause has pattern owners (the subject moves), else "0|", then its S108s
+// one a line.
+let flowNarrowGo = []string{
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|",
+	"1|",
+	"1|o is used after it may be handed off at 81:8, and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|v is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|v is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)\no is used after it may be handed off at 81:8, and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|v is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|v is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)\no is used after it may be handed off at 81:8, and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|",
+	"1|",
+	"1|",
+	"1|o is used after it may be handed off at 82:8, and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|v is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|v is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)\no is used after it may be handed off at 82:8, and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|v is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|v is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)\no is used after it may be handed off at 82:8, and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)",
+	"1|",
+	"1|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"0|",
+	"1|the MySome[Res] this produces is discarded, and a resource has one owner; bind it with let, so its scope releases it, or hand it off (resources R42)",
+	"1|the MySome[Res] this produces is discarded, and a resource has one owner; bind it with let, so its scope releases it, or hand it off (resources R42)\no may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 81:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|",
+	"1|the MySome[Res] this produces is discarded, and a resource has one owner; bind it with let, so its scope releases it, or hand it off (resources R42)",
+	"1|the MySome[Res] this produces is discarded, and a resource has one owner; bind it with let, so its scope releases it, or hand it off (resources R42)\no may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|o may have been handed off at 82:8 (the match pattern moves it) on one path, and cannot be used after that (resources R21); hand it off on every path or on none",
+	"1|",
+	"1|",
+}
+
+// LetPatternMovesAsStageZero: a let pattern moves its value (a tuple of
+// names over a local), and a match that a let binds moves its subject into
+// the clause's field bindings (keyed, as at modules/atlas
+// serve/sockets.ergo:305, or positional, One{g}): the value is handed off
+// and a use of it after the let is refused, and each name bound to a
+// resource part owns that part, so a part handed off twice is refused. The
+// flow's S108s are stage 0's (ownpattern.go letOwners, acquireParts,
+// patternClauses) word for word and the release record hands the value
+// off. flowLetGo is stage 0's S108s for the 12 programs
+// (check.CheckSource).
+// Mutants: diag-flow-pattern-let-lends-its-value,
+// diag-flow-pattern-let-binds-no-owner,
+// diag-flow-narrow-part-skips-a-tuple,
+// diag-flow-narrow-skips-a-positional-field.
+law LetPatternMovesAsStageZero(f uint8, u uint8) {
+	let fi = int(f % 3)
+	let ui = int(u % 4)
+	let body = flowLetExtras + flowLetProgram(fi, ui)
+	strings.Join(flowRulesMessages(body), "\n") == flowLetGo[fi*4+ui] && flowNarrowHandsSubject(body)
+}
+
+// flowLetExtras is the declarations LetPatternMovesAsStageZero's programs
+// add to flowRulesPrelude's.
+let flowLetExtras = "type Pair { a Res, b Res }\n\nfunc two() (Res, Res) { (open(1), open(2)) }\n\nfunc mkPair() Pair { Pair{a: open(1), b: open(2)} }\n\nfunc lendPair(p Pair) {}\n\nfunc lendTwo(t (Res, Res)) {}\n\ntype One { r Res }\n\nfunc mkOne() One { One{r: open(3)} }\n\nfunc lendOne(x One) {}\n\n"
+
+// flowLetProgram is the function f of form fi (0 a tuple pattern over a
+// tuple local, 1 a tuple of a match's keyed field bindings, 2 a match's
+// positional field binding) on the local o and use ui (0 the names handed
+// off, 1 a handed off twice, 2 a lent and the rest dropped, 3 a handed off
+// and o lent after the let).
+func flowLetProgram(fi int, ui int) string {
+	let makes = []string{"two()", "mkPair()", "mkOne()"}
+	let lets = []string{"let (a, b) = o", "let (a, b) = match o {\n\tcase Pair{a: g, b: h}:\n\t\t(g, h)\n\t}", "let a = match o {\n\tcase One{g}:\n\t\tg\n\t}"}
+	let afters = []string{"lendTwo(o)", "lendPair(o)", "lendOne(o)"}
+	let uses = []string{if fi == 2 { "\tkeep(a)\n" } else { "\tkeep(a)\n\tkeep(b)\n" }, "\tkeep(a)\n\tkeep(a)\n", "\tlend(a)\n", "\tkeep(a)\n\t" + afters[fi] + "\n"}
+	"func f() {\n\tlet o = " + makes[fi] + "\n\t" + lets[fi] + "\n" + uses[ui] + "}\n"
+}
+
+// flowLetGo is stage 0's S108s for each program of
+// LetPatternMovesAsStageZero, at fi*4+ui, one a line.
+let flowLetGo = []string{
+	"",
+	"a was handed off at 79:7 (keep takes r) and cannot be used after that (resources R15, R20); use a before it is handed off",
+	"",
+	"o was handed off at 78:15 (let pattern moves it) and cannot be used after that (resources R15, R20); use o before it is handed off",
+	"",
+	"a was handed off at 82:7 (keep takes r) and cannot be used after that (resources R15, R20); use a before it is handed off",
+	"",
+	"o was handed off at 78:21 (the match pattern moves it) and cannot be used after that (resources R15, R20); use o before it is handed off",
+	"",
+	"a was handed off at 82:7 (keep takes r) and cannot be used after that (resources R15, R20); use a before it is handed off",
+	"",
+	"o was handed off at 78:16 (the match pattern moves it) and cannot be used after that (resources R15, R20); use o before it is handed off",
 }
 
 // flowSubjectSlot is the slot of the match subject subj when this frame
@@ -1527,10 +1906,16 @@ func letSpec(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, spec dens
 	case option.None:
 		return
 	}
-	if isSome(dense.Unpack(vs.Pattern)) {
-		// A pattern's parts are not walked yet: its value is lent.
-		region(w, ws, wk, wt, value, mLend, noHand())
+	match dense.Unpack(vs.Pattern) {
+	case option.Some{Value: pat}:
+		// The value moves into the pattern, whose names bound to a
+		// tracked part own it (stage 0's letOwners, acquireParts).
+		region(w, ws, wk, wt, value, mMove, handAt(at(w, ws, wk, wt, value), "let pattern moves it"))
+		for b in w.flowNarrowPart(ws, wk, wt, pat, []local{}) {
+			acquire(w, ws, wk, wt, b)
+		}
 		return
+	case option.None:
 	}
 	let count = syntax.Len(vs.Names)
 	let first = w.vars.Len()
@@ -1562,8 +1947,406 @@ func letSpec(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, spec dens
 		let ty = defType(w, ws, wk, wt, d)
 		if tracked(w, ws, wk, wt, ty) {
 			acquire(w, ws, wk, wt, local{decl: dense.Index(d), name: name, lent: false, depth: 0, param: 0, ty: ty, site: dense.OptOf(id), from: ""})
+		} else if count == 1 {
+			w.flowLetText(ws, wk, wt, dense.Index(d), ty, value)
 		}
 	}
+}
+
+// ---------------------------------------------------------------- mapped texts
+
+// flowMappedText is the runtime type a mapped text's declaration names. A
+// text is known by that extern clause, as the Go checker knows it
+// (mappedtext.go IsMappedText), so under any name, in any package that
+// declares it: std fs's Text, or a copy's.
+let flowMappedText = "github.com/cevr/ergo/runtime/v1.MappedText"
+
+// flowTextNames is the types of a package's files whose extern clause
+// names flowMappedText.
+func flowTextNames(files []syntax.Parsed) []string {
+	let mut out = []string{}
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				match dense.Unpack(td.Extern) {
+				case option.Some{Value: e}:
+					if syntax.NodeText(p, syntax.ExternSpecOf(p.Tree, e).Target) == flowMappedText {
+						out = out.Append(syntax.NodeText(p, td.Name))
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// flowIsText is whether ty is a mapped text.
+func flowIsText(w mut walker, ws store.Store, wk expr.Pkg, ty option.Option[dense.ID[store.TKey]]) bool {
+	let t = match ty {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return false
+	}
+	let (path, imported, _) = expr.ImportedRec(ws, wk, t)
+	let name = if imported != "" {
+		imported
+	} else if store.KindOfType(ws, t) == store.KNamed {
+		store.TypeNameText(ws, store.ArgOf(ws, t))
+	} else {
+		return false
+	}
+	match w.borrows.Get(path) {
+	case option.Some{Value: known}:
+		return slices.Contains(known, name)
+	case option.None:
+	}
+	let mut names = []string{}
+	if imported == "" {
+		names = flowTextNames(wk.Parsed)
+	} else {
+		for d in wk.Deps {
+			if d.Path == path {
+				names = flowTextNames(d.K.Parsed)
+			}
+		}
+	}
+	w.borrows[path] = names
+	slices.Contains(names, name)
+}
+
+// flowRoot is the name a place starts from (b of b.r, xs of xs[0]), none
+// for an expression that is no place.
+func flowRoot(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	let t = wk.Parsed[w.file].Tree
+	let mut y = un(w, ws, wk, wt, x)
+	for {
+		let kind = syntax.KindOf(t, y)
+		if kind == syntax.KSelectorExpr {
+			y = un(w, ws, wk, wt, syntax.SelectorExprOf(t, y).X)
+		} else if kind == syntax.KIndexExpr {
+			y = un(w, ws, wk, wt, syntax.IndexExprOf(t, y).X)
+		} else if kind == syntax.KIdent {
+			return option.Some{Value: y}
+		} else {
+			return option.None
+		}
+	}
+	option.None
+}
+
+// flowLender is the receiver of the call y when y is an operation whose
+// signature gives a mapped text (m of m.Text()): the value the text
+// borrows. The signature says so, by its result's type; no operation is
+// known by its name. A function gives none (Borrows 8, Placement), so
+// every such call has a receiver that is a value.
+func flowLender(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, y dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	let t = wk.Parsed[w.file].Tree
+	if syntax.KindOf(t, y) != syntax.KCallExpr || !w.flowIsText(ws, wk, typeOf(w, ws, wk, wt, y)) {
+		return option.None
+	}
+	let fun = un(w, ws, wk, wt, syntax.CallExprOf(t, y).Fun)
+	if syntax.KindOf(t, fun) != syntax.KSelectorExpr {
+		return option.None
+	}
+	let x = syntax.SelectorExprOf(t, fun).X
+	if trackedAt(w, ws, wk, wt, x) { option.Some{Value: x} } else { option.None }
+}
+
+// flowText is what a text borrows: the row of the local that owns it, and
+// the name in the text that leads there (the text's local, or m in
+// m.Text()).
+type flowText { owner int, at dense.ID[syntax.Node] }
+
+// flowTextOwner is what the text x borrows, none for a text of no local
+// owner (a parameter's): a slice of a text is a text of the same owner,
+// m.Text() is a text of m's root, and a local bound to a text is a text of
+// that text's owner (mappedtext.go textRootOf).
+func flowTextOwner(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) option.Option[flowText] {
+	let t = wk.Parsed[w.file].Tree
+	let y = un(w, ws, wk, wt, x)
+	let kind = syntax.KindOf(t, y)
+	if kind == syntax.KSliceExpr {
+		return w.flowTextOwner(ws, wk, wt, syntax.SliceExprOf(t, y).X)
+	}
+	if kind == syntax.KIdent {
+		return match w.texts.Get(declOf(w, ws, wk, wt, y)) {
+		case option.Some{Value: d}:
+			option.Some{Value: flowText{owner: d, at: y}}
+		case option.None:
+			option.None
+		}
+	}
+	let m = match w.flowLender(ws, wk, wt, y) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return option.None
+	}
+	match w.flowRoot(ws, wk, wt, m) {
+	case option.Some{Value: r}:
+		if slotOf(w, ws, wk, wt, r) >= 0 { option.Some{Value: flowText{owner: declOf(w, ws, wk, wt, r), at: r}} } else { option.None }
+	case option.None:
+		option.None
+	}
+}
+
+// flowLetText records the let of the local at the row d, of type ty, with
+// the value x: a text's local borrows what its value does. The text of a
+// temporary is refused, since its statement releases the temporary and the
+// let would keep the text.
+func flowLetText(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, d int, ty option.Option[dense.ID[store.TKey]], x dense.ID[syntax.Node]) {
+	if !w.flowIsText(ws, wk, ty) {
+		return
+	}
+	match w.flowTextOwner(ws, wk, wt, x) {
+	case option.Some{Value: b}:
+		w.texts[d] = b.owner
+		return
+	case option.None:
+	}
+	let t = wk.Parsed[w.file].Tree
+	let mut y = un(w, ws, wk, wt, x)
+	for syntax.KindOf(t, y) == syntax.KSliceExpr {
+		y = un(w, ws, wk, wt, syntax.SliceExprOf(t, y).X)
+	}
+	match w.flowLender(ws, wk, wt, y) {
+	case option.Some{Value: m}:
+		if !isSome(w.flowRoot(ws, wk, wt, m)) {
+			reportAt(w, ws, wk, wt, y, "the Mapped of this text is a temporary, released at the end of its statement, and the let would keep its text (types.md, Borrows 8); bind the Mapped with let, then its text", 0)
+		}
+	case option.None:
+	}
+}
+
+// flowTextRoot refuses the call y when it gives a text of a let mut or a
+// mut parameter, at its name: an assignment there would release the value
+// and keep the text (mappedtext.go textOwner).
+func flowTextRoot(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, y dense.ID[syntax.Node]) {
+	let r = match w.flowLender(ws, wk, wt, y) {
+	case option.Some{Value: m}:
+		match w.flowRoot(ws, wk, wt, m) {
+		case option.Some{Value: v}:
+			v
+		case option.None:
+			return
+		}
+	case option.None:
+		return
+	}
+	match bind.ResolutionOf(wk.U, wk.Ps, bind.PNodeOf(wk.Ps, w.file, r)) {
+	case bind.Declared as d:
+		let c = overlapCtx{p: wk.Parsed[w.file], f: w.file, u: wk.U, ps: wk.Ps, files: wk.Files}
+		if declMut(c, d.At) || declBorrow(c, d.At) {
+			spanDiag(w, ws, wk, wt, r, "\(syntax.NodeText(wk.Parsed[w.file], r)) is a let mut or a borrow, and an assignment to it would release the Mapped its text borrows (types.md, Borrows 8); read the text of a Mapped that a let or a parameter holds", 0)
+		}
+	case _:
+	}
+}
+
+// flowTextUse checks the use x of a local that holds a text: a use of the
+// value it borrows, so refused after that value, or a field of it, is
+// handed off on any path, and lent to the call h names (mappedtext.go
+// textUse). It reports whether x is a text of a local owner.
+func flowTextUse(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], h hand) bool {
+	let i = match w.texts.Get(declOf(w, ws, wk, wt, x)) {
+	case option.Some{Value: d}:
+		w.flowSlot(d)
+	case option.None:
+		return false
+	}
+	if i < 0 || !w.st.reached {
+		return true
+	}
+	let s = w.st.slots[i]
+	let t = syntax.NodeText(wk.Parsed[w.file], x)
+	let m = w.vars[i].name
+	if s.st == stMoved {
+		reportAt(w, ws, wk, wt, x, "\(t) is a text of \(m), which was handed off at \(pos(w, ws, wk, wt, s.at)) (\(s.how)): a text is a borrow of its Mapped, so a use of \(t) is a use of \(m) (types.md, Borrows 8); use \(t) before \(m) is handed off, or copy it with fs.Clone", 0)
+	} else if s.st == stMaybe {
+		reportAt(w, ws, wk, wt, x, "\(t) is a text of \(m), which may have been handed off at \(pos(w, ws, wk, wt, s.at)) (\(s.how)) on one path: a text is a borrow of its Mapped, so a use of \(t) is a use of \(m) (types.md, Borrows 8); hand \(m) off on every path or on none", 0)
+	} else if live(s) && s.taken.Len() > 0 {
+		reportAt(w, ws, wk, wt, x, "\(t) is a text of \(m), whose field was taken at \(pos(w, ws, wk, wt, s.takenAt)): a text is a borrow of its Mapped's owner (types.md, Borrows 8); use \(t) before the field is taken", 0)
+	} else {
+		w.flowLend(ws, wk, wt, i, x, h.lend)
+	}
+	true
+}
+
+// flowBorrow is one drawn program of the text t of a mapped value: whether
+// an import declares the value's type; what the text is read from; how t
+// is bound from it; how the value is handed off, and whether on one path
+// only; how t is used; and whether the use stands before the hand-off, or
+// both are operands of one call.
+type flowBorrow { dep bool, from string, text int, end string, branch bool, use string, order string }
+
+// flowBorrowDraw is the program the index m draws.
+func flowBorrowDraw(m int) flowBorrow {
+	let from = []string{"m", "own", "b.M", "ms[0]", "temporary", "let mut", "mut"}[(m/2)%7]
+	let end = []string{"Close", "Keep", "let"}[(m/56)%3]
+	let uses = []string{"len(@t)", "@t[0]", "@t == \"a\"", "Len(@t)", "Len(@t[0:1])", "for", "block"}
+	flowBorrow{dep: m%2 == 0, from: from, text: (m / 14) % 4, end: end, branch: (m/168)%2 == 1, use: uses[(m/336)%7], order: []string{"after", "before", "one call"}[(m/2352)%3]}
+}
+
+// flowBorrowLib declares a mapped value and its text as std fs does, under
+// other names: the rule reads the extern clause, never a name.
+func flowBorrowLib() string { "type Closer { Close() }\n\nextern go github.com/cevr/ergo/runtime/v1.MappedText type Words string\n\nextern go github.com/cevr/ergo/runtime/v1.Mapped type Mapped {\n\t..Closer,\n\tRead() Words,\n\tSize() int,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.FSMapText func Make(s string) Mapped\n\nfunc Keep(m own Mapped) {}\n\nfunc Len(t Words) int { len(t) }\n\nfunc Both(t Words, m own Mapped) {}\n" }
+
+// flowBorrowCase is the source of g, with @ at the diagnostic's place and #
+// at the hand-off it names, and the reference's message ("" for none), in
+// which # is the hand-off's position: a text is a use of the value it
+// borrows wherever it stands (types.md, Borrows 8).
+func flowBorrowCase(g flowBorrow) (string, string) {
+	let q = if g.dep { "lib." } else { "" }
+	let slice = if g.text%2 == 1 { "[0:1]" } else { "" }
+	let bind = func(x string) string {
+		if g.text < 2 { "\tlet t = \(x).Read()\(slice)\n" } else { "\tlet s = \(x).Read()\n\tlet t = s\(slice)\n" }
+	}
+	let pre = "type Box { M \(q)Mapped, N int }\n\nfunc keepBox(b own Box) {}\n\nfunc keepAll(ms own []\(q)Mapped) {}\n\nfunc run(f func()) { f() }\n\n"
+	if g.from == "temporary" {
+		return (pre + "func use() {\n\tlet t = @\(q)Make(\"a\").Read()\(slice)\n\tlet _ = len(t)\n}\n", "the Mapped of this text is a temporary, released at the end of its statement, and the let would keep its text (types.md, Borrows 8); bind the Mapped with let, then its text")
+	}
+	if g.from == "let mut" || g.from == "mut" {
+		let (param, bound, x) = if g.from == "mut" { ("b mut Box", "", "b") } else { ("", "\tlet mut m = \(q)Make(\"a\")\n", "m") }
+		let read = bind(if x == "b" { "@b.M" } else { "@m" })
+		return (pre + "func use(\(param)) {\n\(bound)\(read)\tlet _ = len(t)\n}\n", "\(x) is a let mut or a borrow, and an assignment to it would release the Mapped its text borrows (types.md, Borrows 8); read the text of a Mapped that a let or a parameter holds")
+	}
+
+	let (param, bound, root) = match g.from {
+	case "m":
+		("", "\tlet m = \(q)Make(\"a\")\n", "m")
+	case "own":
+		(", m own \(q)Mapped", "", "m")
+	case "b.M":
+		(", b own Box", "", "b")
+	case _:
+		(", ms own []\(q)Mapped", "", "ms")
+	}
+	let x = if root == "m" { "m" } else { g.from }
+	let sig = pre + "func use(c bool\(param)) {\n" + bound + bind(x)
+	if g.order == "one call" && root == "m" {
+		let (arg, name) = [](string, string){("@t", "t"), ("@t[0:1]", "t"), ("@m.Read()", "m"), ("@m.Read()[0:1]", "m")}[g.text]
+		return (sig + "\t\(q)Both(\(arg), #m)\n}\n", "\(name) is lent to Both here and handed off at # (Both takes m) in the same call (resources R17); hand it off in a statement of its own")
+	}
+	let (end, how) = if g.end == "let" {
+		("let _n = #\(root)", "let moves it")
+	} else if g.end == "Close" && root != "ms" {
+		("#\(x).Close()", if root == "b" { "" } else { "Close takes it" })
+	} else if root == "m" {
+		("\(q)Keep(#m)", "Keep takes m")
+	} else if root == "b" {
+		("keepBox(#b)", "keepBox takes b")
+	} else {
+		("keepAll(#ms)", "keepAll takes ms")
+	}
+	let handed = if g.branch { "\tif c {\n\t\t\(end)\n\t}\n" } else { "\t\(end)\n" }
+	let use = match g.use {
+	case "for":
+		"\tfor _ in @t {\n\t}\n"
+	case "block":
+		"\trun() {\n\t\tlet _ = len(@t)\n\t}\n"
+	case _:
+		"\tlet _ = \(if strings.HasPrefix(g.use, "Len") { q } else { "" })\(g.use)\n"
+	}
+	if g.order == "before" {
+		return (sig + use + handed + "}\n", "")
+	}
+	let want = if how == "" {
+		"t is a text of b, whose field was taken at #: a text is a borrow of its Mapped's owner (types.md, Borrows 8); use t before the field is taken"
+	} else if g.branch {
+		"t is a text of \(root), which may have been handed off at # (\(how)) on one path: a text is a borrow of its Mapped, so a use of t is a use of \(root) (types.md, Borrows 8); hand \(root) off on every path or on none"
+	} else {
+		"t is a text of \(root), which was handed off at # (\(how)): a text is a borrow of its Mapped, so a use of t is a use of \(root) (types.md, Borrows 8); use t before \(root) is handed off, or copy it with fs.Clone"
+	}
+	(sig + handed + use + "}\n", want)
+}
+
+// ATextIsUsedOnlyWhileItsMappedIsHeld: over the drawn programs
+// (flowBorrow), Flow reports one S108, at the use of the text, with the
+// Go checker's words, exactly when the value the text borrows is handed
+// off before the use on some path, or in the call the text is lent to;
+// and one at the text of a value no let or parameter holds unassigned
+// (types.md, Borrows 8, Lifetime). A failing seed prints the program.
+law ATextIsUsedOnlyWhileItsMappedIsHeld(n int) {
+	let base = (n%7056 + 7056) % 7056
+	let mut report = ""
+	for i in 0..24 {
+		let g = flowBorrowDraw((base*2741 + i*1237) % 7056)
+		let (marked, message) = flowBorrowCase(g)
+		let noHand = strings.ReplaceAll(marked, "#", "")
+		let noUse = strings.ReplaceAll(marked, "@", "")
+		let body = strings.ReplaceAll(noHand, "@", "")
+		let head = if g.dep { "import lib\n\n" } else { flowBorrowLib() + "\n" }
+		let src = head + body
+		let place = syntax.PositionOf(syntax.LinesOf(src), head.Len()+strings.Index(noUse, "#"))
+		let want = if message == "" { "" } else { "S108 \(head.Len() + strings.Index(noHand, "@")): \(strings.ReplaceAll(message, "#", "\(place.Line):\(place.Column)"))" }
+		let mut got = []string{}
+		for d in if g.dep { flowOfDep(flowBorrowLib(), src) } else { flowOf(src) } {
+			got = got.Append("\(d.Code) \(d.Offset): \(d.Message)")
+		}
+		if report == "" && strings.Join(got, "; ") != want {
+			report = "seed \(n): Flow gives [\(strings.Join(got, "; "))], the reference [\(want)], for (| ends a line) \(strings.ReplaceAll(src, "\n", " | "))"
+		}
+	}
+	assert report == ""
+	true
+}
+
+// flowTextLoan lends the owner of the text argument a to the call id when
+// the text is made in place (m.Text(), a slice of a text): a later operand
+// that hands the owner off is a lend and a hand-off in one call (R17). A
+// text named by a local is lent by its use (flowTextUse).
+func flowTextLoan(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, a dense.ID[syntax.Node], id int) {
+	if syntax.KindOf(wk.Parsed[w.file].Tree, un(w, ws, wk, wt, a)) == syntax.KIdent || !w.flowIsText(ws, wk, typeOf(w, ws, wk, wt, un(w, ws, wk, wt, a))) {
+		return
+	}
+	match w.flowTextOwner(ws, wk, wt, a) {
+	case option.Some{Value: b}:
+		w.flowLend(ws, wk, wt, w.flowSlot(b.owner), b.at, id)
+	case option.None:
+	}
+}
+
+// flowLend records that slot i is lent at x to the call id (0 for none)
+// while it runs, when a path still owns it (R17).
+func flowLend(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, i int, x dense.ID[syntax.Node], id int) {
+	if id != 0 && i >= 0 && w.st.reached && w.st.slots[i].st == stOwned {
+		w.st.slots[i].loans = liveLoans(w, ws, wk, wt, w.st.slots[i].loans, []loan{}).Append(loan{call: id, at: x, name: lender(w, ws, wk, wt, id)})
+	}
+}
+
+// flowCloses is whether the operation call c, of the selector se, is the
+// release of its receiver (resources R1, R19): Close(), with no arguments,
+// results or errors, an operation of the receiver's operation type, on a
+// value that holds a resource. The declaration writes no own for it, so
+// its takes do not say so (close.go closeOpTakes).
+func flowCloses(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, se syntax.SelectorExpr, c syntax.CallExpr) bool {
+	if syntax.NodeText(wk.Parsed[w.file], se.Sel) != "Close" || syntax.Len(c.Args) > 0 || has(c.Trailing) || !trackedAt(w, ws, wk, wt, se.X) {
+		return false
+	}
+	let rt = match typeOf(w, ws, wk, wt, un(w, ws, wk, wt, se.X)) {
+	case option.Some{Value: t}:
+		t
+	case option.None:
+		return false
+	}
+	let mut s = ws
+	match types.ReadRole(&s, wk.Ifaces, wk.Foreign, wk.Roles, rt) {
+	case option.Some{Value: role}:
+		for m in role.Members {
+			if m.Name == "Close" {
+				return store.OperandsOf(s, m.Sig).Len() == 3 && !yields(s, m.Sig) && !sigFails(s, m.Sig)
+			}
+		}
+	case option.None:
+	}
+	false
 }
 
 // defType is the type of the local declared at the row d.
@@ -1761,10 +2544,249 @@ func eval(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[s
 		if !call(w, ws, wk, wt, x, mode, h) {
 			produced(w, ws, wk, wt, x, mode, h)
 		}
+	} else if kind == syntax.KFuncLit {
+		w.flowLiteral(ws, wk, wt, x)
 	}
-	// A literal, a type, a pattern, a context literal (its with builds its
-	// providers) and a function literal that may escape: no value of a
-	// local is used here.
+	// A literal, a type, a pattern and a context literal (its with builds
+	// its providers): no value of a local is used here.
+}
+
+// flowLiteral walks the body of the function literal x as a frame of its
+// own, whether the literal escapes or not (stage 0's ownWalk.expr on a
+// FuncLit): what the body binds, the frame owns to the body's end, and
+// the enclosing function's locals stay their owner's.
+func flowLiteral(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) {
+	frame(w, ws, wk, wt, syntax.FuncLitOf(wk.Parsed[w.file].Tree, x).Body, w.flowLitParams(ws, wk, wt, x), w.name, "this function literal", false, flowLitYields(wk.Parsed[w.file], x))
+}
+
+// flowLitYields is whether the function literal at x writes a result, so
+// its body's last value is the block's.
+func flowLitYields(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
+	let ft = syntax.FuncLitOf(p.Tree, x).Type
+	syntax.KindOf(p.Tree, ft) == syntax.KFuncType && has(syntax.FuncTypeOf(p.Tree, ft).Results)
+}
+
+// flowBlockYields is whether a block passed for the parameter i of the
+// signature sig gives a value, an own or entry parameter read through; a
+// parameter of no known function type counts as one that does, so the
+// block's last value is never called dropped.
+func flowBlockYields(ws store.Store, sig dense.ID[store.TKey], i int) bool {
+	if store.KindOfType(ws, sig) != store.KSig {
+		return true
+	}
+	let ops = store.OperandsOf(ws, sig)
+	if i >= ops.Len()-3 {
+		return true
+	}
+	let mut t = ops[i]
+	for store.KindOfType(ws, t) == store.KOwn || store.KindOfType(ws, t) == store.KEntry {
+		t = store.OperandsOf(ws, t)[0]
+	}
+	store.KindOfType(ws, t) != store.KSig || yields(ws, t)
+}
+
+// flowLitForms is the places the law below puts a function literal or a
+// block: each form's text before and after the body, @ the level's number.
+// All but the first and the fifth keep it past its own statement or hand
+// it to a callee the walk does not know.
+type flowLitForm { pre string, post string }
+
+let flowLitForms = []flowLitForm{
+	flowLitForm{pre: "run(func() {\n", post: "})\n"},
+	flowLitForm{pre: "let v@ = func() {\n", post: "}\n"},
+	flowLitForm{pre: "let v@ = func() func() {\nreturn func() {\n", post: "}\n}\n"},
+	flowLitForm{pre: "let v@ = Hold{F: func() {\n", post: "}}\n"},
+	flowLitForm{pre: "run() {\n", post: "}\n"},
+	flowLitForm{pre: "keepF(func() {\n", post: "})\n"},
+	flowLitForm{pre: "keepF() {\n", post: "}\n"},
+	flowLitForm{pre: "let v@ = func(g func()) { g() }\nv@(func() {\n", post: "})\n"},
+	flowLitForm{pre: "let v@ = func(g func()) { g() }\nv@() {\n", post: "}\n"},
+}
+
+// flowLitDecls is what the forms name beside flowRulesPrelude.
+let flowLitDecls = "\ntype Hold { F func() }\n\nfunc run(f func()) { f() }\n\nfunc keepF(f own func()) {}\n"
+
+// flowReleaseRows is the release record of flowRulesPrelude's package with
+// body: the name of each r-numbered local a frame owns, sorted, and the
+// number of hand-offs.
+func flowReleaseRows(body string) (string, int) {
+	let src = flowRulesPrelude() + body
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let rec = Releases(s, k, t, Map[string, Map[string, bool]]{})
+	let p = files[0].Parsed
+	let mut names = []string{}
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+			continue
+		}
+		match rec.Owned.Get(dense.Index(bind.PNodeOf(ps, 0, x))) {
+		case option.Some:
+			let name = syntax.NodeText(p, x)
+			if strings.HasPrefix(name, "r") && len(name) > 1 {
+				names = names.Append(name)
+			}
+		case option.None:
+		}
+	}
+	(strings.Join(slices.Sort(names), " "), rec.Hands.Len())
+}
+
+// EveryLiteralsBodyIsAFrameOfItsOwn: whatever a function literal's value
+// does (flowLitForms, nested zero to two deep, a let-bound one called zero
+// to two times), the release record says a frame owns the let of each
+// body, once; a hand-off of a body's own let is recorded; and one of the
+// outermost function's let, inside a literal, is refused and not recorded
+// (resources R4, R30). The reference is stage 0's ownWalk.frameCaptured
+// (internal/stage0/check/ownership.go), which acquires each body's lets in
+// that body's frame and lends it the enclosing one's.
+// Mutants: flow-literal-body-not-walked, flow-kept-argument-body-not-walked,
+// flow-unknown-callees-block-not-walked, flow-literal-body-in-the-enclosing-frame.
+law EveryLiteralsBodyIsAFrameOfItsOwn(depths uint8, calls uint8, outer uint8, inner uint8, hand uint8) {
+	let depth = int(depths % 3)
+	let forms = []int{int(outer) % flowLitForms.Len(), int(inner) % flowLitForms.Len()}
+	let last = "r\(depth)"
+	let mut body = match int(hand % 3) {
+	case 0:
+		"lend(\(last))\n"
+	case 1:
+		"keep(\(last))\n"
+	case _:
+		"keep(r0)\n"
+	}
+	let mut owned = last
+	for i in 0..depth {
+		let level = depth - i
+		let f = forms[level-1]
+		let form = flowLitForms[f]
+		body = strings.ReplaceAll(form.pre, "@", "\(level)") + "let r\(level) = open(\(level))\n" + body + form.post
+		if f == 1 {
+			for _ in 0..int(calls%3) {
+				body = body + "v\(level)()\n"
+			}
+		}
+		owned = "r\(level - 1) " + owned
+	}
+	body = flowLitDecls + "\nfunc f() {\nlet r0 = open(0)\n" + body + "}\n"
+	let refused = hand%3 == 2 && depth > 0
+	let handed = if hand%3 == 0 || refused { 0 } else { 1 }
+	let (_, base) = flowReleaseRows(flowLitDecls)
+	let (rows, hands) = flowReleaseRows(body)
+	let got = strings.Join(flowRulesMessages(body), "\n")
+	let told = if refused { strings.Contains(got, "cannot hand off r0") && strings.Contains(got, "belongs to the enclosing function") } else { got == "" }
+	told && rows == owned && hands == base+handed
+}
+
+// ATasksBodyOwnsWhatItCapturesUnlessItIsLent: over a call of task.Go and
+// one of tasks.Go (each an extern of the runtime's target), a resource
+// bound after the task's keeper moves into the body, so a later use is
+// refused, and so does one a task with no keeper captures (Go(…).Wait());
+// one bound before the keeper is lent, and stays the function's. The body
+// hands off only what its frame owns: not a lent one, nor any in a body
+// that may run again (resources R12, R27; stage 0's taskFrame).
+// Mutants: flow-task-capture-not-moved, flow-task-lend-ignored,
+// flow-waited-task-lent-its-capture, flow-repeated-task-owns-its-capture.
+law ATasksBodyOwnsWhatItCapturesUnlessItIsLent(set bool, keep uint8, hand bool, later bool, block bool) {
+	let waits = !set && keep%3 == 2
+	let kept = keep%3 != 0 && !waits
+	let decls = "type Task { N int } implements Closer\n\nfunc Close(t own Task) {}\n\nfunc Wait(t Task) int { 0 }\n\ntype Set { N int } implements Closer\n\nfunc Close(s own Set) {}\n\nextern go github.com/cevr/ergo/runtime/v1.Go func Go(f own func()) Task\n\nextern go github.com/cevr/ergo/runtime/v1.TasksGo func GoIn(s Set, f own func())\n\n"
+	let r = "\tlet r = open(1)\n"
+	let act = if hand { "keep(r)" } else { "lend(r)" }
+	let args = if set { "t" } else { "" }
+	let comma = if set && !block { ", " } else { "" }
+	let end = if waits { ".Wait()\n" } else { "\n" }
+	let op = if block { ") { \(act) }\(end)" } else { "func() { \(act) })\(end)" }
+	let call = (if set { "GoIn(" } else { "Go(" }) + args + comma + op
+	let keeper = if set { "\tlet t = Set{N: 0}\n" } else if kept || waits { "" } else { "\tlet mut t = Go(func() {})\n" }
+	let start = (if set { "\t" } else if kept || waits { "\tlet t = " } else { "\tt = " }) + call
+	let body = (if kept { r + keeper } else { keeper + r }) + start + (if later { "\tlend(r)\n" } else { "" })
+	let got = strings.Join(flowRulesMessages(decls+"func f() {\n"+body+"}\n"), "\n")
+	let inside = strings.Contains(got, "r is lent to this task block, so it cannot hand r off")
+	let after = strings.Contains(got, "it is captured by a moving task (resources R12)")
+	inside == (hand && (kept || set)) && after == (later && !kept) && (inside || after || got == "")
+}
+
+// flowTasks is what the walk reads of the calls that start work: starts,
+// the package's calls of task.Go and tasks.Go (lendsStarts), and files,
+// made for a file at its first such call, the lends those calls make
+// (lendsStarted) with the walk that found them.
+type flowTasks { starts Map[int, lendsStart], files Map[int, flowTaskFile] }
+
+type flowTaskFile { held lendsHeld, loans []lendsLoan }
+
+// flowTaskFrame walks the body of the operand i of the call x as a task's
+// when x starts one there, and is whether it does (stage 0's taskFrame). A
+// resource the body captures is lent to it when the task's keeper is
+// released first (R27), and else moves into it (R12): the enclosing
+// function hands it off at the call, and the body's frame owns it, but for
+// a body that may run again (tasks.Go), which only reads it.
+func flowTaskFrame(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], i int, op dense.ID[syntax.Node], yield bool) bool {
+	let start = match w.tasks.starts.Get(dense.Index(bind.PNodeOf(wk.Ps, w.file, x))) {
+	case option.Some{Value: g}:
+		g
+	case option.None:
+		return false
+	}
+	if i != (if start.set { 1 } else { 0 }) {
+		return false
+	}
+	let tf = w.flowTaskLends(ws, wk, wt)
+	let mut ps = []param{}
+	for root in tf.held.lendsRoots(op, op, []dense.ID[syntax.Node]{}) {
+		let d = dense.Index(bind.PNodeOf(wk.Ps, w.file, root))
+		let j = w.flowSlot(d)
+		if j < 0 {
+			continue
+		}
+		let mut lent = false
+		for l in tf.loans {
+			lent = lent || (l.at == x && l.root == root)
+		}
+		let v = w.vars[j]
+		if !lent {
+			w.flowTaskMove(ws, wk, wt, tf.held.w.cf, op, root, j)
+		}
+		ps = ps.Append(param{decl: d, name: v.name, t: v.ty, taken: !lent && !start.set, site: v.site})
+	}
+	let tr = wk.Parsed[w.file].Tree
+	let lit = syntax.KindOf(tr, op) == syntax.KFuncLit
+	let body = if lit { syntax.FuncLitOf(tr, op).Body } else { op }
+	frame(w, ws, wk, wt, body, ps, w.name, "this task block", false, yield)
+	true
+}
+
+// flowTaskMove hands slot j, the local bound at root, to the task whose
+// body is op, at the body's first use of it. The release record keeps no
+// hand-off there: the use itself may only read it.
+func flowTaskMove(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, cf capFile, op dense.ID[syntax.Node], root dense.ID[syntax.Node], j int) {
+	for use in usesOf(cf, root) {
+		if lendsWithin(cf.c, use, op) {
+			move(w, ws, wk, wt, j, use, handAt(at(w, ws, wk, wt, op), "it is captured by a moving task (resources R12)"))
+			w.hands = w.hands.Delete(dense.Index(bind.PNodeOf(wk.Ps, w.file, use)))
+			return
+		}
+	}
+}
+
+// flowTaskLends is the lends of the calls of the file walked that start
+// work, found once for each file that has one.
+func flowTaskLends(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer) flowTaskFile {
+	match w.tasks.files.Get(w.file) {
+	case option.Some{Value: known}:
+		return known
+	case option.None:
+	}
+	let walk = capturesWalkOf(wk.Files, wk.U, wk.Ps, w.file, capturesOwnOperands(ws, wt.Calls))
+	let (res, deps) = (w.res, w.deps)
+	let h = lendsHeld{w: walk, takes: lendsTakes(wt.Calls), starts: w.tasks.starts, held: Held(ws, wk, wt, deps), holds: func(ty dense.ID[store.TKey]) bool { holdsAcross(ws, wk, res, deps, ty) }, s: ws, k: wk}
+	let out = flowTaskFile{held: h, loans: h.lendsStarted()}
+	w.tasks.files[w.file] = out
+	out
 }
 
 // lendRoot evaluates the root of a place whose value is x: it carries
@@ -1783,6 +2805,9 @@ func lendRoot(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, root den
 func ident(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], mode int, h hand) {
 	let i = slotOf(w, ws, wk, wt, x)
 	if i < 0 {
+		if w.flowTextUse(ws, wk, wt, x, h) {
+			return
+		}
 		pkgLetMove(w, ws, wk, wt, x, mode, h)
 		return
 	}
@@ -1805,9 +2830,7 @@ func ident(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[
 		if h.yieldRoot && w.tl.slot >= 0 && i >= w.tl.first {
 			reportAt(w, ws, wk, wt, x, "the yielded resource is rooted at \(w.vars[i].name), whose owner ends before its consumer; yield the whole owner instead of a part (resources R43)", 0)
 		}
-		if h.lend != 0 && w.st.reached && w.st.slots[i].st == stOwned {
-			w.st.slots[i].loans = liveLoans(w, ws, wk, wt, w.st.slots[i].loans, []loan{}).Append(loan{call: h.lend, at: x, name: lender(w, ws, wk, wt, h.lend)})
-		}
+		w.flowLend(ws, wk, wt, i, x, h.lend)
 	}
 }
 
@@ -2119,17 +3142,6 @@ func flowLitParams(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x d
 	ps
 }
 
-// funcParam is the signature of the parameter i of f when it is a
-// function type the callee does not keep (no own, no escaping): a block
-// passed there runs while the call does.
-func funcParam(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, f expr.Fn, i int) option.Option[dense.ID[store.TKey]] {
-	let ops = store.OperandsOf(ws, f.Sig)
-	if i >= ops.Len()-3 || store.KindOfType(ws, ops[i]) != store.KSig {
-		return option.None
-	}
-	option.Some[dense.ID[store.TKey]]{Value: ops[i]}
-}
-
 // call evaluates a call; it reports whether x is no produced value (a
 // with).
 func call(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], mode int, h hand) bool {
@@ -2139,6 +3151,7 @@ func call(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[s
 		withCall(w, ws, wk, wt, x, c, mode, h)
 		return true
 	}
+	w.flowTextRoot(ws, wk, wt, x)
 	match callee(w, ws, wk, wt, x) {
 	case option.Some[expr.CallTo] as ct:
 		knownCall(w, ws, wk, wt, x, c, ct.Value, h)
@@ -2149,7 +3162,15 @@ func call(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[s
 		let mut takes = []bool{}
 		if syntax.KindOf(wk.Parsed[w.file].Tree, fun) == syntax.KSelectorExpr {
 			let se = syntax.SelectorExprOf(wk.Parsed[w.file].Tree, fun)
-			eval(w, ws, wk, wt, se.X, mLend, noHand())
+			if w.flowCloses(ws, wk, wt, se, c) {
+				let r = un(w, ws, wk, wt, se.X)
+				let closing = handAt(at(w, ws, wk, wt, se.X), "Close takes it")
+				if !fieldTake(w, ws, wk, wt, r, closing) {
+					eval(w, ws, wk, wt, se.X, mMove, closing)
+				}
+			} else {
+				eval(w, ws, wk, wt, se.X, mLend, noHand())
+			}
 			takes = w.flowMemberTakes(ws, wk, wt, se)
 		} else if syntax.KindOf(wk.Parsed[w.file].Tree, fun) != syntax.KIdent {
 			eval(w, ws, wk, wt, c.Fun, mLend, noHand())
@@ -2163,13 +3184,18 @@ func call(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[s
 				eval(w, ws, wk, wt, a, mLend, noHand())
 			}
 		}
-		let canFail = match typeOf(w, ws, wk, wt, fun) {
+		let (canFail, yield) = match typeOf(w, ws, wk, wt, fun) {
 		case option.Some{Value: ft}:
-			sigFails(ws, ft)
+			(sigFails(ws, ft), flowBlockYields(ws, ft, syntax.Len(c.Args)))
 		case option.None:
-			false
+			(false, true)
 		}
 		failure(w, ws, wk, wt, h, canFail)
+		match dense.Unpack(c.Trailing) {
+		case option.Some{Value: b}:
+			frame(w, ws, wk, wt, b, []param{}, w.name, "the block passed to \(calleeText(w, ws, wk, wt, c.Fun))", false, yield)
+		case option.None:
+		}
 	}
 	false
 }
@@ -2196,8 +3222,8 @@ func sigFails(s store.Store, t dense.ID[store.TKey]) bool {
 
 // knownCall evaluates a call of the function ct resolves: its receiver
 // and arguments in order (each one f takes moves, any other is lent to the
-// call while it runs), then a block passed to a function parameter it
-// does not keep, as a frame of its own.
+// call while it runs), then its trailing block; a literal or block is a
+// frame of its own, a task's body when f starts one (flowTaskFrame).
 func knownCall(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], c syntax.CallExpr, ct expr.CallTo, h hand) {
 	let f = ct.Callee
 	w.serial = w.serial + 1
@@ -2221,10 +3247,8 @@ func knownCall(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 		let a = syntax.Item(wk.Parsed[w.file].Tree, c.Args, i)
 		if syntax.KindOf(wk.Parsed[w.file].Tree, un(w, ws, wk, wt, a)) == syntax.KFuncLit {
 			let lit = un(w, ws, wk, wt, a)
-			match funcParam(w, ws, wk, wt, f, i+off) {
-			case option.Some[dense.ID[store.TKey]] as sig:
-				frame(w, ws, wk, wt, syntax.FuncLitOf(wk.Parsed[w.file].Tree, lit).Body, w.flowLitParams(ws, wk, wt, lit), w.name, "this function literal", false, yields(ws, sig.Value))
-			case option.None:
+			if !w.flowTaskFrame(ws, wk, wt, x, i+off, lit, flowLitYields(wk.Parsed[w.file], lit)) {
+				w.flowLiteral(ws, wk, wt, lit)
 			}
 			continue
 		}
@@ -2233,10 +3257,9 @@ func knownCall(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 	failure(w, ws, wk, wt, h, sigFails(ws, f.Sig))
 	match dense.Unpack(c.Trailing) {
 	case option.Some[dense.ID[syntax.Node]] as b:
-		match funcParam(w, ws, wk, wt, f, syntax.Len(c.Args)+off) {
-		case option.Some[dense.ID[store.TKey]] as sig:
-			frame(w, ws, wk, wt, b.Value, []param{}, w.name, "the block passed to \(calleeText(w, ws, wk, wt, c.Fun))", false, yields(ws, sig.Value))
-		case option.None:
+		let yield = flowBlockYields(ws, f.Sig, syntax.Len(c.Args)+off)
+		if !w.flowTaskFrame(ws, wk, wt, x, syntax.Len(c.Args)+off, b.Value, yield) {
+			frame(w, ws, wk, wt, b.Value, []param{}, w.name, "the block passed to \(calleeText(w, ws, wk, wt, c.Fun))", false, yield)
 		}
 	case option.None:
 	}
@@ -2315,6 +3338,7 @@ func operand(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, a dense.I
 	case option.None:
 	}
 	eval(w, ws, wk, wt, a, mLend, hand{at: -1, how: "", lend: id, yieldRoot: false, failed: 0, root: false})
+	w.flowTextLoan(ws, wk, wt, a, id)
 }
 
 // converted is the parameter type the argument a for the parameter i of f
@@ -2459,21 +3483,12 @@ func isPlace(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 // placeSlot is the slot of the local a place starts from (b of b.r,
 // xs of xs[0]), or -1.
 func placeSlot(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) int {
-	let t = wk.Parsed[w.file].Tree
-	let mut y = un(w, ws, wk, wt, x)
-	for {
-		let kind = syntax.KindOf(t, y)
-		if kind == syntax.KSelectorExpr {
-			y = un(w, ws, wk, wt, syntax.SelectorExprOf(t, y).X)
-		} else if kind == syntax.KIndexExpr {
-			y = un(w, ws, wk, wt, syntax.IndexExprOf(t, y).X)
-		} else if kind == syntax.KIdent {
-			return slotOf(w, ws, wk, wt, y)
-		} else {
-			return -1
-		}
+	match w.flowRoot(ws, wk, wt, x) {
+	case option.Some{Value: r}:
+		slotOf(w, ws, wk, wt, r)
+	case option.None:
+		-1
 	}
-	-1
 }
 
 // namesCap is whether the node x of p names the capability key as a
@@ -3075,7 +4090,7 @@ test FlowCatchArmRunsFromFailure {
 }
 
 test FlowConversionMovesResource {
-	assert flowRulesRefuse("func f() {\n\tlet a = open(1)\n\tlendCloser(a)\n\tlend(a)\n}\n", "converting it to Closes moves it")
+	assert flowHas(flowOf("type S { ..Closer }\n\ntype R { n int } implements Closer, S\n\nfunc Close(r own R) {}\n\nfunc c(s S) {}\n\nfunc f() {\n\tlet a = R{n: 1}\n\tc(a)\n\tc(a)\n}\n"), "converting it to S moves it")
 }
 
 test FlowWithProviderOfPackageLetIsRefused {
@@ -3087,7 +4102,7 @@ test FlowWithHandsOffItsProvider {
 }
 
 test FlowHeldContextCannotBeTheBlockValue {
-	assert flowRulesRefuse("func f() Context[Store] {\n\tlet m = open(1)\n\tlet v = with context { Store: m } {\n\t\tlet _ = Store.Get()\n\t\tInForce[Store]()\n\t}\n\tv\n}\n", "cannot leave the block")
+	assert flowHas(flowOf("type S { Get() int }\n\ntype R { n int } implements Closer, S\n\nfunc Close(r own R) {}\n\nfunc Get(r R) int { r.n }\n\nfunc f() Context[S] {\n\tlet m = R{n: 1}\n\tlet v = with context { S: m } {\n\t\tlet _ = S.Get()\n\t\tInForce[S]()\n\t}\n\tv\n}\n"), "cannot leave the block")
 }
 
 // OwnClosureParamIsHandedOffOnce: an own parameter of a function literal
@@ -3125,23 +4140,8 @@ test OwnClosureMemberTakesItsArgument {
 // R15, R20; settle-twice.ergo's workflow.Claimed).
 test OwnClosureImportedResourceIsHandedOffOnce {
 	let libSrc = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc Take(r own Res) {}\n"
-	let libParsed = syntax.Parse(libSrc)
-	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libParsed}}
-	let libPs = bind.BuildParents(libFiles)
-	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
-	let mut sLib = libBound
-	let kLib = expr.Load(&sLib, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
-	let ifcLib = types.Interface(sLib, []syntax.Parsed{libParsed}, kLib.Kinds, kLib.Ext, kLib.Foreign, []types.Iface{})
-	let deps = Map[string, Map[string, bool]]{"lib": Resources(sLib, kLib, Map[string, Map[string, bool]]{})}
 	let mainSrc = "import lib\n\nfunc run(f func(r own lib.Res)) {}\n\nfunc twice() {\n\trun(func(r own lib.Res) {\n\t\tlib.Take(r)\n\t\tlib.Take(r)\n\t})\n}\n"
-	let mainFiles = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}}
-	let mainPs = bind.BuildParents(mainFiles)
-	let (mainBound, mainU) = bind.Bind(bind.Collect("main", mainFiles), []store.Frozen{store.Freeze(sLib)}, mainPs, mainFiles, 1)
-	let mut sMain = mainBound
-	let k0 = expr.Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), []types.Foreign{}, []types.Iface{ifcLib}, false)
-	let kMain = expr.WithDeps(k0, []expr.Dep{expr.Dep{Path: "lib", S: sLib, K: kLib}})
-	let t = expr.Check(&sMain, kMain)
-	let ds = Flow(sMain, kMain, t, []string{mainSrc}, deps)
+	let ds = flowOfDep(libSrc, mainSrc)
 	let mut ok = ds.Len() == 1 && ds[0].Code == CodeType
 	if ok {
 		let at = syntax.PositionOf(syntax.LinesOf(mainSrc), ds[0].Offset)

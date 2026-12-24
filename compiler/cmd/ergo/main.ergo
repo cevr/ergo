@@ -1,18 +1,244 @@
-import exec
-import fs
-import io
-import maps
-import os
-import slices
-import strconv
 import compiler/build
 import compiler/evict
+import compiler/lint/copystore
 import compiler/obs/host
 import compiler/report
-import compiler/lint/copystore
+import exec
 import filepath
+import fs
+import fstest
 import hex
+import io
+import maps
+import option
+import os
 import sha256
+import slices
+import strconv
+import strings
+import sync
+
+// mainExeChunkBytes is the fixed chunk size streamed into sha256.New when
+// hashing the running executable: 8 KiB (128 SHA-256 blocks, fitting in
+// nativert's small allocator class so chunks reuse one freelist slot).
+let mainExeChunkBytes = 8192
+
+// mainExeStream is an open chunk stream over an executable: ok is false
+// when the path could not be opened or is empty, and next yields each
+// chunk in order until option.None.
+type mainExeStream {
+	ok   bool,
+	next func() option.Option[string],
+}
+
+// mainExeSeam is the executable-hashing seam beneath HostTooling and
+// RunHost: open streams path in chunks of at most chunkSize bytes, and
+// hash consumes one stream to produce its lower-case hex SHA-256 digest
+// ("" when 0 bytes were read or opening failed).
+type mainExeSeam {
+	chunkSize int,
+	open      func(path string, chunkSize int) mainExeStream needs fs.Files,
+	hash      func(stream mainExeStream) string,
+}
+
+func mainNoExeStream() mainExeStream {
+	mainExeStream{
+		ok:   false,
+		next: func() option.Option[string] { option.None },
+	}
+}
+
+func mainHostOpenExe(path string, chunkSize int) mainExeStream needs fs.Files {
+	let bytes = fs.Files.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return mainNoExeStream()
+	}
+	if bytes == "" {
+		return mainNoExeStream()
+	}
+	let src = io.Chunked(bytes, chunkSize)
+	mainExeStream{
+		ok:   true,
+		next: func() option.Option[string] {
+			src.Read() catch {
+			case io.ReadFailed:
+				option.None
+			}
+		},
+	}
+}
+
+// mainHostHashSource streams stream into sha256.New in fixed chunks
+// without materialising the full input as a byte slice or copy buffer,
+// returning the 64-char lower-case hex digest ("" if 0 bytes were read).
+func mainHostHashSource(stream mainExeStream) string {
+	if !stream.ok {
+		return ""
+	}
+	let h = sha256.New()
+	let mut total = 0
+	for {
+		match stream.next() {
+		case option.None:
+			break
+		case option.Some[string] as chunk:
+			if chunk.Value.Len() > 0 {
+				total = total + chunk.Value.Len()
+				h.Write(chunk.Value)
+			}
+		}
+	}
+	if total == 0 {
+		h.Close()
+		return ""
+	}
+	let sum = hex.Encode(h.Digest())
+	h.Close()
+	sum
+}
+
+func mainHostExeSeam(chunkSize int) mainExeSeam {
+	mainExeSeam{
+		chunkSize: chunkSize,
+		open:      mainHostOpenExe,
+		hash:      mainHostHashSource,
+	}
+}
+
+// mainCommandNeedsDigest reports whether args dispatches to a command
+// that reads tooling.Identity or tooling.Copies. Commands that never use
+// the executable's digest (version, build, test, fmt, task, help, ...)
+// skip reading and hashing the executable altogether.
+func mainCommandNeedsDigest(args []string) bool {
+	if args.Len() == 0 {
+		return false
+	}
+	let cmd = args[0]
+	cmd == "check" || cmd == "diagnostics" || cmd == "lint" || cmd == "dev"
+}
+
+// mainCommandNeedsCache reports whether args uses tooling.Cache without
+// needing the executable's digest (task stores verdicts and generator
+// results under tooling.Cache keyed by command and source content).
+func mainCommandNeedsCache(args []string) bool {
+	args.Len() > 0 && args[0] == "task"
+}
+
+// mainCommandNeedsUnderGoTest reports whether args dispatches to a command
+// that reads HostSelf.UnderGoTest. Only lint uses UnderGoTest (to confine
+// its copy-store cache root to ERGO_CACHE under a Go test); version and
+// every other command skip walking /proc/<pid> ancestors altogether.
+func mainCommandNeedsUnderGoTest(args []string) bool {
+	args.Len() > 0 && args[0] == "lint"
+}
+
+// mainStreamExeDigest hashes the executable at exe once by opening it
+// through seam in fixed chunks of seam.chunkSize bytes and hashing the
+// stream once. It returns "" when exe is empty, unreadable, or 0 bytes
+// long (matching HostTooling's "process:ergo" fallback).
+func mainStreamExeDigest(seam mainExeSeam, exe string) string needs fs.Files {
+	if exe == "" {
+		return ""
+	}
+	let stream = seam.open(exe, seam.chunkSize)
+	if !stream.ok {
+		return ""
+	}
+	seam.hash(stream)
+}
+
+// mainToolingWithDigest constructs Tooling from one streaming SHA-256
+// pass over self.Exe, deriving both Identity (report.Revision's exact
+// hex SHA-256) and copystore.Store.Tool from that single digest.
+func mainToolingWithDigest(env Map[string, string], cores int, self HostSelf, seam mainExeSeam) Tooling needs fs.Files {
+	let digest = seam.mainStreamExeDigest(self.Exe)
+	let identity = if digest == "" { "process:ergo" } else { digest }
+	let root = if digest == "" { "" } else { host.Root(env.Get("ERGO_CACHE"), env.Get("XDG_CACHE_HOME"), env.Get("HOME"), os.Current().OS) }
+	let copies = if root == "" {
+		copystore.None()
+	} else {
+		copystore.Store{
+			Dir:   filepath.Join([]string{root, copystore.DirName}),
+			Tool:  digest,
+			Exe:   self.Exe,
+			Run:   "\(self.Pid)",
+			Evict: evict.Open(self.Disk, root, maps.GetOr(env, evict.CapVariable, "")),
+		}
+	}
+	Tooling{Identity: identity, Cache: root, Workers: cores, Self: self, Copies: copies}
+}
+
+// mainToolingForCommand returns Tooling for args: commands that need the
+// executable digest compute it once via mainToolingWithDigest; commands
+// that do not skip reading and hashing the executable.
+func mainToolingForCommand(args []string, env Map[string, string], cores int, self HostSelf, seam mainExeSeam) Tooling needs fs.Files {
+	if mainCommandNeedsDigest(args) {
+		return mainToolingWithDigest(env, cores, self, seam)
+	}
+	let root = if self.Exe != "" && mainCommandNeedsCache(args) {
+		host.Root(env.Get("ERGO_CACHE"), env.Get("XDG_CACHE_HOME"), env.Get("HOME"), os.Current().OS)
+	} else {
+		""
+	}
+	Tooling{Identity: "process:ergo", Cache: root, Workers: cores, Self: self, Copies: copystore.None()}
+}
+
+// mainHostSeam is the ancestor-query and disk seam beneath RunHost and
+// HostTooling: underGoTest asks whether pid descends from a Go test
+// process (build.UnderGoTest in production), and disk builds the
+// eviction disk for pid.
+type mainHostSeam {
+	exe         string,
+	pid         int,
+	underGoTest func(pid int) bool needs fs.Files,
+	disk        func(pid int) evict.Disk,
+}
+
+func mainHostUnderGoTest(pid int) bool needs fs.Files {
+	build.UnderGoTest(pid)
+}
+
+func mainRealHostSeam(exe string, pid int, files fs.Host) mainHostSeam {
+	mainHostSeam{
+		exe:         exe,
+		pid:         pid,
+		underGoTest: mainHostUnderGoTest,
+		disk:        func(p int) evict.Disk { evict.NewHostDisk(files, "\(p)") },
+	}
+}
+
+func mainHostSelfFor(args []string, hostSeam mainHostSeam) HostSelf needs fs.Files {
+	let underGoTest = if mainCommandNeedsUnderGoTest(args) { hostSeam.underGoTest(hostSeam.pid) } else { false }
+	HostSelf{Exe: hostSeam.exe, UnderGoTest: underGoTest, Pid: hostSeam.pid, Disk: hostSeam.disk(hostSeam.pid)}
+}
+
+// mainRunHostPrepare sorts RunHost's environment list and builds HostSelf
+// and Tooling, asking hostSeam.underGoTest only when the command named by
+// args uses HostSelf.UnderGoTest.
+func mainRunHostPrepare(args []string, envMap Map[string, string], cores int, hostSeam mainHostSeam, exeSeam mainExeSeam) ([]string, Tooling) needs fs.Files {
+	let mut envList = []string{}
+	for k, v in envMap {
+		envList = envList.Append(k + "=" + v)
+	}
+	envList = slices.Sort(envList)
+	let self = mainHostSelfFor(args, hostSeam)
+	let tooling = mainToolingForCommand(args, envMap, cores, self, exeSeam)
+	(envList, tooling)
+}
+
+func mainRunHostWith(
+	args []string,
+	workDir string,
+	envMap Map[string, string],
+	cores int,
+	hostSeam mainHostSeam,
+	exeSeam mainExeSeam,
+	dispatch func([]string, string, []string, Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin,
+) fails os.Exit needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+	let (envList, tooling) = mainRunHostPrepare(args, envMap, cores, hostSeam, exeSeam)
+	let code = dispatch(args, workDir, envList, tooling)
+	try os.ExitStatus(code)
+}
 
 // RunHost runs the self-hosted ergo CLI against ambient host capabilities,
 // on a machine of cores cores; its store writers evict on files, the
@@ -21,12 +247,10 @@ func RunHost(cores int, files fs.Host) fails os.Exit needs os.Process | os.Self 
 	let args = os.Process.Args()
 	let workDir = os.Process.Getwd() catch { case os.NoWorkdir: "." }
 	let envMap = os.Process.Environ()
-	let mut envList = []string{}
-	for k, v in envMap {
-		envList = envList.Append(k + "=" + v)
-	}
-	envList = slices.Sort(envList)
-	let code = DispatchHost(args, workDir, envList, HostTooling(envMap, cores, files))
+	let exe = os.Self.Executable() catch { case os.NoDir: "" }
+	let pid = os.Self.Pid()
+	let (envList, tooling) = mainRunHostPrepare(args, envMap, cores, mainRealHostSeam(exe, pid, files), mainHostExeSeam(mainExeChunkBytes))
+	let code = DispatchHost(args, workDir, envList, tooling)
 	try os.ExitStatus(code)
 }
 
@@ -38,16 +262,8 @@ func RunHost(cores int, files fs.Host) fails os.Exit needs os.Process | os.Self 
 // its writers evict on it (compiler/evict).
 func HostTooling(env Map[string, string], cores int, files fs.Host) Tooling needs os.Self | fs.Files {
 	let exe = os.Self.Executable() catch { case os.NoDir: "" }
-	let bytes = if exe == "" {
-		""
-	} else {
-		fs.Files.ReadFile(exe) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
-	}
-	let identity = if bytes == "" { "process:ergo" } else { report.Revision(bytes) }
-	let root = if bytes == "" { "" } else { host.Root(env.Get("ERGO_CACHE"), env.Get("XDG_CACHE_HOME"), env.Get("HOME"), os.Current().OS) }
-	let self = HostSelf{Exe: exe, UnderGoTest: build.UnderGoTest(os.Self.Pid()), Pid: os.Self.Pid(), Disk: evict.NewHostDisk(files, "\(os.Self.Pid())")}
-	let copies = if root == "" { copystore.None() } else { copystore.Store{Dir: filepath.Join([]string{root, copystore.DirName}), Tool: hex.Encode(sha256.Sum(bytes)), Exe: exe, Run: "\(self.Pid)", Evict: evict.Open(self.Disk, root, maps.GetOr(env, evict.CapVariable, ""))} }
-	Tooling{Identity: identity, Cache: root, Workers: cores, Self: self, Copies: copies}
+	let pid = os.Self.Pid()
+	mainToolingWithDigest(env, cores, mainHostSelfFor([]string{"lint"}, mainRealHostSeam(exe, pid, files)), mainHostExeSeam(mainExeChunkBytes))
 }
 
 func main() fails os.Exit needs os.Ambient {
@@ -75,5 +291,295 @@ func main() fails os.Exit needs os.Ambient {
 		io.Stdin:    io.NewStdin(),
 	} {
 		try RunHost(os.NumCPU(), fs.NewHost())
+	}
+}
+
+type mainExeProbe {
+	exe      string,
+	text     string,
+	chunk    int,
+	opens    sync.Ref[int],
+	bytes    sync.Ref[int],
+	chunks   sync.Ref[int],
+	maxChunk sync.Ref[int],
+	digests  sync.Ref[int],
+}
+
+func mainNewExeProbe(exe string, text string, chunk int) mainExeProbe {
+	mainExeProbe{
+		exe:      exe,
+		text:     text,
+		chunk:    chunk,
+		opens:    sync.NewRef[int](0),
+		bytes:    sync.NewRef[int](0),
+		chunks:   sync.NewRef[int](0),
+		maxChunk: sync.NewRef[int](0),
+		digests:  sync.NewRef[int](0),
+	}
+}
+
+func mainSeam(p mainExeProbe) mainExeSeam {
+	mainExeSeam{
+		chunkSize: p.chunk,
+		open:      func(path string, size int) mainExeStream needs fs.Files {
+			p.opens.Update(func(cur int) int { cur + 1 })
+			if path != p.exe {
+				return mainNoExeStream()
+			}
+			let inner = io.Chunked(p.text, size)
+			mainExeStream{
+				ok:   true,
+				next: func() option.Option[string] {
+					let got = inner.Read() catch {
+					case io.ReadFailed:
+						return option.None
+					}
+					match got {
+					case option.Some[string] as c:
+						let n = c.Value.Len()
+						p.bytes.Update(func(cur int) int { cur + n })
+						p.chunks.Update(func(cur int) int { cur + 1 })
+						p.maxChunk.Update(func(cur int) int {
+							if n > cur { n } else { cur }
+						})
+					case option.None:
+					}
+					got
+				},
+			}
+		},
+		hash: func(stream mainExeStream) string {
+			let sum = stream.mainHostHashSource()
+			if sum != "" {
+				p.digests.Update(func(cur int) int { cur + 1 })
+			}
+			sum
+		},
+	}
+}
+
+func mainCheckNoDigest(args []string, env Map[string, string], self HostSelf, exeBytes string, chunk int, wantCache string) bool needs fs.Files {
+	let p = mainNewExeProbe(self.Exe, exeBytes, chunk)
+	let t = mainToolingForCommand(args, env, 4, self, p.mainSeam())
+	p.opens.Get() == 0 && p.bytes.Get() == 0 && p.digests.Get() == 0 && t.Identity == "process:ergo" && t.Cache == wantCache && t.Copies.Dir == "" && t.Copies.Tool == "" && t.Self.Exe == self.Exe && t.Workers == 4
+}
+
+func mainCheckOneDigest(args []string, env Map[string, string], self HostSelf, exeBytes string, chunk int, wantRev string, wantCopyKey string, wantCheckFile string, sample []copystore.Source) bool needs fs.Files {
+	let p = mainNewExeProbe(self.Exe, exeBytes, chunk)
+	let t = mainToolingForCommand(args, env, 4, self, p.mainSeam())
+		p.opens.Get() == 1 &&
+		p.bytes.Get() == exeBytes.Len() &&
+		p.digests.Get() == 1 &&
+		p.chunks.Get() > 1 &&
+		p.maxChunk.Get() > 0 &&
+		p.maxChunk.Get() <= chunk &&
+		t.Identity == wantRev &&
+		t.Copies.Tool == wantRev &&
+		t.Cache == "/cache" &&
+		t.Copies.Dir == filepath.Join([]string{"/cache", copystore.DirName}) &&
+		copystore.Key(t.Copies, sample) == wantCopyKey &&
+		CheckStoreFile(t.Cache, t.Identity, "/ws") == wantCheckFile
+}
+
+// ACommandHashesItsExecutableAtMostOnce holds the executable-hashing
+// contract over the counting seam: commands that need no digest (version,
+// build, test, fmt, task, help, empty args) open and read 0 bytes of the
+// executable and compute 0 digests (while task keeps its cache root);
+// commands that need the digest (check, diagnostics, lint, dev) open the
+// executable once, read each byte once in fixed chunks of at most
+// chunkSize, compute 1 digest, and derive both Identity (report.Revision)
+// and Copies.Tool (hex.Encode(sha256.Sum)) plus identical check-store and
+// copy-store keys from that single digest.
+law ACommandHashesItsExecutableAtMostOnce(payload string, sel uint8, chunk uint8) {
+	if mainExeChunkBytes <= 0 || mainExeChunkBytes > io.DefaultChunk {
+		return false
+	}
+	if mainHostExeSeam(mainExeChunkBytes).chunkSize != mainExeChunkBytes {
+		return false
+	}
+	let s = int(sel) % 16
+	let c = 8 + int(chunk)%25
+	let prefix = if payload.Len() > 8 { payload[0:8] } else { payload }
+	let unit = prefix + "01234567"
+	let reps = (c / unit.Len()) + 2
+	let exeBytes = strings.Repeat(unit, reps)
+	let wantRev = report.Revision(exeBytes)
+	let wantTool = hex.Encode(sha256.Sum(exeBytes))
+	if wantRev != wantTool {
+		return false
+	}
+	let env = Map[string, string]{"ERGO_CACHE": "/cache"}
+	let self = HostSelf{Exe: "/bin/ergo", UnderGoTest: false, Pid: 42, Disk: evict.NewMemoryDisk()}
+	let sample = []copystore.Source{copystore.Source{Rel: "a.ergo", Name: "a", Src: "func A() int { 1 }\n"}}
+	let wantCopyStore = copystore.Store{Dir: filepath.Join([]string{"/cache", copystore.DirName}), Tool: wantTool, Exe: "/bin/ergo", Run: "42", Evict: evict.Off()}
+	let wantCopyKey = copystore.Key(wantCopyStore, sample)
+	let wantCheckFile = CheckStoreFile("/cache", wantRev, "/ws")
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/bin") catch { case fs.Denied | fs.Failed: }
+	mem.WriteFile("/bin/ergo", exeBytes) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	mem.WriteFile("/bin/empty", "") catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	let noDigestCmds = [][]string{[]string{"version"}, []string{"version", "--json"}, []string{"build", "."}, []string{"test", "."}, []string{"fmt", "."}, []string{"help"}, []string{}}
+	let digestCmds = [][]string{[]string{"check", "."}, []string{"diagnostics", "."}, []string{"lint", "."}, []string{"dev", "."}}
+	let hostSeam = mainHostExeSeam(c)
+	with context { fs.Files: mem } {
+		if !mainCheckNoDigest([]string{"version"}, env, self, exeBytes, c, "") {
+			return false
+		}
+		if !mainCheckNoDigest(noDigestCmds[s%noDigestCmds.Len()], env, self, exeBytes, c, "") {
+			return false
+		}
+		if !mainCheckNoDigest([]string{"task", "--list"}, env, self, exeBytes, c, "/cache") {
+			return false
+		}
+		if !mainCheckOneDigest(digestCmds[s%digestCmds.Len()], env, self, exeBytes, c, wantRev, wantCopyKey, wantCheckFile, sample) {
+			return false
+		}
+		if s%4 == 0 {
+			let hostTooling = mainToolingForCommand([]string{"check", "."}, env, 4, self, hostSeam)
+			if hostTooling.Identity != wantRev || hostTooling.Copies.Tool != wantTool || hostTooling.Cache != "/cache" {
+				return false
+			}
+			let emptySelf = HostSelf{..self, Exe: "/bin/empty"}
+			let emptyTooling = mainToolingForCommand([]string{"check", "."}, env, 4, emptySelf, hostSeam)
+			if emptyTooling.Identity != "process:ergo" || emptyTooling.Cache != "" || emptyTooling.Copies.Dir != "" {
+				return false
+			}
+			let missingSelf = HostSelf{..self, Exe: "/bin/missing"}
+			let missingTooling = mainToolingForCommand([]string{"check", "."}, env, 4, missingSelf, hostSeam)
+			if missingTooling.Identity != "process:ergo" || missingTooling.Cache != "" || missingTooling.Copies.Dir != "" {
+				return false
+			}
+			let noExeSelf = HostSelf{..self, Exe: ""}
+			let noExeTooling = mainToolingForCommand([]string{"check", "."}, env, 4, noExeSelf, hostSeam)
+			if noExeTooling.Identity != "process:ergo" || noExeTooling.Cache != "" || noExeTooling.Copies.Dir != "" {
+				return false
+			}
+		}
+		true
+	}
+}
+
+type mainHostProbe {
+	exe  string,
+	pid  int,
+	asks sync.Ref[int],
+}
+
+func mainNewHostProbe(exe string, pid int) mainHostProbe {
+	mainHostProbe{
+		exe:  exe,
+		pid:  pid,
+		asks: sync.NewRef[int](0),
+	}
+}
+
+func mainHostSeamOf(p mainHostProbe) mainHostSeam {
+	mainHostSeam{
+		exe:         p.exe,
+		pid:         p.pid,
+		underGoTest: func(curPid int) bool needs fs.Files {
+			p.asks.Update(func(cur int) int { cur + 1 })
+			mainHostUnderGoTest(curPid)
+		},
+		disk: func(_ int) evict.Disk { evict.NewMemoryDisk() },
+	}
+}
+
+func mainStubExeSeam() mainExeSeam {
+	mainExeSeam{
+		chunkSize: mainExeChunkBytes,
+		open:      func(_ string, _ int) mainExeStream needs fs.Files { mainNoExeStream() },
+		hash:      func(_ mainExeStream) string { "" },
+	}
+}
+
+func mainWriteProcMem(pid int, depth int, underGoTest bool, goTestStyle bool) fstest.Memory {
+	let mem = fstest.NewMemory()
+	for i in 0..depth+1 {
+		let cur = pid - i*10
+		let parent = if i == depth { 1 } else { pid - (i+1)*10 }
+		let dir = "/proc/\(cur)"
+		mem.MkdirAll(dir) catch { case fs.Denied | fs.Failed: }
+		let cmdline = if i == 0 {
+			"/bin/ergo\x00version\x00"
+		} else if i == depth && underGoTest {
+			if goTestStyle { "go\x00test\x00./...\x00" } else { "/tmp/pkg.test\x00-test.v\x00" }
+		} else {
+			"/bin/sh\x00"
+		}
+		mem.WriteFile(dir+"/cmdline", cmdline) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+		mem.WriteFile(dir+"/status", "Name:\tproc\nPPid:\t\(parent)\n") catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+	mem
+}
+
+// AVersionAsksForNoAncestor holds that RunHost's startup path asks
+// build.UnderGoTest only for commands that use HostSelf.UnderGoTest
+// (lint). Running version (plain or --json) and every other non-lint
+// command asks zero ancestor questions on the counting host seam, while
+// lint asks once and detects Go test ancestors over /proc/<pid>.
+law AVersionAsksForNoAncestor(pidSeed uint8, depthSeed uint8, sel uint8) {
+	let pid = 100 + int(pidSeed)%100
+	let depth = 1 + int(depthSeed)%2
+	let goTestStyle = int(depthSeed)%2 == 0
+	let underGoTest = int(pidSeed)%2 == 0
+	let mem = mainWriteProcMem(pid, depth, underGoTest, goTestStyle)
+	let env = Map[string, string]{}
+	let stubSeam = mainStubExeSeam()
+	let hostSeam = mainHostExeSeam(mainExeChunkBytes)
+	let jsonFlag = int(sel)%2 == 1
+	let versionArgs = if jsonFlag { []string{"version", "--json"} } else { []string{"version"} }
+	if int(sel)%5 == 0 {
+		let versionProbe = mainNewHostProbe("/bin/ergo", pid)
+		let versionOut = io.NewRecorder()
+		let versionErr = io.NewRecorder()
+		let versionOk = with context {
+			exec.Runner: exec.Script{Map[string, exec.Result]{}},
+			fs.Files:    mem,
+			fs.Writes:   mem,
+			io.Stdout:   versionOut,
+			io.Stderr:   versionErr,
+			io.Stdin:    io.NewInput(""),
+		} {
+			let mut ok = true
+			mainRunHostWith(versionArgs, "/ws", env, 4, versionProbe.mainHostSeamOf(), hostSeam, DispatchExec) catch {
+			case os.Exit:
+				ok = false
+			}
+			ok
+		}
+		let versionText = versionOut.Text()
+		let versionPrinted = if jsonFlag {
+			strings.Contains(versionText, "\"version\":")
+		} else {
+			strings.HasPrefix(versionText, "ergo ")
+		}
+		if !versionOk || !versionPrinted || versionErr.Text() != "" || versionProbe.asks.Get() != 0 {
+			return false
+		}
+	}
+	let noProcCmds = [][]string{
+		[]string{"version"},
+		[]string{"version", "--json"},
+		[]string{"help"},
+		[]string{"fmt", "."},
+		[]string{"build", "."},
+		[]string{"test", "."},
+		[]string{"check", "."},
+		[]string{"diagnostics", "."},
+		[]string{"dev", "."},
+		[]string{"task", "--list"},
+		[]string{},
+	}
+	let pickedArgs = noProcCmds[int(sel)%noProcCmds.Len()]
+	let nonLintProbe = mainNewHostProbe("/bin/ergo", pid)
+	let lintProbe = mainNewHostProbe("/bin/ergo", pid)
+	with context { fs.Files: mem } {
+		let (_, nonLintTooling) = mainRunHostPrepare(pickedArgs, env, 4, nonLintProbe.mainHostSeamOf(), stubSeam)
+		if nonLintProbe.asks.Get() != 0 || nonLintTooling.Self.UnderGoTest || nonLintTooling.Self.Pid != pid || nonLintTooling.Self.Exe != "/bin/ergo" {
+			return false
+		}
+		let (_, lintTooling) = mainRunHostPrepare([]string{"lint", "."}, env, 4, lintProbe.mainHostSeamOf(), stubSeam)
+		lintProbe.asks.Get() == 1 && lintTooling.Self.UnderGoTest == underGoTest
 	}
 }

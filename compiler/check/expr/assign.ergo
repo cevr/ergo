@@ -28,12 +28,13 @@ type paramCons {
 	name   string,
 	text   string,
 	isComp bool,
-	isOrd  bool,
-	isNum  bool,
 	isWire bool,
 	terms  []tsTerm,
 	hasSet bool,
-	role   dense.Opt[store.TKey],
+	// set is the declaration that writes terms (ordered), "" for a set
+	// written in the brackets.
+	set  string,
+	role dense.Opt[store.TKey],
 }
 
 type declFact {
@@ -105,6 +106,10 @@ func isComplexOrd(o int) bool { o == 16 || o == 17 }
 
 func isNumOrd(o int) bool { o >= bInt && o <= 17 }
 
+// isOrderedOrd is whether <, + and the like exist on a basic type: the
+// language's operator rule (types.md, Operators 1), as stage 0 has it. It is
+// not the prelude's ordered, a set a type is in or not by its declaration
+// (types.DeclaredSet); neither stands for the other.
 func isOrderedOrd(o int) bool { (o >= bString && o <= 15) || o == 18 }
 
 func nodeSrcText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
@@ -283,7 +288,7 @@ func buildDeclCons(s mut store.Store, env types.Env, p syntax.Parsed, tdTypePara
 			case option.None:
 				""
 			}
-			let pc = classifyConstraint(s, env, p, deps, cNode, cText)
+			let pc = classifyConstraint(s, env, p, cNode, cText)
 			for j in 0..syntax.Len(fd.Names) {
 				let nm = types.NameText(p, syntax.Item(p.Tree, fd.Names, j))
 				out = out.Append(paramCons{..pc, name: nm})
@@ -294,8 +299,11 @@ func buildDeclCons(s mut store.Store, env types.Env, p syntax.Parsed, tdTypePara
 	out
 }
 
-func classifyConstraint(s mut store.Store, env types.Env, p syntax.Parsed, deps []types.Iface, cNode dense.Opt[syntax.Node], cText string) paramCons {
-	let base = paramCons{name: "", text: cText, isComp: false, isOrd: false, isNum: false, isWire: false, terms: []tsTerm{}, hasSet: false, role: dense.NoID[store.TKey]()}
+// classifyConstraint is what the constraint cNode asks of a type argument: a
+// declared type set's terms (the prelude's ordered as a program's own Count),
+// read by types.DeclaredSet, and the operation type it names.
+func classifyConstraint(s mut store.Store, env types.Env, p syntax.Parsed, cNode dense.Opt[syntax.Node], cText string) paramCons {
+	let mut base = paramCons{name: "", text: cText, isComp: false, isWire: false, terms: []tsTerm{}, hasSet: false, set: "", role: dense.NoID[store.TKey]()}
 	match dense.Unpack(cNode) {
 	case option.Some{Value: cn}:
 		let u = unparenExpr(p.Tree, cn)
@@ -304,40 +312,13 @@ func classifyConstraint(s mut store.Store, env types.Env, p syntax.Parsed, deps 
 			if idName == "comparable" {
 				return paramCons{..base, isComp: true}
 			}
-			if idName == "ordered" {
-				return paramCons{..base, isComp: true, isOrd: true}
-			}
-			if idName == "number" {
-				return paramCons{..base, isComp: true, isOrd: true, isNum: true}
-			}
 			if idName == "wire" {
 				return paramCons{..base, isWire: true}
 			}
-			if store.PathOf(*s) == "cmp" {
-				if idName == "Ordered" {
-					return paramCons{..base, isComp: true, isOrd: true}
-				}
-				if idName == "Number" {
-					return paramCons{..base, isComp: true, isOrd: true, isNum: true}
-				}
-			}
 		}
-		if syntax.KindOf(p.Tree, u) == syntax.KSelectorExpr {
-			let se = syntax.SelectorExprOf(p.Tree, u)
-			let selName = types.NameText(p, se.Sel)
-			if selName == "Ordered" || selName == "Number" {
-				let q = types.NameText(p, se.X)
-				match store.Lookup(*s, q) {
-				case option.Some{Value: d}:
-					if store.KindName(int(store.DeclOf(*s, d).Kind)) == "pkg" {
-						let imp = store.ImportOf(*s, d)
-						if imp > 0 && imp <= deps.Len() && deps[imp-1].Path == "cmp" {
-							return paramCons{..base, isComp: true, isOrd: true, isNum: selName == "Number"}
-						}
-					}
-				case option.None:
-				}
-			}
+		if syntax.KindOf(p.Tree, u) == syntax.KIdent || syntax.KindOf(p.Tree, u) == syntax.KSelectorExpr {
+			let set = types.DeclaredSet(s, env, nodeSrcText(p, u))
+			base = paramCons{..base, terms: assignSetTerms(*s, set.Terms), hasSet: set.Terms.Len() > 0, set: set.Name}
 		}
 		if syntax.KindOf(p.Tree, u) == syntax.KUnaryExpr || syntax.KindOf(p.Tree, u) == syntax.KBinaryExpr {
 			let terms = parseTypeSetExpr(s, env, p, u)
@@ -351,6 +332,12 @@ func classifyConstraint(s mut store.Store, env types.Env, p syntax.Parsed, deps 
 	case option.None:
 		base
 	}
+}
+
+func assignSetTerms(s store.Store, terms []types.SetTerm) []tsTerm {
+	slices.Transform(terms, func(t types.SetTerm) tsTerm {
+		tsTerm{under: t.Under, ord: basicOrdOf(s, t.Type), named: if t.Comparable { dense.NoID[store.TKey]() } else { dense.OptOf(t.Type) }, comparable: t.Comparable}
+	})
 }
 
 func parseTypeSetExpr(s mut store.Store, env types.Env, p syntax.Parsed, x dense.ID[syntax.Node]) []tsTerm {
@@ -798,7 +785,7 @@ func IsErrorType(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 	case option.Some{Value: ref}:
 		if ref.Import == uint32(0) {
 			let di = int(ref.Decl)
-			return di >= 0 && di < k.facts.errDecls.Len() && k.facts.errDecls[di] && di < k.facts.decls.Len() && k.facts.decls[di].isStruct
+			return di >= 0 && di < k.facts.errDecls.Len() && k.facts.errDecls[di] && assignIsRecordDecl(s, k, di, 0)
 		}
 		importedErrorType(s, k, ref)
 	case option.None:
@@ -824,7 +811,7 @@ func importedErrorType(s store.Store, k Pkg, ref store.XRef) bool {
 	}
 	let d = k.Deps[di]
 	let ddi = importDeclIndex(d, ic, int(ref.Decl))
-	if ddi < 0 || ddi >= d.K.facts.decls.Len() || !d.K.facts.decls[ddi].isStruct {
+	if !assignIsRecordDecl(d.S, d.K, ddi, 0) {
 		return false
 	}
 	owns || (ddi < d.K.facts.errDecls.Len() && d.K.facts.errDecls[ddi])
@@ -2098,6 +2085,351 @@ func isRefusedType(s store.Store, t Typer, ty dense.ID[store.TKey]) bool {
 	false
 }
 
+// assignTakesWhy is why the function value x, typed got, gives up other
+// values than want, a function type of the same parameters: one marks own
+// a parameter that may hold a resource and the other does not; "" when
+// they agree or the shapes differ (typeops.go assignability: takesEffect;
+// resources R19, Gap 39). A caller of want gives up what want marks. A
+// declared function type is not compared: its underlying type leaves out
+// the own its declaration writes. A want that inference made from a name
+// may have lost the name's marks too (assignWantIsWritten), so there the
+// types as typed must differ as well.
+func assignTakesWhy(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], got dense.ID[store.TKey], want dense.ID[store.TKey]) string {
+	let gs = infer.Unmarked(*s, got)
+	let ws = infer.Unmarked(*s, want)
+	if store.KindOfType(*s, gs) != store.KSig || store.KindOfType(*s, ws) != store.KSig || !assignTakesDiffer(s, k, assignWrittenOwn(s, k, t, x, gs, ws), ws) {
+		return ""
+	}
+	if !assignWantIsWritten(t) && !assignTakesDiffer(s, k, gs, ws) {
+		return ""
+	}
+	"its takes clause is not \(typePrint(*s, k, t, want))'s (resources R19, Gap 39)"
+}
+
+// assignInferred is what an argument is called whose parameter's type is a
+// type parameter: its type may be one inference made. Messages say
+// argument (assignWhat).
+let assignInferred = "argument of an inferred type"
+
+// assignWantIsWritten is whether the type wanted where t stands is one the
+// source writes, with its own marks: a function type parameter's, a
+// result's or a let's.
+func assignWantIsWritten(t Typer) bool { t.what == "argument" || t.what == "return" || t.what == "the body's tail value" || strings.HasPrefix(t.what, "let ") }
+
+// OwnThatInferenceLosesRefusesNothing: a function whose parameter is own
+// goes where the type wanted was made from its own name: a type parameter,
+// a let mut, a generic record's field, a second argument of one type
+// parameter, and a generic parameter given what such a call yields.
+// Nor is a literal in parentheses that writes no own, where the argument
+// before it fixed the function type whose marks it takes.
+law OwnThatInferenceLosesRefusesNothing(drawn uint8) {
+	let uses = []string{"_ = same(named)", "let mut f = named\n\tf = named\n\t_ = f", "_ = Cell{V: named}", "_ = both(named, named)", "let g = same(named)\n\thold(g, k)", "last(k, (func(x Res, n int) {}))"}
+	let src = "type Res { ID int } implements Closer\n\nfunc Close(_ Res) {}\n\ntype Cell[T] { V T }\n\nfunc named(x own Res, n int) {}\n\nfunc same[T](x T) T { x }\n\nfunc both[T](x T, y T) int { 0 }\n\nfunc hold[S](v func(x own Res, s S), s S) {}\n\nfunc last[S](s S, v func(x own Res, s S)) {}\n\nfunc use(k int) {\n\t\(uses[int(drawn)%uses.Len()])\n}\n"
+	callCloseDiags(src) == ""
+}
+
+// assignWrittenOwn is g, the type of the function value x, with the own
+// marks x's declaration writes: a declared function's name is typed
+// without them, and so is a let of that name. A function literal that
+// writes none takes w's, the function type it is given to (call.go
+// funcLit; L8 A3, Gap 39).
+func assignWrittenOwn(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], g dense.ID[store.TKey], w dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let tr = tree(k, t.file)
+	if syntax.KindOf(tr, x) == syntax.KFuncLit {
+		return if assignWritesOwn(*s, g) { g } else { assignOwnAs(s, k, g, w) }
+	}
+	let u = unparenExpr(tr, x)
+	if syntax.KindOf(tr, u) == syntax.KSelectorExpr {
+		let mut reader = t
+		return match importedFn(s, k, &reader, dense.OptOf(syntax.SelectorExprOf(tr, u).Sel)) {
+		case option.Some{Value: f}:
+			ownShown(s, f, g)
+		case option.None:
+			g
+		}
+	}
+	if syntax.KindOf(tr, u) != syntax.KIdent {
+		return g
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, u)) {
+	case bind.Declared as d:
+		let f = FnAt(k, d.At)
+		if f >= 0 {
+			return ownShown(s, k.Fns[f], g)
+		}
+		match dense.Unpack(assignLetValue(k, t, d.At)) {
+		case option.Some{Value: v}:
+			if syntax.KindOf(tr, unparenExpr(tr, v)) == syntax.KFuncLit { g } else { assignWrittenOwn(s, k, t, v, g, w) }
+		case option.None:
+			g
+		}
+	case _:
+		g
+	}
+}
+
+// assignLetValue is the value of the local let of one name at, in the file
+// t types, that writes no type; none for another binding.
+func assignLetValue(k Pkg, t Typer, at dense.ID[store.PNode]) dense.Opt[syntax.Node] {
+	match bind.DefOf(k.U, at) {
+	case bind.Local:
+	case _:
+		return dense.NoID[syntax.Node]()
+	}
+	match dense.Unpack(bind.ParentOf(k.Ps, at)) {
+	case option.Some{Value: spec}:
+		let (file, row) = bind.RowOf(k.Ps, spec)
+		let tr = tree(k, file)
+		let id = syntax.NodeAt(tr, row)
+		if file != t.file || syntax.KindOf(tr, id) != syntax.KVarSpec {
+			return dense.NoID[syntax.Node]()
+		}
+		let v = syntax.VarSpecOf(tr, id)
+		if syntax.Len(v.Names) == 1 && v.Type == dense.NoID[syntax.Node]() { v.Value } else { dense.NoID[syntax.Node]() }
+	case option.None:
+		dense.NoID[syntax.Node]()
+	}
+}
+
+// assignOwnMark is whether the parameter type p is marked own as a value
+// its callee takes: own on a function type says that it escapes, and is
+// part of the type.
+func assignOwnMark(s store.Store, p dense.ID[store.TKey]) bool { store.KindOfType(s, p) == store.KOwn && store.KindOfType(s, infer.Unmarked(s, p)) != store.KSig }
+
+// assignWritesOwn is whether the signature g marks a parameter own as a
+// value its callee takes: a literal's type holds the marks it writes.
+func assignWritesOwn(s store.Store, g dense.ID[store.TKey]) bool {
+	let ops = store.OperandsOf(s, g)
+	for i in 0..ops.Len()-3 {
+		if assignOwnMark(s, ops[i]) {
+			return true
+		}
+	}
+	false
+}
+
+// assignShown is the text of got, the type of the value x, with the own
+// marks a declared function's name is typed without.
+func assignShown(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], got dense.ID[store.TKey]) string {
+	let g = infer.Unmarked(*s, got)
+	let shown = if store.KindOfType(*s, g) == store.KSig { assignWrittenOwn(s, k, t, x, g, g) } else { g }
+	typePrint(*s, k, t, shown)
+}
+
+// assignOwnAs is the signature g with w's own mark, or none, on each
+// parameter the two share.
+func assignOwnAs(s mut store.Store, k Pkg, g dense.ID[store.TKey], w dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let gs = store.OperandsOf(*s, g)
+	let ws = store.OperandsOf(*s, w)
+	if gs.Len() != ws.Len() {
+		return g
+	}
+	let n = gs.Len() - 3
+	let mut params = []dense.ID[store.TKey]{}
+	for i in 0..n {
+		let moved = assignOwnMark(*s, gs[i]) != assignOwnMark(*s, ws[i]) && identicalType(*s, k, infer.Unmarked(*s, gs[i]), infer.Unmarked(*s, ws[i]))
+		params = params.Append(if moved { ws[i] } else { gs[i] })
+	}
+	store.TSigWith(s, params, gs[n], gs[n+1], gs[n+2], store.SigDefects(*s, g))
+}
+
+// assignTakesDiffer is whether the signatures g and w have the same
+// parameters and exactly one of them marks own one that may hold a
+// resource (takes.go takesEffect).
+func assignTakesDiffer(s mut store.Store, k Pkg, g dense.ID[store.TKey], w dense.ID[store.TKey]) bool {
+	let gs = store.OperandsOf(*s, g)
+	let ws = store.OperandsOf(*s, w)
+	if gs.Len() != ws.Len() {
+		return false
+	}
+	let mut differ = false
+	for i in 0..gs.Len()-3 {
+		let p = infer.Unmarked(*s, ws[i])
+		if !identicalType(*s, k, infer.Unmarked(*s, gs[i]), p) {
+			return false
+		}
+		if !differ && assignOwnMark(*s, gs[i]) != assignOwnMark(*s, ws[i]) {
+			let mut seen = Map[string, bool]{}
+			differ = store.KindOfType(*s, p) == store.KPointer || assignMayHold(s, k, p, true, &seen)
+		}
+	}
+	differ
+}
+
+// assignMayHold is whether a value of type t may hold a resource, a type
+// parameter counted as one when params is set (resource.go mayHoldAny): a
+// type that implements Closer, one that holds such a type in an element,
+// a field, a variant or a type argument, or an operation type that takes
+// one. A type whose package the run does not hold may. Each declaration is
+// read once (seen), so a recursive type ends.
+func assignMayHold(s mut store.Store, k Pkg, t dense.ID[store.TKey], params bool, seen mut Map[string, bool]) bool {
+	let u = infer.Unmarked(*s, t)
+	let kind = store.KindOfType(*s, u)
+	if kind == store.KParam {
+		return params
+	}
+	if kind == store.KArray {
+		return assignMayHold(s, k, store.OperandsOf(*s, u)[1], params, seen)
+	}
+	if kind == store.KSlice || kind == store.KMap || kind == store.KTuple || kind == store.KRowValue {
+		return assignAnyHolds(s, k, store.OperandsOf(*s, u), params, seen)
+	}
+	if kind != store.KNamed && kind != store.KInstance && kind != store.KForeign {
+		return false
+	}
+	if callIsCloser(*s, k, u) {
+		return true
+	}
+	match callRoleOf(s, k, u) {
+	case option.Some{Value: role}:
+		return assignRoleTakes(s, k, role, store.OperandsOf(*s, u), params, seen)
+	case option.None:
+	}
+	let (path, name, args) = importedRec(*s, k, u)
+	if name != "" {
+		return assignAnyHolds(s, k, args, params, seen) || assignMayHoldIn(k, path, name)
+	}
+	let decl = assignDeclName(*s, u)
+	if assignCloses(*s, k, decl) || kind == store.KInstance && assignAnyHolds(s, k, store.OperandsOf(*s, u), params, seen) {
+		return true
+	}
+	if decl == "" || isSome((*seen).Get(decl)) {
+		return false
+	}
+	(*seen)[decl] = true
+	let ri = recOf(*s, k, decl)
+	if ri >= 0 {
+		for f in k.Recs[ri].Fields {
+			if assignMayHold(s, k, f.T, false, seen) {
+				return true
+			}
+		}
+		return false
+	}
+	let vs = infer.VariantsOf(s, k.Unions, u)
+	if vs.Len() > 0 {
+		return assignAnyHolds(s, k, vs, false, seen)
+	}
+	let under = underType(s, k, k.facts, u)
+	under != u && assignMayHold(s, k, under, false, seen)
+}
+
+func assignAnyHolds(s mut store.Store, k Pkg, ts []dense.ID[store.TKey], params bool, seen mut Map[string, bool]) bool {
+	for t in ts {
+		if assignMayHold(s, k, t, params, seen) {
+			return true
+		}
+	}
+	false
+}
+
+// assignRoleTakes is whether the operation type role, at the type
+// arguments args, is Closer's or has an operation that takes a value that
+// may hold a resource.
+func assignRoleTakes(s mut store.Store, k Pkg, role types.Role, args []dense.ID[store.TKey], params bool, seen mut Map[string, bool]) bool {
+	for inc in role.Includes {
+		if callIsCloser(*s, k, inc) {
+			return true
+		}
+	}
+	for m in role.Members {
+		let ops = store.OperandsOf(*s, m.Sig)
+		for i, taken in m.Takes {
+			if !taken || i >= ops.Len()-3 {
+				continue
+			}
+			let p = infer.Unmarked(*s, ops[i])
+			let at = if store.KindOfType(*s, p) == store.KParam { store.ArgOf(*s, p) } else { -1 }
+			if assignMayHold(s, k, if at >= 0 && at < args.Len() { args[at] } else { p }, params, seen) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// assignMayHoldIn is assignMayHold of the type name of the import path,
+// read in its package; its type arguments are the caller's to read.
+func assignMayHoldIn(k Pkg, path string, name string) bool {
+	let di = depOf(k, path)
+	if di < 0 {
+		return path != "prelude" && path != "option"
+	}
+	let d = k.Deps[di]
+	let mut ds = d.S
+	match store.Lookup(ds, name) {
+	case option.Some{Value: decl}:
+		let mut seen = Map[string, bool]{}
+		assignMayHold(&ds, d.K, store.TNamed(&ds, decl), false, &seen)
+	case option.None:
+		false
+	}
+}
+
+// assignDeclName is the name of the package's type t, its declaration's
+// for an instance.
+func assignDeclName(s store.Store, t dense.ID[store.TKey]) string {
+	let kind = store.KindOfType(s, t)
+	if kind == store.KNamed {
+		store.TypeNameText(s, store.ArgOf(s, t))
+	} else if kind == store.KInstance && int(store.OriginOfType(s, t).Import) == 0 {
+		store.DeclText(s, int(store.OriginOfType(s, t).Decl))
+	} else {
+		""
+	}
+}
+
+// assignCloses is whether the package's type name has the Close of a
+// resource (Fn.Close).
+func assignCloses(s store.Store, k Pkg, name string) bool {
+	for f in k.Fns {
+		if !f.Close || f.fromDep >= 0 {
+			continue
+		}
+		let ops = store.OperandsOf(s, f.Sig)
+		let recv = infer.Unmarked(s, ops[0])
+		if name != "" && assignDeclName(s, if store.KindOfType(s, recv) == store.KPointer { store.OperandsOf(s, recv)[0] } else { recv }) == name {
+			return true
+		}
+	}
+	false
+}
+
+// OwnIsComparedWhereAResourceMayBe: a function value is refused where the
+// function type it is given to and its own signature mark own different
+// parameters of a type that may hold a resource, and nowhere else: own on
+// plain data is no difference. A function literal that writes no own takes
+// its function type's. It holds for a declared function's name, bare or in
+// parentheses, for a let of it, and for a literal; for a plain callee and
+// for a generic one with the argument that fixes its type after or before.
+// A literal in parentheses takes the marks only where its type is known
+// before it. The refusal is one, at the argument (inside its parentheses
+// for a plain callee).
+law OwnIsComparedWhereAResourceMayBe(drawn uint16) {
+	let n = int(drawn)
+	let kinds = [](string, bool){("int", false), ("[]Plain", false), ("Two", false), ("Res", true), ("[]Res", true), ("Box", true), ("Either", true), ("Gen[Res]", true), ("Gen[int]", false), ("Many", true), ("Sink", true), ("*int", true)}
+	let (ty, holds) = kinds[n%kinds.Len()]
+	let gives = (n/12)%2 == 1
+	let wants = (n/24)%2 == 1
+	let form = (n / 48) % 5
+	let shape = (n / 240) % 3
+	let mark = func(own bool) string { if own { "own " } else { "" } }
+	let sig = "(x \(mark(gives))\(ty), n int)"
+	let forms = []string{"named", "(named)", "local", "func\(sig) {}", "(func\(sig) {})"}
+	let arg = forms[form]
+	let (tparams, elem) = if shape == 0 { ("", "int") } else { ("[S]", "S") }
+	let fn = "v func(x \(mark(wants))\(ty), s \(elem))"
+	let (ps, args) = if shape == 2 { ("s \(elem), \(fn)", "k, \(arg)") } else { ("\(fn), s \(elem)", "\(arg), k") }
+	let decls = "type Res { ID int } implements Closer\n\nfunc Close(_ Res) {}\n\ntype Plain { ID int }\n\ntype Two { A Plain, B Plain }\n\ntype Box { R Res }\n\ntype Either = Plain | Res\n\ntype Gen[T] { V T }\n\ntype Many []Res\n\ntype Sink { Put(r own Res) }\n\n"
+	let bound = if form == 2 { "\tlet local = named\n" } else { "" }
+	let src = "\(decls)func named\(sig) {}\n\nfunc hold\(tparams)(\(ps)) {}\n\nfunc use(k int) {\n\(bound)\thold(\(args))\n}\n"
+	let ds = callCloseDiags(src)
+	let takesMarks = form == 3 || form == 4 && shape != 1
+	let refused = holds && gives != wants && !(takesMarks && !gives)
+	let at = strings.LastIndex(src, "hold(") + 5 + if shape == 2 { 3 } else if shape == 0 && strings.HasPrefix(arg, "(") { 1 } else { 0 }
+	if refused { strings.Count(ds, "S108") == 1 && strings.HasPrefix(ds, "\(at) ") && strings.Contains(ds, "its takes clause is not") } else { ds == "" }
+}
+
 func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], want dense.ID[store.TKey], got dense.ID[store.TKey]) string {
 	let uw0 = infer.Unmarked(*s, want)
 	let ug0 = infer.Unmarked(*s, got)
@@ -2112,6 +2444,10 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 	}
 	if store.KindOfType(*s, want) == store.KEntry && store.KindOfType(*s, got) != store.KEntry {
 		return "cannot use \(typePrint(*s, k, t, got)) as \(typePrint(*s, k, t, want)) in \(assignWhat(t)): only an entry's send is one"
+	}
+	let takes = assignTakesWhy(s, k, t, x, ug0, uw0)
+	if takes != "" {
+		return "cannot use \(assignShown(s, k, t, x, ug0)) as \(typePrint(*s, k, t, uw0)) in \(assignWhat(t)): \(takes)"
 	}
 	if identicalType(*s, k, ug0, uw0) || (hasImportAlias(*s, k, uw0, 0) || hasImportAlias(*s, k, ug0, 0)) && typePrint(*s, k, t, ug0) == typePrint(*s, k, t, uw0) {
 		return ""
@@ -2150,7 +2486,7 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 		if store.KindOfType(*s, ug0) == store.KParam {
 			let pcons = currentParamCons(k, t)
 			let pi = store.ArgOf(*s, ug0)
-			if pi >= 0 && pi < pcons.Len() && satisfiesConstraint(s, k, t, pcons, ug0, paramCons{name: "", text: role.Name, isComp: false, isOrd: false, isNum: false, isWire: false, terms: []tsTerm{}, hasSet: false, role: dense.OptOf(uw0)}) == "" {
+			if pi >= 0 && pi < pcons.Len() && satisfiesConstraint(s, k, t, pcons, ug0, paramCons{name: "", text: role.Name, isComp: false, isWire: false, terms: []tsTerm{}, hasSet: false, set: "", role: dense.OptOf(uw0)}) == "" {
 				return ""
 			}
 		}
@@ -2268,7 +2604,8 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 		}
 	}
 	if (!hasName(*s, ug) || !hasName(*s, uw) || isAliasType(*s, k, ug) || isAliasType(*s, k, uw)) && store.KindOfType(*s, underG) == store.KSig && store.KindOfType(*s, underW) == store.KSig {
-		let why = sigAssignWhy(*s, k, t, underG, underW, typePrint(*s, k, t, uw0))
+		let marked = assignOwnAs(s, k, underG, underW)
+		let why = sigAssignWhy(*s, k, t, marked, underW, typePrint(*s, k, t, uw0))
 		if why == "" {
 			return ""
 		}
@@ -2286,7 +2623,7 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 	"cannot use \(typePrint(*s, k, t, ug0)) as \(typePrint(*s, k, t, uw0)) in \(assignWhat(t))"
 }
 
-func assignWhat(t Typer) string { if t.what != "" { t.what } else { "value" } }
+func assignWhat(t Typer) string { if t.what == assignInferred { "argument" } else if t.what != "" { t.what } else { "value" } }
 
 func convertible(s mut store.Store, k Pkg, t Typer, got dense.ID[store.TKey], target dense.ID[store.TKey]) string {
 	let g = infer.Unmarked(*s, got)
@@ -2306,7 +2643,8 @@ func convertible(s mut store.Store, k Pkg, t Typer, got dense.ID[store.TKey], ta
 		return ""
 	}
 	if (!hasName(*s, g) || !hasName(*s, w)) && store.KindOfType(*s, ug) == store.KSig && store.KindOfType(*s, uw) == store.KSig {
-		if sigAssignWhy(*s, k, t, ug, uw, typePrint(*s, k, t, w)) == "" {
+		let marked = if assignTakesDiffer(s, k, ug, uw) { ug } else { assignOwnAs(s, k, ug, uw) }
+		if sigAssignWhy(*s, k, t, marked, uw, typePrint(*s, k, t, w)) == "" {
 			return ""
 		}
 	}
@@ -2777,6 +3115,7 @@ func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[sy
 	case option.Some{Value: g0}:
 		if !hasInvalidT(*s, g0, 0) {
 			noteConversion(s, k, t, callNode, target, argNode, g0)
+			noteRowConv(s, k, t, unparen(tree(k, t.file), argNode), target, g0)
 		}
 	case option.None:
 	}
@@ -3256,7 +3595,8 @@ func checkExprExpect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 	}
 	match ty {
 	case option.Some{Value: got}:
-		if got == want {
+		// Equal types that leave a name's own marks out are compared below.
+		if got == want && assignTakesWhy(s, k, *t, x, got, want) == "" {
 			let kd = syntax.KindOf(tree(k, t.file), x)
 			if kd == syntax.KBasicLit || kd == syntax.KUnaryExpr || kd == syntax.KBinaryExpr || kd == syntax.KParenExpr {
 				checkConstOverflow(s, k, t, x, want)
@@ -3423,7 +3763,7 @@ func isEquatableType(s mut store.Store, k Pkg, t Typer, ty dense.ID[store.TKey])
 				return false
 			}
 			let pc = pcons[pi]
-			if pc.isComp || pc.isOrd || pc.isNum || pc.isWire {
+			if pc.isComp || pc.isWire {
 				continue
 			}
 			if pc.hasSet {
@@ -3569,7 +3909,7 @@ func isComparableType(s mut store.Store, k Pkg, pcons []paramCons, ty dense.ID[s
 			let pi = store.ArgOf(*s, u)
 			if pi >= 0 && pi < pcons.Len() {
 				let pc = pcons[pi]
-				if pc.isComp || pc.isOrd || pc.isNum {
+				if pc.isComp {
 					continue
 				}
 				if pc.hasSet {
@@ -3684,9 +4024,6 @@ func isOrderedWithFacts(s mut store.Store, k Pkg, facts typeFacts, pcons []param
 		let pi = store.ArgOf(*s, u)
 		if pi >= 0 && pi < pcons.Len() {
 			let pc = pcons[pi]
-			if pc.isOrd || pc.isNum {
-				return true
-			}
 			if pc.hasSet {
 				for tm in pc.terms {
 					if !isOrderedOrd(tm.ord) {
@@ -3731,11 +4068,7 @@ func checkBinaryOp(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 			let pi = store.ArgOf(*s, u)
 			if pi >= 0 && pi < pcons.Len() {
 				let pc = pcons[pi]
-				if pc.isNum {
-					op != syntax.Rem
-				} else if pc.isOrd {
-					op == syntax.Add
-				} else if pc.hasSet {
+				if pc.hasSet {
 					let mut allOk = true
 					for tm in pc.terms {
 						if op == syntax.Add {
@@ -3782,6 +4115,151 @@ test ShiftAndCompareMisusesAreRefused {
 	assert strings.Contains(diagAfterOffset(typerDiags("func f() float64 { 1 << 2 }\n")), "the left operand of a shift is an integer, and float64 is expected here; write int(1) << 2, then convert the result") && strings.Contains(diagAfterOffset(typerDiags("func f(g func() int) bool { g == g }\n")), "values cannot be compared with ==") && strings.Contains(diagAfterOffset(typerDiags("func f(xs []int) bool { xs < xs }\n")), "operator < is not defined on []int")
 }
 
+// assignInSet is whether u is in the type set terms (stage 0's
+// inTypeSet): a type parameter when each term of its own set is covered by
+// one of terms, any other type when one term admits it. A term whose type
+// did not resolve is reported where it is written, and refuses nothing here.
+func assignInSet(s mut store.Store, k Pkg, callerCons []paramCons, u dense.ID[store.TKey], terms []tsTerm) bool {
+	if store.KindOfType(*s, u) != store.KParam {
+		return slices.Any(terms, func(b tsTerm) bool { assignTermAdmits(s, k, callerCons, b, u) })
+	}
+	let pi = store.ArgOf(*s, u)
+	if pi < 0 || pi >= callerCons.Len() {
+		return false
+	}
+	let own = callerCons[pi]
+	if own.isComp {
+		return slices.Any(terms, func(b tsTerm) bool { b.comparable })
+	}
+	own.hasSet && slices.All(own.terms, func(a tsTerm) bool { slices.Any(terms, func(b tsTerm) bool { assignTermCovers(s, k, callerCons, b, a) }) })
+}
+
+// assignTermAdmits is whether the term b admits u, no type parameter
+// (termAdmits): a refined type is in no ~T, whose operators could leave its
+// where (types.md, Refinements 7).
+func assignTermAdmits(s mut store.Store, k Pkg, callerCons []paramCons, b tsTerm, u dense.ID[store.TKey]) bool {
+	if b.comparable {
+		let (ok, _) = isComparableType(s, k, callerCons, u)
+		return ok
+	}
+	match dense.Unpack(b.named) {
+	case option.Some{Value: t}:
+		if isInvalidT(*s, t) {
+			return true
+		}
+		if !b.under {
+			return identicalType(*s, k, u, t)
+		}
+		let (refined, _, _) = isRefinedType(*s, k, k.facts, u)
+		!refined && identicalType(*s, k, underType(s, k, k.facts, u), underType(s, k, k.facts, t))
+	case option.None:
+		true
+	}
+}
+
+// assignTermCovers is whether b admits every type the term a does
+// (termCovers).
+func assignTermCovers(s mut store.Store, k Pkg, callerCons []paramCons, b tsTerm, a tsTerm) bool {
+	if a.comparable {
+		return b.comparable
+	}
+	match dense.Unpack(a.named) {
+	case option.Some{Value: t}:
+		if a.under && !b.under && !b.comparable {
+			return false
+		}
+		assignTermAdmits(s, k, callerCons, b, t)
+	case option.None:
+		true
+	}
+}
+
+// assignSetText spells a set for a message: its terms joined by |, the
+// first 8 of a longer one (stage 0's termsText).
+func assignSetText(s store.Store, k Pkg, t Typer, terms []tsTerm) string {
+	let first = if terms.Len() > 8 { 8 } else { terms.Len() }
+	let shown = slices.Transform(terms[0:first], func(tm tsTerm) string {
+		match dense.Unpack(tm.named) {
+		case option.Some{Value: ty}:
+			(if tm.under { "~" } else { "" }) + typePrint(s, k, t, ty)
+		case option.None:
+			"comparable"
+		}
+	})
+	strings.Join(shown, " | ") + (if terms.Len() > 8 { ", …" } else { "" })
+}
+
+// ATypeArgumentIsInItsConstraintsDeclaredSet: a call passes or is one S108
+// exactly as membership says, whoever declares the set: the prelude as
+// ordered, an imported package as lib.Set (on a function of this package or
+// of its own) or this package. n draws the set (of ~T and bare T over int,
+// string, bool, float64 and duration), and the argument: a basic type, a
+// type defined over one, a refined type, or a type parameter with a drawn
+// set of its own.
+law ATypeArgumentIsInItsConstraintsDeclaredSet(n int where 0 <= n && n < 1000000000) {
+	let basics = []string{"int", "string", "bool", "float64", "duration"}
+	let mut draw = n
+	let next = func(m int) int {
+		let r = draw % m
+		draw = draw / m
+		r
+	}
+	let drawn = func() ([]string, string) {
+		let mut marks = []string{}
+		let mut terms = []string{}
+		for b in basics {
+			let mark = []string{"", "~", " "}[next(3)]
+			marks = marks.Append(mark)
+			if mark != "" { terms = terms.Append(if mark == "~" { "~" + b } else { b }) }
+		}
+		// A set has a term; the bare name of one type alone is no set.
+		if terms.Len() < 2 {
+			return ([]string{"~", "~", "", "", ""}, "~int | ~string")
+		}
+		(marks, strings.Join(terms, " | "))
+	}
+	let who = next(4)
+	let kind = next(4)
+	let at = next(5)
+	let (set, body) = drawn()
+	let (own, ownBody) = drawn()
+	let base = if kind == 2 { "int" } else { basics[at] }
+	let decl = []string{"", "type D \(base)\n", "type D int where 0 <= it\n", "type Own { \(ownBody) }\n"}[kind]
+	let arg = []string{base, "D", "D", "U"}[kind]
+	let cons = []string{"ordered", "lib.Set", "Set", "Set"}[who]
+	let callee = if who == 2 { "lib.F" } else { "F" }
+	let depSrc = if who == 0 { "type ordered { \(body) }\n" } else { "type Set { \(body) }\n\nfunc F[T Set](_ T) int { 0 }\n" }
+	let local = if who == 2 { "" } else { "func F[T \(cons)](_ T) int { 0 }\n" }
+	let src = (if who == 1 || who == 2 { "import m/lib\n\n" } else { "" }) + (if who == 3 { "type Set { \(body) }\n" } else { "" }) + decl + local + "func g\(if kind == 3 { "[U Own]" } else { "" })(x \(arg)) int { \(callee)(x) }\n"
+	let want = if kind == 3 {
+		slices.All([]int{0, 1, 2, 3, 4}, func(i int) bool { own[i] == "" || set[i] == "~" || set[i] == own[i] })
+	} else if kind == 0 {
+		set[at] != ""
+	} else {
+		kind == 1 && set[at] == "~"
+	}
+	let got = assignDeclaredSetDiags(if who == 0 { "prelude" } else { "m/lib" }, depSrc, src)
+	if want { got.Len() == 0 } else { got.Len() == 1 && got[0].Code == "S108" && strings.Contains(got[0].Message, " is not in \(if who == 0 { "ordered" } else { "Set" })'s type set, ") }
+}
+
+// assignDeclaredSetDiags is the lookup diagnostics of the package src over the
+// one package depSrc at path, an import of src or the prelude.
+func assignDeclaredSetDiags(path string, depSrc string, src string) []LookupDiag {
+	let depFiles = []bind.File{bind.File{Name: "a.ergo", Parsed: syntax.Parse(depSrc)}}
+	let depPs = bind.BuildParents(depFiles)
+	let depCollected = bind.Collect(path, depFiles)
+	let (depBound, depU) = bind.Bind(depCollected, []store.Frozen{}, depPs, depFiles, 1)
+	let mut ds = depBound
+	let dk = Load(&ds, depFiles, depU, depPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, path == "prelude")
+	let iface = types.Interface(depCollected, []syntax.Parsed{depFiles[0].Parsed}, dk.Kinds, dk.Ext, dk.Foreign, []types.Iface{})
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("m/app", files), []store.Frozen{store.Freeze(ds)}, ps, files, 1)
+	let mut s = bound
+	let k = WithDeps(Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{iface}, false), []Dep{Dep{Path: path, S: ds, K: dk}})
+	Check(&s, k).LookupDiags
+}
+
 func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCons, arg dense.ID[store.TKey], req paramCons) string {
 	let u = infer.Unmarked(*s, arg)
 	if hasInvalidT(*s, u, 0) || anyGoForeign(*s, k, u, 0) || req.text == "" {
@@ -3791,117 +4269,19 @@ func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCo
 		return WireReason(s, k, t, callerCons, u)
 	}
 	let argTxt = typePrint(*s, k, t, u)
-	let mut curReq = req
-	if !curReq.hasSet && !curReq.isComp && !curReq.isOrd && !curReq.isNum {
-		match dense.Unpack(curReq.role) {
-		case option.Some{Value: rt}:
-			match lookupTypeDeclRef(*s, k, rt) {
-			case option.Some{Value: rref}:
-				if rref.Import == uint32(0) {
-					let rdi = int(rref.Decl)
-					if rdi >= 0 && rdi < k.facts.decls.Len() && !k.facts.decls[rdi].isOp {
-						let df = k.facts.decls[rdi]
-						match dense.Unpack(df.specNode) {
-						case option.Some{Value: sp}:
-							if syntax.KindOf(k.Parsed[df.file].Tree, sp) == syntax.KInterfaceType {
-								let it = syntax.InterfaceTypeOf(k.Parsed[df.file].Tree, sp)
-								if syntax.Len(it.Members) == 1 {
-									let m0 = syntax.Item(k.Parsed[df.file].Tree, it.Members, 0)
-									let mk = syntax.KindOf(k.Parsed[df.file].Tree, m0)
-									if mk != syntax.KField && mk != syntax.KLawDecl && mk != syntax.KTestDecl {
-										let p = k.Parsed[df.file]
-										let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
-										let terms = parseTypeSetExpr(s, env, p, m0)
-										if terms.Len() > 0 {
-											curReq = paramCons{..curReq, terms: terms, hasSet: true}
-										}
-									}
-								}
-							}
-						case option.None:
-						}
-					}
-				}
-			case option.None:
-			}
-		case option.None:
+	if req.hasSet {
+		if !assignInSet(s, k, callerCons, u, req.terms) {
+			return if req.set == "" { "\(argTxt) does not match \(req.text)" } else { "\(argTxt) is not in \(req.set)'s type set, \(assignSetText(*s, k, t, req.terms))" }
 		}
 	}
-	if curReq.isNum {
-		if store.KindOfType(*s, u) == store.KParam {
-			let pi = store.ArgOf(*s, u)
-			if pi >= 0 && pi < callerCons.Len() {
-				let c = callerCons[pi]
-				if c.isNum {
-					return ""
-				}
-				if c.hasSet {
-					let mut ok = true
-					for tm in c.terms {
-						if !isNumOrd(tm.ord) || isComplexOrd(tm.ord) { ok = false }
-					}
-					if ok { return "" }
-				}
-			}
-			return "\(argTxt) is not in number's type set"
-		}
-		let uu = underType(s, k, k.facts, u)
-		let ord = basicOrdOf(*s, uu)
-		if isIntOrd(ord) || isFloatOrd(ord) {
-			return ""
-		}
-		return "\(argTxt) is not in number's type set"
-	}
-	if curReq.isOrd {
-		if isOrderedWithFacts(s, k, k.facts, callerCons, u) {
-			return ""
-		}
-		return "\(argTxt) is not in ordered's type set, ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16, …"
-	}
-	if curReq.isComp {
+	if req.isComp {
 		let (ok, _) = isComparableType(s, k, callerCons, u)
 		if ok {
 			return ""
 		}
 		return "\(argTxt) is not comparable (types.md, Generics 2)"
 	}
-	if curReq.hasSet {
-		let mut ok = false
-		for tm in curReq.terms {
-			if tm.comparable {
-				let (cok, _) = isComparableType(s, k, callerCons, u)
-				if cok {
-					ok = true
-					break
-				}
-			} else if tm.under {
-				match dense.Unpack(tm.named) {
-				case option.Some{Value: nt}:
-					let uu = underType(s, k, k.facts, u)
-					let unt = underType(s, k, k.facts, nt)
-					if identicalType(*s, k, uu, unt) {
-						ok = true
-						break
-					}
-				case option.None:
-				}
-			} else {
-				match dense.Unpack(tm.named) {
-				case option.Some{Value: nt}:
-					if identicalType(*s, k, u, nt) {
-						ok = true
-						break
-					}
-				case option.None:
-				}
-			}
-		}
-		if ok {
-			return ""
-		}
-		return "\(argTxt) does not match \(curReq.text)"
-	}
-	match dense.Unpack(curReq.role) {
+	match dense.Unpack(req.role) {
 	case option.Some{Value: rt}:
 		if isRoleType(*s, k, rt) {
 			if store.KindOfType(*s, u) == store.KParam {
@@ -3988,6 +4368,26 @@ func selfConsDiags(src string) []LookupDiag {
 	t.LookupDiags
 }
 
+// assignPortTerms is a constraint's terms of the package d in s's pool.
+func assignPortTerms(s mut store.Store, k Pkg, d Dep, terms []tsTerm) []tsTerm {
+	let mut out = []tsTerm{}
+	for tm in terms {
+		let named = match dense.Unpack(tm.named) {
+		case option.Some{Value: t}:
+			match types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(xr store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, xr) }, d.K.Foreign, t) {
+			case option.Some{Value: moved}:
+				dense.OptOf(moved)
+			case option.None:
+				dense.OptOf(store.TBasic(s, 0))
+			}
+		case option.None:
+			tm.named
+		}
+		out = out.Append(tsTerm{..tm, named: named})
+	}
+	out
+}
+
 func fnConstraintsOf(s mut store.Store, k Pkg, t Typer, f Fn) []paramCons {
 	if f.Params.Len() == 0 {
 		return []paramCons{}
@@ -4012,7 +4412,7 @@ func fnConstraintsOf(s mut store.Store, k Pkg, t Typer, f Fn) []paramCons {
 					}
 				case option.None:
 				}
-				ported = ported.Append(paramCons{..pc, role: pr})
+				ported = ported.Append(paramCons{..pc, role: pr, terms: assignPortTerms(s, k, d, pc.terms)})
 			}
 			return ported
 		}
@@ -4462,8 +4862,55 @@ func funcLitParamTypes(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax
 	case option.None:
 		store.TTuple(s, []dense.ID[store.TKey]{})
 	}
-	let emptyRow = store.TRow(s, []dense.ID[store.TKey]{})
-	(option.Some{Value: store.TSigWith(s, paramTypes, resT, emptyRow, emptyRow, ft.Defects >= 0)}, true)
+	// The rows are the ones the literal writes: an unwritten parameter type
+	// leaves its fails and needs clauses as they stand (call.go funcLit).
+	let written = store.OperandsOf(*s, types.Resolve(s, env, fl.Type))
+	let nw = written.Len()
+	(option.Some{Value: store.TSigWith(s, paramTypes, resT, written[nw-2], written[nw-1], ft.Defects >= 0)}, true)
+}
+
+// UntypedLiteralKeepsTheRowsItWrites: a function literal whose parameter
+// types are unwritten is refused where the same literal with them written
+// is, at the same place with the same text, and only when the failure or
+// capability row it writes holds an element its parameter's row lacks: for
+// a generic callee and one that is not, with the literal before or after
+// the argument that fixes the type, and for a row parameter, which takes
+// any row (call.go funcLit: the signature is the literal's own, its
+// parameters the context's). Its body may use the capabilities it writes.
+// A refused literal in parentheses is reported once.
+law UntypedLiteralKeepsTheRowsItWrites(drawn int) {
+	let n = (drawn%160 + 160) % 160
+	let got = n % 4
+	let want = (n / 4) % 5
+	let caps = (n/20)%2 == 1
+	let generic = (n/40)%2 == 1
+	let last = n/80 == 1
+	let rows = []string{"", "A", "B", "A | B", "R"}
+	let word = if caps { "needs" } else { "fails" }
+	let clause = func(m int) string { if m == 0 { "" } else { " \(word) \(rows[m])" } }
+	let decls = if caps { "type A { Amt() int }\n\ntype B { Bmt() int }\n" } else { "type A { Code int }\n\ntype B { Code int }\n" }
+	let ty = if generic { "S" } else { "int" }
+	let tparams = if generic && want == 4 {
+		"[S, R]"
+	} else if generic {
+		"[S]"
+	} else if want == 4 {
+		"[R]"
+	} else {
+		""
+	}
+	let fn = "v func(s \(ty)) int\(clause(want))"
+	let ps = if last { "s \(ty), \(fn)" } else { "\(fn), s \(ty)" }
+	let uses = []string{"x", "x + A.Amt()", "x + B.Bmt()", "x + A.Amt() + B.Bmt()"}
+	let run = func(open string, param string, end string) string {
+		let lit = "\(open)func(\(param)) int\(clause(got)) { \(if caps { uses[got] } else { "x" }) }\(end)"
+		let args = if last { "n, \(lit)" } else { "\(lit), n" }
+		typerDiags("\(decls)\nfunc hold\(tparams)(\(ps)) int { 0 }\n\nfunc use(n int) int { hold(\(args)) }\n")
+	}
+	let untyped = run("", "x", "")
+	let fits = got == 0 || want >= 3 || got == want
+	let kind = if caps { "capability" } else { "error" }
+	untyped == run("", "x int", "") && if fits { untyped == "" } else { strings.Count(untyped, "S108") == 1 && strings.HasSuffix(untyped, "its \(kind) row {\(rows[got])} is wider than {\(rows[want])}") && strings.Count(run("(", "x", ")"), "S108") == 1 }
 }
 
 func genericTypeConstraints(s mut store.Store, k Pkg, facts typeFacts, p syntax.Parsed, x dense.ID[syntax.Node]) ([]paramCons, string) {
@@ -4472,12 +4919,6 @@ func genericTypeConstraints(s mut store.Store, k Pkg, facts typeFacts, p syntax.
 	let kind = syntax.KindOf(tr, u)
 	if kind == syntax.KIdent {
 		let nm = types.NameText(p, u)
-		if nm == "Range" {
-			let dp = depIdxForPath(k, "prelude")
-			if dp < 0 {
-				return ([]paramCons{paramCons{name: "T", text: "ordered", isComp: true, isOrd: true, isNum: false, isWire: false, terms: []tsTerm{}, hasSet: false, role: dense.NoID[store.TKey]()}}, "ordered")
-			}
-		}
 		match store.Lookup(*s, nm) {
 		case option.Some{Value: dec}:
 			let di = dense.Index(dec)
@@ -4544,7 +4985,7 @@ func depTypeDeclCons(s mut store.Store, k Pkg, d Dep, dec dense.ID[store.Decl]) 
 			}
 		case option.None:
 		}
-		out = out.Append(paramCons{..pc, role: pr})
+		out = out.Append(paramCons{..pc, role: pr, terms: assignPortTerms(s, k, d, pc.terms)})
 	}
 	out
 }
@@ -4847,6 +5288,25 @@ func assignOrLeaves(p syntax.Parsed, x dense.ID[syntax.Node]) []dense.ID[syntax.
 	[]dense.ID[syntax.Node]{x}
 }
 
+// firstInstanceDiag is the one of found, what the type walk reports of the
+// instance x, that stage 0 reports, which stops at the first: an argument's
+// own refusal before a constraint of x's (decl.go instantiateExprs).
+func firstInstanceDiag(tr syntax.Tree, x dense.ID[syntax.Node], found []LookupDiag) LookupDiag {
+	let args = syntax.IndexExprOf(tr, x).Indices
+	for d in found {
+		let mut own = false
+		for i in 0..syntax.Len(args) {
+			if d.At == syntax.Item(tr, args, i) && strings.Contains(d.Message, " does not satisfy ") {
+				own = true
+			}
+		}
+		if !own {
+			return d
+		}
+	}
+	found[0]
+}
+
 func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, ownMap bool, env types.Env, pcons []paramCons, root dense.ID[syntax.Node], initMode uint8) {
 	let tr = p.Tree
 	let mut stack = []astCheckItem{astCheckItem{node: root, mode: initMode}}
@@ -4906,6 +5366,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 				}
 			}
 			assignInstanceArgs(s, k, t, p, pnames, env, x, ix)
+			assignErrorRowArgs(s, k, t, p, pnames, env, x, ix, slotKinds)
 			for j in 0..syntax.Len(ix.Indices) {
 				let idxNode = syntax.Item(tr, ix.Indices, j)
 				if j < gcons.Len() {
@@ -4920,11 +5381,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 						tmpT.fn = -1
 						let argTxt = types.Text(*s, types.Names{Params: pnames, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, resolved[j])
 						let mut why = ""
-						if req.isOrd {
-							if !isOrderedWithFacts(s, k, k.facts, pcons, resolved[j]) {
-								why = "\(argTxt) is not in ordered's type set, ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16, …"
-							}
-						} else if req.isComp {
+						if req.isComp {
 							let (ok, _) = isComparableType(s, k, pcons, resolved[j])
 							if !ok { why = "\(argTxt) is not comparable" }
 						} else {
@@ -5384,6 +5841,20 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 			}
 		case syntax.VariantSpec as vs:
 			kids = kids.Append(astCheckItem{node: vs.Fields, mode: astModeType})
+		case syntax.SelectorExpr as se:
+			// An operation type's instance (Store[Job].Put(j)) is a type
+			// written in an expression: its arguments are checked as a
+			// type position's, and one refused is the call's only report
+			// (methods.ergo methodsReceiverOf; decl.go instantiateExprs).
+			let recv = unparenExpr(tr, se.X)
+			if syntax.KindOf(tr, recv) == syntax.KIndexExpr && isSome(methodsGenericOp(*s, k, *t, unparenExpr(tr, syntax.IndexExprOf(tr, recv).X))) {
+				let before = t.LookupDiags.Len()
+				walkTypeAstMode(s, k, t, p, pnames, ownMap, env, pcons, recv, astModeType)
+				if t.LookupDiags.Len() > before {
+					t.LookupDiags = t.LookupDiags[0:before].Append(firstInstanceDiag(tr, recv, t.LookupDiags[before:t.LookupDiags.Len()]))
+					markBadNode(k, t, recv, uint8(1))
+				}
+			}
 		case _:
 		}
 		let kn = kids.Len()
@@ -5603,6 +6074,92 @@ func checkCapTypeElem(s mut store.Store, k Pkg, t mut Typer, pnames []string, at
 	false
 }
 
+// assignIsRecordDecl is whether k's declaration di has a record as its
+// underlying type: a record or a variant, or a type defined over one in any
+// number of steps, across packages (types.md, Defined types 4; Stage 0's
+// isStructNamed). A base held only as its interface has no facts to read and
+// counts as a record, so nothing is refused for it. depth bounds a cycle of
+// definitions within the package; imports have none.
+func assignIsRecordDecl(s store.Store, k Pkg, di int, depth int) bool {
+	if di < 0 || di >= k.facts.decls.Len() || depth > k.facts.decls.Len() {
+		return false
+	}
+	let df = k.facts.decls[di]
+	if df.isStruct {
+		return true
+	}
+	match dense.Unpack(df.underT) {
+	case option.Some{Value: ut}:
+		match lookupTypeDeclRef(s, k, ut) {
+		case option.Some{Value: ref}:
+			if ref.Import == uint32(0) {
+				return assignIsRecordDecl(s, k, int(ref.Decl), depth+1)
+			}
+			if int(ref.Import) > k.Ifaces.Len() {
+				return true
+			}
+			let ic = k.Ifaces[int(ref.Import)-1]
+			let dep = depIdxForPath(k, ic.Path)
+			if dep < 0 {
+				return true
+			}
+			let d = k.Deps[dep]
+			assignIsRecordDecl(d.S, d.K, importDeclIndex(d, ic, int(ref.Decl)), 0)
+		case option.None:
+			let f = foreignIdxOf(s, infer.Unmarked(s, ut))
+			if f < 0 || f >= k.Foreign.Len() {
+				return false
+			}
+			let dep = depIdxForPath(k, k.Foreign[f].Path)
+			if dep < 0 {
+				return true
+			}
+			let d = k.Deps[dep]
+			match store.Lookup(d.S, k.Foreign[f].Name) {
+			case option.Some{Value: dd}:
+				assignIsRecordDecl(d.S, d.K, dense.Index(dd), 0)
+			case option.None:
+				false
+			}
+		}
+	case option.None:
+		false
+	}
+}
+
+// DefinedTypesOverRecordsAreErrorTypes: an error row names a type defined
+// over a record, through any number of steps, written plain or as a generic
+// type's instance, with its base here or in an imported package (types.md,
+// Defined types 4), and a value of it is an error value: it binds an error row
+// parameter, which IsErrorType decides. A type of this package defined over a
+// basic type, a slice, a Map, a tuple or a function type is S104 in the row,
+// at every depth.
+law DefinedTypesOverRecordsAreErrorTypes(kind uint8, steps uint8, generic bool, place uint8) {
+	let bases = []string{"{ F string }", "string", "[]string", "Map[string, int]", "(int, string)", "func(int) int"}
+	let b = int(kind) % bases.Len()
+	let n = 1 + int(steps)%3
+	// The packages of the chain T0 … Tn: all here, all but Tn in lib, or all
+	// in lib (a record's only: the row here then names lib.Tn).
+	let at = int(place) % (if b == 0 { 3 } else { 2 })
+	let (params, pass, args) = if generic { ("[T]", "[T]", "[int]") } else { ("", "", "") }
+	let mut lib = ""
+	let mut here = if at == 0 { "" } else { "import lib\n" }
+	for i in 0..n+1 {
+		let q = if at == 1 && i == n { "lib." } else { "" }
+		let base = if i == 0 { bases[b] } else { "\(q)T\(i - 1)\(pass)" }
+		let decl = "type T\(i)\(params) \(base)\n"
+		if at == 2 || at == 1 && i < n {
+			lib = lib + decl
+		} else {
+			here = here + decl
+		}
+	}
+	let t = if at == 2 { "lib.T\(n)\(args)" } else { "T\(n)\(args)" }
+	let src = here + "func f(x \(t)) fails \(t) { return x }\nfunc one[F](f F) bool fails F { true }\nfunc g(x \(t)) bool {\n\tone(x) catch { case _: false }\n}\n"
+	let got = textFormDiags(lib, src)
+	if b == 0 { got == "" } else { strings.Contains(got, "S104 \(t) is not an error type") }
+}
+
 func isErrorTypeElem(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 	let kind = store.KindOfType(*s, rt)
 	if kind == store.KParam || kind == store.KRow {
@@ -5617,7 +6174,7 @@ func isErrorTypeElem(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 			let di = dense.Index(d)
 			if di >= 0 && di < k.facts.decls.Len() {
 				let df = k.facts.decls[di]
-				return df.isStruct || df.isUnion
+				return df.isUnion || assignIsRecordDecl(*s, k, di, 0)
 			}
 		case option.None:
 		}
@@ -5629,7 +6186,7 @@ func isErrorTypeElem(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 			let di = int(o.Decl)
 			if di >= 0 && di < k.facts.decls.Len() {
 				let df = k.facts.decls[di]
-				return df.isStruct || df.isUnion
+				return df.isUnion || assignIsRecordDecl(*s, k, di, 0)
 			}
 			return true
 		}
@@ -5670,7 +6227,16 @@ func isErrorTypeElem(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 	true
 }
 
+// checkErrorTypeElem is whether rt, written at at in an error row, is an
+// error type, with stage 0's diagnostic when it is not (decl.go rowElem
+// with KindErrors). Never is no error type: a function that never fails
+// writes no fails (types.md, Never).
 func checkErrorTypeElem(s mut store.Store, k Pkg, t mut Typer, pnames []string, at dense.ID[syntax.Node], rt dense.ID[store.TKey]) bool {
+	if isNeverType(*s, k, rt) {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: at, Code: "S108", Message: "Never is no error row: a function that never fails writes no fails (types.md, Never)"})
+		markBadNode(k, t, at, uint8(1))
+		return false
+	}
 	if isErrorTypeElem(s, k, rt) {
 		return true
 	}
@@ -5678,6 +6244,78 @@ func checkErrorTypeElem(s mut store.Store, k Pkg, t mut Typer, pnames []string, 
 	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: at, Code: "S104", Message: "\(txt) is not an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)"})
 	markBadNode(k, t, at, uint8(1))
 	false
+}
+
+// assignErrorRowArgs checks each row A | B written for an error-row
+// parameter of the generic type instance x (ix, whose parameters' kinds
+// are kinds) as a fails row is checked: the first element that is no error
+// type is reported and refuses x (decl.go instantiateExprs, rowArg). An x
+// refused already, by its count of arguments, is not read further.
+func assignErrorRowArgs(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, env types.Env, x dense.ID[syntax.Node], ix syntax.IndexExpr, kinds []int) {
+	if hasBadNode(k, *t, x, uint8(1)) {
+		return
+	}
+	for j in 0..syntax.Len(ix.Indices) {
+		if j >= kinds.Len() || kinds[j] != types.KindErrors {
+			continue
+		}
+		for leaf in assignOrLeaves(p, syntax.Item(p.Tree, ix.Indices, j)) {
+			let elem = types.Resolve(s, env, leaf)
+			if isWiredNode(p, leaf) || hasInvalidT(*s, elem, 0) {
+				continue
+			}
+			if !checkErrorTypeElem(s, k, t, pnames, leaf, elem) {
+				markBadNode(k, t, x, uint8(1))
+				return
+			}
+		}
+	}
+}
+
+// NeverIsNoErrorRow: Never written where an error row stands is one S108
+// at the Never, wherever the row is written: a declaration, a function
+// type, a call's type argument or a field's, alone or beside an error
+// type. An error type at the same place is no diagnostic, a package's own
+// type named Never too (types.md, Never).
+law NeverIsNoErrorRow(place uint8, beside bool) {
+	let never = if beside { "Bad | Never" } else { "Never" }
+	let worse = if beside { "Bad | Worse" } else { "Worse" }
+	let refused = assignErrorRowSource(place, never, "Bad")
+	let own = assignErrorRowSource(place, never, never) + "type Never {}\n"
+	assignNeverDiags(refused) == "\(strings.LastIndex(refused, "Never")) S108 Never is no error row: a function that never fails writes no fails (types.md, Never)" && assignNeverDiags(assignErrorRowSource(place, worse, worse)) == "" && assignNeverDiags(own) == ""
+}
+
+// assignErrorRowSource is a package that writes the error row row at one
+// place; a call's type argument is written for a function whose own row is
+// held.
+func assignErrorRowSource(place uint8, row string, held string) string {
+	let use = match place % 4 {
+	case 0:
+		"func f() int fails \(row) { 1 }\n"
+	case 1:
+		"func f(g func() int fails \(row)) int { 1 }\n"
+	case 2:
+		"func f(g func() int fails \(held)) int fails \(held) { try pick[int, \(row)](1, g) }\n"
+	case _:
+		"type Held { B Bag[\(row)] }\n"
+	}
+	"type Bad {}\ntype Worse {}\ntype Bag[F] { G func() int fails F }\nfunc pick[A, F](a A, g func() int fails F) int fails F { try g() }\n" + use
+}
+
+// assignNeverDiags is typerDiags with the prelude's Never in the table of
+// foreign types.
+func assignNeverDiags(src string) string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Never", Arity: 0, Path: "prelude", Print: "Never", Key: "prelude.Never", Variants: []int{}, VarArgs: [][]int{}}}
+	let k = Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false)
+	let mut out = []string{}
+	for d in Check(&s, k).LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
 }
 
 func canonicalDeclId(path string, name string) (string, string) {

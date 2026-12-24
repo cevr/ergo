@@ -1,0 +1,268 @@
+import rpc
+import ergo.dev/tn1
+import ergo.dev/tn1/api
+import ergo.dev/tn1/api/apiapi
+import ergo.dev/tn1/suite
+
+// Client is api.Api over the wire: each operation is one call to the
+// server its Conn names. <Op>Checked fails the wire's failures as typed
+// failures: rpc.Unrepresentable for an int the wire cannot carry (an
+// operation that carries one), rpc.Transport for a lost server, a refused
+// call or an answer that is not the contract's. <Op> provides the
+// operation type, whose row cannot name them, so there they are defects.
+type Client { conn rpc.Conn } implements api.Api
+
+// NewClient is the api.Api that conn serves.
+func NewClient(conn rpc.Conn) Client { Client{conn: conn} }
+
+// ControlChecked calls api.Api's Control on the server; the wire's failures are
+// typed failures.
+func ControlChecked(client Client) string fails rpc.Transport {
+	let p = apiapi.ControlRequest
+	let text = try rpc.Call(client.conn, "Control", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		return rpc.Transport{Reason: "Control failed with a failure the contract does not name: \(f.Text)"}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "Control: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[string]("value", text)
+	v
+}
+
+// Control calls api.Api's Control on the server, as ControlChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Control(client Client) string {
+	ControlChecked(client) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[string](t)
+	}
+}
+
+// ControlStopChecked calls api.Api's ControlStop on the server; the wire's failures are
+// typed failures.
+func ControlStopChecked(client Client) string fails rpc.Transport {
+	let p = apiapi.ControlStopRequest
+	let text = try rpc.Call(client.conn, "ControlStop", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		return rpc.Transport{Reason: "ControlStop failed with a failure the contract does not name: \(f.Text)"}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "ControlStop: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[string]("value", text)
+	v
+}
+
+// ControlStop calls api.Api's ControlStop on the server, as ControlStopChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func ControlStop(client Client) string {
+	ControlStopChecked(client) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[string](t)
+	}
+}
+
+// SeededChecked calls api.Api's Seeded on the server; the wire's failures are
+// typed failures.
+func SeededChecked(client Client, seed int, width int, filters int, taps int, hidden int) string fails rpc.Unrepresentable | rpc.Transport {
+	let p = apiapi.SeededRequest{Seed: seed, Width: width, Filters: filters, Taps: taps, Hidden: hidden}
+	try exactSeededRequest(p)
+	let text = try rpc.Call(client.conn, "Seeded", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		return rpc.Transport{Reason: "Seeded failed with a failure the contract does not name: \(f.Text)"}
+	}
+	let v = try rpc.Decode[string]("value", text)
+	v
+}
+
+// Seeded calls api.Api's Seeded on the server, as SeededChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Seeded(client Client, seed int, width int, filters int, taps int, hidden int) string {
+	SeededChecked(client, seed, width, filters, taps, hidden) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[string](u)
+	case rpc.Transport as t:
+		return rpc.Lost[string](t)
+	}
+}
+
+// IdChecked calls api.Api's Id on the server; the wire's failures are
+// typed failures.
+func IdChecked(client Client, weights string) string fails api.Unreadable | tn1.BadFile | rpc.Unrepresentable | rpc.Transport {
+	let p = apiapi.IdRequest{Weights: weights}
+	let text = try rpc.Call(client.conn, "Id", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "Unreadable":
+			let e = try rpc.Decode[api.Unreadable]("failure", f.Text)
+			return e
+		case "BadFile":
+			let e = try rpc.Decode[tn1.BadFile]("failure", f.Text)
+			try exactTn1BadFile(e)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Id failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[string]("value", text)
+	v
+}
+
+// Id calls api.Api's Id on the server, as IdChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Id(client Client, weights string) string fails api.Unreadable | tn1.BadFile {
+	try IdChecked(client, weights) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[string](u)
+	case rpc.Transport as t:
+		return rpc.Lost[string](t)
+	}
+}
+
+// RunChecked calls api.Api's Run on the server; the wire's failures are
+// typed failures.
+func RunChecked(client Client, weights string, record string) []tn1.Finding fails api.Unreadable | tn1.BadFile | rpc.Unrepresentable | rpc.Transport {
+	let p = apiapi.RunRequest{Weights: weights, Record: record}
+	let text = try rpc.Call(client.conn, "Run", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "Unreadable":
+			let e = try rpc.Decode[api.Unreadable]("failure", f.Text)
+			return e
+		case "BadFile":
+			let e = try rpc.Decode[tn1.BadFile]("failure", f.Text)
+			try exactTn1BadFile(e)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Run failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[[]tn1.Finding]("value", text)
+	try exactSliceTn1Finding(v)
+	v
+}
+
+// Run calls api.Api's Run on the server, as RunChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Run(client Client, weights string, record string) []tn1.Finding fails api.Unreadable | tn1.BadFile {
+	try RunChecked(client, weights, record) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[[]tn1.Finding](u)
+	case rpc.Transport as t:
+		return rpc.Lost[[]tn1.Finding](t)
+	}
+}
+
+// VectorsChecked calls api.Api's Vectors on the server; the wire's failures are
+// typed failures.
+func VectorsChecked(client Client, dir string) string fails api.Unreadable | tn1.BadFile | api.NoFiles | rpc.Unrepresentable | rpc.Transport {
+	let p = apiapi.VectorsRequest{Dir: dir}
+	let text = try rpc.Call(client.conn, "Vectors", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "Unreadable":
+			let e = try rpc.Decode[api.Unreadable]("failure", f.Text)
+			return e
+		case "BadFile":
+			let e = try rpc.Decode[tn1.BadFile]("failure", f.Text)
+			try exactTn1BadFile(e)
+			return e
+		case "NoFiles":
+			let e = try rpc.Decode[api.NoFiles]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Vectors failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[string]("value", text)
+	v
+}
+
+// Vectors calls api.Api's Vectors on the server, as VectorsChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Vectors(client Client, dir string) string fails api.Unreadable | tn1.BadFile | api.NoFiles {
+	try VectorsChecked(client, dir) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[string](u)
+	case rpc.Transport as t:
+		return rpc.Lost[string](t)
+	}
+}
+
+// ScoreChecked calls api.Api's Score on the server; the wire's failures are
+// typed failures.
+func ScoreChecked(client Client, weights string, records string, expected string, bar suite.Bar) api.Scored fails api.Unreadable | tn1.BadFile | api.NoFiles | api.BelowBar | rpc.Unrepresentable | rpc.Transport {
+	let p = apiapi.ScoreRequest{Weights: weights, Records: records, Expected: expected, Bar: bar}
+	let text = try rpc.Call(client.conn, "Score", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "Unreadable":
+			let e = try rpc.Decode[api.Unreadable]("failure", f.Text)
+			return e
+		case "BadFile":
+			let e = try rpc.Decode[tn1.BadFile]("failure", f.Text)
+			try exactTn1BadFile(e)
+			return e
+		case "NoFiles":
+			let e = try rpc.Decode[api.NoFiles]("failure", f.Text)
+			return e
+		case "BelowBar":
+			let e = try rpc.Decode[api.BelowBar]("failure", f.Text)
+			try exactApiBelowBar(e)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Score failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[api.Scored]("value", text)
+	try exactApiScored(v)
+	v
+}
+
+// Score calls api.Api's Score on the server, as ScoreChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Score(client Client, weights string, records string, expected string, bar suite.Bar) api.Scored fails api.Unreadable | tn1.BadFile | api.NoFiles | api.BelowBar {
+	try ScoreChecked(client, weights, records, expected, bar) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[api.Scored](u)
+	case rpc.Transport as t:
+		return rpc.Lost[api.Scored](t)
+	}
+}
+
+// ProbeChecked calls api.Api's Probe on the server; the wire's failures are
+// typed failures.
+func ProbeChecked(client Client, train string, calibration string, holdout string) api.Probed fails api.Unreadable | tn1.BadFile | tn1.BadRow | rpc.Unrepresentable | rpc.Transport {
+	let p = apiapi.ProbeRequest{Train: train, Calibration: calibration, Holdout: holdout}
+	let text = try rpc.Call(client.conn, "Probe", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "Unreadable":
+			let e = try rpc.Decode[api.Unreadable]("failure", f.Text)
+			return e
+		case "BadFile":
+			let e = try rpc.Decode[tn1.BadFile]("failure", f.Text)
+			try exactTn1BadFile(e)
+			return e
+		case "BadRow":
+			let e = try rpc.Decode[tn1.BadRow]("failure", f.Text)
+			try exactTn1BadRow(e)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Probe failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[api.Probed]("value", text)
+	try exactApiProbed(v)
+	v
+}
+
+// Probe calls api.Api's Probe on the server, as ProbeChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Probe(client Client, train string, calibration string, holdout string) api.Probed fails api.Unreadable | tn1.BadFile | tn1.BadRow {
+	try ProbeChecked(client, train, calibration, holdout) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[api.Probed](u)
+	case rpc.Transport as t:
+		return rpc.Lost[api.Probed](t)
+	}
+}

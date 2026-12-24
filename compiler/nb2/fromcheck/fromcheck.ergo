@@ -109,6 +109,9 @@ type Pb {
 	// generic named type, by its mir type: the vector its key spells, for
 	// a constraint member's function at the instance (memberFunc).
 	instArgs Map[int, []int],
+	// typeDecls caches per-package TypeDecl metadata (opaque extern c
+	// names, extern targets, and hostType info) keyed by package index.
+	typeDecls typesDeclTable,
 }
 
 // slot is a provider's function fn of package pkg implementing the
@@ -197,6 +200,12 @@ type Fb {
 	// lowered runs under (bindTestHarness), whose value a failed assert
 	// fails with; -1 for any other function.
 	harnessFail int,
+	// rowed is whether the checker recorded a row conversion in the
+	// package (its RowConvs): lowerExpr looks for one only then.
+	rowed bool,
+	// withs is the withs around the code being lowered whose providers
+	// this frame built or is building, innermost last (caps.ergo).
+	withs []capsWith,
 }
 
 // Snapshot is pb's type table, referenced function slots, strings, and
@@ -433,7 +442,7 @@ func NewPb(p load.Program, follow bool) Pb {
 		ls = ls.Append(option.None)
 		dp = dp.Append([]string{})
 	}
-	Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}}
+	Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}, typeDecls: typesNewDeclTable()}
 }
 
 // Program lowers the program's entry: the function named entry (Main or
@@ -451,7 +460,7 @@ func Program(p load.Program, root string, entry string, rows []nativert.Row) mir
 		ls = ls.Append(option.None)
 		dp = dp.Append([]string{})
 	}
-	let mut pb = Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: true, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: true, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}}
+	let mut pb = Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: true, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: true, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}, typeDecls: typesNewDeclTable()}
 	SetRows(&pb, rows)
 	let at = try pkgIndex(&pb, root)
 	let d = try typedAt(&pb, at)
@@ -481,6 +490,20 @@ func finishProgram(pb mut Pb, e int, inits []int) mir.Program {
 // ProgramOn lowers entry in root reusing pb's cached package typings, sides,
 // package lets, and extern rows (touched for NB2-FRONT-CORE).
 func ProgramOn(pb mut Pb, root string, entry string) mir.Program fails Refused {
+	try programOn(pb, root, entry, -1)
+}
+
+// LawProgramOn is ProgramOn entering at the function fn of root's checked
+// functions (check/expr's Fns). A law's bare name does not pick its
+// function: a machine type or an operation type of the package may declare
+// a law of the same name.
+func LawProgramOn(pb mut Pb, root string, fn int) mir.Program fails Refused {
+	try programOn(pb, root, "", fn)
+}
+
+// programOn lowers the program that enters at the function fn of root or,
+// for an fn below 0, at root's last function named entry.
+func programOn(pb mut Pb, root string, entry string, fn int) mir.Program fails Refused {
 	let savedFollow = pb.follow
 	let savedLazy = pb.lazy
 	pb.follow = true
@@ -518,10 +541,12 @@ func ProgramOn(pb mut Pb, root string, entry string) mir.Program fails Refused {
 		pb.lazy = savedLazy
 		fail rf
 	}
-	let mut fi = -1
-	for i, f in d.K.Fns {
-		if syntax.NameText(d.K.Parsed[f.File], f.Name) == entry {
-			fi = i
+	let mut fi = fn
+	if fn < 0 {
+		for i, f in d.K.Fns {
+			if syntax.NameText(d.K.Parsed[f.File], f.Name) == entry {
+				fi = i
+			}
 		}
 	}
 	if fi < 0 {
@@ -1458,6 +1483,10 @@ type sides {
 	// narrowAt is, at each integer conversion that narrows, its proof
 	// plus one (the checker's Narrows; types.md, Conversions 5).
 	narrowAt dense.Side[store.PNode, int],
+	// rowConvAt is, at each function value that goes where a function
+	// type of a wider needs row is wanted, its index in the checker's
+	// RowConvs plus one.
+	rowConvAt dense.Side[store.PNode, int],
 	// refs is the package's refined types, decided once in typedAt so
 	// isParseFunc and parseFuncOf read them without copying the store.
 	refs  []facts.Refined,
@@ -1466,13 +1495,14 @@ type sides {
 
 func emptySides(refs []facts.Refined) sides {
 	sides{
-		types:    dense.NewSide[store.PNode, dense.Opt[store.TKey]](dense.NoID[store.TKey]()),
-		callAt:   dense.NewSide[store.PNode, int](0),
-		instAt:   dense.NewSide[store.PNode, int](0),
-		capAt:    dense.NewSide[store.PNode, int](0),
-		narrowAt: dense.NewSide[store.PNode, int](0),
-		refs:     refs,
-		built:    false,
+		types:     dense.NewSide[store.PNode, dense.Opt[store.TKey]](dense.NoID[store.TKey]()),
+		callAt:    dense.NewSide[store.PNode, int](0),
+		instAt:    dense.NewSide[store.PNode, int](0),
+		capAt:     dense.NewSide[store.PNode, int](0),
+		narrowAt:  dense.NewSide[store.PNode, int](0),
+		rowConvAt: dense.NewSide[store.PNode, int](0),
+		refs:      refs,
+		built:     false,
 	}
 }
 
@@ -1512,7 +1542,11 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 	for c in d.T.Narrows {
 		dense.SideSet(&narrowAt, c.At, int(c.Proof)+1)
 	}
-	let sd = sides{types: types, callAt: callAt, instAt: instAt, capAt: capAt, narrowAt: narrowAt, refs: refs, built: true}
+	let mut rowConvAt = dense.NewSide[store.PNode, int](0)
+	for i, c in d.T.RowConvs {
+		dense.SideSet(&rowConvAt, c.At, i+1)
+	}
+	let sd = sides{types: types, callAt: callAt, instAt: instAt, capAt: capAt, narrowAt: narrowAt, rowConvAt: rowConvAt, refs: refs, built: true}
 	pb.sides[at] = sd
 	sd
 }
@@ -1521,7 +1555,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 // standing for subst, whose first params locals are its parameters.
 func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refused {
 	let _ = try sidesOf(pb, pkg)
-	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, codePos: []mir.Pos{}, curPos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, harnessFail: -1}
+	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, codePos: []mir.Pos{}, curPos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, harnessFail: -1, rowed: (try typedAt(pb, pkg)).T.RowConvs.Len() > 0, withs: []capsWith{}}
 }
 
 // typedOf is the checker's typing of fb's package.

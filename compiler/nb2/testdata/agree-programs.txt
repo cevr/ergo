@@ -72,10 +72,12 @@ globalsinit=compiler/nb2/emit/testdata/globalsinit.ergo
 hello=examples/native-hello/hello/hello.ergo
 interporder=compiler/nb2/testdata/interporder.ergo
 hexrt=compiler/nb2/testdata/hexrt.ergo
+letmutmethodvalue=compiler/nb2/testdata/letmutmethodvalue.ergo
 litkeys=compiler/nb2/emit/testdata/litkeys.ergo
 localctx=compiler/nb2/testdata/localctx.ergo
 makeslicechain=compiler/nb2/testdata/makeslicechain.ergo
 manualadvance=compiler/nb2/testdata/manualadvance.ergo
+manualasleepcount=compiler/nb2/testdata/schedcorpus/timers/manual_asleep_count.ergo
 manualbackwards=compiler/nb2/testdata/manualbackwards.ergo
 manualclock=compiler/nb2/testdata/manualclock.ergo
 manyargs=compiler/nb2/emit/testdata/manyargs.ergo
@@ -99,6 +101,7 @@ mutcall=compiler/nb2/testdata/mutcall.ergo
 mutparamslot=compiler/nb2/testdata/mutparamslot.ergo
 negshift=compiler/nb2/emit/testdata/negshift.ergo
 numcpu=compiler/nb2/testdata/numcpu.ergo
+packageletfunction=compiler/nb2/testdata/packageletfunction.ergo
 padeq=compiler/nb2/emit/testdata/padeq.ergo
 parserows=compiler/nb2/testdata/parserows.ergo
 posvariantbranch=compiler/nb2/testdata/posvariantbranch.ergo
@@ -190,7 +193,7 @@ mapbounded=compiler/nb2/testdata/mapbounded.ergo
 mutplace=compiler/nb2/testdata/mutplace.ergo
 alarms=compiler/nb2/testdata/alarms.ergo
 hostalarms=compiler/nb2/testdata/hostalarms.ergo
-hostpagesize=compiler/nb2/testdata/hostpagesize.ergo
+hostpagesize=std/os/host/testdata/hostpagesize.ergo
 hostsleep=compiler/nb2/testdata/hostsleep.ergo
 testdir=compiler/nb2/testdata/testdir.ergo
 eprint=compiler/nb2/testdata/eprint.ergo
@@ -298,6 +301,13 @@ eqnone=compiler/nb2/testdata/eqnone.ergo
 layoutkeysign=compiler/nb2/testdata/layoutkeysign.ergo
 duration_interp=compiler/nb2/testdata/refusals/duration_interp.ergo
 
+# NATIVERT-A-TASK-WAITING-FOR-A-HELD-REF-PARKS-ITS-FIBER-NOT-ITS-WORKER: a task
+# that uses a Ref another task holds parks, in arrival order; a stop does not
+# take it out of the line, and a wait nothing can end is Go's deadlock.
+refcontend=compiler/nb2/testdata/refcontend.ergo
+refwaitstop=compiler/nb2/testdata/refwaitstop.ergo
+refselfuse=compiler/nb2/testdata/refselfuse.ergo
+refcross=compiler/nb2/testdata/refcross.ergo
 # NB2-EQUALITY-WITH-UNTYPED-CALL-RESULT-WIDENS-VARIANT: a Map Get compared
 # with option.None (its Option's bare variant) and with a Some.
 mapgetnoneeq=compiler/nb2/testdata/mapgetnoneeq.ergo
@@ -333,3 +343,18 @@ schedsemaphore=compiler/nb2/testdata/schedcorpus/queues/sync_semaphore.ergo
 scheddeferredlatch=compiler/nb2/testdata/schedcorpus/queues/sync_deferred_latch.ergo
 taskdeep=compiler/nb2/testdata/taskdeep.ergo
 schedstoponexit=compiler/nb2/testdata/schedcorpus/cancel/stop_onexit_i2.ergo
+scriptheldstop=compiler/nb2/testdata/scriptheldstop.ergo
+stopinblock=compiler/nb2/testdata/stopinblock.ergo
+mapequal=compiler/nb2/testdata/mapequal.ergo
+afterlive=compiler/nb2/testdata/afterlive.ergo
+stoplive=compiler/nb2/testdata/stoplive.ergo
+waitforlive=compiler/nb2/testdata/waitforlive.ergo
+waitstop=compiler/nb2/testdata/waitstop.ergo
+alarmdeadlock=compiler/nb2/testdata/alarmdeadlock.ergo
+# NB2-FROMCHECK-AN-ASSIGNMENT-TO-A-LET-MUT-TASK-STOPS-THE-TASK-IT-REPLACES: an
+# assignment to a Task local ends the task it held; its block ends the new one.
+taskreassign=compiler/nb2/testdata/taskreassign.ergo
+consoleprintlnbuilt=compiler/nb2/testdata/consoleprintlnbuilt.ergo
+closeafterwrite=compiler/nb2/testdata/closeafterwrite.ergo
+withtry=compiler/nb2/testdata/withtry.ergo
+netreadall=compiler/nb2/testdata/netreadall.ergo

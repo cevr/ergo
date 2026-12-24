@@ -298,6 +298,72 @@
       "killers": [
         "examples/domain-search/search:law:ChoosingAnOrderMakesOneRequestAndOneSort"
       ]
+    },
+    {
+      "name": "fd3-nogen",
+      "origin": "wf10/fd3a",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "\tif !live(s, k) {\n\t\treturn machines.Ignore\n\t}\n\tlet t = Now()\n\tlet ck = cacheKey(k.Label, k.Offset, k.Limit)\n\tlet settled = Search{..s, Cache: cache.Settle(s.Cache, ck, k.Gen, listings, t), InFlight: option.None}\n\tif k.Label != LabelOf(s.Phase) {\n\t\treturn machines.Stay[Search]{Next: settled}\n\t}\n",
+      "to": "\tlet t = Now()\n\tlet ck = cacheKey(k.Label, k.Offset, k.Limit)\n\tlet settled = Search{..s, Cache: cache.Settle(s.Cache, ck, k.Gen, listings, t), InFlight: option.None}\n",
+      "rule": "The model's NoGen: an answer is taken only for the load the cache waits on (ShownBelongs; story: a canceled query cannot restore old results).",
+      "killers": [
+        "examples/domain-search/search:law:ACutLoadIsNeverTaken"
+      ]
+    },
+    {
+      "name": "fd3-bylabel",
+      "origin": "wf10/fd3a",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "\tif !live(s, k) {\n\t\treturn machines.Ignore\n\t}\n\tlet t = Now()\n",
+      "to": "\tif k.Label != LabelOf(s.Phase) {\n\t\treturn machines.Ignore\n\t}\n\tlet t = Now()\n",
+      "rule": "The model's ByLabel: an answer of the current label but an old load is not taken (ShownMonotone).",
+      "killers": [
+        "examples/domain-search/search:law:ACutLoadIsNeverTaken"
+      ]
+    },
+    {
+      "name": "fd3-nodebounce",
+      "origin": "wf10/fd3a",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "func Debounce() duration { 150ms }",
+      "to": "func Debounce() duration { 1ms }",
+      "rule": "The model's NoDebounce: no request starts inside the 150 ms of a key (NoWastedRequest, BurstMakesOneSearch).",
+      "killers": [
+        "examples/domain-search/search:law:BurstMakesOneSearch"
+      ]
+    },
+    {
+      "name": "fd3-renew-on-hit",
+      "origin": "wf10/fd3a",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "\t\tPlanned{State: fill(at, r, f.Value), Effects: []Effect{}}\n",
+      "to": "\t\tlet b = cache.Begin(at.Cache, ck)\n\t\tPlanned{State: fill(Search{..at, Cache: cache.Settle(b.Cache, ck, b.Gen, f.Value, t)}, r, f.Value), Effects: []Effect{}}\n",
+      "rule": "The model's RenewOnHit: a hit keeps the entry's freshness (FreshBound; story: fresh results expire one minute after completion even after reuse).",
+      "killers": [
+        "examples/domain-search/search:law:AHitKeepsTheLoadsFreshness"
+      ]
+    },
+    {
+      "name": "fd3-keep-pending",
+      "origin": "wf10/fd3a",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "Cache: cache.Cut(s.Cache, ck), InFlight: option.None}, Effects: []Effect{Cancel{Key: k.Value}}}",
+      "to": "Cache: cache.Cut(s.Cache, ck+\"-\"), InFlight: option.None}, Effects: []Effect{Cancel{Key: k.Value}}}",
+      "rule": "The model's KeepPending: a cut load's entry goes, so the label is fetched again (SettledShows).",
+      "killers": [
+        "examples/domain-search/search:law:ACutLoadIsNeverTaken"
+      ]
+    },
+    {
+      "name": "fd3-cart-cleared",
+      "origin": "wf10/fd3a",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "\t\tWindow:   window.Spec{..s.Window, ScrollTop: 0},\n\t}\n",
+      "to": "\t\tWindow:   window.Spec{..s.Window, ScrollTop: 0},\n\t\tCart:     []domains.Available{},\n\t}\n",
+      "rule": "A new query keeps the cart (story: cart additions are unique and removals are idempotent, across queries).",
+      "killers": [
+        "examples/domain-search/search:law:CartAdditionsAreUniqueAndRemovalsIdempotent"
+      ]
     }
   ]
 }

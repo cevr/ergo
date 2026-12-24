@@ -304,6 +304,193 @@
       "killers": [
         "compiler/check/summary:ClaimEditMovesInterfaceDigest"
       ]
+    },
+    {
+      "name": "summary-interface-drops-lowercase-sets",
+      "origin": "CHECK-SELF-HOSTED-READS-ORDERED-AND-NUMBER-FROM-THE-PRELUDES-SETS r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": " || extractDeclaresSet(sets, nm)",
+      "to": " || false && extractDeclaresSet(sets, nm)",
+      "rule": "An unexported type set is in the interface: an exported function may have it as its constraint, as the prelude's ordered.",
+      "killers": [
+        "compiler/check/summary:law:SetEditMovesInterfaceDigest"
+      ]
+    },
+    {
+      "name": "summary-interface-keeps-the-order-of-terms",
+      "origin": "CHECK-SELF-HOSTED-READS-ORDERED-AND-NUMBER-FROM-THE-PRELUDES-SETS r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\t\t\tstrings.Compare(a.Text, b.Text)",
+      "to": "\t\t\tstrings.Compare(a.Text, b.Text) * 0",
+      "rule": "A set's terms are in the interface in the order of their canonical text: writing them in another order moves nothing.",
+      "killers": [
+        "compiler/check/summary:law:SetEditMovesInterfaceDigest"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-binds-of-a-context",
+      "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WITH-EVERY-FACT-AN-IMPORTERS-FINDINGS-READ-WHERE-FIVE-DEPENDENCY-EDITS-LEAVE-IT-UNCHANGED r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\t\t\t*out = (*out).Append(resolveNodeType(st, fileIdx, []string{}, e.Key))\n",
+      "to": "",
+      "rule": "A context's bindings are in the interface: a with of it provides them to the importer's block.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-resource-flag",
+      "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WITH-EVERY-FACT-AN-IMPORTERS-FINDINGS-READ-WHERE-FIVE-DEPENDENCY-EDITS-LEAVE-IT-UNCHANGED r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\t\t\tst.sec.TyFlags[i] = st.sec.TyFlags[i] | TyFlagHoldsResource\n",
+      "to": "\t\t\tlet _ = i\n",
+      "rule": "Whether a type holds a resource is in the interface: an importer releases or must use such a value.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-resource-of-a-private-field",
+      "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WITH-EVERY-FACT-AN-IMPORTERS-FINDINGS-READ-WHERE-FIVE-DEPENDENCY-EDITS-LEAVE-IT-UNCHANGED r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\t\t\tst.sec.TyFlags[i] = st.sec.TyFlags[i] | TyFlagHoldsResource\n",
+      "to": "\t\t\tfor j in int(st.sec.TyFieldStarts[i])..int(st.sec.TyFieldStarts[i+1]) {\n\t\t\t\tlet (path, name) = extractHeadOf(st.sec, st.sec.FieldTypes[j])\n\t\t\t\tlet hit = if path == st.pkgPath { held.Get(name) != option.None } else { extractImportedFlags(st.unit.Deps, path, name)&TyFlagHoldsResource != uint32(0) }\n\t\t\t\tif hit {\n\t\t\t\t\tst.sec.TyFlags[i] = st.sec.TyFlags[i] | TyFlagHoldsResource\n\t\t\t\t}\n\t\t\t}\n",
+      "rule": "The resource flag reads every physical field: a resource in an unexported one is one an importer's value holds.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-cell-flag",
+      "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WITH-EVERY-FACT-AN-IMPORTERS-FINDINGS-READ-WHERE-FIVE-DEPENDENCY-EDITS-LEAVE-IT-UNCHANGED r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "if expr.HoldsCell(&st.sCopy, st.unit.Pkg, u) != \"\" {",
+      "to": "if false && expr.HoldsCell(&st.sCopy, st.unit.Pkg, u) != \"\" {",
+      "rule": "Whether an operation type is a provider cell is in the interface: an importer's literal may not capture one.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-cell-of-an-import",
+      "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WITH-EVERY-FACT-AN-IMPORTERS-FINDINGS-READ-WHERE-FIVE-DEPENDENCY-EDITS-LEAVE-IT-UNCHANGED r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "let extractHeldFlags = TyFlagHoldsCell | ",
+      "to": "let extractHeldFlags = ",
+      "rule": "A type that holds another package's provider cell holds one.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-extern-target",
+      "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WITH-EVERY-FACT-AN-IMPORTERS-FINDINGS-READ-WHERE-FIVE-DEPENDENCY-EDITS-LEAVE-IT-UNCHANGED r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\t\tInternSym(&st.sec.Syms, if syntax.ExternIsC(p.Tree, x) { \"c \" + target } else { target })",
+      "to": "\t\tInternSym(&st.sec.Syms, if syntax.ExternIsC(p.Tree, x) { \"c \" + target } else { \"\" })",
+      "rule": "An extern's host function is in the interface: the importer's task and C findings are read from it.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-private-field-names",
+      "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WITH-EVERY-FACT-AN-IMPORTERS-FINDINGS-READ-WHERE-FIVE-DEPENDENCY-EDITS-LEAVE-IT-UNCHANGED r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\tfor nm in extractHiddenNames(physFields) {",
+      "to": "\tfor nm in extractHiddenNames(physFields[0:0]) {",
+      "rule": "The names of a struct's unexported fields are in the interface: an importer that writes one is told it is unexported.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-variant-private-field-names",
+      "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WITH-EVERY-FACT-AN-IMPORTERS-FINDINGS-READ-WHERE-FIVE-DEPENDENCY-EDITS-LEAVE-IT-UNCHANGED r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\t\tfor nm in extractHiddenNames(item.Fields) {",
+      "to": "\t\tfor nm in extractHiddenNames(item.Fields[0:0]) {",
+      "rule": "The names of a variant's unexported fields are in the interface, as a struct's are.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-function-part",
+      "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WITH-EVERY-FACT-AN-IMPORTERS-FINDINGS-READ-WHERE-FIVE-DEPENDENCY-EDITS-LEAVE-IT-UNCHANGED r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\tif kind == store.KSig || kind == store.KSelf {\n\t\t*out = *out | TyFlagHoldsFunc\n",
+      "to": "\tif kind == store.KSig || kind == store.KSelf {\n",
+      "rule": "Whether a type holds a function is in the interface: an importer's == of two values reads it.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-slice-part",
+      "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WITH-EVERY-FACT-AN-IMPORTERS-FINDINGS-READ-WHERE-FIVE-DEPENDENCY-EDITS-LEAVE-IT-UNCHANGED r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\t\t*out = *out | TyFlagHoldsSlice\n",
+      "to": "\t\tlet _ = kind\n",
+      "rule": "Whether a type holds a slice or a map is in the interface: an importer's map key reads it.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-snapshot-part",
+      "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WITH-EVERY-FACT-AN-IMPORTERS-FINDINGS-READ-WHERE-FIVE-DEPENDENCY-EDITS-LEAVE-IT-UNCHANGED r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\t\tif ord == 13 || ord >= 16 && ord <= 18 {",
+      "to": "\t\tif false && ord == 13 {",
+      "rule": "Whether a type holds a part with no snapshot is in the interface: an importer's die payload reads it.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-no-value",
+      "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WITH-EVERY-FACT-AN-IMPORTERS-FINDINGS-READ-WHERE-FIVE-DEPENDENCY-EDITS-LEAVE-IT-UNCHANGED r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\t\tout = out | TyFlagUninhabited\n",
+      "to": "\t\tlet _ = seen\n",
+      "rule": "Whether a type has no value is in the interface: an importer's match need not name such a variant.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-type-parameter-part",
+      "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WITH-EVERY-FACT-AN-IMPORTERS-FINDINGS-READ-WHERE-FIVE-DEPENDENCY-EDITS-LEAVE-IT-UNCHANGED r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\t\t*out = *out | TyFlagHoldsParam<<uint(at)\n",
+      "to": "\t\tlet _ = at\n",
+      "rule": "Which type parameters a type holds a value of is in the interface: an importer's == reads their arguments.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-derive-plan",
+      "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WITH-EVERY-FACT-AN-IMPORTERS-FINDINGS-READ-WHERE-FIVE-DEPENDENCY-EDITS-LEAVE-IT-UNCHANGED r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "captureNodeStream(&st.sec.Tokens, &st.sec.Syms, p, td.Derive)",
+      "to": "captureNodeStream(&st.sec.Tokens, &st.sec.Syms, p, dense.NoID[syntax.Node]())",
+      "rule": "A type's derive plan is in the interface: an importer's use of the derived provider is typed by it.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-reached-types",
+      "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WITH-EVERY-FACT-AN-IMPORTERS-FINDINGS-READ-WHERE-FIVE-DEPENDENCY-EDITS-LEAVE-IT-UNCHANGED r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\t\tif more.Len() == 0 {\n\t\t\treturn s",
+      "to": "\t\tif more.Len() >= 0 {\n\t\t\treturn s",
+      "rule": "An unexported type that an exported declaration names is in the interface: an importer reads its fields.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
     }
   ]
 }

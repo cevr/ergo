@@ -617,6 +617,9 @@ void ergo_task_fiber_main(void *arg);
    is the running task's record, so it also holds the task's context
    chain head (ergo_task_ctx_get). */
 struct ErgoExitBoundary;
+/* Inline exit-stack slots in ErgoExits before spilling to the heap: covers
+   shallow sync.Ref guards and nested scopes without allocating on enter/leave. */
+#define ERGO_EXITS_INLINE 8u
 typedef struct ErgoExits {
     void **stack;
     uint64_t len;
@@ -629,6 +632,8 @@ typedef struct ErgoExits {
     struct ErgoExitBoundary *boundary;
     /* Why this fiber unwinds: 0 it does not, 1 a defect, 2 a stop. */
     int64_t unwinding;
+    /* Inline backing used while stack == NULL (entries [0..len)). */
+    void *inline_buf[ERGO_EXITS_INLINE];
 } ErgoExits;
 /* The context-value chain's head of the running task (ergo_task.c): a
    word per task, never one per process, so tasks running at once each
@@ -1070,6 +1075,7 @@ void *ergo_exec_running_reader(void *h);
 void ergo_exec_running_unread(void *h, const uint8_t *p, int64_t n, bool stderr_);
 int64_t ergo_exec_running_pid(void *h);
 int64_t ergo_exec_running_wait(void *h);
+int64_t ergo_exec_running_exited(void *h);
 int64_t ergo_exec_running_stop(void *h);
 void ergo_exec_running_close(void *h);
 typedef struct {

@@ -92,6 +92,11 @@ func (r *runner) genProgram(p *program) bool {
 	}
 	passed := true
 	for _, g := range contracts {
+		// bin/ergo writes no command line: the gate's step "generated files
+		// (ergo task gen --check)" holds those folders, with bin/ergo-self.
+		if g.kind == "cli" {
+			continue
+		}
 		leg := "gen " + g.kind + " " + strings.TrimPrefix(g.target, p.dir+string(filepath.Separator))
 		if o, err := r.tool(0, "gen", g.kind, "--check", g.target); err != nil || !o.Passed() {
 			r.toolFailed(p, leg, o, err)

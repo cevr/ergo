@@ -8,6 +8,7 @@ import exec
 import ergoapi api
 import fs
 import github.com/cevr/ergo/modules/atlas/api
+import github.com/cevr/ergo/modules/atlas/api/apicli
 import github.com/cevr/ergo/modules/atlas/api/apimcp
 import github.com/cevr/ergo/modules/atlas/api/serve
 import github.com/cevr/ergo/modules/atlas/credential/opencode
@@ -29,9 +30,9 @@ import pace
 import rand
 import scope
 import signal
+import slices
 import strings
 import task
-import sync
 import time
 
 func parseExitCode(code int) os.Code {
@@ -108,7 +109,7 @@ func openStore(process os.Host, parsed settings.ParsedArgs) sqlite.Store fails o
 	if path == "" {
 		return failExit(2, "atlas: --store path must not be empty")
 	}
-	if path == ":memory:" {
+	if path == ":memory:" || parsed.Head == "tui" {
 		let mem = sqlite.OpenMemory() catch {
 		case memory.StoreFailed as e:
 			return failExit(1, "atlas: store error: \(e.Reason)")
@@ -246,10 +247,32 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	for _, c in cmds {
 		names = names.Append(c.Name)
 	}
-	let parsed = settings.ParseTopArgs(process.Args(), names) catch {
-	case settings.ConfigError as e:
-		return failExit(2, "atlas: \(e.Field): \(e.Reason)")
+	let mut operations = []string{}
+	for _, c in apicli.Commands(apicli.Defaults()) {
+		operations = operations.Append(c.Name)
 	}
+	let files = fs.NewHost()
+	let isDir = func(word string) bool {
+		let info = files.Stat(word) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		info.Dir
+	}
+	match entryOf(process.Args(), names, operations, isDir) {
+	case entryAttach as t:
+		try tuiAttach(t.URL, try resolveClock(process))
+	case entryOwn as t:
+		try tuiOwn(process, t, try resolveClock(process))
+	case entryRun as r:
+		try runCommand(process, cmds, names, r.Parsed)
+	case entryRefuse as r:
+		return failExit(2, "atlas: \(r.Reason)")
+	}
+}
+
+// runCommand runs the command parsed names, or the generated CLI, on the store and the server it opens for it.
+func runCommand(process os.Host, cmds []Command, names []string, parsed settings.ParsedArgs) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let nowFn = try resolveClock(process)
 	let cap = try resolveCapacity(process)
 	let store = try openStore(process, parsed)
@@ -281,7 +304,8 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let storePath = if parsed.HasStoreFlag { parsed.StorePath } else { try defaultDBPath(process) }
 	let keys = keysOf(storePath)
 	let unitHost = units.OnHost{Files: fs.NewHost(), Run: exec.NewHost().InheritEnv(unitEnv(process.Environ())), Now: nowFn, Lanework: lanework, Lanes: lanes, Nets: liveNetsOf(keys, tapDirOf(process)), Keys: keys, OpenCode: opencode.At(fs.NewHost(), opencode.DBPath(process.Environ())), Bell: units.Bell()}
-	let srv = serve.AtlasServer{..plain, Service: api.WithUnits(plain.Service, unitHost)}
+	let service = api.WithUnits(plain.Service, unitHost)
+	let srv = serve.AtlasServer{..plain, Service: if slices.Contains(names, parsed.Head) { api.WithNews(service) } else { service }}
 
 	let env = Env{Process: process, Parsed: parsed, Store: store, Srv: srv, Now: nowFn}
 	for _, c in cmds {
@@ -293,7 +317,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let out = serve.RunCLI(srv, parsed.Rest)
 	let op = opOf(parsed.Rest)
 	if op == "unit-run" || op == "plan-run" {
-		drainWork(store, unitHost)
+		drainWork(process, store, unitHost)
 		try ergoapi.Exit(serve.RunCLI(srv, parsed.Rest))
 		return
 	}
@@ -310,9 +334,11 @@ func opOf(rest []string) string {
 	""
 }
 
-// drainWork is the CLI's worker: a unit run or a plan asked on the command line runs in this process until it ends or the owner holds atlas down, each line of what the worker saw on standard error; the CLI then asks again, which reads where it stands.
-func drainWork(store memory.Store, h units.Host) needs io.Console | os.Ambient {
-	let lines = units.WorkOnce(store, h, sync.NewRef(false)) catch {
+// drainWork is the CLI's worker: a unit run or a plan asked on the command line runs in this process until it ends or the owner holds atlas down, its kernel cells in worker processes of the atlas-kernel beside this atlas (oneShotWork), each line of what the worker saw on standard error; the CLI then asks again, which reads where it stands.
+func drainWork(process os.Host, store memory.Store, h units.Host) needs io.Console | os.Ambient {
+	let cwd = process.Getwd() catch { case os.NoWorkdir: "" }
+	let exe = process.Executable() catch { case os.NoDir: "" }
+	let lines = oneShotWork(store, h, parentDir(exe)+"/atlas-kernel", cwd) catch {
 	case unitrun.UnitFailed as f:
 		[]string{"work failed: \(f.Reason)"}
 	}
@@ -394,19 +420,56 @@ func runServedCellDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.
 	case os.NoWorkdir:
 		return failExit(1, "atlas served-cell-drill: no working directory")
 	}
-	let env = e.Process.Environ()
+	let run = cellDrillHost(e.Process)
+	let files = fs.NewHost()
+	let rig = drill.ServedCellRig{Exe: exe, StorePath: e.Parsed.StorePath, Control: rest[0], Dir: "\(cwd)/served-cell", Mark: servedCellMark()}
+	drill.ServedCellDrill(run, run, rig, func(texts Map[string, string]) fails drill.DrillFailed { try writeUnitFiles(files, texts) }, io.NewHost().Println) catch {
+	case drill.DrillFailed as f:
+		return failExit(1, "atlas served-cell-drill: \(f.Stage): \(f.Reason)")
+	}
+}
+
+// cellDrillHost runs a cell drill's programs with this process's PATH and ATLAS_NOW, nothing else of its environment.
+func cellDrillHost(process os.Host) exec.Host needs os.Ambient {
+	let env = process.Environ()
 	let mut pass = exec.PathOf(env)
 	match env.Get("ATLAS_NOW") {
 	case option.Some[string] as now:
 		pass["ATLAS_NOW"] = now.Value
 	case option.None:
 	}
-	let run = exec.NewHost().InheritEnv(pass)
+	exec.NewHost().InheritEnv(pass)
+}
+
+// runOneShotCellDrill runs the one-shot worker's cell drill in one-shot-cell/ under the working directory.
+func runOneShotCellDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	if e.Parsed.Rest.Len() != 0 || !e.Parsed.HasStoreFlag || e.Parsed.StorePath == ":memory:" {
+		return failExit(2, "usage: atlas --store PATH one-shot-cell-drill")
+	}
+	let exe = e.Process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas one-shot-cell-drill: cannot find its own executable")
+	}
+	let cwd = e.Process.Getwd() catch {
+	case os.NoWorkdir:
+		return failExit(1, "atlas one-shot-cell-drill: no working directory")
+	}
 	let files = fs.NewHost()
-	let rig = drill.ServedCellRig{Exe: exe, StorePath: e.Parsed.StorePath, Control: rest[0], Dir: "\(cwd)/served-cell", Mark: servedCellMark()}
-	drill.ServedCellDrill(run, run, rig, func(texts Map[string, string]) fails drill.DrillFailed { try writeUnitFiles(files, texts) }, io.NewHost().Println) catch {
+	let rig = drill.ServedCellRig{Exe: exe, StorePath: e.Parsed.StorePath, Control: "none", Dir: "\(cwd)/one-shot-cell", Mark: servedCellMark()}
+	drill.OneShotCellDrill(cellDrillHost(e.Process), rig, func(texts Map[string, string]) fails drill.DrillFailed { try writeUnitFiles(files, texts) }, io.NewHost().Println) catch {
 	case drill.DrillFailed as f:
-		return failExit(1, "atlas served-cell-drill: \(f.Stage): \(f.Reason)")
+		return failExit(1, "atlas one-shot-cell-drill: \(f.Stage): \(f.Reason)")
+	}
+}
+
+func oneShotCellDrillCommand() Command {
+	Command{
+		Name:  "one-shot-cell-drill",
+		Usage: "atlas --store PATH one-shot-cell-drill",
+		Help:  "runs `unit-run` in process, as the command line does, on one unit whose scripted implementor evaluates a kernel cell, with a marked kernel worker as the atlas-kernel beside a copy of this atlas: prints the cell's worker as the run's supervisor names it, what that supervisor runs once the pass ended, and the cell's answer; no model gateway is called.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runOneShotCellDrill(e)
+		},
 	}
 }
 

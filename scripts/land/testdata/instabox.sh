@@ -14,7 +14,8 @@
 # job (a line's job): lose (the box is gone: its folder removed, the line not
 # run), oom (the job is killed by memory before the line runs: exit 137,
 # oomKilled), kill (the job is killed before the line runs: exit 143, no rc
-# file). Every call is a line of FAKE_BOXES/calls.
+# file), net (the line's toolchain download fails before the line runs: its rc
+# file says exit 1, its log holds the download's error). Every call is a line of FAKE_BOXES/calls.
 F=${FAKE_BOXES:?}
 mkdir -p "$F/boxes" "$F/jobs"
 echo "$*" >>"$F/calls"
@@ -96,6 +97,13 @@ case $cmd in
         ;;
       oom) r=137; oom=true ;;
       kill) r=143 ;;
+      net)
+        i=$*
+        i=${i##* }
+        echo 'install go1.27.4 for linux/amd64: Get "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go1.27.4.linux-amd64.zip": EOF' >"$h/landbox/$i.log"
+        echo 'RC 1 SECONDS 0' >"$h/landbox/$i.rc"
+        r=0
+        ;;
       fetchfail) r=4 ;;
       *)
         (cd "$h" && HOME=$h sh -c "$*") >"$F/jobs/$name.$j.log" 2>&1 </dev/null

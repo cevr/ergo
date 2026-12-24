@@ -25,6 +25,7 @@ func noteConv(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], wa
 	if hasInvalidT(*s, uw, 0) || hasInvalidT(*s, ug, 0) || identicalType(*s, k, ug, uw) {
 		return
 	}
+	noteRowConv(s, k, t, x, uw, ug)
 	match resolveRole(*s, k, uw) {
 	case option.Some{Value: r}:
 		if !types.ConstraintOnlyRole(r) && store.KindOfType(*s, ug) != store.KParam && convsHides(s, k, t, x, uw, ug, r) {
@@ -48,6 +49,24 @@ func noteConv(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], wa
 		return
 	}
 	t.Convs = t.Convs.Append(Conv{At: pnode(k, t.file, x), From: ug, To: uw, Cell: cellOf(s, k, role, ug)})
+}
+
+// noteRowConv records in RowConvs the function value x, of type got,
+// accepted where the function type want is wanted, when their needs rows
+// differ: a function takes each capability of its own row in the row's
+// order, so the lowering adapts the value to want's row there.
+func noteRowConv(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], want dense.ID[store.TKey], got dense.ID[store.TKey]) {
+	let gs = underType(s, k, k.facts, got)
+	let ws = underType(s, k, k.facts, want)
+	if store.KindOfType(*s, gs) != store.KSig || store.KindOfType(*s, ws) != store.KSig {
+		return
+	}
+	let gops = store.OperandsOf(*s, gs)
+	let wops = store.OperandsOf(*s, ws)
+	if gops.Len() < 3 || wops.Len() < 3 || rowSame(*s, k, gops[gops.Len()-1], wops[wops.Len()-1]) {
+		return
+	}
+	t.RowConvs = t.RowConvs.Append(Conv{At: pnode(k, t.file, x), From: gs, To: ws, Cell: false})
 }
 
 // ErrorReturnIsNoConversion: return e fails with e, an error type;
@@ -167,13 +186,20 @@ func HoldsCell(s mut store.Store, k Pkg, t dense.ID[store.TKey]) string {
 // that holds a cell is one.
 func IsCellType(s mut store.Store, k Pkg, t dense.ID[store.TKey]) bool { isSome(resolveRole(*s, k, infer.Unmarked(*s, t))) && HoldsCell(s, k, t) != "" }
 
-// convsHeld is HoldsCell's walk; pkg prefixes a cell name of an import.
-func convsHeld(s mut store.Store, k Pkg, t dense.ID[store.TKey], pkg string, seen mut Map[string, bool]) string {
+// Implements is whether the declaration of got, or of the type got
+// borrows, claims the operation type want or one that includes it
+// (types.md, Interface assignability 1).
+func Implements(s mut store.Store, k Pkg, got dense.ID[store.TKey], want dense.ID[store.TKey]) bool { typeDeclImplements(s, k, k.facts, got, want) }
+
+// convsHeld is HoldsCell's walk in the package k, whose path is path ("" in
+// HoldsCell's own): seen holds a declaration as path.name, so one set
+// serves every package of the walk.
+func convsHeld(s mut store.Store, k Pkg, t dense.ID[store.TKey], path string, seen mut Map[string, bool]) string {
 	let u = infer.Unmarked(*s, t)
 	let kind = store.KindOfType(*s, u)
 	if kind == store.KSlice || kind == store.KArray || kind == store.KMap || kind == store.KTuple || kind == store.KRowValue || kind == store.KPointer || kind == store.KOwn {
 		for a in store.OperandsOf(*s, u) {
-			let h = convsHeld(s, k, a, pkg, seen)
+			let h = convsHeld(s, k, a, path, seen)
 			if h != "" {
 				return h
 			}
@@ -183,15 +209,15 @@ func convsHeld(s mut store.Store, k Pkg, t dense.ID[store.TKey], pkg string, see
 	if kind != store.KNamed && kind != store.KInstance && kind != store.KForeign {
 		return ""
 	}
-	let (path, name, args) = ImportedRec(*s, k, u)
+	let (from, name, args) = ImportedRec(*s, k, u)
 	if name != "" {
 		for a in args {
-			let h = convsHeld(s, k, a, pkg, seen)
+			let h = convsHeld(s, k, a, path, seen)
 			if h != "" {
 				return h
 			}
 		}
-		return convsHeldIn(k, path, name, seen)
+		return convsHeldIn(k, from, name, seen)
 	}
 	let o = store.OriginOfType(*s, u)
 	if kind == store.KInstance {
@@ -199,7 +225,7 @@ func convsHeld(s mut store.Store, k Pkg, t dense.ID[store.TKey], pkg string, see
 			return ""
 		}
 		for a in store.OperandsOf(*s, u) {
-			let h = convsHeld(s, k, a, pkg, seen)
+			let h = convsHeld(s, k, a, path, seen)
 			if h != "" {
 				return h
 			}
@@ -208,17 +234,18 @@ func convsHeld(s mut store.Store, k Pkg, t dense.ID[store.TKey], pkg string, see
 	let decl = if kind == store.KNamed { store.TypeNameText(*s, store.ArgOf(*s, u)) } else { store.DeclText(*s, int(o.Decl)) }
 	match resolveRole(*s, k, u) {
 	case option.Some{Value: r}:
-		return if convsCellRole(*s, k, r) { pkg + decl } else { "" }
+		return if convsCellRole(*s, k, r) { convsCellName(path, decl) } else { "" }
 	case option.None:
 	}
-	if isSome((*seen).Get(decl)) {
+	let key = path + "." + decl
+	if isSome((*seen).Get(key)) {
 		return ""
 	}
-	(*seen)[decl] = true
+	(*seen)[key] = true
 	let ri = recOf(*s, k, decl)
 	if ri >= 0 && !k.Recs[ri].Op {
 		for f in k.Recs[ri].Fields {
-			let h = convsHeld(s, k, f.T, pkg, seen)
+			let h = convsHeld(s, k, f.T, path, seen)
 			if h != "" {
 				return h
 			}
@@ -226,7 +253,7 @@ func convsHeld(s mut store.Store, k Pkg, t dense.ID[store.TKey], pkg string, see
 		return ""
 	}
 	for v in infer.VariantsOf(s, k.Unions, u) {
-		let h = convsHeld(s, k, v, pkg, seen)
+		let h = convsHeld(s, k, v, path, seen)
 		if h != "" {
 			return h
 		}
@@ -236,12 +263,12 @@ func convsHeld(s mut store.Store, k Pkg, t dense.ID[store.TKey], pkg string, see
 
 // convsHeldIn is the cell that the type name of the import path holds,
 // read in its package (k.Deps): "" when no package of the run is path.
+// The package reads its own imports from k.Deps too: an import's K holds
+// no deps (Exported), and k's hold every package below it (WithReachDeps).
 func convsHeldIn(k Pkg, path string, name string, seen mut Map[string, bool]) string {
-	let key = path + "." + name
-	if isSome((*seen).Get(key)) {
+	if isSome((*seen).Get(path + "." + name)) {
 		return ""
 	}
-	(*seen)[key] = true
 	let di = depOf(k, path)
 	if di < 0 {
 		return ""
@@ -250,12 +277,57 @@ func convsHeldIn(k Pkg, path string, name string, seen mut Map[string, bool]) st
 	let mut ds = d.S
 	match store.Lookup(ds, name) {
 	case option.Some{Value: decl}:
-		let parts = strings.Split(path, "/")
-		let mut inner = Map[string, bool]{}
-		convsHeld(&ds, d.K, store.TNamed(&ds, decl), parts[parts.Len()-1]+".", &inner)
+		convsHeld(&ds, Pkg{..d.K, Deps: k.Deps}, store.TNamed(&ds, decl), path, seen)
 	case option.None:
 		""
 	}
+}
+
+// convsCellName is the cell type decl of the package path as a reader
+// names it: pkg.decl, and decl alone in HoldsCell's own package ("").
+func convsCellName(path string, decl string) string {
+	let parts = strings.Split(path, "/")
+	if path == "" { decl } else { parts[parts.Len()-1] + "." + decl }
+}
+
+// convsChain is package p<depth>, loaded, its store, and the Exported
+// packages below it (the loader's form: they hold no deps of their own).
+// Each package imports only the one before. H of p0 is a sealed operation
+// type whose provider takes a mut receiver when cell is true and by value
+// when it is false; H of each other package is a record of the H before.
+func convsChain(depth int, cell bool) (store.Store, Pkg, []Dep) {
+	let path = "p\(depth)"
+	if depth == 0 {
+		let recv = if cell { "mut P" } else { "P" }
+		let d = depPkg(path, "type H {\n\tget() int,\n}\n\ntype P { n int } implements H\n\nfunc get(p \(recv)) int { p.n }\n")
+		return (d.S, d.K, []Dep{})
+	}
+	let (ds, dk, below) = convsChain(depth-1, cell)
+	let ifs = []types.Iface{types.Interface(ds, []syntax.Parsed{dk.Parsed[0]}, dk.Kinds, dk.Ext, []types.Foreign{}, dk.Ifaces)}
+	let files = []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse("import p\(depth - 1)\n\ntype H { C p\(depth - 1).H }\n")}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect(path, files), []store.Frozen{store.Freeze(ds)}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, types.ExtOf(s, ifs), []types.Foreign{}, ifs, false)
+	(s, k, below.Append(Dep{Path: "p\(depth - 1)", S: ds, K: Exported(dk)}))
+}
+
+// HoldsCellFollowsAnImportsImport: a type holds the cell declared any
+// number of imports away, printed with the package that declares it, and
+// holds none when the operation type at the chain's end is no cell type
+// (the Go checker's holdsCell).
+law HoldsCellFollowsAnImportsImport(n int, cell bool) {
+	let depth = 1 + (n%4+4)%4
+	let (s0, k0, below) = convsChain(depth, cell)
+	let mut s = s0
+	let k = WithReachDeps(WithDeps(k0, below[depth-1:depth]), below)
+	let got = match store.Lookup(s, "H") {
+	case option.Some{Value: decl}:
+		HoldsCell(&s, k, store.TNamed(&s, decl))
+	case option.None:
+		"no H"
+	}
+	got == (if cell { "p0.H" } else { "" })
 }
 
 // convsCellRole is whether the operation type r of k is a cell type: it

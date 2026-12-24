@@ -7,7 +7,7 @@ import sync
 import task
 import time
 
-// Readouts (LIVE): a text the host reads each time it paints, which the
+// Readouts (LIVE; stdlib.md, UI 24): a text the host reads each time it paints, which the
 // program changes with no pass. A view places a Readout (ReadoutText) and
 // the pass commits it as any node; afterwards Publish, from a signal's
 // handler, a work, a fetch's task, a timer or an Area's pointer function,

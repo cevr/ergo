@@ -123,6 +123,280 @@ func scanAllocSample(n int) string {
 	strings.Repeat("alpha_1234 + beta_5678\n", n)
 }
 
+func scanCopyPad(padLen int) string {
+	let mut s = ""
+	for i in 0..padLen {
+		s = s + if i%2 == 0 { "a" } else { "b" }
+	}
+	s
+}
+
+func scanCopyAllComments(units int, pad string, crlf bool) string {
+	let eol = if crlf { "\r\n" } else { "\n" }
+	let unit = "// line_" + pad + eol + "/* blk_" + pad + " *//* ml_" + pad + "\n" + pad + " * */\n"
+	strings.Repeat(unit, units)
+}
+
+func scanCopyNoComments(units int, pad string, crlf bool) string {
+	let eol = if crlf { "\r\n" } else { "\n" }
+	let unit = "ident_alpha_" + pad + " + ident_betas_" + pad + eol + "ident_gamma_" + pad + eol + "ident_delta_" + pad + eol
+	strings.Repeat(unit, units)
+}
+
+func scanCopyMixed(units int, pad string, crlf bool) string {
+	let eol = if crlf { "\r\n" } else { "\n" }
+	let unit = "x // line_" + pad + eol + "y /* blk_" + pad + " */ x /* ml_" + pad + "\n" + pad + " * */\n"
+	strings.Repeat(unit, units)
+}
+
+func scanCopyCheckLines(src string) bool {
+	let l = LinesOf(src)
+	let mut want = []int{0}
+	for i in 0..src.Len() {
+		if src[i] == '\n' {
+			want = want.Append(i + 1)
+		}
+	}
+	if NumLines(l) != want.Len() {
+		return false
+	}
+	for i in 0..want.Len() {
+		if LineStart(l, i) != want[i] {
+			return false
+		}
+		let p = PositionOf(l, want[i])
+		if p.Line != i+1 || p.Column != 1 {
+			return false
+		}
+	}
+	if src.Len() > 0 {
+		let last = want.Len() - 1
+		let endPos = PositionOf(l, src.Len()-1)
+		if src[src.Len()-1] == '\n' {
+			if last < 1 || endPos.Line != last || endPos.Column != src.Len()-want[last-1] {
+				return false
+			}
+		} else if endPos.Line != last+1 || endPos.Column != src.Len()-want[last] {
+			return false
+		}
+	}
+	true
+}
+
+func scanCopyCheckAllComments(src string, units int, pad string, crlf bool) bool {
+	let r = Scan(src)
+	if r.Failed || NumToks(r.Toks) != 1 || NumComments(r.Comments) != 3*units {
+		return false
+	}
+	let eolLen = if crlf { 2 } else { 1 }
+	let mut base = 0
+	for u in 0..units {
+		let c0 = base
+		let c0End = c0 + 8 + pad.Len()
+		let c1 = c0End + eolLen
+		let c1End = c1 + 10 + pad.Len()
+		let c2 = c1End
+		let c2End = c2 + 12 + 2*pad.Len()
+		let m0 = CommentAt(r.Comments, 3*u)
+		let m1 = CommentAt(r.Comments, 3*u+1)
+		let m2 = CommentAt(r.Comments, 3*u+2)
+		if CommentStart(r.Comments, m0) != c0 || CommentEnd(r.Comments, m0) != c0End {
+			return false
+		}
+		if CommentStart(r.Comments, m1) != c1 || CommentEnd(r.Comments, m1) != c1End {
+			return false
+		}
+		if CommentStart(r.Comments, m2) != c2 || CommentEnd(r.Comments, m2) != c2End {
+			return false
+		}
+		base = c2End + 1
+	}
+	let eof = TokAt(r.Toks, 0)
+	Kind(r.Toks, eof) == EOF && Start(r.Toks, eof) == src.Len() && TokEndOf(r.Toks, eof) == src.Len() && scanCopyCheckLines(src)
+}
+
+func scanCopyCheckNoComments(src string, units int) bool {
+	let r = Scan(src)
+	if r.Failed || NumComments(r.Comments) != 0 || NumToks(r.Toks) != 8*units+1 {
+		return false
+	}
+	let eof = TokAt(r.Toks, 8*units)
+	Kind(r.Toks, eof) == EOF && Start(r.Toks, eof) == src.Len() && TokEndOf(r.Toks, eof) == src.Len() && scanCopyCheckLines(src)
+}
+
+func scanCopyCheckMixed(src string, units int, pad string, crlf bool) bool {
+	let r = Scan(src)
+	if r.Failed || NumToks(r.Toks) != 5*units+1 || NumComments(r.Comments) != 3*units {
+		return false
+	}
+	let eolLen = if crlf { 2 } else { 1 }
+	let mut base = 0
+	for u in 0..units {
+		let c0 = base + 2
+		let c0End = c0 + 8 + pad.Len()
+		let p1 = c0End + eolLen
+		let c1 = p1 + 2
+		let c1End = c1 + 10 + pad.Len()
+		let c2 = c1End + 3
+		let c2End = c2 + 12 + 2*pad.Len()
+		let t0 = TokAt(r.Toks, 5*u)
+		let t1 = TokAt(r.Toks, 5*u+1)
+		let t2 = TokAt(r.Toks, 5*u+2)
+		let t3 = TokAt(r.Toks, 5*u+3)
+		let t4 = TokAt(r.Toks, 5*u+4)
+		if Kind(r.Toks, t0) != Ident || Start(r.Toks, t0) != base || TokEndOf(r.Toks, t0) != base+1 {
+			return false
+		}
+		if Kind(r.Toks, t1) != Semicolon || Start(r.Toks, t1) != c0 || TokEndOf(r.Toks, t1) != c0 {
+			return false
+		}
+		if Kind(r.Toks, t2) != Ident || Start(r.Toks, t2) != p1 || TokEndOf(r.Toks, t2) != p1+1 {
+			return false
+		}
+		if Kind(r.Toks, t3) != Ident || Start(r.Toks, t3) != c1End+1 || TokEndOf(r.Toks, t3) != c1End+2 {
+			return false
+		}
+		if Kind(r.Toks, t4) != Semicolon || Start(r.Toks, t4) != c2 || TokEndOf(r.Toks, t4) != c2 {
+			return false
+		}
+		let m0 = CommentAt(r.Comments, 3*u)
+		let m1 = CommentAt(r.Comments, 3*u+1)
+		let m2 = CommentAt(r.Comments, 3*u+2)
+		if CommentStart(r.Comments, m0) != c0 || CommentEnd(r.Comments, m0) != c0End {
+			return false
+		}
+		if CommentStart(r.Comments, m1) != c1 || CommentEnd(r.Comments, m1) != c1End {
+			return false
+		}
+		if CommentStart(r.Comments, m2) != c2 || CommentEnd(r.Comments, m2) != c2End {
+			return false
+		}
+		base = c2End + 1
+	}
+	let eof = TokAt(r.Toks, 5*units)
+	Kind(r.Toks, eof) == EOF && Start(r.Toks, eof) == src.Len() && TokEndOf(r.Toks, eof) == src.Len() && scanCopyCheckLines(src)
+}
+
+func scanCopyCheckEdges(pad string) bool {
+	let e1 = "x // " + pad
+	let r1 = Scan(e1)
+	if r1.Failed || NumComments(r1.Comments) != 1 || CommentStart(r1.Comments, CommentAt(r1.Comments, 0)) != 2 || CommentEnd(r1.Comments, CommentAt(r1.Comments, 0)) != e1.Len() || NumToks(r1.Toks) != 3 {
+		return false
+	}
+	let e2 = "x // " + pad + "\r\r"
+	let r2 = Scan(e2)
+	if r2.Failed || NumComments(r2.Comments) != 1 || CommentStart(r2.Comments, CommentAt(r2.Comments, 0)) != 2 || CommentEnd(r2.Comments, CommentAt(r2.Comments, 0)) != e2.Len()-2 {
+		return false
+	}
+	let r3 = Scan("x //\n")
+	if r3.Failed || NumComments(r3.Comments) != 1 || CommentStart(r3.Comments, CommentAt(r3.Comments, 0)) != 2 || CommentEnd(r3.Comments, CommentAt(r3.Comments, 0)) != 4 {
+		return false
+	}
+	let r4 = Scan("x /**/ y")
+	if r4.Failed || NumComments(r4.Comments) != 1 || CommentStart(r4.Comments, CommentAt(r4.Comments, 0)) != 2 || CommentEnd(r4.Comments, CommentAt(r4.Comments, 0)) != 6 || NumToks(r4.Toks) != 4 || Kind(r4.Toks, TokAt(r4.Toks, 1)) != Ident {
+		return false
+	}
+	let r5 = Scan("x /***/ y")
+	if r5.Failed || NumComments(r5.Comments) != 1 || CommentStart(r5.Comments, CommentAt(r5.Comments, 0)) != 2 || CommentEnd(r5.Comments, CommentAt(r5.Comments, 0)) != 7 || NumToks(r5.Toks) != 4 || Kind(r5.Toks, TokAt(r5.Toks, 1)) != Ident {
+		return false
+	}
+	let e6 = "x /*" + pad + "\n*/ y"
+	let r6 = Scan(e6)
+	if r6.Failed || NumComments(r6.Comments) != 1 || CommentStart(r6.Comments, CommentAt(r6.Comments, 0)) != 2 || CommentEnd(r6.Comments, CommentAt(r6.Comments, 0)) != 7+pad.Len() || Kind(r6.Toks, TokAt(r6.Toks, 1)) != Semicolon || Start(r6.Toks, TokAt(r6.Toks, 1)) != 2 {
+		return false
+	}
+	for bad in []string{"x /*/", "x /*" + pad, "x /*\n"} {
+		let rb = Scan(bad)
+		if !rb.Failed || rb.Offset != 2 || rb.Length != 2 || rb.Message != "block comment not terminated" {
+			return false
+		}
+	}
+	for sample in []string{"", "abc", "\n", "\n\n\n", "a\nb\n", "a\r\nb"} {
+		if !scanCopyCheckLines(sample) {
+			return false
+		}
+	}
+	true
+}
+
+// scanCopyAllocs provides the host's heap allocation counter (std testing
+// Allocs.PerRun) to CommentAndLinesCopyABoundedNumberOfBytes under
+// os.TestAmbient.
+type scanCopyAllocs {
+	scanCopyPerRun(runs int, f func()) int,
+
+	// CommentAndLinesCopyABoundedNumberOfBytes: scanning line and block
+	// comments (comment) and building the line table (LinesOf) read by byte
+	// index without re-slicing src. Over drawn files of n, 2n and 4n units
+	// (all-comments, no-comments and mixed), Scan and LinesOf heap
+	// allocations stay bounded by a small constant delta from n to 4n (for
+	// pre-sized column and line-table geometric growth, with no pinned
+	// totals), whereas one allocation per re-slice adds at least 3n (>= 72)
+	// allocations from n to 4n. Also holds tokens, comments, failures and
+	// line starts identical to the byte-level model.
+	law CommentAndLinesCopyABoundedNumberOfBytes(countPick uint8, padPick uint8, crlf bool) {
+		let n = 24 + int(countPick%uint8(4))*8
+		let pad = scanCopyPad(int(padPick % uint8(16)))
+		let all1 = scanCopyAllComments(n, pad, crlf)
+		let all2 = scanCopyAllComments(2*n, pad, crlf)
+		let all4 = scanCopyAllComments(4*n, pad, crlf)
+		let none1 = scanCopyNoComments(n, pad, crlf)
+		let none2 = scanCopyNoComments(2*n, pad, crlf)
+		let none4 = scanCopyNoComments(4*n, pad, crlf)
+		let mix1 = scanCopyMixed(n, pad, crlf)
+		let mix2 = scanCopyMixed(2*n, pad, crlf)
+		let mix4 = scanCopyMixed(4*n, pad, crlf)
+		if !scanCopyCheckAllComments(all1, n, pad, crlf) || !scanCopyCheckNoComments(none1, n) || !scanCopyCheckMixed(mix1, n, pad, crlf) || !scanCopyCheckEdges(pad) {
+			return false
+		}
+		let mut sink = 0
+		for kind in 0..3 {
+			let f1 = if kind == 0 { all1 } else if kind == 1 { none1 } else { mix1 }
+			let f2 = if kind == 0 { all2 } else if kind == 1 { none2 } else { mix2 }
+			let f4 = if kind == 0 { all4 } else if kind == 1 { none4 } else { mix4 }
+			let s1 = scanCopyPerRun(1, func() {
+				let r = Scan(f1)
+				sink = NumComments(r.Comments) + NumToks(r.Toks)
+			})
+			let s2 = scanCopyPerRun(1, func() {
+				let r = Scan(f2)
+				sink = NumComments(r.Comments) + NumToks(r.Toks)
+			})
+			let s4 = scanCopyPerRun(1, func() {
+				let r = Scan(f4)
+				sink = NumComments(r.Comments) + NumToks(r.Toks)
+			})
+			let l1 = scanCopyPerRun(1, func() {
+				sink = NumLines(LinesOf(f1))
+			})
+			let l2 = scanCopyPerRun(1, func() {
+				sink = NumLines(LinesOf(f2))
+			})
+			let l4 = scanCopyPerRun(1, func() {
+				sink = NumLines(LinesOf(f4))
+			})
+			if sink <= 0 || s2 > s1+8 || s4 > s1+12 || l2 > l1+6 || l4 > l1+8 {
+				return false
+			}
+		}
+		true
+	},
+}
+
+type scanCopyHost { allocs testing.Allocs } implements scanCopyAllocs
+
+func scanCopyNewHost() scanCopyHost needs os.TestAmbient {
+	scanCopyHost{allocs: testing.NewAllocCounter()}
+}
+
+func scanCopyPerRun(h scanCopyHost, runs int, f func()) int {
+	h.allocs.PerRun(runs, f)
+}
+
+let scanCopyOnHost = context needs os.TestAmbient {
+	scanCopyAllocs: scanCopyNewHost(),
+}
+
 func failTail(s mut scanner) {
 	let n = NumToks(s.toks)
 	let mut at = s.at
@@ -598,9 +872,9 @@ func comment(s mut scanner, cmts mut Comments, start int) {
 	let src = s.src
 	let n = src.Len()
 	if src[start+1] == '/' {
-		let mut end = start + strings.IndexByte(src[start:], '\n')
-		if end < start {
-			end = n
+		let mut end = start + 2
+		for end < n && src[end] != '\n' {
+			end = end + 1
 		}
 		insertSemi(s, start)
 		let mut text = end
@@ -611,13 +885,26 @@ func comment(s mut scanner, cmts mut Comments, start int) {
 		s.offset = end
 		return
 	}
-	let close = strings.Index(src[start+2:], "*/")
-	if close < 0 {
+	let mut i = start + 2
+	let mut hasNewline = false
+	let mut closed = false
+	for i+1 < n {
+		let c = src[i]
+		if c == '*' && src[i+1] == '/' {
+			closed = true
+			break
+		}
+		if c == '\n' {
+			hasNewline = true
+		}
+		i = i + 1
+	}
+	if !closed {
 		fail(s, start, 2, "block comment not terminated")
 		return
 	}
-	let end = start + close + 4
-	if strings.IndexByte(src[start:end], '\n') >= 0 {
+	let end = i + 2
+	if hasNewline {
 		insertSemi(s, start)
 	}
 	addComment(cmts, start, end)

@@ -28,7 +28,7 @@ extern go github.com/cevr/ergo/runtime/v1.FSHostShmCloseFD func shmCloseFD(fd in
 
 // Shm is an owned read-write shared-memory object.
 //
-// law-exempt: ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA in std/net holds its WriteBGRA, descriptor handoff over UnixConn.SendMsg/RecvMsg, map read, and closed-write failure on the Go and native routes.
+// law-exempt: ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA in std/net holds its WriteBGRA, descriptor handoff over UnixConn.SendMsg/RecvMsg, and map read on the Go and native routes; ClosedShmRefusesEachOperation holds that a closed Shm refuses each operation.
 extern go github.com/cevr/ergo/runtime/v1.FSHostShm type Shm {
 	runtimeOnly(),
 	..core.Closer,
@@ -107,6 +107,61 @@ func CreateShmOnHost(_ Host, name string, size int) Shm fails ShmFailed {
 // CreateShm allocates an anonymous shared-memory object of size bytes.
 func CreateShm(name string, size int) Shm fails ShmFailed needs os.Ambient {
 	try CreateShmOnHost(NewHost(), name, size)
+}
+
+// ClosedShmRefusesEachOperation: after Close every fallible operation of a
+// Shm fails ShmFailed by its own guard. The law drives the native bodies
+// over a host that answers every call with success, so an operation without
+// its guard succeeds; a use of a Shm itself after its Close is refused by
+// the checker (resources R15). WriteBGRA's rectangle is empty, so its own
+// guard answers and not the one of the write below it.
+law ClosedShmRefusesEachOperation() {
+	let ops = []func(b mut shmBody) fails ShmFailed{
+		func(b mut shmBody) fails ShmFailed { let _ = try size(*b) },
+		func(b mut shmBody) fails ShmFailed { try b.resize(8) },
+		func(b mut shmBody) fails ShmFailed { let _ = try b.dupFD() },
+		func(b mut shmBody) fails ShmFailed { try b.write(0, "abcd") },
+		func(b mut shmBody) fails ShmFailed { try b.writeBGRA(0, 4, "abcd", 1, 0, 0, 0, 0) },
+		func(b mut shmBody) fails ShmFailed { let _ = try b.read(0, 4) },
+	}
+	for op in ops {
+		let mut b = shmBody{raw: shmClosedRaw, size: 4, closed: false, ops: shmClosedOps()}
+		assert shmClosedAnswer(&b, op) == "ok"
+		b.close()
+		assert shmClosedAnswer(&b, op) == "ShmFailed use of closed Shm"
+	}
+	true
+}
+
+// shmClosedRaw is a raw handle of no host, whose every call succeeds.
+type shmClosedRaw {} implements shmRaw
+
+func runtimeOnly(_ shmClosedRaw) {}
+
+func Resize(_ shmClosedRaw, _ int) int { 0 }
+
+func DupFD(_ shmClosedRaw) int { 0 }
+
+func Write(_ shmClosedRaw, _ int, _ string) int { 0 }
+
+func Close(_ shmClosedRaw) {}
+
+func shmClosedOps() shmOps {
+	shmOps{
+		resize: func(r shmRaw, n int) int { r.Resize(n) },
+		dupFD:  func(r shmRaw) int { r.DupFD() },
+		write:  func(r shmRaw, off int, src string) int { r.Write(off, src) },
+		read:   func(_ shmRaw, _ int, n int) (string, int) { ("abcd".Slice(0, n), 0) },
+		close:  func(r shmRaw) { r.Close() },
+	}
+}
+
+func shmClosedAnswer(b mut shmBody, op func(b mut shmBody) fails ShmFailed) string {
+	op(b) catch {
+	case ShmFailed as e:
+		return "ShmFailed \(e.Reason)"
+	}
+	"ok"
 }
 
 // size is Shm.Size on the native route.
