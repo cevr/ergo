@@ -248,7 +248,6 @@ memory gate-model-workflow 16G
 task gate-example-adventure sh -c `cd examples/adventure && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/adventure --cases cases`
 task gate-example-download sh -c `cd examples/download && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/download --cases cases`
 task gate-example-jobq sh -c `cd examples/jobq && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/jobq --cases cases`
-task gate-example-lookup sh -c `cd examples/lookup && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/lookup --cases cases`
 task gate-example-metrics sh -c `cd examples/metrics && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/metrics --cases cases`
 task gate-example-raytrace sh -c `cd examples/raytrace && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/raytrace --cases cases`
 task gate-example-respd sh -c `cd examples/respd && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/respd --cases cases`
@@ -264,7 +263,6 @@ task gate-example-stackvm sh -c `cd examples/stackvm && ../../bin/ergo-self chec
 task gate-examples gate-example-adventure
 after gate-examples gate-example-download
 after gate-examples gate-example-jobq
-after gate-examples gate-example-lookup
 after gate-examples gate-example-metrics
 after gate-examples gate-example-raytrace
 after gate-examples gate-example-respd

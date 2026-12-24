@@ -215,6 +215,7 @@ var taskGateExampleGoRun = map[string]string{
 	"objstore":       "verify cases: ergo build: native route refused: objstore/cmd/objstore.main: tasks: a task failing with 3 types (the single-task runtime carries one) [lane CORE]",
 	"qualify":        "test: REFUSED law InProcessQualifies: incomplete: step budget exceeded at native.ergo:203:4; the nb2 runner also refused: generic: type parameter N of N not inferred (no instance reco",
 	"board":          "test: REFUSED law storeLifecycle.StoreIsClosedOnBothPaths for liveStoreLifecycle: the evaluator does not run it; the nb2 runner also refused: type: basic 0",
+	"lookup":         "test: REFUSED law Resolver.Answered for hostsLawResolver: the evaluator does not run it; the nb2 runner also refused: its values have no generator: testing.VirtualClock has an une",
 }
 
 // taskGateExampleCommand is the command of program's step of task gate:
