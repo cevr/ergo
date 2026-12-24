@@ -207,7 +207,7 @@ func interpNewSliceVer(m mut Machine, elems []V, c int) V {
 }
 
 func interpSliceDetach(m mut Machine, ver int) {
-	if m.sliceVers[ver].buf > 0 {
+	if ver < m.sliceVerMark || m.sliceVers[ver].buf > 0 {
 		return
 	}
 	let mut path = []int{}
@@ -256,7 +256,10 @@ func interpSliceAtMut(m mut Machine, v V, i int) V {
 			hops = hops + 1
 			if hops > interpSliceDetachHops {
 				m.interpSliceDetach(ver)
-				return m.slices[m.sliceVers[ver].buf][pos]
+				if m.sliceVers[ver].buf > 0 {
+					return m.slices[m.sliceVers[ver].buf][pos]
+				}
+				return interpSliceAt(*m, v, i)
 			}
 		}
 		return m.slices[m.sliceVers[cur].buf][pos]
@@ -266,6 +269,12 @@ func interpSliceAtMut(m mut Machine, v V, i int) V {
 
 func interpSliceSet(m mut Machine, x V, i int, val V) V {
 	let (ver, lo, hi) = x.interpSliceVerMeta()
+	if ver > 0 && (ver < m.sliceVerMark || (m.sliceVers[ver].buf > 0 && m.sliceVers[ver].buf < m.sliceMark)) {
+		let mut es = m.interpSliceElemsMut(x)
+		m.Copied = m.Copied + es.Len()
+		es[i] = val
+		return m.interpNewSliceVer(es, x.Cap)
+	}
 	if ver > 0 && m.sliceVers[ver].buf > 0 {
 		let bid = m.sliceVers[ver].buf
 		let pos = lo + i
@@ -628,7 +637,7 @@ func interpSliceVerAppend(m mut Machine, v V, ver int, vlo int, vhi int, elem V,
 	let curCap = capOf(v.Cap, n)
 	let newCap = grownCap(v.Cap, n, elemSize)
 	let bid = m.sliceVers[ver].buf
-	if bid > 0 && vhi == m.slices[bid].Len() && (n+1 <= curCap || elemSize == 0) {
+	if bid > 0 && bid >= m.sliceMark && vhi == m.slices[bid].Len() && (n+1 <= curCap || elemSize == 0) {
 		interpSliceBufPush(m, bid, elem)
 		return V{..v, N: vhi + 1, Cap: newCap}
 	}
@@ -648,7 +657,7 @@ func interpBytesVerAppendStr(m mut Machine, v V, ver int, vlo int, vhi int, s st
 	let curCap = capOf(v.Cap, n)
 	let newCap = capAppended(v.Cap, n, add, 1)
 	let bid = m.sliceVers[ver].buf
-	if bid > 0 && vhi == m.slices[bid].Len() && n+add <= curCap {
+	if bid > 0 && bid >= m.sliceMark && vhi == m.slices[bid].Len() && n+add <= curCap {
 		for i in 0..add {
 			interpSliceBufPush(m, bid, IntV(int(s[i])))
 		}
@@ -677,7 +686,7 @@ func interpBytesVerAppendFrom(m mut Machine, v V, ver int, vlo int, vhi int, sta
 	let curCap = capOf(v.Cap, n)
 	let newCap = capAppended(v.Cap, n, count, 1)
 	let bid = m.sliceVers[ver].buf
-	if bid > 0 && vhi == m.slices[bid].Len() && n+count <= curCap {
+	if bid > 0 && bid >= m.sliceMark && vhi == m.slices[bid].Len() && n+count <= curCap {
 		for k in 0..count {
 			let b = m.slices[bid][vlo+start+k]
 			interpSliceBufPush(m, bid, b)
@@ -708,7 +717,7 @@ func interpSliceVerConcat(m mut Machine, a V, aVer int, aVHi int, b V, elemSize 
 	let newCap = capAppended(a.Cap, aLen, bLen, elemSize)
 	if aVer > 0 {
 		let aBid = m.sliceVers[aVer].buf
-		if aBid > 0 && aVHi == m.slices[aBid].Len() && (aLen+bLen <= curCap || elemSize == 0) {
+		if aBid > 0 && aBid >= m.sliceMark && aVHi == m.slices[aBid].Len() && (aLen+bLen <= curCap || elemSize == 0) {
 			let bs = interpSliceElems(*m, b)
 			for x in bs {
 				interpSliceBufPush(m, aBid, x)
@@ -717,7 +726,7 @@ func interpSliceVerConcat(m mut Machine, a V, aVer int, aVHi int, b V, elemSize 
 		}
 	} else {
 		let (aId, _, aHi) = interpSliceMeta(a)
-		if aId > 0 && aHi == m.slices[aId].Len() && (aLen+bLen <= curCap || elemSize == 0) {
+		if aId > 0 && aId >= m.sliceMark && aHi == m.slices[aId].Len() && (aLen+bLen <= curCap || elemSize == 0) {
 			let bs = interpSliceElems(*m, b)
 			for x in bs {
 				interpSliceBufPush(m, aId, x)
@@ -751,8 +760,10 @@ func interpSliceAppend(m mut Machine, v V, elem V, elemSize int) V {
 	let curCap = capOf(v.Cap, n)
 	let newCap = grownCap(v.Cap, n, elemSize)
 	if id > 0 && hi == m.slices[id].Len() && (n+1 <= curCap || elemSize == 0) {
-		interpSliceBufPush(m, id, elem)
-		return V{..v, N: hi + 1, Cap: newCap}
+		if id >= m.sliceMark {
+			interpSliceBufPush(m, id, elem)
+			return V{..v, N: hi + 1, Cap: newCap}
+		}
 	}
 	m.Copied = m.Copied + n
 	let mut buf = MakeSlice[V](n + 1)
@@ -783,10 +794,12 @@ func interpBytesAppendStr(m mut Machine, v V, s string) V {
 	let curCap = capOf(v.Cap, n)
 	let newCap = capAppended(v.Cap, n, add, 1)
 	if id > 0 && hi == m.slices[id].Len() && n+add <= curCap {
-		for i in 0..add {
-			interpSliceBufPush(m, id, IntV(int(s[i])))
+		if id >= m.sliceMark {
+			for i in 0..add {
+				interpSliceBufPush(m, id, IntV(int(s[i])))
+			}
+			return V{..v, N: hi + add, Cap: newCap}
 		}
-		return V{..v, N: hi + add, Cap: newCap}
 	}
 	m.Copied = m.Copied + n
 	let mut buf = MakeSlice[V](n + add)
@@ -820,7 +833,7 @@ func interpBytesAppendFrom(m mut Machine, v V, start int, count int) V fails Def
 	}
 	let curCap = capOf(v.Cap, n)
 	let newCap = capAppended(v.Cap, n, count, 1)
-	if id > 0 && hi == m.slices[id].Len() && n+count <= curCap {
+	if id > 0 && id >= m.sliceMark && hi == m.slices[id].Len() && n+count <= curCap {
 		for k in 0..count {
 			let b = m.slices[id][lo+start+k]
 			interpSliceBufPush(m, id, b)
@@ -861,7 +874,7 @@ func interpSliceConcat(m mut Machine, a V, b V, elemSize int) V {
 	let aLen = if aId > 0 { aHi - aLo } else { xsOf(a).Len() }
 	let curCap = capOf(a.Cap, aLen)
 	let newCap = capAppended(a.Cap, aLen, bLen, elemSize)
-	if aId > 0 && aHi == m.slices[aId].Len() && (aLen+bLen <= curCap || elemSize == 0) {
+	if aId > 0 && aId >= m.sliceMark && aHi == m.slices[aId].Len() && (aLen+bLen <= curCap || elemSize == 0) {
 		if bId > 0 {
 			for i in bLo..bHi {
 				let x = m.slices[bId][i]
@@ -1308,7 +1321,43 @@ let RDefect = 2
 // the first operation this tier does not perform, as a defect naming it,
 // noResult while there is none; once set the run ends with it. tapeTurn
 // is whose entry of a replayed tape is next (hosttapeGivesWay).
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeCur hosttapeReplay, fiberNames hosttapeFibers, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, SlicePlaces int, FinishCalls int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int, ctx V, firing bool, sleeps []timelineSleep, advances []timelineAdvancing, transforms []tasksTransform, dies []tasksDie, slices [][]V, sliceVers []interpSliceVer, refused Result, tapeTurn hosttapeTurn, refHeld Map[int, int] }
+// MachineMark records a machine's table lengths and pre-mark snapshots
+// (MarkMachine, RewindMachine) so every post-mark slice, cell and fiber
+// allocation can be reclaimed while everything made before the mark stays
+// intact.
+type MachineMark {
+	Slices      int,
+	SliceVers   int,
+	Cells       int,
+	Senders     int,
+	Sent        int,
+	Running     int,
+	Ended       int,
+	Ran         int,
+	Transforms  int,
+	Dies        int,
+	Sleeps      int,
+	Advances    int,
+	globals     []V,
+	cells       []V,
+	poisoned    []bool,
+	ctx         V,
+	end         Result,
+	refused     Result,
+	firing      bool,
+	main        int,
+	stackSlots  int,
+	hostDepth   int,
+	idle        int,
+	resumed     bool,
+	waited      bool,
+	moved       bool,
+	waitedCount int,
+	turn        int,
+	fibers      int,
+}
+
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeCur hosttapeReplay, fiberNames hosttapeFibers, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, SlicePlaces int, FinishCalls int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int, ctx V, firing bool, sleeps []timelineSleep, advances []timelineAdvancing, transforms []tasksTransform, dies []tasksDie, slices [][]V, sliceVers []interpSliceVer, refused Result, tapeTurn hosttapeTurn, refHeld Map[int, int], sliceMark int, sliceVerMark int, savedMark option.Option[MachineMark] }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
 
@@ -1330,7 +1379,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeCur: hosttapeNewReplay(), fiberNames: hosttapeNewFibers(), hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, SlicePlaces: 0, FinishCalls: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}, ctx: unit(), firing: false, sleeps: []timelineSleep{}, advances: []timelineAdvancing{}, transforms: []tasksTransform{}, dies: []tasksDie{}, slices: [][]V{[]V{}}, sliceVers: []interpSliceVer{interpSliceVer{buf: 0, idx: 0, val: unit(), next: 0}}, refused: noResult(), tapeTurn: hosttapeFirstTurn(hosttapeNewReplay()), refHeld: Map[int, int]{}}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeCur: hosttapeNewReplay(), fiberNames: hosttapeNewFibers(), hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, SlicePlaces: 0, FinishCalls: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}, ctx: unit(), firing: false, sleeps: []timelineSleep{}, advances: []timelineAdvancing{}, transforms: []tasksTransform{}, dies: []tasksDie{}, slices: [][]V{[]V{}}, sliceVers: []interpSliceVer{interpSliceVer{buf: 0, idx: 0, val: unit(), next: 0}}, refused: noResult(), tapeTurn: hosttapeFirstTurn(hosttapeNewReplay()), refHeld: Map[int, int]{}, sliceMark: 0, sliceVerMark: 0, savedMark: option.None}
 }
 
 // touched for SPIKE (NB2-MAIN-STACK ruling 8a): DepthBound is the deepest
@@ -3477,4 +3526,490 @@ func interpZeroLeafType(pair int, k uint8) int {
 	case _:
 		pair
 	}
+}
+
+func interpCopyVs(xs []V, n int) []V {
+	if n == 0 {
+		return []V{}
+	}
+	let mut out = MakeSlice[V](n)
+	for i in 0..n {
+		out = out.Append(xs[i])
+	}
+	out
+}
+
+func interpCopyBools(xs []bool, n int) []bool {
+	if n == 0 {
+		return []bool{}
+	}
+	let mut out = MakeSlice[bool](n)
+	for i in 0..n {
+		out = out.Append(xs[i])
+	}
+	out
+}
+
+func interpCopyInts(xs []int, n int) []int {
+	if n == 0 {
+		return []int{}
+	}
+	let mut out = MakeSlice[int](n)
+	for i in 0..n {
+		out = out.Append(xs[i])
+	}
+	out
+}
+
+func interpCopySliceBufs(xs [][]V, n int) [][]V {
+	if n == 0 {
+		return [][]V{}
+	}
+	let mut out = MakeSlice[[]V](n)
+	for i in 0..n {
+		out = out.Append(xs[i])
+	}
+	out
+}
+
+func interpCopySliceVers(xs []interpSliceVer, n int) []interpSliceVer {
+	if n == 0 {
+		return []interpSliceVer{}
+	}
+	let mut out = MakeSlice[interpSliceVer](n)
+	for i in 0..n {
+		out = out.Append(xs[i])
+	}
+	out
+}
+
+func interpCopyFibers(xs []fiber, n int) []fiber {
+	if n == 0 {
+		return []fiber{}
+	}
+	let mut out = MakeSlice[fiber](n)
+	for i in 0..n {
+		out = out.Append(xs[i])
+	}
+	out
+}
+
+func interpCopyTransforms(xs []tasksTransform, n int) []tasksTransform {
+	if n == 0 {
+		return []tasksTransform{}
+	}
+	let mut out = MakeSlice[tasksTransform](n)
+	for i in 0..n {
+		out = out.Append(xs[i])
+	}
+	out
+}
+
+func interpCopyDies(xs []tasksDie, n int) []tasksDie {
+	if n == 0 {
+		return []tasksDie{}
+	}
+	let mut out = MakeSlice[tasksDie](n)
+	for i in 0..n {
+		out = out.Append(xs[i])
+	}
+	out
+}
+
+func interpCopySleeps(xs []timelineSleep, n int) []timelineSleep {
+	if n == 0 {
+		return []timelineSleep{}
+	}
+	let mut out = MakeSlice[timelineSleep](n)
+	for i in 0..n {
+		out = out.Append(xs[i])
+	}
+	out
+}
+
+func interpCopyAdvances(xs []timelineAdvancing, n int) []timelineAdvancing {
+	if n == 0 {
+		return []timelineAdvancing{}
+	}
+	let mut out = MakeSlice[timelineAdvancing](n)
+	for i in 0..n {
+		out = out.Append(xs[i])
+	}
+	out
+}
+
+// MachineTableCounts is the current length of each append-only machine table
+// reclaimed by RewindMachine.
+type MachineTableCounts {
+	Slices     int,
+	SliceVers  int,
+	Cells      int,
+	Ended      int,
+	Transforms int,
+	Sent       int,
+	Ran        int,
+}
+
+// TableCounts reports the current lengths of m's append-only tables.
+func TableCounts(m Machine) MachineTableCounts {
+	MachineTableCounts{
+		Slices:     m.slices.Len(),
+		SliceVers:  m.sliceVers.Len(),
+		Cells:      m.cells.Len(),
+		Ended:      m.ended.Len(),
+		Transforms: m.transforms.Len(),
+		Sent:       m.sent.Len(),
+		Ran:        m.Ran.Len(),
+	}
+}
+
+// InitGlobals fills m.globals with the zero value of each global slot without
+// running m.P.Inits.
+func InitGlobals(m mut Machine) {
+	let mut gs = []V{}
+	for t in m.P.Globals {
+		gs = gs.Append(zeroVal(m.P.Types, t))
+	}
+	m.globals = gs
+}
+
+// RunInits initializes m.globals and runs m.P.Inits in order without starting
+// m.P.Entry, returning unit() on success or the first failure/defect.
+func RunInits(m mut Machine) Result {
+	m.InitGlobals()
+	for fi in m.P.Inits {
+		let r = call(m, fi, []V{})
+		if r.Kind != RValue {
+			return flatResult(r)
+		}
+	}
+	valueOf(unit())
+}
+
+// MarkMachine snapshots m's current append-only table lengths, globals and
+// pre-mark cells, and freezes existing slice buffers and versions so later
+// cases cannot mutate pre-mark entries in place.
+func MarkMachine(m mut Machine) MachineMark {
+	if m.slices.Len() > m.sliceMark {
+		m.sliceMark = m.slices.Len()
+	}
+	if m.sliceVers.Len() > m.sliceVerMark {
+		m.sliceVerMark = m.sliceVers.Len()
+	}
+	MachineMark{
+		Slices:      m.slices.Len(),
+		SliceVers:   m.sliceVers.Len(),
+		Cells:       m.cells.Len(),
+		Senders:     m.senders.Len(),
+		Sent:        m.sent.Len(),
+		Running:     m.running.Len(),
+		Ended:       m.ended.Len(),
+		Ran:         m.Ran.Len(),
+		Transforms:  m.transforms.Len(),
+		Dies:        m.dies.Len(),
+		Sleeps:      m.sleeps.Len(),
+		Advances:    m.advances.Len(),
+		globals:     interpCopyVs(m.globals, m.globals.Len()),
+		cells:       interpCopyVs(m.cells, m.cells.Len()),
+		poisoned:    interpCopyBools(m.poisoned, m.poisoned.Len()),
+		ctx:         m.ctx,
+		end:         m.end,
+		refused:     m.refused,
+		firing:      m.firing,
+		main:        m.main,
+		stackSlots:  m.stackSlots,
+		hostDepth:   m.hostDepth,
+		idle:        m.idle,
+		resumed:     m.resumed,
+		waited:      m.waited,
+		moved:       m.moved,
+		waitedCount: m.Waited,
+		turn:        m.turn,
+		fibers:      m.fibers,
+	}
+}
+
+// RewindMachine reclaims every slice buffer, slice version, cell, fiber and
+// runtime table entry allocated after mk, restoring globals and pre-mark cells
+// to their mark snapshots while leaving Tape and tape cursors intact.
+func RewindMachine(m mut Machine, mk MachineMark) {
+	if m.slices.Len() != mk.Slices {
+		m.slices = interpCopySliceBufs(m.slices, mk.Slices)
+	}
+	if m.sliceVers.Len() != mk.SliceVers {
+		m.sliceVers = interpCopySliceVers(m.sliceVers, mk.SliceVers)
+	}
+	m.globals = interpCopyVs(mk.globals, mk.globals.Len())
+	m.cells = interpCopyVs(mk.cells, mk.Cells)
+	m.poisoned = interpCopyBools(mk.poisoned, mk.Cells)
+	if m.cellTys.Len() != mk.Cells {
+		m.cellTys = interpCopyInts(m.cellTys, mk.Cells)
+	}
+	if m.senders.Len() != mk.Senders {
+		m.senders = interpCopySliceBufs(m.senders, mk.Senders)
+	}
+	if m.sent.Len() != mk.Sent {
+		m.sent = interpCopyInts(m.sent, mk.Sent)
+	}
+	if m.running.Len() != mk.Running {
+		m.running = interpCopyInts(m.running, mk.Running)
+	}
+	if m.ended.Len() != mk.Ended {
+		m.ended = interpCopyFibers(m.ended, mk.Ended)
+	}
+	if m.Ran.Len() != mk.Ran {
+		m.Ran = interpCopyInts(m.Ran, mk.Ran)
+	}
+	if m.transforms.Len() != mk.Transforms {
+		m.transforms = interpCopyTransforms(m.transforms, mk.Transforms)
+	}
+	if m.dies.Len() != mk.Dies {
+		m.dies = interpCopyDies(m.dies, mk.Dies)
+	}
+	if m.sleeps.Len() != mk.Sleeps {
+		m.sleeps = interpCopySleeps(m.sleeps, mk.Sleeps)
+	}
+	if m.advances.Len() != mk.Advances {
+		m.advances = interpCopyAdvances(m.advances, mk.Advances)
+	}
+	if m.queue.Len() > 0 {
+		m.queue = []fiber{}
+	}
+	if m.slots.Len() > 0 {
+		m.slots = []V{}
+		m.slotGens = []int{}
+	}
+	if m.exits.Len() > 0 {
+		m.exits = []V{}
+		m.exitFrames = []int{}
+	}
+	if m.refHeld.Len() > 0 {
+		m.refHeld = Map[int, int]{}
+	}
+	m.ctx = mk.ctx
+	m.end = mk.end
+	m.refused = mk.refused
+	m.firing = mk.firing
+	m.main = mk.main
+	m.stackSlots = mk.stackSlots
+	m.hostDepth = mk.hostDepth
+	m.idle = mk.idle
+	m.resumed = mk.resumed
+	m.waited = mk.waited
+	m.moved = mk.moved
+	m.Waited = mk.waitedCount
+	m.turn = mk.turn
+	m.fibers = mk.fibers
+	m.sliceMark = mk.Slices
+	m.sliceVerMark = mk.SliceVers
+}
+
+// SaveMark records m's current mark on m so later calls to RewindSaved rewind
+// to it without threading MachineMark through callers.
+func SaveMark(m mut Machine) MachineMark {
+	let mk = m.MarkMachine()
+	m.savedMark = option.Some[MachineMark]{Value: mk}
+	mk
+}
+
+// RewindSaved rewinds m to its saved mark and reports whether a mark was set.
+func RewindSaved(m mut Machine) bool {
+	match m.savedMark {
+	case option.Some as mk:
+		m.RewindMachine(mk.Value)
+		true
+	case option.None:
+		false
+	}
+}
+
+func interpRewindIns(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""}
+}
+
+func interpRewindExt(name string, d int, xs []int) mir.Ins {
+	mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: name}
+}
+
+// interpRewindProg builds a small program that exercises pre-mark slice
+// buffers (OAppend in Init), pre-mark versioned slices (OSetIndex in Init),
+// pre-mark cells (ergo_ref_new in Init), a lazy package-level let first
+// evaluated via OSetGlobal inside a case and read again after a rewind, and a
+// spawned task whose result is stored in Machine.cells and Machine.ended.
+func interpRewindProg(seed int, n int) mir.Program {
+	let mut tab = mir.NewTable()
+	let it = mir.TInt
+	let sl = mir.SliceOf(&tab, it)
+	let refTy = mir.Handle(&tab, "ref", it)
+	let taskTy = mir.Handle(&tab, "task", sl)
+	let fnTy = mir.FuncOf(&tab, []int{}, sl, false)
+	let ins = interpRewindIns
+	let ext = interpRewindExt
+
+	// Func 0: init() builds gBuf (global 0), gVer (global 1), gRef (global 2);
+	// globals 3 (lazyReady) and 4 (lazySlice) stay zero until the first case.
+	let initFn = mir.NewFunc("init", 0, []int{sl, it, it, it, it, mir.TBool, sl, it, it, it, refTy}, mir.TUnit, []int{}, []mir.Ins{
+		ins(mir.OConst, 1, -1, -1, -1, 0, []int{}),
+		ins(mir.OConst, 2, -1, -1, -1, n, []int{}),
+		ins(mir.OConst, 3, -1, -1, -1, 1, []int{}),
+		ins(mir.OConst, 7, -1, -1, -1, 0, []int{}),
+		ins(mir.OConst, 8, -1, -1, -1, seed, []int{}),
+		ins(mir.OConst, 9, -1, -1, -1, mir.TInt, []int{}),
+		ins(mir.OSliceMake, 0, 2, -1, -1, 0, []int{}),
+		ins(mir.OSliceMake, 6, 2, -1, -1, 0, []int{}),
+		ins(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		ins(mir.OBin, 5, 1, 2, mir.BLt, 0, []int{}),
+		ins(mir.OBranch, -1, 5, 1, 2, 0, []int{}),
+		ins(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		ins(mir.OBin, 4, 8, 1, mir.BAdd, 0, []int{}),
+		ins(mir.OAppend, 0, 0, 4, -1, 0, []int{}),
+		ins(mir.OAppend, 6, 6, 4, -1, 0, []int{}),
+		ins(mir.OBin, 1, 1, 3, mir.BAdd, 0, []int{}),
+		ins(mir.OJump, -1, 0, -1, -1, 0, []int{}),
+		ins(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+		ins(mir.OSetGlobal, -1, 0, 0, -1, 0, []int{}),
+		ins(mir.OSetIndex, 6, 4, 7, -1, 0, []int{}),
+		ins(mir.OSetIndex, 6, 8, 3, -1, 0, []int{}),
+		ins(mir.OSetGlobal, -1, 1, 6, -1, 0, []int{}),
+		ext("ergo_ref_new", 10, []int{9, 8}),
+		ins(mir.OSetGlobal, -1, 2, 10, -1, 0, []int{}),
+		ins(mir.ORet, -1, -1, -1, -1, 0, []int{}),
+	}, 3)
+
+	// Func 1: worker(arg int) []int builds a slice by append + set-index and returns it.
+	let workerFn = mir.NewFunc("worker", 1, []int{it, sl, it, it, it, it, mir.TBool, it}, sl, []int{}, []mir.Ins{
+		ins(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		ins(mir.OConst, 3, -1, -1, -1, n, []int{}),
+		ins(mir.OConst, 4, -1, -1, -1, 1, []int{}),
+		ins(mir.OConst, 7, -1, -1, -1, 0, []int{}),
+		ins(mir.OSliceMake, 1, 3, -1, -1, 0, []int{}),
+		ins(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		ins(mir.OBin, 6, 2, 3, mir.BLt, 0, []int{}),
+		ins(mir.OBranch, -1, 6, 1, 2, 0, []int{}),
+		ins(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		ins(mir.OBin, 5, 0, 2, mir.BAdd, 0, []int{}),
+		ins(mir.OAppend, 1, 1, 5, -1, 0, []int{}),
+		ins(mir.OBin, 2, 2, 4, mir.BAdd, 0, []int{}),
+		ins(mir.OJump, -1, 0, -1, -1, 0, []int{}),
+		ins(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+		ins(mir.OSetIndex, 1, 0, 7, -1, 0, []int{}),
+		ins(mir.ORet, -1, 1, -1, -1, 0, []int{}),
+	}, 3)
+
+	// Func 2 (Entry): Main(arg int) int.
+	let mainFn = mir.NewFunc("Main", 1, []int{
+		it, sl, sl, sl, sl, refTy, it, it, it, it, it, it, it, mir.TBool, sl, it, fnTy, it, taskTy, sl, it, it,
+	}, it, []int{}, []mir.Ins{
+		ins(mir.OConst, 7, -1, -1, -1, 0, []int{}),
+		ins(mir.OConst, 8, -1, -1, -1, 1, []int{}),
+		ins(mir.OConst, 9, -1, -1, -1, n, []int{}),
+		ins(mir.OConst, 17, -1, -1, -1, sl, []int{}),
+		// Read & append to eager pre-mark slice buffer gBuf (global 0).
+		ins(mir.OGlobal, 1, 0, -1, -1, 0, []int{}),
+		ins(mir.OAppend, 2, 1, 0, -1, 0, []int{}),
+		ins(mir.OIndex, 20, 1, 7, -1, 0, []int{}),
+		ins(mir.OIndex, 21, 2, 9, -1, 0, []int{}),
+		ins(mir.OBin, 20, 20, 21, mir.BAdd, 0, []int{}),
+		// Read & set-index on eager pre-mark versioned slice gVer (global 1).
+		ins(mir.OGlobal, 3, 1, -1, -1, 0, []int{}),
+		ins(mir.OBin, 10, 0, 9, mir.BAdd, 0, []int{}),
+		ins(mir.OSetIndex, 4, 10, 7, 3, 0, []int{}),
+		ins(mir.OIndex, 21, 3, 7, -1, 0, []int{}),
+		ins(mir.OBin, 20, 20, 21, mir.BAdd, 0, []int{}),
+		ins(mir.OIndex, 21, 4, 7, -1, 0, []int{}),
+		ins(mir.OBin, 20, 20, 21, mir.BAdd, 0, []int{}),
+		// Read & mutate eager pre-mark Ref cell gRef (global 2).
+		ins(mir.OGlobal, 5, 2, -1, -1, 0, []int{}),
+		ext("ergo_ref_get", 6, []int{5}),
+		ins(mir.OBin, 20, 20, 6, mir.BAdd, 0, []int{}),
+		ext("ergo_ref_set", -1, []int{5, 10}),
+		// Lazy package-level let (globals 3 & 4): first evaluated inside the case.
+		ins(mir.OGlobal, 12, 3, -1, -1, 0, []int{}),
+		ins(mir.OBin, 13, 12, 7, mir.BEq, 0, []int{}),
+		ins(mir.OBranch, -1, 13, 0, 1, 0, []int{}),
+		ins(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		ins(mir.OSliceMake, 14, 9, -1, -1, 0, []int{}),
+		ins(mir.OConst, 15, -1, -1, -1, 0, []int{}),
+		ins(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+		ins(mir.OBin, 13, 15, 9, mir.BLt, 0, []int{}),
+		ins(mir.OBranch, -1, 13, 3, 4, 0, []int{}),
+		ins(mir.OLabel, -1, 3, -1, -1, 0, []int{}),
+		ins(mir.OBin, 11, 0, 15, mir.BAdd, 0, []int{}),
+		ins(mir.OAppend, 14, 14, 11, -1, 0, []int{}),
+		ins(mir.OBin, 15, 15, 8, mir.BAdd, 0, []int{}),
+		ins(mir.OJump, -1, 2, -1, -1, 0, []int{}),
+		ins(mir.OLabel, -1, 4, -1, -1, 0, []int{}),
+		ins(mir.OSetIndex, 14, 10, 8, -1, 0, []int{}),
+		ins(mir.OSetGlobal, -1, 4, 14, -1, 0, []int{}),
+		ins(mir.OSetGlobal, -1, 3, 8, -1, 0, []int{}),
+		ins(mir.OJump, -1, 1, -1, -1, 0, []int{}),
+		ins(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		ins(mir.OGlobal, 14, 4, -1, -1, 0, []int{}),
+		ins(mir.OIndex, 21, 14, 7, -1, 0, []int{}),
+		ins(mir.OBin, 20, 20, 21, mir.BAdd, 0, []int{}),
+		ins(mir.OGlobal, 14, 4, -1, -1, 0, []int{}),
+		ins(mir.OIndex, 21, 14, 8, -1, 0, []int{}),
+		ins(mir.OBin, 20, 20, 21, mir.BAdd, 0, []int{}),
+		// Spawn a task that stores a slice result in Machine.cells and ends in Machine.ended.
+		ins(mir.OClosure, 16, 1, -1, -1, 0, []int{0}),
+		ext("ergo_task_spawn", 18, []int{16, 17, 17}),
+		ext("ergo_task_join", -1, []int{18}),
+		ext("ergo_task_value", 19, []int{18}),
+		ins(mir.OIndex, 21, 19, 7, -1, 0, []int{}),
+		ins(mir.OBin, 20, 20, 21, mir.BAdd, 0, []int{}),
+		ins(mir.OIndex, 21, 19, 8, -1, 0, []int{}),
+		ins(mir.OBin, 20, 20, 21, mir.BAdd, 0, []int{}),
+		ins(mir.ORet, -1, 20, -1, -1, 0, []int{}),
+	}, 5)
+
+	mir.Program{
+		Types:   tab,
+		Funcs:   []mir.Func{initFn, workerFn, mainFn},
+		Strs:    []string{},
+		Entry:   2,
+		Globals: []int{sl, sl, refTy, it, sl},
+		Inits:   []int{0},
+	}
+}
+
+// ARewoundMachineHoldsWhatItsMarkHeld: after running a program with appends,
+// element sets, spawned tasks storing results in cells, pre-mark package lets,
+// and a lazy package-level let first evaluated inside a case, RewindMachine
+// restores every append-only table to its mark's exact lengths (keeping
+// slices and cells made before the mark intact) and every subsequent run gives
+// the exact result the first run gave, on both pre-SSA and SSA machines. The
+// domain is small enough to enumerate: one case is an interpreter run by the
+// interpreter, and 100 drawn ones took 25 minutes where these twelve took five
+// (2026-12-24, one box).
+//
+// Kills mutants 'interp-rewind-keeps-the-slices' and
+// 'interp-rewind-drops-a-slice-made-before-the-mark'.
+law ARewoundMachineHoldsWhatItsMarkHeld(s int where 0 <= s && s < 3, longer bool, useSSA bool) {
+	let n = if longer { 6 } else { 5 }
+	let pre = interpRewindProg(s, n)
+	let p = if useSSA { mir.ProgramToSSA(pre) } else { pre }
+	let mut m = New(p, 50000)
+	let ir = m.RunInits()
+	assert ir.Kind == RValue
+	let mk = m.MarkMachine()
+	assert mk.Slices >= 3 && mk.SliceVers >= 2 && mk.Cells >= 1
+	let arg = s + 17
+	let want = 3*s + 6*arg + 3*n
+	let r0 = Call(&m, p.Entry, []V{IntV(arg)})
+	assert r0.Kind == RValue && r0.V.N == want
+	let after0 = m.TableCounts()
+	assert after0.Slices > mk.Slices && after0.SliceVers > mk.SliceVers && after0.Cells > mk.Cells && after0.Ended > mk.Ended
+	m.RewindMachine(mk)
+	let rewound0 = m.TableCounts()
+	assert rewound0.Slices == mk.Slices && rewound0.SliceVers == mk.SliceVers && rewound0.Cells == mk.Cells && rewound0.Ended == mk.Ended && rewound0.Transforms == mk.Transforms && rewound0.Sent == mk.Sent && rewound0.Ran == mk.Ran
+	m.Steps = 50000
+	let altArg = arg + 7
+	let r1 = Call(&m, p.Entry, []V{IntV(altArg)})
+	assert r1.Kind == RValue && r1.V.N == 3*s+6*altArg+3*n
+	m.RewindMachine(mk)
+	let rewound1 = m.TableCounts()
+	assert rewound1.Slices == mk.Slices && rewound1.SliceVers == mk.SliceVers && rewound1.Cells == mk.Cells && rewound1.Ended == mk.Ended && rewound1.Transforms == mk.Transforms && rewound1.Sent == mk.Sent && rewound1.Ran == mk.Ran
+	m.Steps = 50000
+	let r2 = Call(&m, p.Entry, []V{IntV(arg)})
+	r2.Kind == RValue && r2.V.N == r0.V.N
 }
