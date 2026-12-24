@@ -147,18 +147,12 @@ func prebuiltHostedCompiledLocalExec() string needs fs.Files | fs.Writes | exec.
 	""
 }
 
-// NoHostedUnitHasALocalExecRelocation: no object of the two hosted tables
-// reaches a thread-local word by a local-exec offset, so a shared library
-// may hold any of them, an actor's pool too. It compiles the hosted units
-// because the tables say nothing of a source changed since they were
-// written: the sources on disk compile to no such relocation either.
+// NoHostedUnitHasALocalExecRelocation: no unit of HostedLinux() compiles to
+// a local-exec offset of a thread-local word, so a shared library may hold
+// any of them, an actor's pool too. It runs cc because the compiler picks
+// the offset's form: no source line states it. The hosted tables are these
+// units' objects (prebuilt.sh --check), so it does not read them too.
 test NoHostedUnitHasALocalExecRelocation {
-	for obj in PrebuiltLinuxAmd64Hosted() {
-		assert prebuiltHostedLocalExecRelocs(obj) == 0
-	}
-	for obj in PrebuiltLinuxArm64Hosted() {
-		assert prebuiltHostedLocalExecRelocs(obj) == 0
-	}
 	let plat = os.Current()
 	if plat.OS != "linux" {
 		return
