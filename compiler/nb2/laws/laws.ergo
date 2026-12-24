@@ -2284,7 +2284,7 @@ type loweredLaw {
 // provider wrapper) and reads its parameter types, without planning inputs
 // or running a case. It answers None with the refusal result when the law
 // cannot lower.
-func lowerLaw(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Program, lastTrimPkg mut string, cand candidate) (LawResult, option.Option[loweredLaw]) {
+func lowerLaw(loaded mut Loaded, pbCache mut fromcheck.Pb, memberCache mut selflawsMemberCache, memberPb mut fromcheck.Pb, cand candidate) (LawResult, option.Option[loweredLaw]) {
 	let base = lawBase(cand)
 	if cand.hasParamWhere {
 		let w = "law: parameter where clause"
@@ -2293,11 +2293,8 @@ func lowerLaw(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Prog
 	}
 	let prog = match cand.member {
 	case option.Some as mb:
-		if cand.pkg != *lastTrimPkg {
-			*trimmed = trimProgram(*loaded, cand.pkg)
-			*lastTrimPkg = cand.pkg
-		}
-		lowerMemberProgram(*trimmed, loaded.Rows, mb.Value) catch {
+		memberCache.selflawsPrepareMemberCache(&memberPb, &loaded, cand.pkg)
+		memberCache.lowerMemberProgram(&memberPb, mb.Value) catch {
 		case fromcheck.Refused as rf:
 			let k = CauseKey(rf.Why)
 			let ln = LaneOfCause(rf.Why)
@@ -2861,15 +2858,31 @@ func recordLawVerdict(opts Options, prog mir.Program, plan InputPlan, cand candi
 // may (a full run also needs its native and rc tiers), and otherwise judges
 // it on the interpreter and records the hold.
 func judgeCached(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Program, lastTrimPkg mut string, refs mut Map[string, RefinedType], cand candidate, opts Options, full bool) (LawResult, option.Option[judgedProgram]) {
-	let (r, jp, _) = lawsJudgeCached(&loaded, &pbCache, &trimmed, &lastTrimPkg, &refs, cand, opts, full)
+	let mut memberCache = if *lastTrimPkg != "" && *lastTrimPkg == cand.pkg {
+		selflawsCacheForTrimmed(*trimmed, loaded.Rows)
+	} else {
+		selflawsNewMemberCache()
+	}
+	let mut memberPb = if memberCache.ready {
+		let mut p = fromcheck.NewPb(memberCache.trimmed, true)
+		fromcheck.SetRows(&p, loaded.Rows)
+		p
+	} else {
+		fromcheck.NewPb(load.EmptyProgram(), true)
+	}
+	let (r, jp, _) = lawsJudgeCached(&loaded, &pbCache, &memberCache, &memberPb, &refs, cand, opts, full)
+	if memberCache.ready && memberCache.pkg != "" {
+		*trimmed = memberCache.trimmed
+		*lastTrimPkg = memberCache.pkg
+	}
 	(r, jp)
 }
 
 // lawsJudgeCached is judgeCached that also returns 1 when judgeInterp ran and 0
 // when lowering, planning, or the verdict cache ended the law before
 // interpretation.
-func lawsJudgeCached(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Program, lastTrimPkg mut string, refs mut Map[string, RefinedType], cand candidate, opts Options, full bool) (LawResult, option.Option[judgedProgram], int) {
-	let (r0, lpOpt) = lowerLaw(&loaded, &pbCache, &trimmed, &lastTrimPkg, cand)
+func lawsJudgeCached(loaded mut Loaded, pbCache mut fromcheck.Pb, memberCache mut selflawsMemberCache, memberPb mut fromcheck.Pb, refs mut Map[string, RefinedType], cand candidate, opts Options, full bool) (LawResult, option.Option[judgedProgram], int) {
+	let (r0, lpOpt) = lowerLaw(&loaded, &pbCache, &memberCache, &memberPb, cand)
 	let lp = match lpOpt {
 	case option.Some as lpv:
 		lpv.Value
@@ -3090,12 +3103,12 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 		let mut refs = refs0
 		let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
 		fromcheck.SetRows(&pbCache, loadedMut.Rows)
-		let mut lastTrimPkg = ""
-		let mut trimmed = load.EmptyProgram()
+		let mut memberCache = selflawsNewMemberCache()
+		let mut memberPb = fromcheck.NewPb(load.EmptyProgram(), true)
 		let imagePlan = lawsImagePlan(loaded, opts)
 		for i, c in selected {
 			judged = judged + 1
-			let (r1, jpOpt, ranInterp) = lawsJudgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, opts.RunNative)
+			let (r1, jpOpt, ranInterp) = lawsJudgeCached(&loadedMut, &pbCache, &memberCache, &memberPb, &refs, c, opts, opts.RunNative)
 			interpRuns = interpRuns + ranInterp
 			let mut r = r1
 			if opts.RunNative && !r.Cached && r.InterpStatus == VRefused {
@@ -3178,11 +3191,11 @@ func lawsRunLoadedInterp(loaded Loaded, opts Options) (Summary, HandedOn) {
 		let mut loadedMut = loaded
 		let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
 		fromcheck.SetRows(&pbCache, loadedMut.Rows)
-		let mut lastTrimPkg = ""
-		let mut trimmed = load.EmptyProgram()
+		let mut memberCache = selflawsNewMemberCache()
+		let mut memberPb = fromcheck.NewPb(load.EmptyProgram(), true)
 		for c in selected {
 			judged = judged + 1
-			let (r, jpOpt, ranInterp) = lawsJudgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, false)
+			let (r, jpOpt, ranInterp) = lawsJudgeCached(&loadedMut, &pbCache, &memberCache, &memberPb, &refs, c, opts, false)
 			interpRuns = interpRuns + ranInterp
 			results = results.Append(r)
 			jps = jps.Append(jpOpt)
@@ -3841,7 +3854,10 @@ func memberProgramFor(loaded Loaded, prefix string) option.Option[mir.Program] {
 		match c.member {
 		case option.Some as mb:
 			let trimmed = trimProgram(loaded, c.pkg)
-			let prog = lowerMemberProgram(trimmed, loaded.Rows, mb.Value) catch { case fromcheck.Refused: return option.None }
+			let mut memberCache = selflawsCacheForTrimmed(trimmed, loaded.Rows)
+			let mut memberPb = fromcheck.NewPb(trimmed, true)
+			fromcheck.SetRows(&memberPb, loaded.Rows)
+			let prog = memberCache.lowerMemberProgram(&memberPb, mb.Value) catch { case fromcheck.Refused: return option.None }
 			return option.Some{Value: prog}
 		case option.None:
 		}

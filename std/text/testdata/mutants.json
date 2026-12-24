@@ -43,8 +43,7 @@
    "rule": "Columns count from 1.",
    "killers": [
     "std/text:law:LocateCountsLines"
-   ],
-   "gap": "not-run-crunch"
+   ]
   },
     {
    "name": "sq2-wrap-no-space",
@@ -104,8 +103,7 @@
    "rule": "Lines count from 1.",
    "killers": [
     "std/text:law:LocateCountsLines"
-   ],
-   "gap": "not-run-crunch"
+   ]
   },
     {
    "origin": "wf10 SQ2 (NS lane)",
