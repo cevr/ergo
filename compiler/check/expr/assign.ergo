@@ -4970,8 +4970,8 @@ func assignTypeSetRefused(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed
 	match assignTypeSetPlaceOf(*s, k, *t, x) {
 	case assignTypeSetValue as v:
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: v.At, Code: "S108", Message: "\(name) has a type set, so it is a constraint only and no value has it as its type; write a type parameter: [T \(name)] (types.md, Generics 2)"})
-	case assignTypeSetTerm:
-		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a type-set term is a type with values; \(name) is an operation type: include it with ..\(name) (types.md, Generics 2)"})
+	case assignTypeSetTerm as v:
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: v.At, Code: "S108", Message: "a type-set term is a type with values; \(name) is an operation type: include it with ..\(name) (types.md, Generics 2)"})
 	case assignTypeSetSaid:
 	}
 	markBadNode(k, t, x, uint8(1))
@@ -4996,7 +4996,7 @@ func assignTypeSetRefused(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed
 // type, reported at its outermost parentheses; as a term of another type set
 // (typeset.go); or where another finding is all that is said of it, a field's
 // borrow (diag/members.ergo) or an argument of an unknown name.
-type assignTypeSetPlace = assignTypeSetValue{At dense.ID[syntax.Node]} | assignTypeSetTerm{} | assignTypeSetSaid{}
+type assignTypeSetPlace = assignTypeSetValue{At dense.ID[syntax.Node]} | assignTypeSetTerm{At dense.ID[syntax.Node]} | assignTypeSetSaid{}
 
 func assignTypeSetPlaceOf(s store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) assignTypeSetPlace {
 	let tr = k.Parsed[t.file].Tree
@@ -5022,7 +5022,7 @@ func assignTypeSetPlaceOf(s store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]
 		}
 	}
 	if kinds.Len() > 0 && kinds[0] == syntax.KInterfaceType || kinds.Len() > 1 && kinds[0] == syntax.KUnaryExpr && kinds[1] == syntax.KInterfaceType {
-		return assignTypeSetTerm
+		return assignTypeSetTerm{At: outer}
 	}
 	if kinds.Len() > 3 && kinds[0] == syntax.KStarExpr && kinds[1] == syntax.KField && kinds[2] == syntax.KFieldList && kinds[3] == syntax.KStructType {
 		return assignTypeSetSaid
@@ -5233,7 +5233,8 @@ func assignTypeSetIsConstraint(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 // wherever a value's type is written, a call's type argument included, and is
 // accepted in each place a constraint is (types.md, Generics 2). As a term of
 // a type set it is told to be included; under an unknown name or a field's
-// borrow, that finding is the only one. The place is drawn from the lists, and a type parameter or a local named as the set is itself.
+// borrow, that finding is the only one. The place is drawn from the lists,
+// and a type parameter or a local named as the set is itself.
 law ATypeSetStandsOnlyInAConstraint(who int, place int) {
 	let values = []string{
 		"func f(x @) int { 0 }\n",
@@ -5254,6 +5255,7 @@ law ATypeSetStandsOnlyInAConstraint(who int, place int) {
 		"type H { @ }\n",
 		"type H { ~int | @ }\n",
 		"type H { ~@ }\n",
+		"type H { ~int | (@) }\n",
 	}
 	let constraints = []string{
 		"func f[T @](x T) int { 0 }\n",
@@ -5261,31 +5263,31 @@ law ATypeSetStandsOnlyInAConstraint(who int, place int) {
 		"type H[T @] { F T }\n",
 		"type H { ..@, Size() int }\n",
 	}
-	let unknown = assignDeclaredSetDiags("prelude", "type ordered { ~int | ~string }\n", "func f() int { missing[ordered](1) }\n")
-	if unknown.Len() != 1 || unknown[0].Message != "unknown name missing" {
-		return false
-	}
 	let n = values.Len() + terms.Len() + constraints.Len()
 	let at = (place%n + n) % n
 	let w = (who%4 + 4) % 4
 	let name = []string{"ordered", "lib.Set", "Set", "ordered"}[w]
 	let form = if at < values.Len() { values[at] } else if at < values.Len()+terms.Len() { terms[at-values.Len()] } else { constraints[at-values.Len()-terms.Len()] }
-	let decls = "type Box[T] { v T }\n\nfunc id[A](a A) A { a }\n\nfunc two[A, B](a A, b B) int { 0 }\n\n"
+	let id = "func id[A](a A) A { a }\n\n"
+	let decls = (if strings.Contains(form, "Box[") { "type Box[T] { v T }\n\n" } else { "" }) + (if strings.Contains(form, "id[") { id } else { "" }) + (if strings.Contains(form, "two[") { "func two[A, B](a A, b B) int { 0 }\n\n" } else { "" })
 	let head = (if w == 1 { "import m/lib\n\n" } else if w == 2 { "type Set { ~int | ~string }\n\n" } else { "" }) + decls
+	if w == 3 && at%2 == 0 {
+		let unknown = assignDeclaredSetDiags("prelude", "type ordered { ~int | ~string }\n", "func f() int { missing[ordered](1) }\n")
+		return unknown.Len() == 1 && unknown[0].Message == "unknown name missing"
+	}
 	if w == 3 {
-		return assignDeclaredSetDiags("prelude", "type ordered { ~int | ~string }\n", decls+"func f[ordered](x ordered) ordered { id[ordered](x) }\n\nfunc g(xs []int, ordered int) int { xs[ordered] }\n\ntype H { F mut ordered }\n").Len() == 0
+		return assignDeclaredSetDiags("prelude", "type ordered { ~int | ~string }\n", id+"func f[ordered](x ordered) ordered { id[ordered](x) }\n\nfunc g(xs []int, ordered int) int { xs[ordered] }\n\ntype H { F mut ordered }\n").Len() == 0
 	}
 	let src = head + strings.ReplaceAll(form, "@", name)
 	let got = assignDeclaredSetDiags(if w == 1 { "m/lib" } else { "prelude" }, if w == 1 { "type Set { ~int | ~string }\n" } else { "type ordered { ~int | ~string }\n" }, src)
 	if at >= values.Len()+terms.Len() {
 		return got.Len() == 0
 	}
-	let start = strings.LastIndex(src, name)
+	let start = strings.LastIndex(src, name) - (if strings.Contains(form, "(@)") && !strings.Contains(form, "func(@)") { 1 } else { 0 })
 	if at >= values.Len() {
 		return got.Len() == 1 && syntax.NodePos(syntax.Parse(src), got[0].At) == start && got[0].Message == "a type-set term is a type with values; \(name) is an operation type: include it with ..\(name) (types.md, Generics 2)"
 	}
-	let paren = if strings.Contains(form, "(@)") { 1 } else { 0 }
-	got.Len() == 1 && syntax.NodePos(syntax.Parse(src), got[0].At) == start-paren && got[0].Code == "S108" && strings.HasPrefix(got[0].Message, "\(name) has a type set, so it is a constraint only and no value has it as its type; write a type parameter: [T \(name)]")
+	got.Len() == 1 && syntax.NodePos(syntax.Parse(src), got[0].At) == start && got[0].Code == "S108" && strings.HasPrefix(got[0].Message, "\(name) has a type set, so it is a constraint only and no value has it as its type; write a type parameter: [T \(name)]")
 }
 
 func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, ownMap bool, env types.Env, pcons []paramCons, root dense.ID[syntax.Node], initMode uint8) {
