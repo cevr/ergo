@@ -1,0 +1,8 @@
+// Small is an int its where bounds.
+type Small int where 0 < it && it < 10
+
+// Word is a string its where bounds by length.
+type Word string where 0 < it.Len() && it.Len() < 4
+
+// Names is a slice its where bounds by length.
+type Names []string where 0 < len(it) && len(it) < 4

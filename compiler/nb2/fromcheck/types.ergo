@@ -463,11 +463,11 @@ func typesRowValueReport(seed int) string {
 // in a generic record's function field (the record an argument, bound
 // by a let, or built by a generic function), or bound by a let and
 // called; its row is wired[S] alone or, in a drawn order, beside wired[U]
-// and one or two capabilities. The literal encodes a value of each wired parameter
-// and calls each capability; the instance's types are drawn. A function
-// field of a generic record joined with a capability is refused by name,
-// but where a generic function builds the record and another reads it:
-// both sides pass the bundle there, and it runs.
+// and one or two capabilities. The literal encodes a value of each wired
+// parameter and calls each capability; the instance's types are drawn. A
+// function field of a generic record joined with a capability is refused
+// by name, a record a generic function builds too: its caller takes the
+// result at its own view of the row (unbundledResult).
 // The interpreter runs a call that passes other values than its literal
 // takes, and a built binary crashes on it, so the law compares the two
 // (typesWiredCallsFit) in the lowered program too. The reference is a
@@ -543,7 +543,7 @@ func typesWiredRowProgram(seed int) (string, string) {
 	}
 	b.WriteString("func site[S wire, U wire](r Rec, s S, u U) int needs \(ws) {\n\tlet _ = u\n\t\(call)\n}\n\n")
 	b.WriteString("func Main(argc int) string {\n\tlet r = Rec{log: sync.NewRef[string](\"\")}\n\twith context { First: F{n: \(one)}, Second: G{n: \(two)} } { Int(r, int64(site(r, \(sv), \(uv)))) }\n\tr.log.Get()\n}\n")
-	if (form == 1 || form == 3 || form == 4) && picks >= 2 {
+	if form != 0 && form != 2 && picks >= 2 {
 		return (b.String(), "refused: " + typesWiredJoinedWhy + "m.Box")
 	}
 	(b.String(), want + " int:\(k)")
@@ -647,7 +647,7 @@ func typesWiredRowReport(seed int) string {
 	if got == want {
 		return ""
 	}
-	"seed \(seed): Go route (model) \(want), native route \(got); replay: bin/ergo test --fresh -k AWiredRowArgumentLowersAsTheGoRouteRunsIt --seed \(seed) ./nb2/fromcheck; program: \(strings.ReplaceAll(src, "\n", "\\n"))"
+	"seed \(seed): Go route (model) \(want), native route \(got); program: \(strings.ReplaceAll(src, "\n", "\\n"))"
 }
 
 // typesRowValueRun lowers src with fromcheck and runs its Main(1) on the
