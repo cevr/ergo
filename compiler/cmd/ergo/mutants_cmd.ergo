@@ -2655,6 +2655,7 @@ law MutantsARowOfAnotherFileIsJudgedInTheCopyByItsCommandKiller(seed uint64, bro
 		mutants.MutantRow{..mutantsCheckTouchedRow("gapped", "tool/a.sh", "", "one", "MUT", []string{"command:gapped"}), Gap: "later"},
 		mutantsCheckTouchedRow("afar", "other/site.ergo", "", "1", "MUT", []string{"command:afar"}),
 		mutantsCheckTouchedRow("fixture", "pkg/testdata/diag/site.ergo", "", if applies { "1" } else { "gone" }, "MUT", []string{"command:fixture"}),
+		mutantsCheckTouchedRow("lone", "scripts/a.sh", "", "one", "MUT", []string{"command:lone"}),
 	}
 	let commands = []mutants.NamedCommand{
 		mutants.NamedCommand{Name: "script", Words: []string{"sh", "killer-script"}},
@@ -2662,12 +2663,13 @@ law MutantsARowOfAnotherFileIsJudgedInTheCopyByItsCommandKiller(seed uint64, bro
 		mutants.NamedCommand{Name: "gapped", Words: []string{"sh", "killer-gapped"}},
 		mutants.NamedCommand{Name: "afar", Words: []string{"sh", "killer-afar"}},
 		mutants.NamedCommand{Name: "fixture", Words: []string{"sh", "killer-fixture"}},
+		mutants.NamedCommand{Name: "lone", Words: []string{"sh", "killer-lone"}},
 	}
 	let mem = sharedCmdFixture("", mutants.EncodeLedger(mutants.LedgerData{About: "package", Env: []string{}, Commands: commands, Rows: rows[6:7]}))
-	for d in []string{"/ws/tool/testdata", "/ws/pkg/testdata/diag", "/ws/other", "/copy/tree/other", "/copy/tree/tool", "/copy/tree/pkg/testdata/diag"} {
+	for d in []string{"/ws/tool/testdata", "/ws/scripts/testdata", "/copy/tree/scripts", "/ws/pkg/testdata/diag", "/ws/other", "/copy/tree/other", "/copy/tree/tool", "/copy/tree/pkg/testdata/diag"} {
 		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: }
 	}
-	let texts = []string{"one\n", "one OLDERR\n", "one\n", "one\n", "one\n", "func F() int { 1 }\n", "func F() int { 1 }\n"}
+	let texts = []string{"one\n", "one OLDERR\n", "one\n", "one\n", "one\n", "func F() int { 1 }\n", "func F() int { 1 }\n", "one\n"}
 	let mut files = Map[string, string]{}
 	let mut clean = Map[string, exec.Result]{}
 	let mut mutated = Map[string, exec.Result]{}
@@ -2696,6 +2698,8 @@ law MutantsARowOfAnotherFileIsJudgedInTheCopyByItsCommandKiller(seed uint64, bro
 		})
 	}
 	mem.WriteFile("/ws/tool/testdata/mutants.json", mutants.EncodeLedger(mutants.LedgerData{About: "tool", Env: []string{}, Commands: commands, Rows: rows[0:6]})) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	// No row of this folder names an .ergo file, so no package stands for it.
+	mem.WriteFile("/ws/scripts/testdata/mutants.json", mutants.EncodeLedger(mutants.LedgerData{About: "scripts", Env: []string{}, Commands: commands, Rows: rows[7:8]})) catch { case fs.NotFound | fs.Denied | fs.Failed: }
 	let here = os.Current()
 	let (release, _) = toolchain.Status("", "/cache", here.OS, here.Arch, false)
 	mem.MkdirAll(filepath.Dir(release.Go)) catch { case fs.Denied | fs.Failed: }
@@ -2709,8 +2713,8 @@ law MutantsARowOfAnotherFileIsJudgedInTheCopyByItsCommandKiller(seed uint64, bro
 		io.Stdout:   said,
 		io.Stderr:   io.NewRecorder(),
 	} {
-		let _ = RunMutantsExec([]string{"--json", "./tool", "./pkg"}, "/ws", []string{}, "")
-		with context { io.Stdout: applied } { RunMutantsExec([]string{"--check-apply", "./tool", "./pkg"}, "/ws", []string{}, "") }
+		let _ = RunMutantsExec([]string{"--json", "./tool", "./scripts", "./pkg"}, "/ws", []string{}, "")
+		with context { io.Stdout: applied } { RunMutantsExec([]string{"--check-apply", "./tool", "./scripts", "./pkg"}, "/ws", []string{}, "") }
 	}
 	let mut got = []string{}
 	let mut kept = true
