@@ -15,6 +15,7 @@ import fs
 import fstest
 import io
 import json
+import maps
 import option
 import os
 import rand
@@ -926,7 +927,7 @@ let testCmdSystemTemp = "/tmp"
 // workDir), else "", which is testCmdSystemTemp.
 func testCmdWorkRoot(environ []string, workDir string) string {
 	let cacheRoot = testCmdCacheRoot(environ)
-	let tmpDir = envListToMap(environ).Get("TMPDIR")
+	let tmpDir = maps.GetOr(envListToMap(environ), "TMPDIR", "")
 	if cacheRoot != "" || tmpDir == "" || filepath.IsAbs(tmpDir) {
 		return if cacheRoot != "" { cacheRoot } else { tmpDir }
 	}
