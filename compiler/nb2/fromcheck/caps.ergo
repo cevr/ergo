@@ -645,6 +645,11 @@ func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int, own 
 	if store.KindOfType(s, row) != store.KRow {
 		return
 	}
+	// Every parameter has its place before a bundle is read: a part is a
+	// local of the body, and one made between two parameters would take the
+	// second's place.
+	let mut bundles = [](int, int){}
+	let mut named = [](string, int){}
 	for t in rowMembers(pb, fb.pkg, s, row) {
 		// wired[P] of a concrete P is no parameter: a call of the literal
 		// passes nothing for it (wiredBound).
@@ -663,16 +668,19 @@ func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int, own 
 				return refuse("capability: a closure over a callee row parameter with no row argument")
 			}
 			let l = newLocal(fb, try capType(pb, c))
-			fb.caps = fb.caps.Put(c.key, l)
+			named = named.Append((c.key, l))
 			fb.params = fb.params + 1
 			continue
 		}
-		// The bundle is the signature's row variable's (sub's frame); its
-		// key, row:P<i>, names the literal's own frame (fb.subst) in the
-		// body, so only its capabilities are bound here (ownBundles).
-		let l = newLocal(fb, b)
+		bundles = bundles.Append((b, newLocal(fb, b)))
 		fb.params = fb.params + 1
-		for k, f in pb.tab.Types[b].Fields {
+	}
+	// A bundle is the signature's row variable's (sub's frame); its key,
+	// row:P<i>, names the literal's own frame (fb.subst) in the body, so
+	// only its capabilities are bound here (ownBundles).
+	for p in bundles {
+		let (bt, l) = p
+		for k, f in pb.tab.Types[bt].Fields {
 			let key = pb.tab.Types[f.T].Key
 			if !strings.HasPrefix(key, "cap:") {
 				return refuse("capability: a bundle field of type \(pb.tab.Types[f.T].Name)")
@@ -682,7 +690,63 @@ func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int, own 
 			fb.caps = fb.caps.Put(key[4:key.Len()], part)
 		}
 	}
+	// A capability the signature names is its caller's to bind (grammar.md,
+	// Expressions 9), so it wins over the same one of a bundle.
+	for p in named {
+		let (key, l) = p
+		fb.caps = fb.caps.Put(key, l)
+	}
 	ownBundles(pb, fb, fb.subst)
+}
+
+// closureCapsSrc passes trailing blocks to generic callees that provide
+// one or two capabilities beside their row variable R, as sql.Transaction
+// provides Tx and DB: each block reads those and one or two of R's.
+let closureCapsSrc = "type Outer {\n\tName() string,\n}\n\ntype Second {\n\tNum() int,\n}\n\ntype Extra {\n\tTag() string,\n}\n\ntype Other {\n\tMark() string,\n}\n\ntype O { n string } implements Outer\n\nfunc Name(o O) string { o.n }\n\ntype S2 { k int } implements Second\n\nfunc Num(s S2) int { s.k }\n\ntype E { t string } implements Extra\n\nfunc Tag(e E) string { e.t }\n\ntype M { m string } implements Other\n\nfunc Mark(m M) string { m.m }\n\nfunc one[R](t string, block func() string needs R | Extra) string needs R {\n\twith context { Extra: E{t: t} } { block() }\n}\n\nfunc two[R](t string, block func() string needs R | Extra | Other) string needs R {\n\twith context { Extra: E{t: t + \"e\"}, Other: M{m: t + \"m\"} } { block() }\n}\n\nfunc Main(n int, p string) string {\n\twith context { Outer: O{n: p}, Second: S2{k: n * 3} } {\n\t\tlet a = one(\"a\") { Outer.Name() + Extra.Tag() }\n\t\tlet b = two(\"b\") { Outer.Name() + Extra.Tag() + Other.Mark() }\n\t\tlet c = two(\"c\") { \"\\(Second.Num())\" + Other.Mark() + Outer.Name() + Extra.Tag() }\n\t\ta + \"|\" + b + \"|\" + c\n\t}\n}\n"
+
+// ABlocksNamedCapabilitiesFollowItsRowBundle: a block typed by a callee's
+// signature that needs R and capabilities beside it takes R's bundle and
+// then each of those, as its caller passes them: every capability the
+// block reads is its own provider's, to Go's text for any argument. (std
+// sqltest's RollsBackOnInterrupt: with a clock in R, Transaction's block
+// read DB from Tx's provider and Tx from none.)
+//
+// Kills mutant 'fromcheck-closure-row-bundle-parts-between-parameters'
+// (R's capabilities are read from the bundle before the parameters after
+// it have their places, so each of those is read from another's place).
+law ABlocksNamedCapabilitiesFollowItsRowBundle(n int, prefix string) {
+	let k = n % 1000
+	let (out, err) = closureCapsRun(closureCapsSrc, k, prefix)
+	assert err == ""
+	assert out == prefix+"a|"+prefix+"bebm|\(k * 3)cm"+prefix+"ce"
+	true
+}
+
+// closureCapsRun is mixedRowRun in a module named z: the callee's
+// capabilities (z.Extra) come after its row variable (row:P0) in
+// rowMembers' order, as sql.DB does. In module m they come before it.
+func closureCapsRun(src string, k int, prefix string) (string, string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return ("", "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module z\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return ("", "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return ("", "src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return ("", "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return ("", "check") }
+		if !r.Checked {
+			return ("", "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "z", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return ("", "refused: " + rf.Why)
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(k), interp.V{..interp.IntV(0), S: prefix}})
+		if res.Kind != interp.RValue {
+			return ("", "run \(res.Kind): " + res.Msg)
+		}
+		(res.V.S, "")
+	}
 }
 
 // ownBundles binds, under row:P<i>, the bundle of each of fb's own row
@@ -4259,11 +4323,11 @@ let capHandleProviderSrc = "type QueueCap {\n\tLen() int,\n\tCap() int,\n}\n\nex
 // capHandleProviderRows are the handle rows for capHandleProviderSrc:
 // Queue's t row, New's constructor c row, Len's Ergo row boxLen and Cap's
 // c row ergo_queue_cap.
-let capHandleProviderRows = "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\ngithub.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\ngithub.com/cevr/ergo/runtime/v1.Queue.Len\tm\tboxLen\ngithub.com/cevr/ergo/runtime/v1.Queue.Cap\tc\tergo_queue_cap\th\tint\n"
+let capHandleProviderRows = "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\ngithub.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\ngithub.com/cevr/ergo/runtime/v1.Queue.Len\tfx\tboxLen\ngithub.com/cevr/ergo/runtime/v1.Queue.Cap\tc\tergo_queue_cap\th\tint\n"
 
 // capHandleErgoRows are the rows of capHandleErgoSrc: the type's Ergo row and
 // its constructor's, and none for an operation.
-let capHandleErgoRows = "example.com/ext.Cell\tm\tcell\nexample.com/ext.NewCell\tm\tnewCellBody\n"
+let capHandleErgoRows = "example.com/ext.Cell\tfx\tcell\nexample.com/ext.NewCell\tfx\tnewCellBody\n"
 
 // capHandleErgoSrc is a package whose capability Cell is provided by a
 // handle whose type has the Ergo row cell: Next takes the body mut, Add
@@ -4281,12 +4345,12 @@ func capHandleErgoSrc(called bool) string {
 func capHandleErgoEach(called bool, useFirst bool, n int) (int, string) {
 	let src = capHandleErgoSrc(called)
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
-	mem.WriteFile("/m/ergo.mod", "module m\ntrust go m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
-	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
+	mem.MkdirAll("/fx") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
+	mem.WriteFile("/fx/ergo.mod", "module fx\ntrust go fx\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
+	mem.WriteFile("/fx/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
-		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
+		let st = driver.Discover("/fx", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/fx", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
 		if !r.Checked {
 			return (-1, "diag: " + r.Diagnostics[0].Message)
 		}
@@ -4300,7 +4364,7 @@ func capHandleErgoEach(called bool, useFirst bool, n int) (int, string) {
 func capHandleErgoLower(p load.Program, useFirst bool, n int) (int, string) fails Refused {
 	let mut pb = NewPb(p, true)
 	SetRows(&pb, try Rows(capHandleErgoRows))
-	let at = try pkgIndex(&pb, "m")
+	let at = try pkgIndex(&pb, "fx")
 	let names = if useFirst { []string{"use", "Main"} } else { []string{"Main", "use"} }
 	for name in names {
 		let _ = try Func(&pb, at, try fnNamed(&pb, at, name), []int{})
@@ -4365,16 +4429,16 @@ let capHandleClosureSrc = "type Streaming {\n\tReply() int,\n}\n\ntype Tick {\n\
 // why not.
 func capHandleRun(src string, rows []nativert.Row, n int) (int, string) {
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
-	mem.WriteFile("/m/ergo.mod", "module m\ntrust go m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
-	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
+	mem.MkdirAll("/fx") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
+	mem.WriteFile("/fx/ergo.mod", "module fx\ntrust go fx\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
+	mem.WriteFile("/fx/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
-		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
+		let st = driver.Discover("/fx", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/fx", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
 		if !r.Checked {
 			return (-1, "diag: " + r.Diagnostics[0].Message)
 		}
-		let prog = Program(p, "m", "Main", rows) catch {
+		let prog = Program(p, "fx", "Main", rows) catch {
 		case Refused as rf:
 			return (-1, "refused: " + rf.Why)
 		}

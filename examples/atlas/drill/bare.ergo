@@ -3,10 +3,11 @@ import net
 import strings
 import sync
 
-// BareWorld is what the bare drill asks of the host beside the processes it runs: the network its daemons answer on, whether a path is there, and whether the lock of a file can be taken within wait (a daemon holds its store's for its life, and the kernel frees it when the process is gone).
+// BareWorld is what the bare drill asks of the host beside the processes it runs: the network its daemons answer on, whether a path is there, the text of a file ("" when none), and whether the lock of a file can be taken within wait (a daemon holds its store's for its life, and the kernel frees it when the process is gone).
 type BareWorld {
 	Network net.Network,
 	Exists  func(path string) bool,
+	Text    func(path string) string,
 	Free    func(path string, wait duration) bool,
 }
 
@@ -17,14 +18,17 @@ let bareScreen = "\x1b[?1049h"
 func bareDrawn(tty exec.PTY, buf sync.Ref[string], what string, out func(line string)) fails DrillFailed {
 	let seen = sync.NewRef(false)
 	let left = sync.NewRef(false)
-	try tuiShow(tty, buf, what, func(lines []string) bool {
+	tuiShow(tty, buf, what, func(lines []string) bool {
 		if lines.Len() > 0 {
 			seen.Set(true)
 		} else if seen.Get() {
 			left.Set(true)
 		}
 		left.Get() || strings.Count(strings.Join(lines, "\n"), "verify waiting  codex") == 1
-	}, out)
+	}, out) catch {
+	case DrillFailed as f:
+		return DrillFailed{Stage: f.Stage, Reason: "\(f.Reason); it held: \(strings.TrimSpace(strings.ReplaceAll(buf.Get(), "\x1b", "^[")))"}
+	}
 	if left.Get() {
 		return startFailed("tui", "greet left the dock before: \(what)")
 	}
