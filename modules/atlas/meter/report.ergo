@@ -589,6 +589,9 @@ func Events(c countingStore, fromSeq int) []memory.StoredEvent fails memory.Stor
 	evs
 }
 
+// Recorded is the inner store's bell.
+func Recorded(c countingStore) memory.Recorded { c.inner.Recorded() }
+
 func GetThreadView(c countingStore, id handle.ThreadID) option.Option[memory.ThreadView] fails memory.StoreFailed { try c.inner.GetThreadView(id) }
 
 func GetSubagentTree(c countingStore, rootID handle.ThreadID) option.Option[subagent.Tree] fails memory.StoreFailed { try c.inner.GetSubagentTree(rootID) }

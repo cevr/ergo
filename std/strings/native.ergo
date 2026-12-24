@@ -7,13 +7,37 @@
 
 import bits
 import go strings
+import testing/allocs
 import utf8
 
 let runeError rune = rune(65533)
 
-func hasPrefix(s string, p string) bool { s.Len() >= p.Len() && s.Slice(0, p.Len()) == p }
+func hasPrefix(s string, p string) bool {
+	let n = p.Len()
+	if s.Len() < n {
+		return false
+	}
+	for i in 0..n {
+		if s[i] != p[i] {
+			return false
+		}
+	}
+	true
+}
 
-func hasSuffix(s string, x string) bool { s.Len() >= x.Len() && s.Slice(s.Len()-x.Len(), s.Len()) == x }
+func hasSuffix(s string, x string) bool {
+	let n = x.Len()
+	if s.Len() < n {
+		return false
+	}
+	let off = s.Len() - n
+	for i in 0..n {
+		if s[off+i] != x[i] {
+			return false
+		}
+	}
+	true
+}
 
 func trimPrefix(s string, p string) string {
 	if hasPrefix(s, p) {
@@ -35,11 +59,10 @@ let lsb uint64 = 0x0101010101010101
 
 let msb uint64 = 0x8080808080808080
 
-// load64 is the eight bytes of s from i as one little-endian word; the
-// Go backend combines the eight loads into one.
+// load64 is the eight bytes of s from i as one little-endian word, read in
+// place without slicing s.
 func load64(s string, i int) uint64 {
-	let b = s.Slice(i, i+8)
-	uint64(b[0]) | uint64(b[1])<<uint64(8) | uint64(b[2])<<uint64(16) | uint64(b[3])<<uint64(24) | uint64(b[4])<<uint64(32) | uint64(b[5])<<uint64(40) | uint64(b[6])<<uint64(48) | uint64(b[7])<<uint64(56)
+	uint64(s[i]) | uint64(s[i+1])<<uint64(8) | uint64(s[i+2])<<uint64(16) | uint64(s[i+3])<<uint64(24) | uint64(s[i+4])<<uint64(32) | uint64(s[i+5])<<uint64(40) | uint64(s[i+6])<<uint64(48) | uint64(s[i+7])<<uint64(56)
 }
 
 // zeroByte has the high bit set of the lowest zero byte of x (and maybe
@@ -924,3 +947,48 @@ law PoolBodiesAgree(s string) {
 	assert "\(borrowBody(h).Len()) \(b.Text())" == "\(Borrow(Hint[string, int]()).Len()) \(g.Text())"
 	true
 }
+
+// nativeAllocs provides the test heap allocation counter (std testing/allocs)
+// to APrefixTestAllocatesNothing under TestAmbient.
+type nativeAllocs {
+	nativePerRun(runs int, f func()) int,
+
+	// APrefixTestAllocatesNothing: hasPrefix, hasSuffix, and load64 (including
+	// indexByte and countByte) read bytes of s in place and allocate no heap
+	// block on both matching and mismatching inputs of arbitrary length.
+	law APrefixTestAllocatesNothing(s string, p string, k uint8) {
+		let pad = "abcdefghijklmno"
+		let scan = pad + pad + pad
+		let head = if p.Len() > 0 { p } else { "prefix" }
+		let tail = if s.Len() > 0 { s } else { "suffix" }
+		let text = head + pad + tail
+		let missHead = "!" + head
+		let missTail = tail + "!"
+		let off = int(k) % (text.Len() - 7)
+		let needle = pad[int(k%uint8(15))]
+		let mut keepPreHit = false
+		let mut keepPreMiss = false
+		let mut keepSufHit = false
+		let mut keepSufMiss = false
+		let mut keepWord = uint64(0)
+		let mut keepIdxHit = 0
+		let mut keepIdxMiss = 0
+		let mut keepCnt = 0
+		let aPreHit = nativePerRun(10, func() { keepPreHit = hasPrefix(text, head) })
+		let aPreMiss = nativePerRun(10, func() { keepPreMiss = hasPrefix(text, missHead) })
+		let aSufHit = nativePerRun(10, func() { keepSufHit = hasSuffix(text, tail) })
+		let aSufMiss = nativePerRun(10, func() { keepSufMiss = hasSuffix(text, missTail) })
+		let aLoad = nativePerRun(10, func() { keepWord = load64(text, off) })
+		let aIdxHit = nativePerRun(10, func() { keepIdxHit = indexByte(text, needle) })
+		let aIdxMiss = nativePerRun(10, func() { keepIdxMiss = indexByte(scan, 'z') })
+		let aCnt = nativePerRun(10, func() { keepCnt = countByte(text, needle) })
+		let answersOk = keepPreHit && !keepPreMiss && keepSufHit && !keepSufMiss && (keepWord&uint64(0xFF)) == uint64(text[off]) && keepIdxHit >= 0 && keepIdxMiss == -1 && keepCnt >= 1
+		answersOk && aPreHit == 0 && aPreMiss == 0 && aSufHit == 0 && aSufMiss == 0 && aLoad == 0 && aIdxHit == 0 && aIdxMiss == 0 && aCnt == 0
+	},
+}
+
+type nativeAllocCounter { c allocs.Counter } implements nativeAllocs
+
+func nativePerRun(h nativeAllocCounter, runs int, f func()) int { h.c.PerRun(runs, f) }
+
+let nativeAllocCounts = context needs TestAmbient { nativeAllocs: nativeAllocCounter{c: allocs.New()} }

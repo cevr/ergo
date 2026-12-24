@@ -87,13 +87,16 @@ func importsOf(p syntax.Parsed) fileImports {
 
 // ProgramFiles is the texts of the program whose packages' files are
 // files, each by its slash path from the root of the module above the
-// first file (the folder of its ergo.mod): ergo.mod, and go.mod and go.sum
-// beside it when go.mod is there; each of files; each .ergo file (not
-// hidden, not underscored) of every package of the module their imports
-// reach that files do not hold, transitively; and the binding the module
-// commits for each Go import, ergo.bind/PATH/LAST.ergo, when it is there.
-// Std is left out: it is the compiler's. These are the texts Stage 0's
-// loader reads (stage0front loader.texts) for the same program.
+// first file (the folder of its ergo.mod): ergo.mod; ergo.lock beside it
+// when it is there; go.mod and go.sum beside it when go.mod is there; each
+// of files; each .ergo file (not hidden, not underscored) of every package
+// of the module their imports reach that files do not hold, transitively;
+// and the binding the module commits for each Go import,
+// ergo.bind/PATH/LAST.ergo, when it is there.
+// Std is left out: it is the compiler's. So are the locked modules' files:
+// ergo.lock holds their hashes. For a program with no ergo.lock these are
+// the texts Stage 0's loader reads (stage0front loader.texts); Stage 0
+// reads no ergo.lock.
 func ProgramFiles(files []ProgramFile) Map[string, string] needs fs.Files {
 	let mut texts = Map[string, string]{}
 	if files.Len() == 0 {
@@ -125,6 +128,11 @@ func ProgramFiles(files []ProgramFile) Map[string, string] needs fs.Files {
 		return texts
 	}
 	texts["ergo.mod"] = readOr(root + "/ergo.mod")
+	match readOf(root + "/ergo.lock") {
+	case option.Some{t}:
+		texts["ergo.lock"] = t
+	case option.None:
+	}
 	match readOf(root + "/go.mod") {
 	case option.Some{t}:
 		texts["go.mod"] = t
@@ -239,6 +247,28 @@ law RevisionIsTheProgramTextHash(drawn Map[string, string], qText string, strict
 	}
 	let (plain, flagged, read) = with context { fs.Files: mem, Expander: NoDerives } { revisionsOf(mem, files, strict, env) }
 	ownOk && plain == report.Revision(byteOrderedText(want)) && flagged == plain && read == plain
+}
+
+// RevisionReadsTheLock: two programs that differ only in their ergo.lock
+// have two revisions, and a program with an ergo.lock, an empty one too,
+// has another revision than the same program with none. ergo check's
+// incremental route names the same revision as the check.
+law RevisionReadsTheLock(lock string, more string) {
+	let revisionOf = func(locks []string) string {
+		let mem = fstest.NewMemory()
+		let files = []string{
+			"/ws/ergo.mod", "module sample\n",
+			"/ws/p/p.ergo", "func P() int { 1 }\n",
+		}.Concat(slices.FlatMap(locks, func(text string) []string { []string{"/ws/ergo.lock", text} }))
+		let (plain, _, read) = with context { fs.Files: mem, Expander: NoDerives } { revisionsOf(mem, files, false, []string{}) }
+		if plain == read { plain } else { "" }
+	}
+	let none = revisionOf([]string{})
+	let empty = revisionOf([]string{""})
+	let one = revisionOf([]string{lock + "\n"})
+	let two = revisionOf([]string{lock + "\n" + more + "\n"})
+	let ran = !slices.Contains([]string{none, empty, one, two}, "")
+	ran && none != empty && none != one && none != two && empty != one && empty != two && one != two
 }
 
 // byteOrderedText is the law's own framing: the names put in byte order by
