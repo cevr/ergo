@@ -1,0 +1,94 @@
+// The dock's unit track: a unit on three stage marks (plan, implement, verify), the
+// word of where it stands, and a landed unit hidden until the owner toggles it.
+
+// UnitStage is where a unit stands on the dock's three-mark track: planning,
+// implementing, verifying, landed, or finished without a lane.
+type UnitStage = UnitPlanning{} | UnitImplementing{} | UnitVerifying{} | UnitLanded{} | UnitDone{}
+
+// UnitTrackInput is what the dock knows of a unit: its name, where it stands, and
+// whether its first agent was an implementor (a unit that never planned).
+type UnitTrackInput {
+	Unit                  string,
+	Stage                 UnitStage,
+	FirstAgentImplementor bool,
+}
+
+func trackOf(u UnitTrackInput) (string, string) {
+	match u.Stage {
+	case UnitPlanning:
+		if u.FirstAgentImplementor {
+			("●──◆──○", "implement")
+		} else {
+			("◆──○──○", "plan")
+		}
+	case UnitImplementing:
+		("●──◆──○", "implement")
+	case UnitVerifying:
+		("●──●──◆", "verify")
+	case UnitLanded:
+		("●──●──●", "landed")
+	case UnitDone:
+		("●──●──○", "done")
+	}
+}
+
+// FormatUnitTrack is the unit's dock track: its unit, the three stage marks (◆ the
+// stage it is on, ● the ones behind, ○ the ones ahead), and the stage's word.
+func FormatUnitTrack(u UnitTrackInput) string {
+	let (marks, word) = trackOf(u)
+	u.Unit + " " + marks + " " + word
+}
+
+func isLanded(u UnitTrackInput) bool {
+	match u.Stage {
+	case UnitLanded:
+		true
+	case UnitPlanning | UnitImplementing | UnitVerifying | UnitDone:
+		false
+	}
+}
+
+// VisibleUnitTracks is the tracks the dock draws, in order: every unit's but a
+// landed one's, which shows only while showLanded (ctrl+o) is on.
+func VisibleUnitTracks(units []UnitTrackInput, showLanded bool) []string {
+	let mut rows = []string{}
+	for _, u in units {
+		if showLanded || !isLanded(u) {
+			rows = rows.Append(FormatUnitTrack(u))
+		}
+	}
+	rows
+}
+
+// UnitTrackFollowsThreeMarks: the dock draws a unit's track as its unit, three stage
+// marks (◆ on the stage it is on, ● behind, ○ ahead) and the stage's word: "u
+// ◆──○──○ plan", "u ●──◆──○ implement", "u ●──●──◆ verify", and "u ●──●──● landed"
+// for a landed unit. A finished worker with no lane is "u ●──●──○ done" (landed is
+// not a state). A unit whose first agent is an implementor never planned, so it
+// shows plan as done: "u ●──◆──○ implement". There is no fourth, landing, mark.
+law UnitTrackFollowsThreeMarks(unit string) {
+	let plan = FormatUnitTrack(UnitTrackInput{Unit: unit, Stage: UnitPlanning, FirstAgentImplementor: false})
+	let implement = FormatUnitTrack(UnitTrackInput{Unit: unit, Stage: UnitImplementing, FirstAgentImplementor: false})
+	let verify = FormatUnitTrack(UnitTrackInput{Unit: unit, Stage: UnitVerifying, FirstAgentImplementor: false})
+	let landed = FormatUnitTrack(UnitTrackInput{Unit: unit, Stage: UnitLanded, FirstAgentImplementor: false})
+	let done = FormatUnitTrack(UnitTrackInput{Unit: unit, Stage: UnitDone, FirstAgentImplementor: false})
+	let skipped = FormatUnitTrack(UnitTrackInput{Unit: unit, Stage: UnitPlanning, FirstAgentImplementor: true})
+		plan == unit+" ◆──○──○ plan" && implement == unit+" ●──◆──○ implement" &&
+		verify == unit+" ●──●──◆ verify" && landed == unit+" ●──●──● landed" &&
+		done == unit+" ●──●──○ done" && skipped == unit+" ●──◆──○ implement"
+}
+
+// LandedTrackHiddenUntilToggled: the dock draws every unit's track in order, except
+// a landed unit's, which is drawn only while showLanded (ctrl+o) is on; with no
+// units it draws nothing either way.
+law LandedTrackHiddenUntilToggled(unit string, other string) {
+	let doneUnit = UnitTrackInput{Unit: unit, Stage: UnitDone, FirstAgentImplementor: false}
+	let landedUnit = UnitTrackInput{Unit: unit, Stage: UnitLanded, FirstAgentImplementor: false}
+	let verifyUnit = UnitTrackInput{Unit: other, Stage: UnitVerifying, FirstAgentImplementor: false}
+	let units = []UnitTrackInput{doneUnit, landedUnit, verifyUnit}
+	let atRest = VisibleUnitTracks(units, false)
+	let shown = VisibleUnitTracks(units, true)
+		atRest == []string{FormatUnitTrack(doneUnit), FormatUnitTrack(verifyUnit)} &&
+		shown == []string{FormatUnitTrack(doneUnit), FormatUnitTrack(landedUnit), FormatUnitTrack(verifyUnit)} &&
+		VisibleUnitTracks([]UnitTrackInput{}, false) == []string{} && VisibleUnitTracks([]UnitTrackInput{}, true) == []string{}
+}
