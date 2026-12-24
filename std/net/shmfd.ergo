@@ -1,0 +1,96 @@
+// The handoff of shared memory to another process: an fs.Shm's descriptor
+// as an owned FD, to send beside sockets with UnixConn.SendMsg.
+
+import fs
+import os
+
+// AdoptShm duplicates shm's descriptor and adopts it as an owned FD, to
+// send over SCM_RIGHTS (the receiver maps it). The FD is the one
+// descriptor the call leaves open, and closing it leaves none; shm stays
+// open and is still the caller's to close. A confined test host adopts a
+// Shm, whose memory has no path to escape the folder by; a host without
+// Unix sockets denies it.
+func AdoptShm(h Host, shm fs.Shm) FD fails fs.ShmFailed | Failed | Denied | Unsupported {
+	if !h.unix {
+		return Denied{Addr: ""}
+	}
+	let raw = try shm.DupFD()
+	// hostAdoptFD duplicates raw, so raw is closed whatever it answers.
+	let f = hostAdoptFD(raw) catch {
+	case Failed as e:
+		let _ = rawClose(raw)
+		fail e
+	case Unsupported as e:
+		let _ = rawClose(raw)
+		fail e
+	}
+	let _ = rawClose(raw)
+	f
+}
+
+// shmfdCase is what ShmHandoffLeavesNoDescriptorOpen needs of its case
+// that a law cannot make, as it holds no Ambient: the case's hosts.
+type shmfdCase {
+	shmfdFiles() fs.Host,
+	shmfdNet() Host,
+
+	// ShmHandoffLeavesNoDescriptorOpen: AdoptShm opens one descriptor of
+	// the process, the FD it gives, and closing the FD closes it; a denied
+	// handoff opens none.
+	law ShmHandoffLeavesNoDescriptorOpen() {
+		let hosts = shmfdCase.shmfdNet()
+		let shm = fs.CreateShmOnHost(shmfdCase.shmfdFiles(), "law", 16) catch {
+		case fs.ShmFailed:
+			return false
+		}
+		let before = shmfdOpen()
+		let f = hosts.AdoptShm(shm) catch {
+		case fs.ShmFailed, Failed, Denied, Unsupported:
+			return false
+		}
+		assert shmfdOpen() == before+1
+		f.Close()
+		assert shmfdOpen() == before
+		let none = Host{..hosts, unix: false}
+		assert none.shmfdDenies(shm)
+		assert shmfdOpen() == before
+		true
+	},
+}
+
+// shmfdDenies reports whether h's AdoptShm of shm fails Denied.
+func shmfdDenies(h Host, shm fs.Shm) bool {
+	let f = h.AdoptShm(shm) catch {
+	case Denied:
+		return true
+	case fs.ShmFailed, Failed, Unsupported:
+		return false
+	}
+	f.Close()
+	false
+}
+
+// shmfdOpen counts the process's open descriptors below 4096: the numbers
+// getsockopt does not answer EBADF (9) for. The kernel gives the lowest
+// free number, so a leaked descriptor is among them.
+func shmfdOpen() int {
+	let mut n = 0
+	for fd in 0..4096 {
+		let (_, e) = rawKind(fd)
+		if e != 9 {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// shmfdHost is shmfdCase's provider: only onShmfdCase, under the test's
+// ambient, makes it.
+type shmfdHost { files fs.Host, net Host } implements shmfdCase
+
+func shmfdFiles(c shmfdHost) fs.Host { c.files }
+
+func shmfdNet(c shmfdHost) Host { c.net }
+
+// onShmfdCase is the context shmfdCase's law runs under.
+let onShmfdCase = context needs os.TestAmbient { shmfdCase: shmfdHost{files: fs.NewTestHost(), net: NewTestUnixHost()} }
