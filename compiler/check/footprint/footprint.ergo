@@ -173,10 +173,14 @@ law EntryPollIsARecursiveOrOpaqueFrameThatCounts(n int) {
 	let again = m / 18
 	let runs = if act == 0 { "" } else if act == 1 { "\tLog.Put(\"x\")\n" } else if act == 2 { "\tlet g = func() int { 1 }\n\tlet _ = g()\n" } else if act == 3 { "\tlet _ = lib.Pure(n)\n" } else if act == 4 { "\tlet _ = lib.Unknown(n)\n" } else { "\tlet _ = lib.Rings(n)\n" }
 	let back = if again == 0 { "" } else if again == 1 { "\tlet _ = f(n)\n" } else { "\tlet _ = other(n)\n" }
-	let lit = "func() int needs Log {\n" + runs + back + "\t1\n}"
+	let row = if act == 1 { " needs Log" } else { "" }
+	let lit = "func() int" + row + " {\n" + runs + back + "\t1\n}"
 	let body = if form == 0 { runs + back + "\tn\n" } else if form == 1 { "\tlet _ = " + lit + "()\n\tn\n" } else { "\tlet _ = keep(" + lit + ")\n\tn\n" }
-	let src = (if act < 3 { "" } else { "import lib\n\n" }) + "type Log { Put(s string) }\n\nfunc keep(_ func() int needs Log) int { 1 }\n\nfunc other(n int) int needs Log { f(n) }\n\nfunc f(n int) int needs Log {\n" + body + "}\n"
-	let (fs, k) = footprintLawImporter(src, act >= 3)
+	// Only what the case uses is declared: each case then fits its share of the
+	// evaluation's steps, and the law runs with no build.
+	let lib = if act == 3 { "Pure" } else if act == 4 { "Unknown" } else if act == 5 { "Rings" } else { "" }
+	let src = (if lib == "" { "" } else { "import lib\n\n" }) + (if act == 1 { "type Log { Put(s string) }\n\n" } else { "" }) + (if form == 2 { "func keep(_ func() int" + row + ") int { 1 }\n\n" } else { "" }) + (if again == 2 { "func other(n int) int" + row + " { f(n) }\n\n" } else { "" }) + "func f(n int) int" + row + " {\n" + body + "}\n"
+	let (fs, k) = footprintLawImporter(src, lib)
 	let f = lawFn(k, "f")
 	let counts = act != 0 && act != 3
 	let opaque = act == 2 || act == 4
@@ -197,21 +201,21 @@ law EntryPollIsARecursiveOrOpaqueFrameThatCounts(n int) {
 }
 
 // footprintLawImporter is OfDeps' answer for the one-file package src, with
-// the package it read. When imports, src imports the package lib, whose
-// functions' footprints the resolver states: Pure's is empty, Unknown's is
-// opaque and Rings' counts.
-func footprintLawImporter(src string, imports bool) (Facts, expr.Pkg) {
+// the package it read. When name is not empty, src imports the package lib of
+// the one function name, whose footprint the resolver states: Pure's is
+// empty, Unknown's is opaque and Rings' counts.
+func footprintLawImporter(src string, name string) (Facts, expr.Pkg) {
 	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
 	let ps = bind.BuildParents(files)
 	let none = DepResolver{Read: func(_ string, _ expr.Fn) DepFoot { DepFoot{Counts: true, Opaque: true, Dies: true} }, Go: func(_ string, _ string) bool { false }}
-	if !imports {
+	if name == "" {
 		let (bound, u) = bind.Bind(bind.Collect("main", files), []store.Frozen{}, ps, files, 1)
 		let mut s = bound
 		let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
 		let t = expr.Check(&s, k)
 		return (OfDeps(s, k, t, none), k)
 	}
-	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse("func Pure(n int) int { n }\n\nfunc Unknown(n int) int { n }\n\nfunc Rings(n int) int { n }\n")}}
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse("func " + name + "(n int) int { n }\n")}}
 	let libPs = bind.BuildParents(libFiles)
 	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
 	let mut ls = libBound
@@ -221,10 +225,7 @@ func footprintLawImporter(src string, imports bool) (Facts, expr.Pkg) {
 	let mut s = bound
 	let k = expr.WithDeps(expr.Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{iface}), []types.Foreign{}, []types.Iface{iface}, false), []expr.Dep{expr.Dep{Path: "lib", S: ls, K: lk}})
 	let t = expr.Check(&s, k)
-	let states = func(_ string, f expr.Fn) DepFoot {
-		let name = syntax.NameText(lk.Parsed[f.File], f.Name)
-		DepFoot{Counts: name != "Pure", Opaque: name == "Unknown", Dies: false}
-	}
+	let states = func(_ string, _ expr.Fn) DepFoot { DepFoot{Counts: name != "Pure", Opaque: name == "Unknown", Dies: false} }
 	(OfDeps(s, k, t, DepResolver{..none, Read: states}), k)
 }
 
