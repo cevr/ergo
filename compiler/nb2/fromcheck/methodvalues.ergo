@@ -629,7 +629,7 @@ law MethodValueRefusalsAreNamed(form uint8) {
 }
 
 // methodvaluesClocked is a let mut of a method value that needs Clock,
-// assigned one that needs nothing, and called.
+// assigned one that takes no capability, and called.
 let methodvaluesClocked = "type A { N int }\n\ntype Clock { Now() int }\n\ntype Fixed { Base int } implements Clock\n\nfunc Now(f Fixed) int { f.Base }\n\nfunc Add(a A, b int) int { a.N + b }\n\nfunc At(a A, b int) int needs Clock { a.N + b + Clock.Now() }\n\nfunc lend(f mut func(b int) int needs Clock) { *f = A{N: 1}.Add }\n\nfunc run(a A) int needs Clock {\n\tlet mut f = a.At\n\tf = a.Add\n\tf(1)\n}\n"
 
 // AMethodValueInALetMutIsCalledAsAFunctionValue: a call through a let mut
