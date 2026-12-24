@@ -4358,6 +4358,125 @@ func inferred(s mut store.Store, k Pkg, t mut Typer, g BareLit) option.Option[de
 	}
 }
 
+// callOpenArgRefuses refuses the literal x of the bare generic name tx whose
+// elements leave a type parameter open: no field that names the parameter
+// has a value that can bind it (types.md, Generics 6; expr.go literalType,
+// D6). The first such parameter is named. A field never elides its type, so
+// a literal without one binds nothing. A parameter that a value names but
+// the typer could not bind is not refused here.
+func callOpenArgRefuses(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], cl syntax.CompositeLit, tx dense.ID[syntax.Node]) {
+	let b = match types.BareOf(*s, envOf(*s, k, *t), tx) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return
+	}
+	let mut params = []dense.ID[store.TKey]{}
+	for i in 0..b.Rows.Len() {
+		params = params.Append(store.TParam(s, i))
+	}
+	let gen = store.TInstance(s, b.Ref, params)
+	let fields = match fieldNames(*s, k, gen) {
+	case option.Some{Value: ns}:
+		ns
+	case option.None:
+		return
+	}
+	let tr = tree(k, t.file)
+	let p = k.Parsed[t.file]
+	let mut bound = slices.Repeat([]bool{false}, b.Rows.Len())
+	for i in 0..syntax.Len(cl.Elts) {
+		let el = syntax.Item(tr, cl.Elts, i)
+		let (field, value) = match syntax.ViewOf(tr, el) {
+		case syntax.KeyValueExpr as kv:
+			(types.NameText(p, kv.Key), kv.Value)
+		case _:
+			(if i < fields.Len() { fields[i] } else { "" }, el)
+		}
+		if syntax.KindOf(tr, value) == syntax.KCompositeLit && syntax.CompositeLitOf(tr, value).Type == dense.NoID[syntax.Node]() {
+			continue
+		}
+		match fieldType(s, k, gen, field, -1) {
+		case option.Some{Value: ft}:
+			for j in 0..bound.Len() {
+				bound[j] = bound[j] || mentionsParam(*s, ft, j)
+			}
+		case option.None:
+		}
+	}
+	let name = types.NameText(p, if syntax.KindOf(tr, tx) == syntax.KSelectorExpr { syntax.SelectorExprOf(tr, tx).Sel } else { tx })
+	let names = types.TypeParamNames(callOpenArgFiles(*s, k, b.Ref), name)
+	for i, row in b.Rows {
+		if !row && !bound[i] && i < names.Len() {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: tx, Code: "S108", Message: "cannot infer the type argument \(names[i]) of \(name): write \(name)[…] (D6)"})
+			markBadNode(k, t, x, uint8(1))
+			return
+		}
+	}
+}
+
+// callOpenArgDiscarded is whether x is the value of `_ = x`, parentheses
+// aside. The typer does not type it there as a value with no expected type
+// (Unsure), but the blank name expects none.
+func callOpenArgDiscarded(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	let mut at = bind.ParentOf(k.Ps, pnode(k, t.file, x))
+	for {
+		match dense.Unpack(at) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(k.Ps, up)
+			let ux = syntax.NodeAt(tr, row)
+			if syntax.KindOf(tr, ux) == syntax.KAssignStmt {
+				let lhs = syntax.AssignStmtOf(tr, ux).Lhs
+				return syntax.KindOf(tr, lhs) == syntax.KIdent && types.NameText(k.Parsed[t.file], lhs) == "_"
+			}
+			if syntax.KindOf(tr, ux) != syntax.KParenExpr {
+				return false
+			}
+			at = bind.ParentOf(k.Ps, up)
+		case option.None:
+			return false
+		}
+	}
+}
+
+// callOpenArgFiles is the files of the package that declares ref: this one,
+// or the import that the typer has loaded, else none.
+func callOpenArgFiles(s store.Store, k Pkg, ref store.XRef) []syntax.Parsed {
+	if ref.Import == uint32(0) {
+		return k.Parsed
+	}
+	let paths = store.ImportPaths(s)
+	let path = if ref.Import == uint32(store.ForeignBit) {
+		if int(ref.Decl) < k.Foreign.Len() { k.Foreign[int(ref.Decl)].Path } else { "" }
+	} else if int(ref.Import) <= paths.Len() {
+		paths[int(ref.Import)-1]
+	} else {
+		""
+	}
+	let di = depIdxForPath(k, path)
+	if di < 0 { []syntax.Parsed{} } else { k.Deps[di].K.Parsed }
+}
+
+// AnOpenTypeArgumentIsRefusedByItsName: a generic literal whose elements
+// leave a type parameter open is S108 at its type and names that parameter,
+// whichever of the two it is, with the elements named or in order; a row
+// parameter is never the open one. Where the expected type gives the
+// arguments, none is said to be open. A let's value and a value given to _
+// are refused alike.
+law AnOpenTypeArgumentIsRefusedByItsName(second bool, named bool, expected bool, discarded bool) {
+	let head = "type S { A int }\ntype Two[E, A, B] { X A, Y B, F func() fails E }\nfunc f()" + if expected { " Two[{}, S, S] { " } else if discarded { " { _ = " } else { " { let v = " }
+	let x = if second { "S{A: 1}" } else { "{A: 1}" }
+	let y = if second { "{A: 1}" } else { "S{A: 1}" }
+	let lit = if named { "Two{X: \(x), Y: \(y)}" } else { "Two{\(x), \(y)}" }
+	let tail = if expected || discarded { " }\n" } else { "\n_ = v }\n" }
+	let got = typerDiags(head + lit + tail)
+	if expected {
+		return !strings.Contains(got, "cannot infer")
+	}
+	got == "\(head.Len()) S108 cannot infer the type argument \(if second { "B" } else { "A" }) of Two: write Two[…] (D6)"
+}
+
 // composite types T{…}: T as written, or, for a generic record or
 // variant written without its type arguments, the type its expected type
 // fixes (types.Elided); a record's fields, a slice's elements and a map's
@@ -4402,9 +4521,16 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 					if open {
 						match inferable(s, k, *t, cl, tx) {
 						case option.Some{Value: g}:
-							return inferred(s, k, t, g)
+							let got = inferred(s, k, t, g)
+							if !isSome(got) {
+								callOpenArgRefuses(s, k, t, x, cl, tx)
+							}
+							return got
 						case option.None:
+							callOpenArgRefuses(s, k, t, x, cl, tx)
 						}
+					} else if callOpenArgDiscarded(k, *t, x) {
+						callOpenArgRefuses(s, k, t, x, cl, tx)
 					}
 					option.None
 				}
