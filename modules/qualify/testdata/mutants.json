@@ -34,8 +34,8 @@
       "file": "modules/qualify/stores/stores.ergo",
       "from": "\tfor k in try u.s.List(u.ns + prefix) {\n",
       "to": "\tfor k in try u.s.List(prefix) {\n",
-      "rule": "A case's folder lists only itself: objstore.Store.ListAfterWrite under underMemory (an empty prefix lists the keys outside q/, and no name of them is a key under it), and every objstore case of examples/qualify.",
-      "killers": ["modules/qualify/stores:law:objstore.Store.ListAfterWrite", "examples/qualify:case:objstore-memory"],
+      "rule": "A case's folder lists only itself: objstore.Store.ListIsCompletePastAPage under underMemory (false from n = 1, on the Go route; ListAfterWrite's drawn cases hold there).",
+      "killers": ["modules/qualify/stores:law:objstore.Store.ListIsCompletePastAPage"],
       "gap": "owed to TESTEXEC-DISCOVERS-THE-MEMBER-LAWS-OF-AN-OPERATION-TYPE-ANOTHER-MODULE-DECLARES: ergo-self test ./stores runs none of objstore's laws under underMemory (PASS (0 tests)), so the killer matches no law; the Go route runs it"
     },
     {
