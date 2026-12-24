@@ -1,0 +1,14 @@
+// A match on a value of an operation type admits only _ and bindings
+// (rows.md, Totality 1), on an instance of a generic one too. The
+// self-hosted checker once told Gen[int] it was no record.
+
+type Gen[T] { Do() T }
+
+func i(q Gen[int]) int {
+	match q {
+	case Gen[int]{}: // want S108 "admits only _ and bindings"
+		1
+	case _:
+		2
+	}
+}

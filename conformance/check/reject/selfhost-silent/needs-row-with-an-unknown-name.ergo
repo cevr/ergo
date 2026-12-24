@@ -1,0 +1,7 @@
+// A needs row that names an unknown capability keeps its known ones: the
+// caller of program is still charged config.Config (rows.md, Capability rows).
+import config
+
+func program() needs Nope | config.Config {} // want S104
+
+func a() { program() } // want S102
