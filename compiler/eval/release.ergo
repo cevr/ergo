@@ -515,6 +515,63 @@ func releaseParts(prog mut Program, vm mut VM, v Val, t uint32, file uint32, nod
 	}
 }
 
+// ACloseThroughACopyOfAMutParameterReleasesTheRecordsFields: a record's
+// Close called through a copy of a mut parameter (a borrow) releases the
+// record's Closer fields after its body, as it does through an owned let
+// or a copy of an owned parameter and as the Go route does (resources R3;
+// stage 0's runClosingFrame reads the borrowed receiver before its drop).
+// An empty Close body releases the fields too: the generated release does
+// not depend on the written body (atlas stateimage View.Close is empty).
+// The drawn record has 1 to 3 Closer fields and may hold a nested record
+// with no Close of its own; the receiver is an owned let, a copy of a mut
+// parameter, a copy of an own parameter, an empty-bodied function taking
+// an own W, or an empty-bodied closure returned beside an owned W; the
+// Close's body is empty, logs, or logs and returns early, and each field
+// is closed once, after the body, last declared first.
+// Mutant: eval-empty-function-body-emits-no-release-of-what-it-owns.
+law ACloseThroughACopyOfAMutParameterReleasesTheRecordsFields(leaves uint8, nested bool, body uint8, early bool, receiver uint8) {
+	let k = int(leaves%3) + 1
+	let kind = int(body % 3)
+	let mut fields = ""
+	let mut lit = ""
+	let mut want = if kind == 0 { "" } else { "\"w\"" }
+	if nested {
+		want = if want == "" { "\"p1\", \"p0\"" } else { want + ", \"p1\", \"p0\"" }
+	}
+	for i in 0..k {
+		fields = fields + "f\(i) C, "
+		lit = lit + "f\(i): C{name: \"f\(i)\", log: log}, "
+		want = want + (if want == "" { "" } else { ", " }) + "\"f\(k - 1 - i)\""
+	}
+	if nested {
+		fields = fields + "p P, "
+		lit = lit + "p: P{X: C{name: \"p0\", log: log}, Y: C{name: \"p1\", log: log}}, "
+	}
+	let build = "W{" + lit + "early: " + (if early { "true" } else { "false" }) + ", log: log}"
+	let use = match int(receiver % 5) {
+	case 0:
+		"\tlet w = " + build + "\n\tw.Close()\n"
+	case 1:
+		"\tlet mut b = " + build + "\n\tcopiedMut(&b, log)\n"
+	case 2:
+		"\tlet b = " + build + "\n\tcopiedVal(b, log)\n"
+	case 3:
+		"\tlet b = " + build + "\n\ttakeOwn(b)\n"
+	case _:
+		"\tlet _ = returnsEmptyClosure(log)\n"
+	}
+	let closeBody = if kind == 0 {
+		""
+	} else if kind == 1 {
+		"\tlet _ = sync.Modify(w.log, func(v []string) (int, []string) { (0, v.Append(\"w\")) })\n"
+	} else {
+		"\tif w.early {\n\t\tlet _ = sync.Modify(w.log, func(v []string) (int, []string) { (0, v.Append(\"w\")) })\n\t\treturn\n\t}\n\tlet _ = sync.Modify(w.log, func(v []string) (int, []string) { (0, v.Append(\"w\")) })\n"
+	}
+	let src = "import sync\n\ntype Closer { Close() }\n\ntype C { name string, log sync.Ref[[]string] } implements Closer\n\nfunc Close(c C) {\n\tlet _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })\n}\n\ntype P { X C, Y C }\n\ntype W { " + fields + "early bool, log sync.Ref[[]string] } implements Closer\n\nfunc Close(w W) {\n" + closeBody + "}\n\nfunc copiedMut(b mut W, log sync.Ref[[]string]) {\n\tlet h = b\n\th.Close()\n}\n\nfunc copiedVal(b own W, log sync.Ref[[]string]) {\n\tlet h = b\n\th.Close()\n}\n\nfunc takeOwn(w own W) {}\n\nfunc returnsEmptyClosure(log sync.Ref[[]string]) func() {\n\tlet w = " + build + "\n\tfunc() {}\n}\n\ntest Closes {\n\tlet log = sync.NewRef[[]string]([]string{})\n" + use + "\tlet got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })\n\tassert got == []string{" + want + "}\n}\n"
+	let (lines, _) = releaseVerdicts(src)
+	lines == []string{"ok Closes"}
+}
+
 // releaseCall runs the Close fnIdx on v to its end, as a frame above the
 // current one, keeping the control state it interrupts unless the Close
 // ends in a defect or a stop.

@@ -1,6 +1,7 @@
 import compiler/check/bind
 import compiler/check/diag
 import compiler/check/expr
+import compiler/check/infer
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax
@@ -402,53 +403,164 @@ test MachineEntryFailuresAreUnhandled {
 	assert diagLines(src) == []string{"\(strings.Index(src, "initial: boot()") + 9) S105"}
 }
 
-// stepMismatch is S108 at a computed step entry (a call) whose type is no
-// func(S, E) Decision[S, O] of the machine's state S and signal E (the Go
-// checker's checkMachineStep; runtime.md, Machines and actors 1), read by
-// the texts of the types. A step written as a name is not read here.
+// stepMismatch is S108 at a step entry whose type is no
+// func(S, E) Decision[S, O] of the machine's state S and signal E, however
+// the step is written: a name, a literal or a call (the Go checker's
+// checkMachineStep; runtime.md, Machines and actors 1). A machine whose
+// state or signal is neither a union nor a record has no step to compare,
+// and a type refused where it is written is not refused again here.
 func stepMismatch(env rowEnv, s store.Store, k expr.Pkg, f int, me syntax.MachineEntry, names types.Names) option.Option[diag.Diag] {
 	let p = k.Parsed[f]
-	if syntax.TokText(p, me.Name) != "step" || syntax.KindOf(p.Tree, me.Value) != syntax.KCallExpr {
+	if syntax.TokText(p, me.Name) != "step" {
 		return option.None
 	}
-	let mut tname = ""
-	let mt = match dense.Unpack(bind.ParentOf(k.Ps, bind.PNodeOf(k.Ps, f, me.Value))) {
-	case option.Some{Value: up}:
-		match dense.Unpack(bind.ParentOf(k.Ps, up)) {
-		case option.Some{Value: g}:
-			let (_, row) = bind.RowOf(k.Ps, g)
-			match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, row)) {
-			case syntax.MachineType as m:
-				tname = declName(p, k.Ps, f, g)
-				m
-			case _:
-				return option.None
-			}
-		case option.None:
-			return option.None
-		}
+	let decl = match machineEntriesDecl(k, f, me) {
+	case option.Some{Value: d}:
+		d
 	case option.None:
 		return option.None
 	}
-	let ty = match declSig(k, f, syntax.CallExprOf(p.Tree, me.Value).Fun) {
-	case option.Some{Value: sig}:
-		let sops = store.OperandsOf(s, sig)
-		sops[sops.Len()-3]
+	let ty = match stepMismatchType(env, s, k, f, me.Value) {
+	case option.Some{Value: t}:
+		t
 	case option.None:
 		return option.None
 	}
-	if store.KindOfType(s, ty) != store.KSig {
+	if store.KindOfType(s, ty) != store.KSig || store.SigDefects(s, ty) || !stepMismatchWhole(s, ty) {
 		return option.None
 	}
-	let state = srcOf(p, mt.State)
-	let signal = srcOf(p, mt.Signal)
-	let ops = store.OperandsOf(s, ty)
-	let ok = ops.Len() == 5 && types.Text(s, names, ops[0]) == state && types.Text(s, names, ops[1]) == signal && strings.HasPrefix(types.Text(s, names, ops[2]), "Decision[\(state), ")
+	let mut s2 = s
+	let params = types.TypeParamNames(k.Parsed, decl.name)
+	let tenv = types.NewEnv(s2, k.Parsed, p, params, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+	let state = infer.Unmarked(s2, types.Resolve(&s2, tenv, decl.mt.State))
+	let signal = infer.Unmarked(s2, types.Resolve(&s2, tenv, decl.mt.Signal))
+	if !stepMismatchShaped(env, &s2, k, state) || !stepMismatchShaped(env, &s2, k, signal) {
+		return option.None
+	}
+	let ops = store.OperandsOf(s2, ty)
+	let ok = ops.Len() == 5 && infer.Unmarked(s2, ops[0]) == state && infer.Unmarked(s2, ops[1]) == signal && stepMismatchDecides(s2, k, ops[2], state)
 	if ok {
 		return option.None
 	}
 	let at = syntax.NodePos(p, me.Value)
-	option.Some{Value: diag.Diag{File: f, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, me.Value)), Code: "S108", Message: "the step of machine \(tname) must have the type func(\(state), \(signal)) Decision[\(state), O], with any error and capability rows; it has the type \(types.Text(s, names, ty)) (runtime.md, Machines and actors 1)"}}
+	let value = un(p.Tree, me.Value)
+	let label = if syntax.KindOf(p.Tree, value) == syntax.KIdent { srcOf(p, value) + " " } else { "" }
+	let own = types.Names{..names, Params: params}
+	let (st, sg) = (types.Text(s2, own, state), types.Text(s2, own, signal))
+	option.Some{Value: diag.Diag{File: f, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, me.Value)), Code: "S108", Message: "the step \(label)of machine \(decl.name) must have the type func(\(st), \(sg)) Decision[\(st), O], with any error and capability rows; it has the type \(types.Text(s2, own, ty)) (runtime.md, Machines and actors 1)"}}
+}
+
+// stepMismatchType is the type of the step entry x: the typer's, or, in a
+// generic machine, whose entries the typer leaves out, the one the
+// declared signatures give it.
+func stepMismatchType(env rowEnv, s store.Store, k expr.Pkg, f int, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	let n = bind.PNodeOf(k.Ps, f, un(k.Parsed[f].Tree, x))
+	if dense.In(env.types, n) {
+		match dense.Unpack(dense.Of(env.types, n)) {
+		case option.Some{Value: t}:
+			return option.Some{Value: infer.Unmarked(s, t)}
+		case option.None:
+		}
+	}
+	machineEntriesType(s, k, f, x, 0)
+}
+
+// stepMismatchWhole is whether t holds no type parameter and no type that
+// was refused where it is written.
+func stepMismatchWhole(s store.Store, t dense.ID[store.TKey]) bool {
+	let kind = store.KindOfType(s, t)
+	if kind == store.KParam || kind == store.KBasic && store.ArgOf(s, t) == 0 {
+		return false
+	}
+	for o in store.OperandsOf(s, t) {
+		if !stepMismatchWhole(s, o) {
+			return false
+		}
+	}
+	true
+}
+
+// stepMismatchShaped is whether t is a union or a record, the types a
+// machine's state and signal may have (the Go checker's unionLike).
+func stepMismatchShaped(env rowEnv, s mut store.Store, k expr.Pkg, t dense.ID[store.TKey]) bool {
+	if infer.VariantsOf(s, k.Unions, t).Len() > 0 {
+		return true
+	}
+	let kind = store.KindOfType(*s, t)
+	if kind == store.KNamed || kind == store.KInstance && store.OriginOfType(*s, t).Import == uint32(0) {
+		return isSome(env.recSet.Get(machineEntriesTypeName(*s, k, t)))
+	}
+	let (path, rec, _) = expr.ImportedRec(*s, k, t)
+	for d in k.Deps {
+		if d.Path != path {
+			continue
+		}
+		for r in d.K.Recs {
+			if r.Name == rec && !r.Op {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// stepMismatchDecides is whether t is Decision[S, O] of the state S: the
+// prelude's Decision, no type of this package that has its name.
+func stepMismatchDecides(s store.Store, k expr.Pkg, t dense.ID[store.TKey], state dense.ID[store.TKey]) bool {
+	let u = infer.Unmarked(s, t)
+	if store.KindOfType(s, u) != store.KInstance || store.OriginOfType(s, u).Import == uint32(0) || machineEntriesTypeName(s, k, u) != "Decision" {
+		return false
+	}
+	let args = store.OperandsOf(s, u)
+	args.Len() == 2 && args[0] == state
+}
+
+// StepShapeIsCheckedAsWritten: a step written as a name, a literal or a
+// call is admitted when its type is func(S, E) Decision[S, O], and is one
+// S108 at the entry when it lacks the signal, takes another state or gives
+// another result (stepMismatch; runtime.md, Machines and actors 1).
+law StepShapeIsCheckedAsWritten(form int, fault int) {
+	let kind = (fault%4 + 4) % 4
+	let (params, result) = match kind {
+	case 0:
+		("s S, e E", "Decision[S, int]")
+	case 1:
+		("s S", "Decision[S, int]")
+	case 2:
+		("s Z, e E", "Decision[S, int]")
+	case _:
+		("s S, e E", "int")
+	}
+	let takes = if kind == 1 { "S" } else if kind == 2 { "Z, E" } else { "S, E" }
+	let (step, label) = match (form%3 + 3) % 3 {
+	case 0:
+		("Step", "Step ")
+	case 1:
+		("func(\(params)) \(result) { give() }", "")
+	case _:
+		("Mk()", "")
+	}
+	let src = "type S { N int }\ntype Z { N int }\ntype E = Ping | Pong\ntype Ping {}\ntype Pong {}\n\nfunc give() \(result) { give() }\nfunc Step(\(params)) \(result) { give() }\nfunc Mk() func(\(takes)) \(result) { Step }\n\ntype M machine[S, E] {\n\tinitial: S{N: 0},\n\tstep: \(step),\n}\n"
+	let want = if kind == 0 { []string{} } else { []string{"\(strings.Index(src, "\tstep: ") + 7) S108 the step \(label)of machine M must have the type func(S, E) Decision[S, O], with any error and capability rows; it has the type func(\(takes)) \(result) (runtime.md, Machines and actors 1)"} }
+	stepMismatchLines(src) == want
+}
+
+// stepMismatchLines is rowsLines of src with the prelude's Decision in
+// scope.
+func stepMismatchLines(src string) []string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Decision", Arity: 2, Path: "prelude", Print: "", Key: "", Variants: []int{}, VarArgs: [][]int{}}}
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let (ds, _) = RowsWithLimit(s, k, t, uint32(4294967295), 1)
+	let mut out = []string{}
+	for d in ds {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	out
 }
 
 // ComputedStepShapeIsChecked: a computed step has the type

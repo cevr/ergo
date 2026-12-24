@@ -427,6 +427,51 @@ func boundBefore(p syntax.Parsed, name string, from int, pos int) bool {
 	false
 }
 
+// claimLookupReceiver is a value v of type of in the law below: open and
+// close stand around the selection on it, on is what the selection names,
+// typ the type the finding names, and has the one name typ has.
+type claimLookupReceiver {
+	of    string,
+	open  string,
+	on    string,
+	close string,
+	typ   string,
+	has   string,
+}
+
+// UnionValuesHaveNoVariantsFields: a selection on a value is S104 at the
+// name unless the value's own type has it: a union has the functions on it
+// and no field of a variant, and a match arm's variant has its own fields
+// (types.md, Methods 1). The reference is each receiver's one name, as the
+// Go checker answers; the seed draws the name each receiver is asked for.
+law UnionValuesHaveNoVariantsFields(n int) {
+	let receivers = []claimLookupReceiver{
+		claimLookupReceiver{of: "A", open: "", on: "v", close: "", typ: "A", has: "n"},
+		claimLookupReceiver{of: "St", open: "", on: "v", close: "", typ: "St", has: "size()"},
+		claimLookupReceiver{of: "Opt[int]", open: "", on: "v", close: "", typ: "Opt[int]", has: "width()"},
+		claimLookupReceiver{of: "St", open: "match v { case A as a: ", on: "a", close: "\ncase B: 0 }", typ: "A", has: "n"},
+	}
+	let names = []string{"n", "size()", "width()", "nope", "nope()"}
+	let mut src = "type St = A | B\ntype A { n int }\ntype B {}\ntype Opt[T] = Full[T] | Empty\ntype Full[T] { n T }\ntype Empty {}\nfunc size(s St) int { 1 }\nfunc width[T](o Opt[T]) int { 2 }\n"
+	let mut want = []string{}
+	let from = ((n % names.Len()) + names.Len()) % names.Len()
+	for i, r in receivers {
+		for j in 0..2 {
+			let name = names[(from+i+j)%names.Len()]
+			src = src + "func f\(i)x\(j)(v \(r.of)) int { \(r.open)\(r.on)."
+			if name != r.has {
+				want = want.Append("\(src.Len()) S104 \(r.typ) has no field or method \(strings.TrimSuffix(name, "()"))")
+			}
+			src = src + "\(name)\(r.close) }\n"
+		}
+	}
+	typerDiags(src) == strings.Join(want, "\n")
+}
+
+// unknownMethodDiag is the message for name on a value of type xt that has
+// no such field, method or function: a scalar, a slice, a map, an array, a
+// tuple, a function, a record or a union; none for a type the typer cannot
+// answer for.
 func unknownMethodDiag(s store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], name string) option.Option[string] {
 	let base = infer.ReceiverBase(s, xt)
 	let bk = store.KindOfType(s, base)
@@ -452,7 +497,7 @@ func unknownMethodDiag(s store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], n
 				return option.None
 			}
 		}
-		if isOpType(s, k, base) || !isKnownRecord(s, k, base) || ownerHasSameNamed(s, k, base, name) {
+		if isOpType(s, k, base) || !isKnownRecord(s, k, base) && !isUnionTypeHint(s, k, k.facts, base) || ownerHasSameNamed(s, k, base, name) {
 			return option.None
 		}
 		return option.Some{Value: "\(typeText(s, k, t, xt)) has no field or method \(name)"}
