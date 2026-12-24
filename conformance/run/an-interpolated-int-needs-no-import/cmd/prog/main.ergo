@@ -1,0 +1,11 @@
+// Prog prints an interpolated int and float, and imports nothing.
+
+func main() needs Console {
+	let mut n = 40
+	let mut x = 0.5
+	for i in 0..3 {
+		n = n + i
+		x = x + 1.0
+	}
+	Console.Println("n=\(n) x=\(x)")
+}
