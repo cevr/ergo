@@ -29,6 +29,7 @@ import pace
 import rand
 import scope
 import signal
+import slices
 import strings
 import task
 import time
@@ -107,7 +108,7 @@ func openStore(process os.Host, parsed settings.ParsedArgs) sqlite.Store fails o
 	if path == "" {
 		return failExit(2, "atlas: --store path must not be empty")
 	}
-	if path == ":memory:" {
+	if path == ":memory:" || parsed.Head == "tui" {
 		let mem = sqlite.OpenMemory() catch {
 		case memory.StoreFailed as e:
 			return failExit(1, "atlas: store error: \(e.Reason)")
@@ -280,7 +281,8 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let storePath = if parsed.HasStoreFlag { parsed.StorePath } else { try defaultDBPath(process) }
 	let keys = keysOf(storePath)
 	let unitHost = units.OnHost{Files: fs.NewHost(), Run: exec.NewHost().InheritEnv(unitEnv(process.Environ())), Now: nowFn, Lanework: lanework, Lanes: lanes, Nets: liveNetsOf(keys, tapDirOf(process)), Keys: keys, OpenCode: opencode.At(fs.NewHost(), opencode.DBPath(process.Environ())), Bell: units.Bell()}
-	let srv = serve.AtlasServer{..plain, Service: api.WithUnits(plain.Service, unitHost)}
+	let service = api.WithUnits(plain.Service, unitHost)
+	let srv = serve.AtlasServer{..plain, Service: if slices.Contains(names, parsed.Head) { api.WithNews(service) } else { service }}
 
 	let env = Env{Process: process, Parsed: parsed, Store: store, Srv: srv, Now: nowFn}
 	for _, c in cmds {

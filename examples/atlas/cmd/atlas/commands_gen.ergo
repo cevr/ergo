@@ -32,6 +32,8 @@ func Commands() []Command {
 		servedCellDrillCommand(),
 		spillDrillCommand(),
 		steerDrillCommand(),
+		tuiCommand(),
+		tuiDrillCommand(),
 		unitDrillCommand(),
 		wellnessCommand(),
 		workCommand(),

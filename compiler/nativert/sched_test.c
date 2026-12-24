@@ -585,6 +585,148 @@ static void test_idle_timer(uint32_t workers) {
     CHECK(atomic_load(&idle_seen[1]) == 1u * 100u + IDLE_FIBERS);
 }
 
+/* ---- a timer taken back (ergo_timer_disarm): the traces of
+   testdata/tla/TimerDisarm ---- */
+
+enum { TAKE_OPS = 8 };
+
+static ErgoIoOp take_ops[TAKE_OPS];
+static _Atomic uint32_t take_hits[TAKE_OPS];
+static _Atomic uint32_t take_backs[TAKE_OPS];
+static _Atomic uint32_t take_said;
+static _Atomic uint32_t take_first;
+static ErgoFiber *_Atomic take_root;
+
+static uint32_t take_ended(uint32_t i) {
+    return atomic_load(&take_hits[i]) + atomic_load(&take_backs[i]);
+}
+
+/* Counts the call and wakes the root. */
+static void take_fire(ErgoIoOp *op, bool fired) {
+    atomic_fetch_add(fired ? &take_hits[op - take_ops] : &take_backs[op - take_ops], 1u);
+    if (atomic_load(&take_root) != NULL) {
+        ergo_wake(atomic_load(&take_root));
+    }
+}
+
+static void take_reset(void) {
+    memset(take_ops, 0, sizeof take_ops);
+    for (uint32_t i = 0; i < TAKE_OPS; i++) {
+        atomic_store(&take_hits[i], 0u);
+        atomic_store(&take_backs[i], 0u);
+    }
+    atomic_store(&take_said, 0u);
+    atomic_store(&take_first, 0u);
+    atomic_store(&take_root, NULL);
+}
+
+static void take_wait(uint32_t i) {
+    while (take_ended(i) == 0u) {
+        ergo_park();
+    }
+}
+
+/* On the arming worker: the call has run when the disarm returns, a
+   second one finds nothing, and the timers left in the heap all fire. */
+static void take_own(void *arg) {
+    (void)arg;
+    atomic_store(&take_root, ergo_fiber_self());
+    uint64_t now = ergo_now();
+    for (uint32_t i = 0; i < TAKE_OPS; i++) {
+        ergo_timer_arm(&take_ops[i], now + (TAKE_OPS - i), take_fire);
+    }
+    for (uint32_t i = 0; i < TAKE_OPS; i += 2u) {
+        CHECK(ergo_timer_disarm(&take_ops[i]));
+        CHECK(atomic_load(&take_backs[i]) == 1u && atomic_load(&take_hits[i]) == 0u);
+        CHECK(!ergo_timer_disarm(&take_ops[i]));
+    }
+    for (uint32_t i = 1; i < TAKE_OPS; i += 2u) {
+        take_wait(i);
+        CHECK(!ergo_timer_disarm(&take_ops[i]));
+        CHECK(atomic_load(&take_hits[i]) == 1u && atomic_load(&take_backs[i]) == 0u);
+    }
+}
+
+static void take_far_caller(void *arg) {
+    (void)arg;
+    bool won = ergo_timer_disarm(&take_ops[0]);
+    atomic_store(&take_said, won ? 1u : 2u);
+}
+
+/* From another worker (this fiber keeps its own until the disarm
+   returned): nothing ran yet, for the heap is the arming worker's; the
+   call comes on its thread. */
+static void take_far(void *arg) {
+    (void)arg;
+    atomic_store(&take_root, ergo_fiber_self());
+    ergo_timer_arm(&take_ops[0], ergo_now() + 3600ull * 1000000000ull, take_fire);
+    ErgoFiber *f = ergo_spawn(take_far_caller, NULL);
+    while (atomic_load(&take_said) == 0u) {
+    }
+    CHECK(atomic_load(&take_said) == 1u);
+    CHECK(take_ended(0) == 0u);
+    take_wait(0);
+    CHECK(atomic_load(&take_backs[0]) == 1u && atomic_load(&take_hits[0]) == 0u);
+    ergo_join(f);
+}
+
+static void take_due_caller(void *arg) {
+    (void)arg;
+    while (atomic_load(&take_first) == 0u) {
+    }
+    bool won = ergo_timer_disarm(&take_ops[1]);
+    atomic_store(&take_said, won ? 1u : 2u);
+}
+
+/* The first due timer holds the arming worker in its fire until the
+   other worker disarmed the second. */
+static void take_first_fire(ErgoIoOp *op, bool fired) {
+    atomic_store(&take_first, 1u);
+    while (atomic_load(&take_said) == 0u) {
+    }
+    take_fire(op, fired);
+}
+
+/* A due timer disarmed before its owner's claim never fires, though the
+   owner takes it off the heap: the queued disarm ends it. */
+static void take_due(void *arg) {
+    (void)arg;
+    atomic_store(&take_root, ergo_fiber_self());
+    uint64_t now = ergo_now();
+    ErgoFiber *f = ergo_spawn(take_due_caller, NULL);
+    ergo_timer_arm(&take_ops[0], now - 1u, take_first_fire);
+    ergo_timer_arm(&take_ops[1], now, take_fire);
+    take_wait(0);
+    take_wait(1);
+    CHECK(atomic_load(&take_said) == 1u);
+    CHECK(atomic_load(&take_hits[0]) == 1u && atomic_load(&take_backs[0]) == 0u);
+    CHECK(atomic_load(&take_hits[1]) == 0u && atomic_load(&take_backs[1]) == 1u);
+    ergo_join(f);
+}
+
+static void take_none(void *arg) {
+    (void)arg;
+    ergo_timer_arm(&take_ops[0], ergo_now() + 3600ull * 1000000000ull, take_fire);
+}
+
+static void test_timer_disarm(uint32_t workers) {
+    ErgoSchedConfig c = config(workers);
+    take_reset();
+    CHECK(ergo_sched_run(&c, take_own, NULL, NULL) == 0);
+    if (workers > 1u) {
+        take_reset();
+        CHECK(ergo_sched_run(&c, take_far, NULL, NULL) == 0);
+        take_reset();
+        CHECK(ergo_sched_run(&c, take_due, NULL, NULL) == 0);
+    }
+    /* The scheduler's end calls a timer still armed once, as not fired,
+       and a disarm after it finds nothing. */
+    take_reset();
+    CHECK(ergo_sched_run(&c, take_none, NULL, NULL) == 0);
+    CHECK(atomic_load(&take_backs[0]) == 1u && atomic_load(&take_hits[0]) == 0u);
+    CHECK(!ergo_timer_disarm(&take_ops[0]));
+}
+
 static void test_outside_wake(uint32_t workers) {
     atomic_store(&parked_fiber, NULL);
     atomic_store(&outside_woke, 0u);
@@ -884,6 +1026,8 @@ int main(int argc, char **argv) {
     test_outside_wake(3u);
     test_idle_timer(1u);
     test_idle_timer(2u);
+    test_timer_disarm(1u);
+    test_timer_disarm(2u);
     test_deterministic();
     test_density();
     test_stacks_grow_under_a_data_bound();

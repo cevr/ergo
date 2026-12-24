@@ -5,18 +5,46 @@
 
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/load
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import slices
 import strings
 
 // WithFact is one operand of the with At, in file File: its index among
 // the with's operands, and each capability Caps[i] its block charges that
 // no inner with binds and the operand's context does, bound by its entry
-// Entries[i] (rows.md, With 2 and 3; Context 7).
-type WithFact { File int, At dense.ID[syntax.Node], Operand int, Caps []dense.ID[store.TKey], Entries []EntryRef }
+// Entries[i] (rows.md, With 2 and 3; Context 7). Acquired is the providers
+// the with builds for them. blind is whether the pass does not read what the
+// operand binds and a charge reached it: what the operands before it, and
+// the withs around it, bind is not known then either.
+type WithFact { File int, At dense.ID[syntax.Node], Operand int, Caps []dense.ID[store.TKey], Entries []EntryRef, Acquired Acquired, blind bool }
+
+// Acquired is the providers a with builds for one operand, or why the pass
+// of this package does not know them: a reader decides the unknown cases by
+// name, and never takes one for a with that builds nothing.
+//   - AcquiredList: the providers, each after the providers it uses, ties
+//     in the entries' order: by context name, then as written, and a
+//     literal's last (resources.md, Context ownership as built 1);
+//   - AcquiredImport: the build reaches an entry of the context Name of the
+//     import Path, whose providers' uses are its own package's to know;
+//   - AcquiredValue: the operand is a context value, not a context's name;
+//   - AcquiredLocal: the operand embeds Name, no context of the package: the
+//     function's own, which the pass does not read, or none (refused);
+//   - AcquiredRefused: the program is refused (its entries need each other,
+//     S108, or it names no context, or its check ran out of steps).
+type Acquired = AcquiredList{List []Acquisition} | AcquiredImport{Path string, Name string} | AcquiredValue{} | AcquiredLocal{Name string} | AcquiredRefused{}
+
+// Acquisition is one provider a with builds: the entry Entry, whose value is
+// the node Provider of file File; the entry's keys it binds or a replace
+// that wraps it is built over, by index (Caps); whether its type has a
+// written Close, its own or its operation type's (Close: a release that is
+// only generated from its parts is not one); and whether it is a resource
+// that names a place, which the with borrows and does not release (Lent).
+type Acquisition { Entry EntryRef, File int, Provider dense.ID[syntax.Node], Caps []int, Close bool, Lent bool }
 
 // EntryRef is a context entry as written: the context's name (its let's
 // for a local one, "" for an inline one) and the entry's index among the
@@ -24,7 +52,25 @@ type WithFact { File int, At dense.ID[syntax.Node], Operand int, Caps []dense.ID
 type EntryRef { Context string, Index int }
 
 // binding is a capability a context binds, by its normalized key, and its entry.
-type binding { key string, entry EntryRef }
+type binding { key string, entry withfactsHome }
+
+// withfactsHome is an entry and where it is written: the import path of its
+// package ("" for the package checked) and its context's body, which tells a
+// local context from the package's of the same name.
+type withfactsHome { ref EntryRef, path string, body dense.ID[syntax.Node] }
+
+// withfactsFrom is the bindings bs with those of the package they were read
+// in placed in the import path.
+func withfactsFrom(bs option.Option[[]binding], path string) option.Option[[]binding] {
+	match bs {
+	case option.Some{xs}:
+		option.Some{slices.Transform(xs, func(b binding) binding {
+			if b.entry.path == "" { binding{..b, entry: withfactsHome{..b.entry, path: path}} } else { b }
+		})}
+	case option.None:
+		option.None
+	}
+}
 
 // capName is the name of a capability as a key or a row writes it: the
 // last name of a qualified one, without its type arguments.
@@ -79,13 +125,16 @@ func isIdentByte(c byte) bool {
 // the last operand binds first (With 7), what an operand does not bind
 // goes on to the operand before it, and what none binds to the with
 // around it. An operand whose context this pass does not resolve (a
-// context value, an unknown context) binds all that is left (D3). The
-// facts are recorded when the pass records them (env.facts); the entries
-// they reach are the providers the with builds, whose releases it charges
-// (withReleases).
+// context value, an unknown context) binds all that is left (D3), so what
+// the operands before it bind is not known (blind), nor is what this with's
+// operands bind when a with in its block is. The entries the facts reach
+// are providers the with builds, whose releases it charges (withReleases);
+// withfactsAcquired adds the ones these use, once the package's contexts
+// are walked.
 func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], c syntax.CallExpr, b dense.ID[syntax.Node], esc option.Option[dense.ID[syntax.Node]]) {
 	w.frames = w.frames.Append([]dense.ID[store.TKey]{})
 	let from = w.sites.Len()
+	let inner = w.withs.Len()
 	withBlock(env, w, s, k, b, esc)
 	let top = w.frames.Len() - 1
 	let mut left = w.frames[top]
@@ -94,12 +143,27 @@ func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[s
 	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 	let n = syntax.Len(c.Args)
 	let mut facts = []WithFact{}
+	let mut why Acquired = AcquiredRefused
+	let mut blind = false
+	for f in w.withs[inner:w.withs.Len()] {
+		if f.blind {
+			why = f.Acquired
+			blind = true
+		}
+	}
 	for j in 0..n {
 		let i = n - 1 - j
-		let binds = match operandBinds(k, w.file, syntax.Item(tr, c.Args, i), 0) {
+		let a = withfactsOperand(tr, syntax.Item(tr, c.Args, i))
+		let binds = match operandBinds(k, w.file, a, 0) {
 		case option.Some{Value: bs}:
 			bs
 		case option.None:
+			let unread = withfactsUnread(k, w.file, a)
+			if left.Len() > 0 && !blind {
+				why = unread
+				blind = true
+			}
+			facts = facts.Append(WithFact{File: w.file, At: x, Operand: i, Caps: []dense.ID[store.TKey]{}, Entries: []EntryRef{}, Acquired: unread, blind: blind})
 			left = []dense.ID[store.TKey]{}
 			continue
 		}
@@ -112,7 +176,7 @@ func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[s
 			for bd in binds {
 				if bd.key == key {
 					caps = caps.Append(cap)
-					entries = entries.Append(bd.entry)
+					entries = entries.Append(bd.entry.ref)
 					found = true
 					break
 				}
@@ -122,12 +186,10 @@ func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[s
 			}
 		}
 		left = rest
-		facts = facts.Append(WithFact{File: w.file, At: x, Operand: i, Caps: caps, Entries: entries})
+		facts = facts.Append(WithFact{File: w.file, At: x, Operand: i, Caps: caps, Entries: entries, Acquired: why, blind: blind})
 	}
-	if env.facts {
-		for f in facts {
-			w.withs = w.withs.Append(f)
-		}
+	for f in facts {
+		w.withs = w.withs.Append(f)
 	}
 	// What an operand binds is discharged: its sites in the block go.
 	// What none binds stays charged where the block charged it, against
@@ -139,6 +201,910 @@ func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[s
 		}
 	}
 	withReleases(env, w, s, k, x, c, facts)
+}
+
+// withfactsSrc is the package of src, typed, and every with's facts of it.
+func withfactsSrc(src string) []WithFact {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	Withs(s, k, t)
+}
+
+// withfactsText is what a with builds as text: "CONTEXT#ENTRY[KEYS]" for
+// each provider, with " close" and " lent", or the unknown case by name.
+func withfactsText(a Acquired) string {
+	match a {
+	case AcquiredList as l:
+		strings.Join(slices.Transform(l.List, func(q Acquisition) string { "\(q.Entry.Context)#\(q.Entry.Index)[\(strings.Join(slices.Transform(q.Caps, func(c int) string { "\(c)" }), ","))]\(if q.Close { " close" } else { "" })\(if q.Lent { " lent" } else { "" })" }), "; ")
+	case AcquiredImport as i:
+		"import \(i.Path).\(i.Name)"
+	case AcquiredValue:
+		"value"
+	case AcquiredLocal as l:
+		"local \(l.Name)"
+	case AcquiredRefused:
+		"refused"
+	}
+}
+
+// withfactsDraw is the i-th draw of the seed n, below m.
+func withfactsDraw(n int, i int, m int) int {
+	let mut x = uint32(n%1000003+1000003) + uint32(i)*uint32(2654435769)
+	x = (x ^ (x >> uint32(15))) * uint32(739982445)
+	x = (x ^ (x >> uint32(12))) * uint32(695872825)
+	int((x ^ (x >> uint32(15))) % uint32(m))
+}
+
+// withfactsDrawn is a drawn entry as the law wrote it: its context's name
+// and whether that is a literal, its index there, the capabilities it names,
+// those its provider uses, whether it is a replace, and its provider's
+// marks.
+type withfactsDrawn { ctx string, lit bool, index int, caps []int, uses []int, replaces bool, marks string }
+
+// withfactsModel is what a with that discharges want builds, by the spec's
+// sentence (resources.md, Context ownership as built 1): the entries that
+// bind want, closed over the capabilities their providers use, each binding
+// a capability to its replace entry when it has one, and a replace's use of
+// its own capability to the entry it wraps; then each after those it uses,
+// ties in the entries' order (es is in it).
+func withfactsModel(es []withfactsDrawn, want []int) string {
+	let binder = func(c int) int {
+		let mut at = -1
+		for i, e in es {
+			if slices.Contains(e.caps, c) && (at < 0 || e.replaces) {
+				at = i
+			}
+		}
+		at
+	}
+	let used = func(i int, c int) int {
+		if es[i].replaces && slices.Contains(es[i].caps, c) { slices.IndexFunc(es, func(e withfactsDrawn) bool { !e.replaces && slices.Contains(e.caps, c) }) } else { binder(c) }
+	}
+	let mut set = slices.Transform(want, binder)
+	for _ in es {
+		for i in set {
+			for c in es[i].uses {
+				set = set.Append(used(i, c))
+			}
+		}
+	}
+	let mut out = []string{}
+	let mut built = []int{}
+	for _ in es {
+		for i, e in es {
+			if slices.Contains(built, i) || !slices.Contains(set, i) || !slices.All(e.uses, func(c int) bool { slices.Contains(built, used(i, c)) }) {
+				continue
+			}
+			built = built.Append(i)
+			let mut keys = []string{}
+			for at, c in e.caps {
+				let mut bound = binder(c) == i
+				for j, r in es {
+					bound = bound || r.replaces && slices.Contains(set, j) && slices.Contains(r.caps, c) && slices.Contains(r.uses, c)
+				}
+				if bound {
+					keys = keys.Append("\(at)")
+				}
+			}
+			out = out.Append("\(e.ctx)#\(e.index)[\(strings.Join(keys, ","))]\(e.marks)")
+			break
+		}
+	}
+	strings.Join(out, "; ")
+}
+
+// WithAcquiredIsTheDischargedEntriesClosedOverTheirUses: over a drawn
+// context W of four capabilities, one of them generic, the providers a with
+// builds are the ones of withfactsModel. Drawn are: which entries W embeds
+// from a second context, named before or after it; an entry of two
+// capabilities; what each provider uses of the others, by a function
+// or by the operation itself, written before or after it, or of a context that embeds its own; a replace of an embedded
+// entry, wrapping it or not; a provider with a Close, new or lent; the
+// capabilities the block uses; and whether the with names W or a literal,
+// inline or local, that embeds it and has a provider whose own use is the
+// function's to provide. Entries that use each other are S108, and the fact
+// says the program is refused. One program in four also has withs whose build
+// the package cannot know, which say why: over a context value, over W beside
+// one, and over a literal that embeds a local context; and a with try of a
+// context that can fail, which is known.
+law WithAcquiredIsTheDischargedEntriesClosedOverTheirUses(n int) {
+	let draw = func(i int, m int) int { withfactsDraw(n, i, m) }
+	let cap = func(c int) string { if c == 3 { "O3[int]" } else { "O\(c)" } }
+	let row = func(cs []int) string { if cs.Len() == 0 { "" } else { " needs " + strings.Join(slices.Transform(cs, cap), " | ") } }
+	let mut src = "type Closer { Close() }\ntype O0 { F0() int }\ntype O1 { F1() int }\ntype O2 { F2() int }\ntype O3[T comparable] { F3(v T) T }\ntype O4 { F4() int }\n"
+	for c in 0..5 {
+		src = src + "func use\(c)() int needs \(cap(c)) { \(cap(c)).F\(c)(\(if c == 3 { "1" } else { "" })) }\n"
+	}
+	if draw(0, 8) == 0 {
+		let tangled = src + "type P {} implements O0, O1\nfunc F0(_ P) int { 1 }\nfunc F1(_ P) int { 1 }\nfunc a() P needs O1 { P{} }\nfunc b() P needs O0 { P{} }\nlet W = context { O0: a(), O1: b() }\nfunc F() int {\n\twith W { use\(draw(1, 2))() }\n}\n"
+		let facts = withfactsSrc(tangled)
+		let lines = rowsLines(tangled)
+		return facts.Len() == 1 && withfactsText(facts[0].Acquired) == "refused" && lines.Len() == 1 && strings.Contains(lines[0], "S108")
+	}
+	let groups = if draw(1, 2) == 0 { [][]int{[]int{0, 1}, []int{2}, []int{3}} } else { [][]int{[]int{0}, []int{1}, []int{2}, []int{3}} }
+	let up = draw(2, 2) == 0
+	let inner = if draw(3, 2) == 0 { "In" } else { "Z" }
+	let mut es = []withfactsDrawn{}
+	let mut own = []string{}
+	let mut embedded = []string{}
+	let mut missing = []int{}
+	let provider = func(name string, caps []int, uses []int, close bool, lent bool, direct bool) (string, string) {
+		let mut d = "type \(name) { n int } implements \(strings.Join(slices.Transform(caps, cap), ", "))\(if close { ", Closer" } else { "" })\n"
+		for c in caps {
+			d = d + if c == 3 { "func F3(_ \(name), v int) int { v }\n" } else { "func F\(c)(_ \(name)) int { 1 }\n" }
+		}
+		if close {
+			d = d + "func Close(_ \(name)) {}\n"
+		}
+		if direct {
+			return (d, "\(name){n: \(strings.Join(slices.Transform(uses, func(c int) string { if c == 3 { "use3()" } else { "O\(c).F\(c)()" } }).Append("1"), " + "))}")
+		}
+		if lent { (d + "let kept\(name) = \(name){n: 1}\n", "kept\(name)") } else { (d + "func mk\(name)()\(" \(name)")\(row(uses)) { \(name){n: 1} }\n", "mk\(name)()") }
+	}
+	let marks = func(close bool, lent bool) string { "\(if close { " close" } else { "" })\(if close && lent { " lent" } else { "" })" }
+	let lower = func(g int) []int {
+		let mut out = []int{}
+		for h, cs in groups {
+			for c in cs {
+				if (if up { h < g } else { h > g }) && draw(20+g*4+c, 2) == 0 {
+					out = out.Append(c)
+				}
+			}
+		}
+		out
+	}
+	for g, caps in groups {
+		let ctx = if draw(4+g, 2) == 0 { inner } else { "W" }
+		let (close, lent) = (draw(8+g, 3) == 0, draw(12+g, 3) == 0)
+		let uses = if lent { []int{} } else { lower(g) }
+		let (d, v) = provider("P\(g)", caps, uses, close, lent, !lent && draw(50+g, 2) == 0)
+		src = src + d
+		es = es.Append(withfactsDrawn{ctx: ctx, lit: false, index: if ctx == "W" { own.Len() } else { embedded.Len() }, caps: caps, uses: uses, replaces: false, marks: marks(close, lent)})
+		let entry = "\(strings.Join(slices.Transform(caps, cap), ", ")): \(v)"
+		if ctx == "W" {
+			own = own.Append(entry)
+		} else {
+			embedded = embedded.Append(entry)
+		}
+	}
+	if embedded.Len() > 0 {
+		for e in es {
+			for c in e.uses {
+				if e.ctx == inner && !slices.Contains(missing, c) && !slices.Any(es, func(o withfactsDrawn) bool { o.ctx == inner && slices.Contains(o.caps, c) }) {
+					missing = missing.Append(c)
+				}
+			}
+		}
+		src = src + "let \(inner) = context\(row(missing)) { \(strings.Join(embedded, ", ")) }\n"
+		own = own.Append(inner)
+		let g = slices.IndexFunc(es, func(e withfactsDrawn) bool { e.ctx == inner })
+		if draw(16, 2) == 0 {
+			let c = es[g].caps[0]
+			let uses = lower(g).Concat(if draw(17, 2) == 0 { []int{c} } else { []int{} })
+			let (d, v) = provider("R", []int{c}, uses, false, false, draw(19, 2) == 0)
+			src = src + d
+			es = es.Append(withfactsDrawn{ctx: "W", lit: false, index: own.Len(), caps: []int{c}, uses: uses, replaces: true, marks: ""})
+			own = own.Append("replace \(cap(c)): \(v)")
+		}
+	}
+	src = src + "let W = context { \(strings.Join(own, ", ")) }\n"
+	let mut want = []int{}
+	for c in 0..4 {
+		if draw(40+c, 2) == 0 {
+			want = want.Append(c)
+		}
+	}
+	let form = draw(18, 3)
+	if form > 0 {
+		let (d, v) = provider("L", []int{4}, []int{0}, false, false, false)
+		src = src + d
+		es = es.Append(withfactsDrawn{ctx: if form == 1 { "" } else { "c" }, lit: true, index: 0, caps: []int{4}, uses: []int{}, replaces: false, marks: ""})
+		want = want.Append(4)
+		let lit = "context { O4: \(v), W }"
+		src = src + "func F() int needs O0 {\n" + if form == 1 { "\twith \(lit) {" } else { "\tlet c = \(lit)\n\twith c {" }
+	} else {
+		src = src + "func F() int {\n\twith W {"
+	}
+	src = src + "\n\t\t\(strings.Join(slices.Transform(want, func(c int) string { "use\(c)()" }).Append("0"), " + "))\n\t}\n}\n"
+	let others = if draw(60, 4) == 0 { "; value; value; local a; Risky#0[0]\(if draw(8, 3) == 0 { " close" } else { "" })" } else { "" }
+	if others != "" {
+		src = src + "type Bad {}\nfunc mkBad() P0 fails Bad { P0{n: 1} }\nlet Risky = context fails Bad { O0: try mkBad() }\nfunc V(c Context[O0]) int {\n\tlet a = context { O0: P0{n: 1} }\n\twith W, c { O0.F0() } + with context { a } { O0.F0() }\n}\nfunc T() int fails Bad {\n\twith try Risky { O0.F0() }\n}\n"
+	}
+	es = slices.SortFunc(es, func(a withfactsDrawn, b withfactsDrawn) int {
+		if a.lit != b.lit { return if a.lit { 1 } else { -1 } }
+		if a.ctx != b.ctx { return if a.ctx < b.ctx { -1 } else { 1 } }
+		a.index - b.index
+	})
+	let facts = withfactsSrc(src)
+	let got = strings.Join(slices.Transform(facts, func(f WithFact) string { withfactsText(f.Acquired) }), "; ")
+	rowsLines(src).Len() == 0 && facts.Len() == (if others == "" { 1 } else { 5 }) && got == withfactsModel(es, want)+others
+}
+
+// WithsOfInitializersAreFacts: a with in a package let, one in a machine's
+// entry and one in a context's entry has one fact each, with what it builds;
+// a package with no with and no context is not walked.
+law WithsOfInitializersAreFacts(n int) {
+	let head = "type S { G() int }\ntype M { n int } implements S\nfunc G(m M) int { m.n }\ntype T { H() int }\ntype N { n int } implements T\nfunc H(m N) int { m.n }\ntype E { v int }\nfunc Step(s N, e E) N { s }\n"
+	let w = "with context { S: M{n: \(withfactsDraw(n, 0, 9))} } { S.G() }"
+	let src = head + match (n%3 + 3) % 3 {
+	case 0:
+		"let x = \(w)\n"
+	case 1:
+		"type Mc machine[N, E] {\n\tinitial: N{n: \(w)},\n\tstep: Step,\n}\n"
+	case _:
+		"let C = context { T: N{n: \(w)} }\n"
+	}
+	let facts = withfactsSrc(src)
+	facts.Len() == 1 && withfactsText(facts[0].Acquired) == "#0[0]" && !NeedsWalk(withfactsPkg(head))
+}
+
+// withfactsPkg is the package of src, loaded.
+func withfactsPkg(src string) expr.Pkg {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+}
+
+// ImportedEntriesAreUnknown: a with that reaches the entry of an import's
+// context names that context; one that reaches only the package's own
+// entries beside it is known.
+test ImportedEntriesAreUnknown {
+	let lib = "type S { G() int }\ntype M { n int } implements S\nfunc G(m M) int { m.n }\nlet Live = context { S: M{n: 1} }\n"
+	let app = "import m/lib\n\ntype T { H() int }\ntype N { n int } implements T\nfunc H(m N) int { m.n }\nlet Both = context { T: N{n: 1}, lib.Live }\nfunc F() int {\n\twith Both { lib.S.G() + T.H() } + with Both { T.H() }\n}\n"
+	let unit = func(name string, src string) load.Unit { load.UnitOf(load.TablesOf("", ""), []bind.File{bind.File{Name: name, Parsed: syntax.Parse(src)}}, []string{"/m/" + name}) }
+	let prog = load.LoadAll([]load.Unit{load.Unit{..unit("lib.ergo", lib), Path: "m/lib"}, load.Unit{..unit("app.ergo", app), Path: "m/app"}}, []types.Iface{}, 1)
+	let d = load.TypeAt(prog, 1)
+	assert slices.Transform(Withs(d.S, d.K, d.T), func(f WithFact) string { withfactsText(f.Acquired) }) == []string{"import m/lib.Live", "Both#0[0]"}
+}
+
+// withfactsOperand is the context the with operand a names: under its try
+// when its build can fail (with try C; rows.md, With 6).
+func withfactsOperand(tr syntax.Tree, a dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	let x = un(tr, a)
+	if syntax.KindOf(tr, x) == syntax.KTryExpr { un(tr, syntax.TryExprOf(tr, x).X) } else { x }
+}
+
+// withfactsUnread is why the pass does not read what the with operand a of
+// file f binds: a is an import's context, or one that embeds an import's
+// it does not hold; no context's name (the program is refused); or a value.
+func withfactsUnread(k expr.Pkg, f int, a dense.ID[syntax.Node]) Acquired {
+	let p = k.Parsed[f]
+	let kind = syntax.KindOf(p.Tree, a)
+	if kind == syntax.KSelectorExpr {
+		let (path, name) = withfactsSelected(p, a)
+		if path != "" && !withfactsIsLet(k, path, name) {
+			return AcquiredImport{Path: path, Name: name}
+		}
+	}
+	match withfactsTop(k, f, a) {
+	case option.Some{c}:
+		withfactsUnreadBody(k, c, 0)
+	case option.None:
+		AcquiredValue
+	}
+}
+
+// withfactsUnreadBody is the first import's or function's own context the
+// context c embeds, or one the package's contexts it embeds do.
+func withfactsUnreadBody(k expr.Pkg, c withfactsContext, depth int) Acquired {
+	let p = k.Parsed[c.file]
+	if depth <= 16 {
+		for e in withfactsEntries(p, c.body) {
+			if option.IsSome(dense.Unpack(e.Value)) {
+				continue
+			}
+			let (path, name) = withfactsSelected(p, e.Key)
+			if path != "" {
+				return AcquiredImport{Path: path, Name: name}
+			}
+			match withfactsNamed(k, srcOf(p, e.Key)) {
+			case option.Some{inner}:
+				let why = withfactsUnreadBody(k, inner, depth+1)
+				match why {
+				case AcquiredRefused:
+				case _:
+					return why
+				}
+			case option.None:
+				return AcquiredLocal{Name: srcOf(p, e.Key)}
+			}
+		}
+	}
+	AcquiredRefused
+}
+
+// withfactsSelected is the import path and the name of the selector x of p
+// (pkg.Name), empty when x is none.
+func withfactsSelected(p syntax.Parsed, x dense.ID[syntax.Node]) (string, string) {
+	if syntax.KindOf(p.Tree, x) == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(p.Tree, x)
+		if syntax.KindOf(p.Tree, sel.X) == syntax.KIdent {
+			return (types.ImportPath(p, types.NameText(p, sel.X)), types.NameText(p, sel.Sel))
+		}
+	}
+	("", "")
+}
+
+// withfactsIsLet is whether the import path of k declares a package let
+// named name.
+func withfactsIsLet(k expr.Pkg, path string, name string) bool {
+	for d in k.Deps {
+		if d.Path != path {
+			continue
+		}
+		for p in d.K.Parsed {
+			if p.Failed {
+				continue
+			}
+			for t in syntax.TopDecls(p) {
+				if syntax.KindOf(p.Tree, t) != syntax.KVarDecl {
+					continue
+				}
+				let spec = syntax.VarDeclOf(p.Tree, t).Spec
+				if syntax.KindOf(p.Tree, spec) != syntax.KVarSpec {
+					continue
+				}
+				let names = syntax.VarSpecOf(p.Tree, spec).Names
+				for i in 0..syntax.Len(names) {
+					if types.NameText(p, syntax.Item(p.Tree, names, i)) == name {
+						return true
+					}
+				}
+			}
+		}
+	}
+	false
+}
+
+// withfactsContext is a context of the package checked: its file, its body,
+// its name ("" for an inline one) and whether it is a literal, whose
+// providers charge the code around it and not the context (rows.md,
+// Context 9).
+type withfactsContext { file int, body dense.ID[syntax.Node], name string, lit bool }
+
+// withfactsNamed is the package's context name.
+func withfactsNamed(k expr.Pkg, name string) option.Option[withfactsContext] {
+	match declBody(k, name) {
+	case option.Some{fb}:
+		let (f, b) = fb
+		option.Some{withfactsContext{file: f, body: b, name: name, lit: false}}
+	case option.None:
+		option.None
+	}
+}
+
+// withfactsTop is the context of the package the with operand a of file f
+// names, as operandBinds resolves it; none for an import's or a value.
+func withfactsTop(k expr.Pkg, f int, a dense.ID[syntax.Node]) option.Option[withfactsContext] {
+	let p = k.Parsed[f]
+	let kind = syntax.KindOf(p.Tree, a)
+	if kind == syntax.KContextLit {
+		return option.Some{withfactsContext{file: f, body: syntax.ContextLitOf(p.Tree, a).Body, name: "", lit: true}}
+	}
+	if kind != syntax.KIdent {
+		return option.None
+	}
+	let name = types.NameText(p, a)
+	match localContext(k, f, a) {
+	case option.Some{lit}:
+		option.Some{withfactsContext{file: f, body: syntax.ContextLitOf(p.Tree, lit).Body, name: name, lit: true}}
+	case option.None:
+		withfactsNamed(k, name)
+	}
+}
+
+// withfactsEntries is the entries of the context body b of p, as written.
+func withfactsEntries(p syntax.Parsed, b dense.ID[syntax.Node]) []syntax.ContextEntry {
+	let mut out = []syntax.ContextEntry{}
+	match syntax.ViewOf(p.Tree, b) {
+	case syntax.ContextBody as cb:
+		for i in 0..syntax.Len(cb.Entries) {
+			out = out.Append(syntax.ContextEntryOf(p.Tree, syntax.Item(p.Tree, cb.Entries, i)))
+		}
+	case _:
+	}
+	out
+}
+
+// withfactsKeys is the capabilities the entry e of p binds, normalized.
+func withfactsKeys(p syntax.Parsed, e syntax.ContextEntry) []string {
+	let mut out = []string{capKey(srcOf(p, e.Key))}
+	for i in 0..syntax.Len(e.Keys) {
+		out = out.Append(capKey(srcOf(p, syntax.Item(p.Tree, e.Keys, i))))
+	}
+	out
+}
+
+// withfactsUse is what the provider of a named context's entry charges while
+// it is built: the one walk of the context records it (context_builds.ergo
+// entryFails), the entry cycles and the acquisitions read it.
+type withfactsUse { entry EntryRef, caps []dense.ID[store.TKey] }
+
+// withfactsSeen is what one walk of the package saw: its tables, the facts
+// of the withs in its functions, tests and laws (bodies), those of the withs
+// in its package lets, machine entries and contexts (others), and what each
+// named context's entries use.
+type withfactsSeen { env rowEnv, bodies []WithFact, others []WithFact, uses []withfactsUse }
+
+// withfactsAcquired is facts with the providers each with builds.
+func withfactsAcquired(seen withfactsSeen, s store.Store, k expr.Pkg, facts []WithFact) []WithFact {
+	let mut out = []WithFact{}
+	for f in facts {
+		out = out.Append(match f.Acquired {
+		case AcquiredRefused:
+			WithFact{..f, Acquired: seen.withfactsBuild(s, k, f)}
+		case _:
+			f
+		})
+	}
+	out
+}
+
+// withfactsNode is one provider of a with's build: its entry, the context
+// that declares it, the providers it uses (by their place in the build) and
+// the capabilities a replace wraps it for.
+type withfactsNode { home withfactsHome, ctx withfactsContext, after []int, wraps []string }
+
+// withfactsBuild is the providers the with of f builds for its operand: the
+// entries that bind what its block charges, closed over what each provider
+// uses while it is built, and in build order.
+func withfactsBuild(seen withfactsSeen, s store.Store, k expr.Pkg, f WithFact) Acquired {
+	let tr = k.Parsed[f.File].Tree
+	let a = withfactsOperand(tr, syntax.Item(tr, syntax.CallExprOf(tr, f.At).Args, f.Operand))
+	let binds = match operandBinds(k, f.File, a, 0) {
+	case option.Some{bs}:
+		bs
+	case option.None:
+		return AcquiredRefused
+	}
+	if f.blind {
+		return AcquiredRefused
+	}
+	if f.Caps.Len() == 0 {
+		return AcquiredList{List: []Acquisition{}}
+	}
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut nodes = []withfactsNode{}
+	let mut roots = []withfactsHome{}
+	for cap in f.Caps {
+		match withfactsBinder(binds, capKey(types.RowText(s, names, []dense.ID[store.TKey]{cap}))) {
+		case option.Some{h}:
+			roots = roots.Append(h)
+		case option.None:
+			return AcquiredRefused
+		}
+	}
+	for h in roots {
+		if h.path != "" {
+			return AcquiredImport{Path: h.path, Name: h.ref.Context}
+		}
+	}
+	let top = match withfactsTop(k, f.File, a) {
+	case option.Some{c}:
+		c
+	case option.None:
+		return AcquiredRefused
+	}
+	for h in roots {
+		if withfactsPlaceOf(nodes, h) < 0 {
+			match withfactsNodeOf(k, top, h) {
+			case option.Some{n}:
+				nodes = nodes.Append(n)
+			case option.None:
+				return AcquiredRefused
+			}
+		}
+	}
+	let mut i = 0
+	for i < nodes.Len() {
+		let n = nodes[i]
+		let p = k.Parsed[n.ctx.file]
+		let e = withfactsEntries(p, n.ctx.body)[n.home.ref.Index]
+		let keys = withfactsKeys(p, e)
+		let mut after = []int{}
+		let uses = match seen.withfactsUses(n) {
+		case option.Some{us}:
+			us
+		case option.None:
+			return AcquiredRefused
+		}
+		for cap in uses {
+			let key = capKey(types.RowText(s, names, []dense.ID[store.TKey]{cap}))
+			let outer = withfactsBinder(binds, key)
+			let wrapped = if e.Replace >= 0 && slices.Contains(keys, key) { withfactsWrapped(k, n.ctx, key) } else { option.None }
+			let (_, inside) = withfactsInside(k, top, n.ctx.name, key, 0)
+			let used = match wrapped {
+			case option.Some:
+				wrapped
+			case option.None:
+				if inside { outer } else { option.None }
+			}
+			let h = match used {
+			case option.Some{u}:
+				u
+			case option.None:
+				continue
+			}
+			if h.path != "" {
+				return AcquiredImport{Path: h.path, Name: h.ref.Context}
+			}
+			let mut at = withfactsPlaceOf(nodes, h)
+			if at < 0 {
+				match withfactsNodeOf(k, top, h) {
+				case option.Some{m}:
+					at = nodes.Len()
+					nodes = nodes.Append(m)
+				case option.None:
+					return AcquiredRefused
+				}
+			}
+			after = after.Append(at)
+			if option.IsSome(wrapped) && wrapped != outer && !slices.Contains(nodes[at].wraps, key) {
+				nodes[at] = withfactsNode{..nodes[at], wraps: nodes[at].wraps.Append(key)}
+			}
+		}
+		nodes[i] = withfactsNode{..nodes[i], after: after}
+		i = i + 1
+	}
+	let order = withfactsOrder(nodes)
+	if order.Len() < nodes.Len() {
+		return AcquiredRefused
+	}
+	AcquiredList{List: slices.Transform(order, func(at int) Acquisition { seen.withfactsAcquisition(s, k, binds, nodes[at]) })}
+}
+
+// withfactsAcquisition is the provider n of a with whose operand binds binds.
+func withfactsAcquisition(seen withfactsSeen, s store.Store, k expr.Pkg, binds []binding, n withfactsNode) Acquisition {
+	let p = k.Parsed[n.ctx.file]
+	let e = withfactsEntries(p, n.ctx.body)[n.home.ref.Index]
+	let mut caps = []int{}
+	for i, key in withfactsKeys(p, e) {
+		if slices.Contains(n.wraps, key) || withfactsBinder(binds, key) == (option.Some{n.home}) {
+			caps = caps.Append(i)
+		}
+	}
+	let v = option.GetOr(dense.Unpack(e.Value), e.Key)
+	let close = match typeAt(seen.env, k, n.ctx.file, withfactsOperand(p.Tree, v)) {
+	case option.Some{t}:
+		withfactsCloses(s, k, t, 0)
+	case option.None:
+		false
+	}
+	Acquisition{Entry: n.home.ref, File: n.ctx.file, Provider: v, Caps: caps, Close: close, Lent: close && withfactsIsPlace(k, n.ctx.file, v)}
+}
+
+// withfactsDirect is the capability the call of fun in file f charges as its
+// receiver (Store.Get()): the typer keeps no such call of a context's or a
+// machine's entry (expr's packageContexts), only the receiver's type.
+func withfactsDirect(env rowEnv, s store.Store, k expr.Pkg, f int, fun dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	let p = k.Parsed[f]
+	let g = un(p.Tree, fun)
+	if syntax.KindOf(p.Tree, g) != syntax.KSelectorExpr {
+		return option.None
+	}
+	let x = syntax.SelectorExprOf(p.Tree, g).X
+	let y = un(p.Tree, x)
+	let (path, _) = withfactsSelected(p, y)
+	if syntax.KindOf(p.Tree, y) != syntax.KIdent && path == "" || withfactsIsPlace(k, f, y) {
+		return option.None
+	}
+	match typeAt(env, k, f, x) {
+	case option.Some{t}:
+		if withfactsIsCap(s, k, t) { option.Some{t} } else { option.None }
+	case option.None:
+		option.None
+	}
+}
+
+// withfactsCharge charges the call x of fun the capability of
+// withfactsDirect. In an entry or an initializer the typer keeps no such
+// call, so this is its one charge, a site as any call's is (charge). In a
+// body it only adds to what the with around the call uses.
+func withfactsCharge(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], fun dense.ID[syntax.Node]) {
+	if w.declSigs || w.frames.Len() > 0 {
+		match withfactsDirect(env, s, k, w.file, fun) {
+		case option.Some{t}:
+			if w.declSigs { charge(w, s, x, t, "") } else { addCharge(w, t) }
+		case option.None:
+		}
+	}
+}
+
+// withfactsIsCap is whether t is an operation type, of k or of an import.
+func withfactsIsCap(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) bool {
+	let u = bare(s, t)
+	if option.IsSome(types.RoleAt(s, k.Roles, k.Ifaces, u)) {
+		return true
+	}
+	let (path, name, _) = expr.ImportedRec(s, k, u)
+	for d in k.Deps {
+		if d.Path == path && name != "" && slices.Any(d.K.Roles, func(r types.Role) bool { r.Name == name }) {
+			return true
+		}
+	}
+	slices.Any(k.Ifaces, func(i types.Iface) bool { i.Path == path && name != "" && slices.Any(i.Roles, func(r types.Role) bool { r.Name == name }) })
+}
+
+// withfactsUses is what the provider of the entry n uses of its context:
+// nothing in a literal, whose providers charge the code around it; none
+// when the pass did not walk the entry's context to its end.
+func withfactsUses(seen withfactsSeen, n withfactsNode) option.Option[[]dense.ID[store.TKey]] {
+	if n.ctx.lit {
+		return option.Some{[]dense.ID[store.TKey]{}}
+	}
+	for u in seen.uses {
+		if u.entry == n.home.ref {
+			return option.Some{u.caps}
+		}
+	}
+	option.None
+}
+
+// withfactsBinder is the entry binds has for the capability key.
+func withfactsBinder(binds []binding, key string) option.Option[withfactsHome] {
+	for b in binds {
+		if b.key == key {
+			return option.Some{b.entry}
+		}
+	}
+	option.None
+}
+
+// withfactsPlaceOf is the place of the entry h among nodes, or -1.
+func withfactsPlaceOf(nodes []withfactsNode, h withfactsHome) int {
+	for i, n in nodes {
+		if n.home == h {
+			return i
+		}
+	}
+	-1
+}
+
+// withfactsNodeOf is the entry h of the package, reached from the operand's
+// context top, before what it uses is read.
+func withfactsNodeOf(k expr.Pkg, top withfactsContext, h withfactsHome) option.Option[withfactsNode] {
+	if top.lit && h.body == top.body && h.ref.Context == top.name {
+		return option.Some{withfactsNode{home: h, ctx: top, after: []int{}, wraps: []string{}}}
+	}
+	match withfactsNamed(k, h.ref.Context) {
+	case option.Some{c}:
+		option.Some{withfactsNode{home: h, ctx: c, after: []int{}, wraps: []string{}}}
+	case option.None:
+		option.None
+	}
+}
+
+// withfactsWrapped is the entry a replace entry of the context c is built
+// over for its own capability key: the one entry the contexts c embeds bind
+// for it (rows.md, Context 7); none when none or two of them do.
+func withfactsWrapped(k expr.Pkg, c withfactsContext, key string) option.Option[withfactsHome] {
+	let p = k.Parsed[c.file]
+	let mut found option.Option[withfactsHome] = option.None
+	for e in withfactsEntries(p, c.body) {
+		if option.IsSome(dense.Unpack(e.Value)) {
+			continue
+		}
+		let h = withfactsBinder(option.GetOr(embeddedBinds(k, p, e.Key, 0), []binding{}), key)
+		if !option.IsSome(h) || h == found {
+			continue
+		}
+		if option.IsSome(found) {
+			return option.None
+		}
+		found = h
+	}
+	found
+}
+
+// withfactsInside is whether the context c is or embeds the package's
+// context name, and whether, on the way there, a named context binds the
+// capability key: a provider of name that uses it is then built from the
+// with's own providers. A key none binds is charged to the code around, as
+// a literal's providers' are.
+func withfactsInside(k expr.Pkg, c withfactsContext, name string, key string, depth int) (bool, bool) {
+	let mut reaches = !c.lit && c.name == name
+	let mut inside = false
+	let p = k.Parsed[c.file]
+	if depth <= 16 {
+		for e in withfactsEntries(p, c.body) {
+			if option.IsSome(dense.Unpack(e.Value)) || syntax.KindOf(p.Tree, e.Key) != syntax.KIdent {
+				continue
+			}
+			match withfactsNamed(k, srcOf(p, e.Key)) {
+			case option.Some{sub}:
+				let (r, i) = withfactsInside(k, sub, name, key, depth+1)
+				reaches = reaches || r
+				inside = inside || i
+			case option.None:
+			}
+		}
+	}
+	if reaches && !inside && !c.lit {
+		inside = option.IsSome(withfactsBinder(option.GetOr(bodyBinds(k, p, c.name, c.body, 0), []binding{}), key))
+	}
+	(reaches, inside)
+}
+
+// withfactsOrder is the build order of nodes: at each step the first, in the
+// entries' order, whose used providers are all built. It is short of one
+// when providers use each other.
+func withfactsOrder(nodes []withfactsNode) []int {
+	let mut entries = []int{}
+	for i in 0..nodes.Len() {
+		entries = entries.Append(i)
+	}
+	entries = slices.SortFunc(entries, func(a int, b int) int {
+		let (x, y) = (nodes[a], nodes[b])
+		if x.ctx.lit != y.ctx.lit {
+			if x.ctx.lit { 1 } else { -1 }
+		} else if x.ctx.name != y.ctx.name {
+			if x.ctx.name < y.ctx.name { -1 } else { 1 }
+		} else {
+			x.home.ref.Index - y.home.ref.Index
+		}
+	})
+	let mut out = []int{}
+	for out.Len() < nodes.Len() {
+		let mut next = -1
+		for i in entries {
+			if slices.Contains(out, i) {
+				continue
+			}
+			let mut ready = true
+			for u in nodes[i].after {
+				ready = ready && slices.Contains(out, u)
+			}
+			if ready {
+				next = i
+				break
+			}
+		}
+		if next < 0 {
+			break
+		}
+		out = out.Append(next)
+	}
+	out
+}
+
+// withfactsCloses is whether the type t has a written Close: a type of its
+// package that implements Closer has its own, and an operation type that
+// includes Closer has the capability's (resources.md, Context ownership as
+// built 2). It is read from the declarations' facts, never from a name's
+// spelling at the use.
+func withfactsCloses(s store.Store, k expr.Pkg, t dense.ID[store.TKey], depth int) bool {
+	if depth > 16 {
+		return false
+	}
+	let b = bare(s, t)
+	let (path, name, _) = expr.ImportedRec(s, k, b)
+	if name == "" {
+		let kind = store.KindOfType(s, b)
+		if kind != store.KNamed && kind != store.KInstance {
+			return false
+		}
+		return withfactsClosesIn(s, k, withfactsTypeName(s, k, b), depth)
+	}
+	if path == "prelude" && name == "Closer" {
+		return true
+	}
+	for d in k.Deps {
+		if d.Path == path {
+			return withfactsClosesIn(d.S, d.K, name, depth)
+		}
+	}
+	false
+}
+
+// withfactsClosesIn is withfactsCloses for the type name the package k
+// declares.
+func withfactsClosesIn(s store.Store, k expr.Pkg, name string, depth int) bool {
+	for f in k.Fns {
+		if f.Close && expr.IsOwn(f) && withfactsTypeName(s, k, bare(s, store.OperandsOf(s, f.Sig)[0])) == name {
+			return true
+		}
+	}
+	for r in k.Roles {
+		if r.Name == name {
+			for inc in r.Includes {
+				if withfactsCloses(s, k, inc, depth+1) {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
+// withfactsTypeName is the name of the type t of k, without its arguments.
+func withfactsTypeName(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) string {
+	capName(types.Text(s, types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, t))
+}
+
+// withfactsIsPlace is whether the provider x of file f names a place: a
+// local, a parameter or a package let, an import's too, or a field path of
+// one. A type's name (an empty record's value) and a call are new values.
+func withfactsIsPlace(k expr.Pkg, f int, x dense.ID[syntax.Node]) bool {
+	let p = k.Parsed[f]
+	let y = un(p.Tree, x)
+	let kind = syntax.KindOf(p.Tree, y)
+	if kind == syntax.KSelectorExpr {
+		let (path, name) = withfactsSelected(p, y)
+		if path != "" {
+			return withfactsIsLet(k, path, name)
+		}
+		return withfactsIsPlace(k, f, syntax.SelectorExprOf(p.Tree, y).X)
+	}
+	if kind != syntax.KIdent {
+		return false
+	}
+	match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, f, y)) {
+	case bind.Declared as d:
+		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
+		case option.Some{up}:
+			let (g, row) = bind.RowOf(k.Ps, up)
+			let decl = syntax.KindOf(k.Parsed[g].Tree, syntax.NodeAt(k.Parsed[g].Tree, row))
+			decl != syntax.KTypeDecl && decl != syntax.KVariantSpec && decl != syntax.KFuncDecl
+		case option.None:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// withfactsOnce is facts with one record of each with's operand: a body the
+// pass walks twice records its withs twice, and the last record stands.
+func withfactsOnce(facts []WithFact) []WithFact {
+	let mut at = Map[string, int]{}
+	let mut out = []WithFact{}
+	for f in facts {
+		let key = "\(f.File):\(dense.Index(f.At)):\(f.Operand)"
+		match at.Get(key) {
+		case option.Some{i}:
+			out[i] = f
+		case option.None:
+			at[key] = out.Len()
+			out = out.Append(f)
+		}
+	}
+	out
+}
+
+// NeedsWalk is whether the package k has a with or declares a context: Withs
+// walks no other package.
+func NeedsWalk(k expr.Pkg) bool {
+	for p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			let kind = syntax.KindOf(p.Tree, x)
+			if kind == syntax.KContextDecl || kind == syntax.KCallExpr && isWith(p, syntax.CallExprOf(p.Tree, x).Fun) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// Withs is the facts of every with of the package k, typed by t in s, one
+// for each operand: those of its functions, tests and laws, then those of
+// its package lets, machine entries and contexts. A package with neither a
+// with nor a context is not walked (NeedsWalk).
+func Withs(s store.Store, k expr.Pkg, t expr.Typer) []WithFact {
+	if !NeedsWalk(k) {
+		return []WithFact{}
+	}
+	let (_, _, seen) = rowsPass(s, k, t, uint32(4294967295), 1)
+	seen.withfactsAcquired(s, k, withfactsOnce(seen.bodies.Concat(seen.others)))
 }
 
 // withfactsDropBound keeps, of each capability site from from on, the
@@ -249,7 +1215,7 @@ func operandBinds(k expr.Pkg, file int, a dense.ID[syntax.Node], depth int) opti
 		let path = types.ImportPath(p, types.NameText(p, sel.X))
 		for d in k.Deps {
 			if d.Path == path {
-				return declBinds(d.K, types.NameText(p, sel.Sel), depth)
+				return withfactsFrom(declBinds(d.K, types.NameText(p, sel.Sel), depth), path)
 			}
 		}
 	}
@@ -310,7 +1276,7 @@ func bodyBinds(k expr.Pkg, p syntax.Parsed, name string, b dense.ID[syntax.Node]
 		for i in 0..syntax.Len(cb.Entries) {
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, cb.Entries, i)) {
 			case syntax.ContextEntry as e:
-				let ref = EntryRef{Context: name, Index: i}
+				let ref = withfactsHome{ref: EntryRef{Context: name, Index: i}, path: "", body: b}
 				match dense.Unpack(e.Value) {
 				case option.Some:
 					let mut keys = []dense.ID[syntax.Node]{e.Key}
@@ -372,7 +1338,7 @@ func embeddedBinds(k expr.Pkg, p syntax.Parsed, kn dense.ID[syntax.Node], depth 
 			let path = types.ImportPath(p, types.NameText(p, sel.X))
 			for d in k.Deps {
 				if d.Path == path {
-					return declBinds(d.K, types.NameText(p, sel.Sel), depth+1)
+					return withfactsFrom(declBinds(d.K, types.NameText(p, sel.Sel), depth+1), path)
 				}
 			}
 		}

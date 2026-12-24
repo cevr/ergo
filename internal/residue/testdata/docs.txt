@@ -167,7 +167,6 @@ docs/wayfinder/ARCHIVE.md	-	delete: DEL-DEAD
 docs/why.md	-	what the compiler checks, shown with programs: the old README's tour, to be rewritten as checked files (SITE-WHY)
 examples/**/README.md	-	one example: what it shows and how to run it
 examples/README.md	-	the layout every example follows
-hosts/*/README.md	-	one host: what it provides and how to run it
 internal/**/README.md	-	one package's inputs
 modules/*/README.md	-	one module: what it is and how to use it
 modules/atlas/cache/RULES.md	-	the cache's rules, each with the law that holds it

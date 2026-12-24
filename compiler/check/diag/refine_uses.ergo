@@ -6,6 +6,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import slices
 import strconv
 
 // RefinedSpan is one normalized interval [Lo, Hi] of a refined type.
@@ -314,19 +315,25 @@ func refinedTypeNameAt(s store.Store, k expr.Pkg, byName Map[string, int], types
 		return -1
 	}
 	match dense.Unpack(dense.Of(typesAt, pn)) {
-	case option.Some{Value: ty0}:
-		let ty = infer.Unmarked(s, ty0)
-		if store.KindOfType(s, ty) == store.KNamed {
-			let nm = store.TypeNameText(s, store.ArgOf(s, ty))
-			match byName.Get(nm) {
-			case option.Some{Value: idx}:
-				return idx
-			case option.None:
-			}
-		}
+	case option.Some{Value: ty}:
+		refineUsesNamed(s, byName, ty)
 	case option.None:
+		-1
 	}
-	-1
+}
+
+// refineUsesNamed is the refined type ty names (its index in byName), or -1.
+func refineUsesNamed(s store.Store, byName Map[string, int], ty0 dense.ID[store.TKey]) int {
+	let ty = infer.Unmarked(s, ty0)
+	if store.KindOfType(s, ty) != store.KNamed {
+		return -1
+	}
+	match byName.Get(store.TypeNameText(s, store.ArgOf(s, ty))) {
+	case option.Some{Value: idx}:
+		idx
+	case option.None:
+		-1
+	}
 }
 
 // refinedConvAt is the type the typer typed the callee fun of a call as,
@@ -426,6 +433,7 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 	if refs.Len() == 0 && imported.Paths.Len() == 0 {
 		return out
 	}
+	let mut st = s
 	let mut byName = Map[string, int]{}
 	for i, r in refs {
 		byName[r.Name] = i
@@ -563,6 +571,15 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 					case option.None:
 					}
 				}
+				if refs.Len() > 0 && cl.Type != dense.NoID[syntax.Node]() {
+					// A literal without its type is read from the one around
+					// it that writes one.
+					match typeAtPNode(s, k, typesAt, f, node) {
+					case option.Some{Value: ty}:
+						out = refineUsesElided(&st, k, byName, refs, f, node, ty, out)
+					case option.None:
+					}
+				}
 			} else if kd == syntax.KBinaryExpr {
 				let be = syntax.BinaryExprOf(tr, node)
 				let opTxt = refArithOpText(p, be.Op)
@@ -601,6 +618,65 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 		}
 	}
 	out
+}
+
+// refineUsesElided appends to out the refusal of each literal of a refined
+// type written without its type ({…}) inside the literal x of type ty, at
+// any depth. Such a literal takes the element, key or value type of the
+// literal around it, as the Go checker's hint does (expr.go elementValue),
+// and the typer keeps no type for it.
+func refineUsesElided(s mut store.Store, k expr.Pkg, byName Map[string, int], refs []RefinedType, file int, x dense.ID[syntax.Node], ty dense.ID[store.TKey], out []Diag) []Diag {
+	let p = k.Parsed[file]
+	let tr = p.Tree
+	let under = match expr.Underlying(s, k, ty) {
+	case option.Some{Value: u}:
+		u
+	case option.None:
+		infer.Unmarked(*s, ty)
+	}
+	let kind = store.KindOfType(*s, under)
+	if kind != store.KSlice && kind != store.KArray && kind != store.KMap {
+		return out
+	}
+	let ops = store.OperandsOf(*s, under)
+	let last = ops[ops.Len()-1]
+	let mut all = out
+	let elts = syntax.CompositeLitOf(tr, x).Elts
+	for i in 0..syntax.Len(elts) {
+		let e = syntax.Item(tr, elts, i)
+		if syntax.KindOf(tr, e) == syntax.KKeyValueExpr {
+			let kv = syntax.KeyValueExprOf(tr, e)
+			if kind == store.KMap {
+				all = refineUsesElidedAt(s, k, byName, refs, file, kv.Key, ops[0], all)
+			}
+			all = refineUsesElidedAt(s, k, byName, refs, file, kv.Value, last, all)
+		} else {
+			all = refineUsesElidedAt(s, k, byName, refs, file, e, last, all)
+		}
+	}
+	all
+}
+
+// refineUsesElidedAt is refineUsesElided for one element, key or value x of
+// a literal, whose type there is ty: a literal that writes its type, or an
+// expression of another kind, is read where it stands.
+func refineUsesElidedAt(s mut store.Store, k expr.Pkg, byName Map[string, int], refs []RefinedType, file int, x dense.ID[syntax.Node], ty dense.ID[store.TKey], out []Diag) []Diag {
+	let p = k.Parsed[file]
+	if syntax.KindOf(p.Tree, x) != syntax.KCompositeLit {
+		return out
+	}
+	let cl = syntax.CompositeLitOf(p.Tree, x)
+	if cl.Type != dense.NoID[syntax.Node]() || cl.Base != dense.NoID[syntax.Node]() {
+		return out
+	}
+	let ri = refineUsesNamed(*s, byName, ty)
+	let mut all = out
+	if ri >= 0 {
+		let r = refs[ri]
+		let pos = syntax.NodePos(p, x)
+		all = all.Append(Diag{File: file, Offset: pos, Length: syntax.NodeEnd(p, x) - pos, Code: "S108", Message: "a literal of \(r.Name) is not checked against its where; write \(r.ParseName)(\(r.BaseText){…})"})
+	}
+	refineUsesElided(s, k, byName, refs, file, x, ty, all)
 }
 
 // refineLines is the messages RefinementUses reports for the one file src
@@ -765,6 +841,36 @@ law LiteralOfARefinedTypeIsRefused(n int) {
 		"type Small []int where len(it) < 4\n\ntype Other []int\n\nfunc F() {\n\tOther{1, 2}\n}\n"
 	}
 	refineLines(src, []RefinedType{listRef()}).Len() == (if refined { 1 } else { 0 })
+}
+
+// ElidedLiteralOfARefinedTypeIsRefusedAsWritten: a literal of a refined
+// type is refused alike whether it writes its type or takes it from the
+// literal around it: a slice, an array, a map's key or value, a newtype of
+// a slice, or a slice in a slice. One of a type with no where is not
+// refused. Seed n picks the place and the type.
+law ElidedLiteralOfARefinedTypeIsRefusedAsWritten(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let refined = m%2 == 0
+	let name = if refined { "Small" } else { "Other" }
+	let lines = func(lit string) []string {
+		let around = match m / 2 % 6 {
+		case 0:
+			"[]\(name){" + lit + "}"
+		case 1:
+			"[1]\(name){" + lit + "}"
+		case 2:
+			"Map[string, \(name)]{\"a\": " + lit + "}"
+		case 3:
+			"Map[\(name), int]{" + lit + ": 1}"
+		case 4:
+			"\(name)s{" + lit + "}"
+		case _:
+			"[][]\(name){{" + lit + "}}"
+		}
+		refineLines("type Small []int where len(it) < 4\n\ntype Other []int\n\ntype \(name)s []\(name)\n\nfunc F() {\n\tlet x = "+around+"\n}\n", []RefinedType{listRef()})
+	}
+	let written = lines(name + "{1, 2}")
+	written.Len() == (if refined { 1 } else { 0 }) && slices.Equal(lines("{1, 2}"), written)
 }
 
 // OperatorOnARefinedTypeIsRefused: an arithmetic operator on a value of a

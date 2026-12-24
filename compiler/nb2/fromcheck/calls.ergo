@@ -905,7 +905,10 @@ func inferInst(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ops []dense.ID[sto
 	// A row variable no type binds (a row of the block's signature, which
 	// the checker infers: Expr.Typer.BlockRows) is the row the checker gave
 	// the block: the failures its trys raise; its calls' needed
-	// capabilities; an unbound fails row with no such row, none.
+	// capabilities; an unbound fails row with no such row, none. A
+	// capability the block's parameter names beside the row variable is the
+	// callee's to bind (grammar.md, Expressions 9): it is no part of the
+	// variable, or the caller's own would take its place in the block.
 	let mut rows = []int{}
 	for i, ok in set {
 		if !ok && rowParam(s, ops, i) {
@@ -930,6 +933,12 @@ func inferInst(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ops []dense.ID[sto
 		case option.None:
 		}
 		let mut d = try typedOf(pb, fb)
+		if trailing != option.None {
+			let bi = if callsLeavesSite(d, ops, argNodes.Len()+1) { np - 2 } else { np - 1 }
+			let sg = store.OperandsOf(s, try sigOf(s, d.K, ops[bi]))
+			let named = capMembers(s, sg[sg.Len()-1])
+			members = slices.Filter(members, func(m dense.ID[store.TKey]) bool { !slices.Contains(named, m) })
+		}
 		for i in rows {
 			binds[i] = store.TRow(&d.S, if needsParam(s, ops, i) { members } else { raised })
 			set[i] = true
@@ -1221,6 +1230,56 @@ law ACallLeavingItsSiteOutPassesItsOwn(seed int) {
 	let src = "func site(" + params + "at CallSite) string { \"" + shown + " \\(at.File) \\(at.Line) \\(at.Column) \\(at.Id) \\(at.Pkg > 0)\" }\n\nfunc blk(body func() int, at CallSite) string { \"\\(body()) \\(at.Line) \\(at.Column) \\(at.Id) \\(at.Pkg > 0)\" }\n\nfunc Main(argc int) string {\n\tlet g = site\n\tlet a = " + strings.Repeat(" ", pad) + "site(" + args + ")\n\tlet b = g(" + args + ")\n\tlet c = blk() { argc }\n\ta + \"|\" + b + \"|\" + c\n}\n"
 	// body() at line 3 starts the file's first call; site( the second.
 	closuresRunIn(src, prelude) == got+" p.ergo 7 \(10 + pad) 2 true|"+got+" p.ergo 8 10 3 true|1 9 10 4 true"
+}
+
+// callsBlockSrc is a program whose used passes one body to a callee as a
+// trailing block, or with lit as the function literal of the same body
+// with its row written, and the number it prints for argc. The callee
+// names held capabilities of its own beside its row variable (none, Box, or
+// Box and Ink) and binds each; with out >= 0 the call stands in the same
+// form of argument to a callee that names out; holds is whether used has a
+// Box of its caller. Every body reads Ink, Box when it has one, and a
+// local it captures.
+func callsBlockSrc(held int, out int, holds bool, lit bool) (string, int) {
+	let decls = "type Box { Num() int, }\n\ntype Ink { Shade() int, }\n\ntype boxed { n int } implements Box\n\nfunc Num(b boxed) int { b.n }\n\ntype inked { n int } implements Ink\n\nfunc Shade(i inked) int { i.n }\n\nfunc names0[T, R](body func() T needs R) T needs R { body() }\n\nfunc names1[T, R](body func() T needs R | Box) T needs R {\n\twith context { Box: boxed{n: 5} } { body() }\n}\n\nfunc names2[T, R](body func() T needs R | Box | Ink) T needs R {\n\twith context { Box: boxed{n: 7}, Ink: inked{n: 11} } { body() }\n}\n\n"
+	let row = func(box bool) string { if box { "Ink | Box" } else { "Ink" } }
+	let arg = func(names int, box bool, body string) string {
+		if lit { "names\(names)(func() int needs " + row(box) + " {\n" + body + "})\n" } else { "names\(names)() {\n" + body + "}\n" }
+	}
+	let reads = func(box bool) string { "let i = Ink.Shade()\nlet b = " + (if box { "Box.Num()" } else { "0" }) + "\n" }
+	// The Box and the Ink in scope: used's caller's, then each callee's.
+	let boxOf = func(names int, was int) int { if names == 2 { 7 } else if names == 1 { 5 } else { was } }
+	let inkOf = func(names int, was int) int { if names == 2 { 11 } else { was } }
+	let (b0, i0) = (if holds { 2 } else { 0 }, 3)
+	let (b1, i1) = if out >= 0 { (boxOf(out, b0), inkOf(out, i0)) } else { (b0, i0) }
+	let (b2, i2) = (boxOf(held, b1), inkOf(held, i1))
+	let inner = arg(held, b2 > 0, reads(b2 > 0)+"i * 100 + b * 10 + got\n")
+	let mut want = i2*100 + b2*10 + 1
+	let mut call = inner
+	if out >= 0 {
+		call = arg(out, b1 > 0, "let v = "+inner+reads(b1 > 0)+"v * 10000 + i * 100 + b * 10 + got\n")
+		want = want*10000 + i1*100 + b1*10 + 1
+	}
+	let main = "func Main(argc int) string {\n\twith context { Ink: inked{n: 3}" + (if holds { ", Box: boxed{n: 2}" } else { "" }) + " } { \"\\(used(argc))\" }\n}\n"
+	(decls + "func used(got int) int needs " + row(holds) + " {\n" + call + "}\n\n" + main, want)
+}
+
+// ATrailingBlockRunsAsItsLiteralWithTheRowWritten: a block's operations
+// run under the provider its callee binds for a capability the parameter's
+// row names, and under the caller's for the rest, as the function literal
+// of the same body with its row written does (grammar.md, Expressions 9):
+// for a callee that names none, one or two capabilities, whether or not
+// the caller holds one of its own, alone or in the block of another such
+// callee (callsBlockSrc). 2026-12-22: the callee's row variable took the
+// named capability too, so the block read the caller's, or a nil one
+// (sql.Transaction, modules/sqlmap/migrate).
+law ATrailingBlockRunsAsItsLiteralWithTheRowWritten(seed int) {
+	let at = (seed%24 + 24) % 24
+	let (held, out, holds) = (at % 3, at/3%4 - 1, at/12%2 == 0)
+	let (block, want) = callsBlockSrc(held, out, holds, false)
+	let (literal, _) = callsBlockSrc(held, out, holds, true)
+	assert closuresRunIn(literal, "") == "\(want)"
+	closuresRunIn(block, "") == "\(want)"
 }
 
 // callsLeavesSite is whether a call of n arguments (its receiver and a

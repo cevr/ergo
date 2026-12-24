@@ -14,9 +14,10 @@ import strings
 // start, in a closed context as a package let's value is, so a failure has
 // no target to escape to and no row provides a capability. The after and
 // exit entries' types are checked as well (machineEntriesAfter,
-// machineEntriesExit).
-func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []diag.Diag {
+// machineEntriesExit). With them are the facts of the withs in the entries.
+func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) ([]diag.Diag, []WithFact) {
 	let mut out = []diag.Diag{}
+	let mut withs = []WithFact{}
 	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 	for f, p in k.Parsed {
 		if p.Failed {
@@ -55,6 +56,7 @@ func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []dia
 				if w.meter.Out {
 					continue
 				}
+				withs = withs.Concat(w.withs)
 				match stepMismatch(env, s, k, f, me, names) {
 				case option.Some{Value: d}:
 					out = out.Append(d)
@@ -83,7 +85,23 @@ func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []dia
 			}
 		}
 	}
-	out
+	(out, withs)
+}
+
+// MachineEntryChargesItsOwnOperationCall: an operation a machine's entry
+// calls is S102 there as the same call one function down is; a with of the
+// entry provides it (rows.md, Capability rows 2).
+law MachineEntryChargesItsOwnOperationCall(n int) {
+	let m = (n%3 + 3) % 3
+	let head = "type Cap { M() int }\ntype C {} implements Cap\nfunc M(_ C) int { 1 }\nlet Live = context { Cap: C }\ntype St { N int }\ntype Sig {}\nfunc down() int needs Cap { Cap.M() }\nfunc Step(c St, o Sig) Decision[St, int] { Enter{St{N: c.N}} }\n"
+	let call = if m == 1 { "down()" } else { "Cap.M()" }
+	let initial = if m == 2 { "with Live { St{N: Cap.M()} }" } else { "St{N: \(call)}" }
+	let src = head + "type Mach machine[St, Sig] {\n\tinitial: \(initial),\n\tstep:    Step,\n}\n"
+	let got = rowsLines(src)
+	if m == 2 {
+		return got.Len() == 0
+	}
+	got == []string{"\(strings.LastIndex(src, call)) S102 this call requires Cap, which is not in the capability row of the initial value of Mach and no with provides it"}
 }
 
 // machineEntriesName is the name of the machine declaration whose entry
