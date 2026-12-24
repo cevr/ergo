@@ -13,9 +13,10 @@ import strings
 // outlives the lend (the Go checker's lend.go; resources R27, R28, R31,
 // R32, R33), read where the source names them:
 //
-//   - a resource local or parameter captured by a task.Go block or
-//     literal bound to a keeper t, then closed (p.Close()) in the same
-//     block while t may still run (lendsEnds; R28, R32);
+//   - a resource local or parameter captured by work a keeper holds (a
+//     task.Go's Task, a tasks.Go's Set, or the value either moved into),
+//     then closed (p.Close()) or replaced (p = …) while that keeper may
+//     still run (lendsClosed; R28, R32);
 //   - a keeper of a resource local or parameter (the Task a task.Go call
 //     gives, the Set a tasks.Go call names, or the value either moved
 //     into) handed past the end of that borrow: returned, a body's value,
@@ -76,12 +77,11 @@ func Lends(s store.Store, k expr.Pkg, t expr.Typer, deps Map[string, Map[string,
 						out = h.lendsEscaping(n, NoneHeld, out)
 					}
 				}
-			case syntax.BlockStmt as b:
-				out = out.Concat(h.closedWhileLent(b))
 			case _:
 			}
 		}
-		out = out.Concat(h.lendsHanded())
+		let (loans, handed) = h.lendsHanded()
+		out = out.Concat(h.lendsClosed(loans)).Concat(handed)
 	}
 	out
 }
@@ -414,35 +414,6 @@ func mentions(c overlapCtx, x dense.ID[syntax.Node], n dense.ID[syntax.Node]) bo
 	false
 }
 
-func keeperOf(h lendsHeld, st dense.ID[syntax.Node]) option.Option[(dense.ID[syntax.Node], dense.ID[syntax.Node])] {
-	let c = h.w.cf.c
-	match syntax.ViewOf(c.p.Tree, st) {
-	case syntax.DeclStmt as ds:
-		h.keeperOf(ds.Decl)
-	case syntax.VarDecl as vd:
-		if vd.Mut >= 0 {
-			return option.None
-		}
-		let sp = syntax.VarSpecOf(c.p.Tree, vd.Spec)
-		if syntax.Len(sp.Names) != 1 || has(sp.Pattern) {
-			return option.None
-		}
-		match dense.Unpack(sp.Value) {
-		case option.Some{v}:
-			match h.starts.Get(dense.Index(bind.PNodeOf(c.ps, c.f, v))) {
-			case option.Some{start}:
-				if start.set { option.None } else { option.Some{(syntax.Item(c.p.Tree, sp.Names, 0), v)} }
-			case option.None:
-				option.None
-			}
-		case option.None:
-			option.None
-		}
-	case _:
-		option.None
-	}
-}
-
 // lendsHeld is the walk of one file with what the two keeper rules read
 // of the types: takes, per call, the arguments its callee takes; starts,
 // the calls that start work a keeper holds; held, whether a binding's type
@@ -543,12 +514,13 @@ type lendsLoan { keeper dense.ID[syntax.Node], root dense.ID[syntax.Node], at de
 // pattern that takes a named value apart has several).
 type lendsTo = lendsStays{} | lendsLeaves{} | lendsInto{At []dense.ID[syntax.Node]}
 
-// lendsHanded is the S108 at each hand-off of a keeper past the borrow of
+// lendsHanded is every lend of the file, those a move carried on too, and
+// the S108 at each hand-off of a keeper past the borrow of
 // what it holds (R27, R31; the Go checker's handLoans). A move into a
 // binding released before the root's carries the lend on to that binding;
 // a move into one literal with the root, in release order, ends it (R27,
 // R29).
-func lendsHanded(h lendsHeld) []Diag {
+func lendsHanded(h lendsHeld) ([]lendsLoan, []Diag) {
 	let c = h.w.cf.c
 	let mut loans = h.lendsStarted()
 	let mut out = []Diag{}
@@ -589,7 +561,67 @@ func lendsHanded(h lendsHeld) []Diag {
 			}
 		}
 	}
+	(loans, out)
+}
+
+// lendsClosed is the S108 at each use of a lent resource that closes or
+// replaces it while the keeper of one of loans may still run (R28, R32; the
+// Go checker's loanTake). A keeper's scope ends its work, so a use after
+// that scope is free.
+func lendsClosed(h lendsHeld, loans []lendsLoan) []Diag {
+	let c = h.w.cf.c
+	let mut out = []Diag{}
+	for l in loans {
+		let t = bind.PNodeOf(c.ps, c.f, l.keeper)
+		for use in usesOf(h.w.cf, l.root) {
+			if !h.lendsReleases(use, t) || !lendsWithin(c, use, lendsScope(c, l.keeper)) || !h.lendsReaches(t, l.at, use) {
+				continue
+			}
+			// At the resource's name, as the Go checker reports it (lend.go).
+			let at = syntax.NodePos(c.p, use)
+			let d = Diag{File: c.f, Offset: at, Length: syntax.NodeEnd(c.p, use) - at, Code: CodeType, Message: "\(syntax.NodeText(c.p, use)) is lent to a task or closure that may still run (resources R28, R32); stop or wait for its keeper before taking or replacing it"}
+			if !slices.Contains(out, d) {
+				out = out.Append(d)
+			}
+		}
+	}
 	out
+}
+
+// lendsReleases is whether use closes the resource it names (p.Close()) or
+// replaces it (p = …) by a value whose evaluation does not end the keeper t
+// first.
+func lendsReleases(h lendsHeld, use dense.ID[syntax.Node], t dense.ID[store.PNode]) bool {
+	let c = h.w.cf.c
+	let tr = c.p.Tree
+	let (par, child) = upSkip(c, use)
+	let up = match par {
+	case option.Some{x}:
+		x
+	case option.None:
+		return false
+	}
+	match syntax.ViewOf(tr, up) {
+	case syntax.SelectorExpr as se:
+		if se.X != child || syntax.NodeText(c.p, se.Sel) != "Close" {
+			return false
+		}
+		match upSkip(c, up) {
+		case (option.Some{outer}, fun):
+			match syntax.ViewOf(tr, outer) {
+			case syntax.CallExpr as ce:
+				ce.Fun == fun
+			case _:
+				false
+			}
+		case _:
+			false
+		}
+	case syntax.AssignStmt as a:
+		a.Lhs == child && !h.lendsEnds(a.Rhs, t)
+	case _:
+		false
+	}
 }
 
 // lendsStarted is the lends the file's task.Go and tasks.Go calls make:
@@ -872,7 +904,8 @@ func lendsYields(c overlapCtx, up dense.ID[syntax.Node], child dense.ID[syntax.N
 }
 
 // lendsSteps is what runs in x, in order and on every path through it:
-// a block's statements, or what an if, a match or a catch evaluates first.
+// a block's statements, or what an if, a match, a loop or a catch evaluates
+// first.
 func lendsSteps(tr syntax.Tree, x dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
 	let list = match syntax.ViewOf(tr, x) {
 	case syntax.BlockStmt as b:
@@ -887,6 +920,15 @@ func lendsSteps(tr syntax.Tree, x dense.ID[syntax.Node]) []dense.ID[syntax.Node]
 		return []dense.ID[syntax.Node]{sw.Tag}
 	case syntax.TypeSwitchStmt as sw:
 		return []dense.ID[syntax.Node]{sw.Subject}
+	case syntax.RangeStmt as rs:
+		return []dense.ID[syntax.Node]{rs.X}
+	case syntax.ForStmt as fs:
+		return match dense.Unpack(fs.Cond) {
+		case option.Some{while}:
+			[]dense.ID[syntax.Node]{while}
+		case option.None:
+			[]dense.ID[syntax.Node]{}
+		}
 	case syntax.CatchExpr as ce:
 		return []dense.ID[syntax.Node]{ce.X}
 	case _:
@@ -1114,81 +1156,6 @@ func lendsTaken(h lendsHeld, use dense.ID[syntax.Node]) bool {
 	}
 }
 
-func dotCallOn(p syntax.Parsed, st dense.ID[syntax.Node]) option.Option[(dense.ID[syntax.Node], string, dense.ID[syntax.Node])] {
-	match syntax.ViewOf(p.Tree, st) {
-	case syntax.ExprStmt as es:
-		match syntax.ViewOf(p.Tree, es.X) {
-		case syntax.CallExpr as call:
-			match syntax.ViewOf(p.Tree, call.Fun) {
-			case syntax.SelectorExpr as se:
-				if syntax.KindOf(p.Tree, se.X) == syntax.KIdent { option.Some{(se.X, syntax.NodeText(p, se.Sel), es.X)} } else { option.None }
-			case _:
-				option.None
-			}
-		case _:
-			option.None
-		}
-	case _:
-		option.None
-	}
-}
-
-func mentionsName(c overlapCtx, v dense.ID[syntax.Node], recv dense.ID[syntax.Node]) bool {
-	match ovDeclOf(c, recv) {
-	case option.Some{d}:
-		let (_, row) = bind.RowOf(c.ps, d)
-		mentions(c, v, syntax.NodeAt(c.p.Tree, row))
-	case option.None:
-		false
-	}
-}
-
-// closedWhileLent is the S108 at each p.Close() of the block b while a
-// keeper b binds before it, which captured p, may still run (R28, R32).
-func closedWhileLent(h lendsHeld, b syntax.BlockStmt) []Diag {
-	let c = h.w.cf.c
-	let mut out = []Diag{}
-	let n = syntax.Len(b.List)
-	for i in 0..n {
-		let (t, v) = match h.keeperOf(syntax.Item(c.p.Tree, b.List, i)) {
-		case option.Some{kv}:
-			kv
-		case option.None:
-			continue
-		}
-		let tname = syntax.NodeText(c.p, t)
-		for j in i+1..n {
-			let st = syntax.Item(c.p.Tree, b.List, j)
-			match dotCallOn(c.p, st) {
-			case option.Some{(recv, method, _)}:
-				let rname = syntax.NodeText(c.p, recv)
-				if method == "Close" && rname != tname && mentionsName(c, v, recv) && h.lendsResource(recv) {
-					// At the receiver, as the Go checker reports it (lend.go).
-					let at = syntax.NodePos(c.p, recv)
-					out = out.Append(Diag{File: c.f, Offset: at, Length: syntax.NodeEnd(c.p, recv) - at, Code: CodeType, Message: "\(rname) is lent to a task or closure that may still run (resources R28, R32); stop or wait for its keeper before taking or replacing it"})
-				}
-			case option.None:
-			}
-			if h.lendsEnds(st, bind.PNodeOf(c.ps, c.f, t)) {
-				break
-			}
-		}
-	}
-	out
-}
-
-// lendsResource is whether recv names a binding whose type holds a
-// resource, a borrowed parameter too: the Go checker names its lend to the
-// task first, before the hand-off of a borrow (R10) Flow reports.
-func lendsResource(h lendsHeld, recv dense.ID[syntax.Node]) bool {
-	match ovDeclOf(h.w.cf.c, recv) {
-	case option.Some{d}:
-		h.held(d)
-	case option.None:
-		false
-	}
-}
-
 // lendsEnds is whether the keeper declared at t holds its lend no more
 // after x on every path that goes on from x: drained (lendsDrains), taken
 // by a callee, or moved to another place, whose own lend is not read here.
@@ -1206,7 +1173,7 @@ func lendsEnds(h lendsHeld, x dense.ID[syntax.Node], t dense.ID[store.PNode]) bo
 	case syntax.CallExpr as ce:
 		match syntax.ViewOf(tr, ce.Fun) {
 		case syntax.SelectorExpr as se:
-			if h.lendsNames(se.X, t) && lendsDrains(syntax.NodeText(c.p, se.Sel)) {
+			if lendsPartOf(c, se.X, t) && lendsDrains(syntax.NodeText(c.p, se.Sel)) {
 				return true
 			}
 		case _:
@@ -1265,6 +1232,17 @@ func lendsEnds(h lendsHeld, x dense.ID[syntax.Node], t dense.ID[store.PNode]) bo
 	}
 }
 
+// lendsPartOf is whether the place x is the binding declared at t or a part
+// of it: a record that holds a task is drained through its field (k.t.Stop()).
+func lendsPartOf(c overlapCtx, x dense.ID[syntax.Node], t dense.ID[store.PNode]) bool {
+	match lendsPlace(c, x) {
+	case option.Some{n}:
+		bind.PNodeOf(c.ps, c.f, n) == t
+	case option.None:
+		false
+	}
+}
+
 func lendsRowOf(c overlapCtx, d dense.ID[store.PNode]) int {
 	let (_, row) = bind.RowOf(c.ps, d)
 	row
@@ -1312,23 +1290,25 @@ func lendsClausesEnd(h lendsHeld, l syntax.List, t dense.ID[store.PNode]) bool {
 }
 
 // lendsForm is one program of the law below: how probe gets p, whether p's
-// type is imported, what drains t, and what probe then does.
-type lendsForm { origin string, dep bool, drain string, act string }
+// type is imported, what keeps the work (a let, a let mut, a Set, a
+// record, or a let of an inner block), what drains t, and what probe then does.
+type lendsForm { origin string, dep bool, keeper string, drain string, act string }
 
 // lendsFormWant is the reference: the lines form g must give, each "R28"
 // at the closed p or "R27" at the handed t. No hand-off of
 // its keeper is inside the borrow, whoever owns p (R27, R31); p may be closed once
-// t has ended on every path (R28, R32); a plain value is never lent.
+// t has ended on every path, and so may it be replaced (R28, R32); a plain
+// value is never lent.
 func lendsFormWant(g lendsForm) []string {
 	let mut out = []string{}
 	if g.origin == "plain" {
 		return out
 	}
-	if g.act != "close" {
+	if slices.Contains([]string{"taken", "taken then close", "returned", "value"}, g.act) {
 		out = out.Append("R27")
 	}
 	let runs = slices.Contains([]string{"none", "one arm", "one of two arms", "one clause", "right operand", "loop body", "later"}, g.drain)
-	if g.act == "close" && runs {
+	if slices.Contains([]string{"close", "close in a block", "replace"}, g.act) && g.keeper != "inner" && runs {
 		out = out.Append("R28")
 	}
 	out
@@ -1337,7 +1317,7 @@ func lendsFormWant(g lendsForm) []string {
 // lendsFormSrc is the package task and the program of g that imports it.
 func lendsFormSrc(g lendsForm) (string, string) {
 	let types = "type Fault {}\n\ntype R { N int } implements Closer\n\nfunc Close(r own R) {}\n\ntype P { N int }\n\nfunc Close(p P) {}\n\nfunc Make() R { R{N: 1} }\n\nfunc Open() R fails Fault { R{N: 1} }\n\n"
-	let lib = "type Task { N int } implements Closer\n\nfunc Close(t own Task) {}\n\nfunc Stop(t own Task) {}\n\nfunc Wait(t own Task) int { 1 }\n\nfunc Exit(t own Task) int { 1 }\n\nextern go github.com/cevr/ergo/runtime/v1.Go func Go(f own func() int) Task\n\n"
+	let lib = "type Task { N int } implements Closer\n\nfunc Close(t own Task) {}\n\nfunc Stop(t own Task) {}\n\nfunc Wait(t own Task) int { 1 }\n\nfunc Exit(t own Task) int { 1 }\n\nextern go github.com/cevr/ergo/runtime/v1.Go func Go(f own func() int) Task\n\nfunc New() Task { Task{N: 1} }\n\nextern go github.com/cevr/ergo/runtime/v1.TasksGo func Add(set Task, f own func() int)\n\n"
 	let q = if g.dep { "task." } else { "" }
 	let (param, bound) = match g.origin {
 	case "literal":
@@ -1355,7 +1335,7 @@ func lendsFormSrc(g lendsForm) (string, string) {
 	}
 	let drain = match g.drain {
 	case "stop":
-		"\tt.Stop()\n"
+		if g.keeper == "record" { "\tt.t.Stop()\n" } else { "\tt.Stop()\n" }
 	case "bound wait":
 		"\tlet n = t.Wait()\n"
 	case "both arms":
@@ -1385,9 +1365,18 @@ func lendsFormSrc(g lendsForm) (string, string) {
 	case _:
 		""
 	}
+	let kind = if g.origin == "plain" { "P" } else { "R" }
 	let (result, act) = match g.act {
 	case "close":
 		("", "\tp.Close()\n")
+	case "close in a block":
+		("", "\tif c { p.Close() }\n")
+	case "close once a condition waited":
+		("", "\tfor t.Wait() == 1 { p.Close() }\n")
+	case "replace":
+		("", "\tp = \(q)\(kind){N: 2}\n")
+	case "replace once the value waited":
+		("", "\tp = \(q)\(kind){N: t.Wait()}\n")
 	case "taken":
 		("", "\tlet n = task.Exit(t)\n")
 	case "taken then close":
@@ -1397,14 +1386,28 @@ func lendsFormSrc(g lendsForm) (string, string) {
 	case _:
 		(" task.Task", "\tt\n")
 	}
-	let probe = "func idle() {}\n\nfunc probe(c bool\(param))\(result) {\n" + bound + "\tlet t = task.Go() { p.N }\n" + drain + act + "}\n"
+	let made = if strings.HasPrefix(g.act, "replace") { strings.ReplaceAll(bound, "let p", "let mut p") } else { bound }
+	let start = match g.keeper {
+	case "mut":
+		"\tlet mut t = task.Go() { p.N }\n"
+	case "set":
+		"\tlet t = task.New()\n\ttask.Add(t) { p.N }\n"
+	case "record":
+		"\tlet t = Keep{t: task.Go() { p.N }}\n"
+	case "inner":
+		"\tif c {\n\t\tlet t = task.Go() { p.N }\n\t}\n"
+	case _:
+		"\tlet t = task.Go() { p.N }\n"
+	}
+	let probe = "func idle() {}\n\ntype Keep { t task.Task }\n\nfunc probe(c bool\(param))\(result) {\n" + made + start + drain + act + "}\n"
 	if g.dep { (types + lib, "import task\n\n" + probe) } else { (lib, "import task\n\n" + types + probe) }
 }
 
 // ATaskHoldsWhatItCapturesUntilItEnds: over the drawn forms (a resource
 // by a literal, a call or a caught call, an own or a borrowed parameter, or
 // a plain value; its type declared here or imported; its task ended on
-// every path, on some or on none; then the resource closed, or the task
+// every path, on some or on none; then the resource closed, in the same
+// block or a nested one, or replaced, under each kind of keeper, or the task
 // taken by a callee, returned or the body's value), Lends reports what the
 // reference lendsFormWant gives, each line over its name (R27, R28, R31,
 // R32). Seed n picks the resource; every form of the rest is read.
@@ -1413,10 +1416,28 @@ law ATaskHoldsWhatItCapturesUntilItEnds(n int) {
 	let origin = []string{"literal", "call", "caught call", "own", "borrowed", "plain"}[m%6]
 	let mut forms = []lendsForm{}
 	for drain in []string{"none", "one arm", "stop", "bound wait", "both arms", "or leaves", "moved", "one of two arms", "every clause", "one clause", "right operand", "loop body", "left loop", "later", "with"} {
-		forms = forms.Append(lendsForm{origin: origin, dep: m >= 6, drain: drain, act: "close"})
+		forms = forms.Append(lendsForm{origin: origin, dep: m >= 6, keeper: "let", drain: drain, act: "close"})
+	}
+	for drain in []string{"none", "stop"} {
+		forms = forms.Append(lendsForm{origin: origin, dep: m >= 6, keeper: "record", drain: drain, act: "close"})
+	}
+	for keeper in []string{"let", "mut", "set"} {
+		for act in []string{"close", "close in a block", "replace"} {
+			if act == "replace" && (origin == "own" || origin == "borrowed") {
+				continue // no let of probe names it
+			}
+			for drain in []string{"none", "one arm", "stop", "moved"} {
+				forms = forms.Append(lendsForm{origin: origin, dep: m >= 6, keeper: keeper, drain: drain, act: act})
+			}
+		}
+	}
+	forms = forms.Append(lendsForm{origin: origin, dep: m >= 6, keeper: "inner", drain: "none", act: "close"})
+	forms = forms.Append(lendsForm{origin: origin, dep: m >= 6, keeper: "let", drain: "none", act: "close once a condition waited"})
+	if origin != "own" && origin != "borrowed" {
+		forms = forms.Append(lendsForm{origin: origin, dep: m >= 6, keeper: "let", drain: "none", act: "replace once the value waited"})
 	}
 	for act in []string{"taken", "taken then close", "returned", "value"} {
-		forms = forms.Append(lendsForm{origin: origin, dep: m >= 6, drain: "none", act: act})
+		forms = forms.Append(lendsForm{origin: origin, dep: m >= 6, keeper: "let", drain: "none", act: act})
 	}
 	let mut report = ""
 	for g in forms {
@@ -1424,7 +1445,7 @@ law ATaskHoldsWhatItCapturesUntilItEnds(n int) {
 		let mut got = []string{}
 		for d in lendsDiagsAt("task", lib, src) {
 			let over = src.Slice(d.Offset, src.Len())
-			if strings.HasPrefix(over, "p.Close()\n") && d.Length == 1 && strings.HasPrefix(d.Message, "p is lent to a task or closure that may still run (resources R28, R32)") {
+			if (strings.HasPrefix(over, "p.Close()") || strings.HasPrefix(over, "p = ")) && d.Length == 1 && strings.HasPrefix(d.Message, "p is lent to a task or closure that may still run (resources R28, R32)") {
 				got = got.Append("R28")
 			} else if (strings.HasPrefix(over, "t)\n") || strings.HasPrefix(over, "t\n}")) && d.Length == 1 && strings.HasPrefix(d.Message, "t holds a structured lend of p; this hand-off would outlive that borrow (resources R27, R31)") {
 				got = got.Append("R27")

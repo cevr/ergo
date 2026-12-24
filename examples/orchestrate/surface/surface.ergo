@@ -1,4 +1,3 @@
-import api
 import embed
 import github.com/cevr/ergo/modules/orchestrate/memory
 import github.com/cevr/ergo/modules/orchestrate/orchestrate
@@ -21,7 +20,7 @@ let Pinned = embed.File[string]("surface.pin")
 // Surface is the compatibility surface of the orchestrate binary.
 type Surface {
 	// Lines is the binary's surface now, sorted, one line each:
-	// "cli <command> <flag line>", "mcp <tool> <property> <schema> [required]"
+	// "cli <command> -<flag> [<type>] [(required)|(optional)|(repeated)]", "mcp <tool> <property> <schema> [required]"
 	// and "out <command> <JSON path> <kind>".
 	Lines() []string,
 
@@ -78,7 +77,7 @@ func Lines(_ Live) []string needs go.Foreign {
 
 func cliLines() []string {
 	let mut out = []string{}
-	for cmd in orchestratecli.Commands() {
+	for cmd in orchestratecli.Commands(orchestratecli.Defaults()) {
 		let mut current = ""
 		for line in strings.Split(flag.Defaults(cmd.Set.Flags), "\n") {
 			if strings.HasPrefix(line, "  -") {
@@ -86,8 +85,8 @@ func cliLines() []string {
 					out = out.Append("cli " + cmd.Name + " " + current)
 				}
 				current = strings.TrimSpace(line)
-			} else if strings.TrimSpace(line) != "" {
-				current = current + " | " + strings.TrimSpace(line)
+			} else {
+				current = current + surfaceNeed(line)
 			}
 		}
 		if current != "" {
@@ -98,6 +97,18 @@ func cliLines() []string {
 		}
 	}
 	out
+}
+
+// surfaceNeed is what a line of a flag's help says of how often the flag is
+// given, " (required)", " (optional)" or " (repeated)": the mark that ends
+// it. The rest of the help is prose and no part of the surface.
+func surfaceNeed(line string) string {
+	for mark in []string{" (required)", " (optional)", " (repeated)"} {
+		if strings.HasSuffix(line, mark) {
+			return mark
+		}
+	}
+	""
 }
 
 func mcpLines() []string {
@@ -271,7 +282,7 @@ func outLines() []string needs go.Foreign {
 		}
 		let scoped = if all { orchestrate.WithAllProjects(service) } else { service }
 		let o = with context { orchestrate.Api: scoped } {
-			orchestratecli.Run(api.JSONFirst(args.Append("--json")), orchestratecli.Defaults())
+			orchestratecli.Run(args.Append("--json"), orchestratecli.Defaults())
 		}
 		if o.Code != 0 {
 			out = out.Append("out " + args[0] + " failed " + strings.TrimSpace(o.Out+o.Err))

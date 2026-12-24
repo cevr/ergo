@@ -22,7 +22,7 @@ func worse() int fails Worse { 2 }
 
 func inside() int fails Worse {
 	with Live {
-		let n = try risky() //want: rows
+		let n = try risky() //want: rows // want S101
 		n + Store.Get()
 	}
 }
@@ -30,8 +30,8 @@ func inside() int fails Worse {
 func nested() int {
 	with Live {
 		with Live {
-			let a = try risky() //want: rows
-			let b = try worse() //want: rows
+			let a = try risky() //want: rows // want S101
+			let b = try worse() //want: rows // want S101
 			a + b
 		}
 	}
@@ -45,7 +45,7 @@ func listed() int fails Bad {
 }
 
 test Unwired {
-	assert Store.Get() == 1 //want: rows
+	assert Store.Get() == 1 //want: rows // want S102
 }
 
 test Wired {

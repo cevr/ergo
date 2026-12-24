@@ -75,3 +75,16 @@ Atlas documents: `docs/specs/atlas/spec.md` §3 (cutover and restart) and `docs/
 ## Dec 17: an install on a "one finding" verdict, and a 470-commit upstream merge
 - **What happened:** the owner chose to install a pair whose verifier verdict was "issues" with one finding (a held subagent drawn as finished inside a digest). The install took six minutes across three hosts. The same morning the fork took 470 upstream commits in one merge: nothing of ours dropped, two upstream features broken by the merge and fixed (an automation wake that deadlocked inside our admission transaction; a goal review that missed input still in the inbox), one new upstream feature behind an off flag not ported onto our replaced shell tool.
 - **Rule for Atlas** (proposed): every difference from upstream is a named seam with its own test, so a merge reports per seam "kept, upstream's taken, or conflict", and the cost of carrying a fork is counted per merge (here: one worker, about half an hour, then a verifier).
+
+## Dec 23: what a restart costs beyond the restart
+
+- **What we measured:** five installs in 24 hours. A restart cancels running shells, and each cancelled shell's notice wakes its session. 310 such notices in the day (restarts and deliberate stops together) were followed by 1,041 turns before the next input: an upper bound on waste, since many restarted work that was still needed.
+- **What failed:** one worker woke 6.3 hours after its lane had merged and been deleted, and spent five turns finding that out.
+- **Still open:** reap an ended worker's shells, and hold a cancelled notice for a session that was not waiting on it.
+
+## Dec 24: one install, and a reboot that was not needed
+
+- **What we measured:** one install restarted three stores in 2 minutes and broke no running session's prefix. Eight sessions still woke for a cancelled shell with an expired cache in the day (0.83M written, an upper bound).
+- **What failed:** a host was read as frozen when the observer had lost its own network routes, and it was rebooted. Nothing in git was lost, but 18 jobs, 3 loops and every worker call were restarted by hand.
+- **What failed:** the updater printed a cured health failure 74 times as if it were current.
+- **For Atlas:** never act on "that host is frozen" without a second vantage point, and store a verdict with the condition that ends it.

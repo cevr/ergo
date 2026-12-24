@@ -116,7 +116,7 @@ A script on standard input is the command line's own language: std `api.Session(
 
 A binary ends with the output: `try api.Exit(workcli.Run(process.Args(), workcli.Defaults()))`, or `api.ExitAs("work", …)`, which prefixes the program's name to the error line.
 
-`--check` is `ergo gen rpc`'s. (2026-12-21: `bin/ergo-self gen cli` writes this form; `bin/ergo gen cli` and the tree's checked-in cli folders are of the earlier form, whose `Policy` is `Code`, `Text` and `Confirm`, until the row that moves them.) `compiler/gen/testdata/climodule` is a module whose command lines are the generator's text (`CliModuleIsWhatTheGeneratorWrites`) and whose binary declares a policy and states the laws of what it declares. For the earlier form, the property `TestCliArgsRoundTrip` (`internal/rpcgen`, beside the loopback property) generates contracts, writes their hubs and cli packages (and an rpc package for every other one), and runs `ArgsRoundTrip` and `Run` in a built test binary. Every contract also has the operation `Pick` (a choice, a nested union, a float and a `Map`), and the probe tests c0's policy: a `Code` of 12 exits 12, a usage error stays 2 under it, a choice word outside the union and a JSON argument over the size bound are refused `flag.Invalid`, `--yes` answers a question without asking, and a question on a pipe exits 2.
+`--check` is `ergo gen rpc`'s. Only `bin/ergo-self` has it: `bin/ergo` writes the other kinds. `compiler/gen/testdata/climodule` is a module whose command lines are the generator's text (`CliModuleIsWhatTheGeneratorWrites`) and whose binary declares a policy and states the laws of what it declares. Each generated package states `ArgsRoundTrip`, `Agrees` and the four laws of its policy.
 
 Prior art: clap's derive takes a flag's help from its doc comment, its default as a typed value (`default_value_t`), a global flag in any position and refuses a repeated one; Swift's ArgumentParser declares names per property and takes its initial value as the default; Cobra's persistent flags are read in any position and `SetFlagErrorFunc` gives a program its own usage error. Gleam's `glint` types the default on the flag's handle and names the program (`with_name`), but the program declares its flags again; `@effect/cli` and Elixir's `OptionParser` do too. Ergo derives the tree from the contract, as `ergo gen rpc` derives the HTTP calls, lets the binary declare names and defaults on typed records, and states the round trip as a law.
 
@@ -149,7 +149,7 @@ The file declares:
 
 `--check` works as `ergo gen rpc`'s does. The property `TestMcpArgumentsRoundTrip` (`internal/rpcgen`) checks the generated packages:
 
-- It uses the contracts `TestCliArgsRoundTrip` generates, with `json.Optional` fields as well.
+- It uses the contracts the loopback property generates, with `json.Optional` fields as well.
 - It writes their hubs and mcp packages.
 - In a built test binary, it runs both laws and, for each operation, `Answer` against a fixed provider.
 
@@ -173,7 +173,7 @@ The file declares:
 - `Answer(c) llm.Message needs <pkg>.<OpType>`: `Parse`, the hub's `Call`, then `Result`; a call `Parse` refuses is a failed `Result` that says why, so the model can call again.
 - The laws `CallRoundTrips` (`Parse` reads `CallOf`'s call as the same `Request`), `CallsFitTheirSpec` (its arguments fit the spec's schema, by `jsonschema.Conforms`), `SpecsNameEveryOperation` (one spec per operation, with the hub's name, doc and schema), `UnknownNameIsTyped` (a name that is no tool's fails `UnknownTool`, never another tool's `Request`) and `ResultNamesItsCall` (the answer is a `Result` of the call's id, failed exactly when the call was rejected).
 
-`--check` works as `ergo gen rpc`'s does. The property `TestLlmCallRoundTrip` (`internal/rpcgen`) uses the contracts `TestCliArgsRoundTrip` generates, writes their hubs and llm packages, and in a built test binary runs the five laws, `Answer` for each operation against a fixed provider, and `Parse` of arguments that are no object. `benchmarks/llmtools` counts `Parse` per call against hand Go (`encoding/json` into the typed request) and a one-pass floor.
+`--check` works as `ergo gen rpc`'s does. The property `TestLlmCallRoundTrip` (`internal/rpcgen`) uses the contracts the loopback property generates, writes their hubs and llm packages, and in a built test binary runs the five laws, `Answer` for each operation against a fixed provider, and `Parse` of arguments that are no object. `benchmarks/llmtools` counts `Parse` per call against hand Go (`encoding/json` into the typed request) and a one-pass floor.
 
 Prior art: the Vercel AI SDK's `tool({ inputSchema, execute })`, Effect's `@effect/ai` `Toolkit` (a `Tool` per `Schema`, `toolkit.handle`) and BAML's tool unions declare each tool by hand and parse a call through a schema; OpenAI's and Anthropic's SDKs take a JSON schema and leave the parse to the caller. Ergo derives the tools from the contract, as it derives the wire, the CLI and MCP, so the tools a model calls and the ones an MCP client calls are one set, and states as laws that a call round-trips and fits the schema its spec lists.
 

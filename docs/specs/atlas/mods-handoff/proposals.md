@@ -59,9 +59,15 @@ Sources: the riffs' proposals file (folded in whole), the daily and weekly riffs
 | Dec 21 daily #1 | The waiting implementor's hour fires in the field: ledger records pending work at turn end; a law replays a turn that ended with a kernel-started shell pending | built | `e21db9e9`, `b1931d5e`, `818b9be5`, `98a0fbdb`, installed Dec 21: 5-minute expiries on gaps under an hour went from 15 (1.70M writes) to 0 on all three hosts |
 | Dec 21 daily #2 | Freeze the Ergo box root's sixth message | withdrawn | wrong finding: every one of those rewrites is the root's own fold (48 of 48 on Dec 22 follow a drop from about 340k to 50–125k prompt tokens); the ledger labels a fold `prefix` |
 | Dec 21 daily #3 | Size boxes by purpose and fork each row's own base (Dec 19 #3 again) | not built | Dec 22: all 774 boxes still 8 vCPU / 16 GB; 9 of 9 rows missed their snapshot (260 s builds); trial checks 2.3 GB median, 8.0 GB p99, 15.1 GB max |
-| Dec 22 daily #1 | An install leaves running sessions' tool text alone until their next compaction | not built | filed Dec 22 (one install: 58 requests, 9.27M writes) |
-| Dec 22 daily #2 | A worker resumed after its cache expired starts from the derived checkpoint | not built | filed Dec 22 (35 cold resumes over 100k, 6.13M writes in 14.4 h) |
-| Dec 22 daily #3 | Heavy test runs take a slot, or go to a box, while load is above the core count | not built | filed Dec 22 (load 283–390 on 12 cores) |
+| Dec 22 daily #1 | An install leaves running sessions' tool text alone until their next compaction | not built | filed Dec 22 (one install: 58 requests, 9.27M writes); Dec 23: queued, not started; a second case found in the system prompt (Dec 23 #2) |
+| Dec 22 daily #2 | A worker resumed after its cache expired starts from the derived checkpoint | not built | filed Dec 22 (35 cold resumes over 100k, 6.13M writes in 14.4 h); Dec 23: queued, not started; 32 more cold resumes, 4.28M |
+| Dec 22 daily #3 | Heavy test runs take a slot, or go to a box, while load is above the core count | not built | filed Dec 22 (load 283–390 on 12 cores); Dec 23: queued, not started; 14 of 15 merge gates ran at load 15 to 150 |
+| Dec 23 daily #1 | A restart does not wake a finished worker for its cancelled shell | not started (next unit; 8 such wakes, 0.83M written on Dec 24) | filed Dec 23 (22 wakes on an expired cache, 2.64M writes) |
+| Dec 23 daily #2 | An install leaves running sessions' system prompt and tool text alone until they compact (widens Dec 22 #1) | built and installed (`c9343604`, pair-1223b); no prefix broken by the install that followed | filed Dec 23 (three prompt edits, 10 root requests, 2.26M writes) |
+| Dec 23 daily #3 | A worker resumed cold starts from its derived checkpoint (Dec 22 #2 again) | built and installed (`67ab953e`, pair-1223b); 80k to 29k written per cold resume | filed Dec 23 (32 cold resumes, 4.28M writes) |
+| Dec 24 daily #1 | Mark the cache where the last request ended as well as at the new end | not built | filed Dec 24 (22 full rewrites, 4.27M written, all with 20 or more letters in between; no hit above 19) |
+| Dec 24 daily #2 | Record every lane box with its hours and peak CPU and memory, then size it | not built | filed Dec 24 (about $92 of runtime in a day, 156 boxes, no record) |
+| Dec 24 daily #3 | The snapshot cost test takes the least of several CPU samples | not built | filed Dec 24 (two of four red merge checks, once at load 5) |
 
 ## For Atlas
 

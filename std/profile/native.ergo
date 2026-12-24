@@ -6,7 +6,9 @@
 // compiler/nativert/ergo_profile.c's two host structs, readVia
 // (ErgoProfileHostRead into a Reading or its failure) and sampleVia (the
 // packed request out, ErgoProfileSample into a Run or its failure), held
-// by HostReadAndSampleViaDecodeReadingSamplesAndFailures.
+// by HostReadAndSampleViaDecodeReadingSamplesAndFailures; and over them
+// the bodies of ProfileRead and ProfileSample, readBody and sampleBody,
+// held to the Go bindings by HostBodiesAgreeWithGo.
 
 import fs
 import maps
@@ -174,7 +176,8 @@ func readVia(raw func() (int, uint64, uint64, string, string)) Reading fails Off
 // status, instructions, cache misses, lost, throttled, stdout, stderr,
 // regions, samples, event, reason). Kind 0 is the Run, its samples decoded
 // by nativeSamples; 1 NoCounter; 2 NotOnThisOs, its Os the host's reason
-// (the C half names no os); 3, or any other kind, Failed named path.
+// (the C half names no os); 3, or any other kind, Failed named path, its
+// reason worded as Go words it (nativeReason).
 func sampleVia(raw func(string) (int, int, uint64, uint64, uint64, uint64, string, string, string, string, string, string), path string, args []string, env Map[string, string], dir string) Run fails NoCounter | NotOnThisOs | Failed {
 	let (kind, status, instructions, cacheMisses, lost, throttled, stdout, stderr, regions, samples, event, reason) = raw(nativeRequest(path, args, env, dir))
 	if kind == 1 {
@@ -184,7 +187,7 @@ func sampleVia(raw func(string) (int, int, uint64, uint64, uint64, uint64, strin
 		fail NotOnThisOs{Os: reason}
 	}
 	if kind != 0 {
-		fail Failed{Name: path, Reason: reason}
+		fail Failed{Name: path, Reason: nativeReason(path, dir, reason)}
 	}
 	let r = Run{Status: status, Stdout: stdout, Stderr: stderr, Instructions: instructions, CacheMisses: cacheMisses, Ips: []uint64{}, Weights: []uint64{}, ChainLens: []uint64{}, Chains: []uint64{}, Lost: lost, Throttled: throttled, Regions: regions}
 	nativeSamples(r, samples) catch {
@@ -258,7 +261,8 @@ func nativeWordAt(s string, i int) uint64 {
 // and reason; sampleVia packs the request as req_field reads it, gives the
 // counts, output and every sample of kind 0 whole (each weight, chain
 // length and chain word as encoded), fails samples cut short, and fails
-// NoCounter, NotOnThisOs and Failed (named by path) of kinds 1, 2 and 3.
+// NoCounter, NotOnThisOs and Failed (named by path) of kinds 1, 2 and 3, a failed
+// stat, chdir or exec naming its path as Go's does.
 law HostReadAndSampleViaDecodeReadingSamplesAndFailures(instructions uint64, misses uint64, event string, reason string, chains [][]uint64, cut uint8) {
 	nativeReadDecodes(instructions, misses, event, reason) && nativeSampleDecodes(instructions, misses, chains, cut) && nativeSampleFails(event, reason)
 }
@@ -348,12 +352,12 @@ func nativeSampleDecodes(instructions uint64, misses uint64, chains [][]uint64, 
 // nativeSampleFails is the failure half of the law: kinds 1, 2 and 3 fail
 // NoCounter, NotOnThisOs and Failed named by path.
 func nativeSampleFails(event string, reason string) bool {
-	nativeSampleFailure(1, event, reason) == "no-counter "+event+" "+reason && nativeSampleFailure(2, event, reason) == "not-on-this-os "+reason && nativeSampleFailure(3, event, reason) == "failed /p "+reason
+	nativeSampleFailure(1, event, reason) == "no-counter "+event+" "+reason && nativeSampleFailure(2, event, reason) == "not-on-this-os "+reason && nativeSampleFailure(3, event, reason) == "failed /p "+reason && nativeSampleFailure(3, event, "stat: "+reason) == "failed /p stat /p: "+reason && nativeSampleFailure(3, event, "stat dir: "+reason) == "failed /p chdir /d: "+reason && nativeSampleFailure(3, event, "exec: "+reason) == "failed /p fork/exec /p: "+reason && nativeSampleFailure(3, event, "not a directory") == "failed /p fork/exec /p: not a directory"
 }
 
 // nativeSampleFailure is the failure sampleVia gives of kind, as text.
 func nativeSampleFailure(kind int, event string, reason string) string {
-	let _ = sampleVia(func(req string) (int, int, uint64, uint64, uint64, uint64, string, string, string, string, string, string) { (kind, 0, uint64(0), uint64(0), uint64(0), uint64(0), "", "", "", "", event, reason) }, "/p", []string{}, Map[string, string]{}, "") catch {
+	let _ = sampleVia(func(req string) (int, int, uint64, uint64, uint64, uint64, string, string, string, string, string, string) { (kind, 0, uint64(0), uint64(0), uint64(0), uint64(0), "", "", "", "", event, reason) }, "/p", []string{}, Map[string, string]{}, "/d") catch {
 	case NoCounter as n:
 		return "no-counter " + n.Event + " " + n.Reason
 	case NotOnThisOs as o:
@@ -362,4 +366,134 @@ func nativeSampleFailure(kind int, event string, reason string) string {
 		return "failed " + f.Name + " " + f.Reason
 	}
 	"run"
+}
+
+// rawHostRead is the counter tree's reading as ErgoProfileHostRead's
+// fields: on the native route the C function, on the Go route its twin.
+extern go github.com/cevr/ergo/runtime/v1/profile.ProfileHostRead func rawHostRead() (int, uint64, uint64, string, string)
+
+// rawHostSample is a sampled run of the request nativeRequest packs, as
+// ErgoProfileSample's fields.
+extern go github.com/cevr/ergo/runtime/v1/profile.ProfileHostSample func rawHostSample(req string) (int, int, uint64, uint64, uint64, uint64, string, string, string, string, string, string)
+
+// readBody is ProfileRead's native body.
+func readBody() Reading fails Off | NoCounter needs os.Ambient { try readOn(os.NewHost()) }
+
+// readOn is readBody by a caller that holds a host.
+func readOn(_ os.Host) Reading fails Off | NoCounter {
+	try readVia(func() (int, uint64, uint64, string, string) { rawHostRead() })
+}
+
+// sampleBody is ProfileSample's native body.
+func sampleBody(path string, args []string, env Map[string, string], dir string) Run fails NoCounter | NotOnThisOs | Failed needs os.Ambient {
+	try sampleOn(os.NewHost(), path, args, env, dir)
+}
+
+// sampleOn is sampleBody by a caller that holds a host.
+func sampleOn(_ os.Host, path string, args []string, env Map[string, string], dir string) Run fails NoCounter | NotOnThisOs | Failed {
+	try sampleVia(func(req string) (int, int, uint64, uint64, uint64, uint64, string, string, string, string, string, string) { rawHostSample(req) }, path, args, env, dir)
+}
+
+// hostCheck is whether the native bodies of ProfileRead and ProfileSample
+// answer as the Go bindings do on the check's host.
+type hostCheck {
+	// ReadAgrees is whether readBody gives a reading, or the failure, the
+	// Go binding gives.
+	ReadAgrees() bool,
+
+	// SampleAgrees is whether sampleBody gives, of a program run with
+	// arguments and an environment drawn from n, or of a path or a folder
+	// that is none, what the Go binding gives.
+	SampleAgrees(n int, shape int) bool,
+
+	// HostBodiesAgreeWithGo: the two routes agree on the counter tree this
+	// process was handed (with none, Off and its reason) and on a sampled
+	// program: its status, output, regions and that its samples are whole,
+	// or the failure's kind, name and reason.
+	law HostBodiesAgreeWithGo(n uint8, shape uint8) {
+		hostCheck.ReadAgrees() && hostCheck.SampleAgrees(int(n), int(shape))
+	},
+}
+
+// hostVerdict is the host of a case, behind hostCheck (regionsVerdict's
+// shape).
+type hostVerdict { readOf func() bool, sampleOf func(int, int) bool } implements hostCheck
+
+func ReadAgrees(v hostVerdict) bool { v.readOf() }
+
+func SampleAgrees(v hostVerdict, n int, shape int) bool { v.sampleOf(n, shape) }
+
+// newHostVerdict is the checks on the test's host.
+func newHostVerdict() hostVerdict needs os.TestAmbient {
+	let process = os.NewTestHost()
+	hostVerdict{readOf: func() bool { agreesOnRead(process) }, sampleOf: func(n int, shape int) bool { agreesOnSample(process, n, shape) }}
+}
+
+// agreesOnRead is ReadAgrees on the test's process.
+func agreesOnRead(process os.Host) bool {
+	let body = readText(func() Reading fails Off | NoCounter { try readOn(process) })
+	body == readText(func() Reading fails Off | NoCounter { try hostRead() })
+}
+
+// readText is what read gives: that it read, or its failure.
+func readText(read func() Reading fails Off | NoCounter) string {
+	let _ = read() catch {
+	case Off as o:
+		return "off " + o.Reason
+	case NoCounter as n:
+		return "no-counter " + n.Event + " " + n.Reason
+	}
+	"read"
+}
+
+// agreesOnSample is SampleAgrees on the test's process: shape draws the
+// shell in the folder /, a path with no program, a folder as the path, or
+// a run in a folder that is none.
+func agreesOnSample(process os.Host, n int, shape int) bool {
+	let kind = shape % 4
+	let path = if kind == 1 { "/nonexistent/ergo-profile-law" } else if kind == 2 { "/" } else { "/bin/sh" }
+	let dir = if kind == 3 { "/nonexistent/ergo-profile-dir" } else { "/" }
+	let script = "printf '%s|' \"$@\" \"$A\" \"$B\"; pwd; printf 'e' >&2; exit \(n % 7)"
+	let args = []string{"-c", script, "sh", "a\(n)", "", "b c"}
+	let env = Map[string, string]{"B": "b=\(n)", "A": "a:\(n)"}
+	let body = sampleText(func() Run fails NoCounter | NotOnThisOs | Failed { try sampleOn(process, path, args, env, dir) })
+	body == sampleText(func() Run fails NoCounter | NotOnThisOs | Failed { try hostSample(path, args, env, dir) })
+}
+
+// sampleText is what sample gives, less what two runs of one program may
+// differ in (its counts and samples), or its failure.
+func sampleText(sample func() Run fails NoCounter | NotOnThisOs | Failed) string {
+	let r = sample() catch {
+	case NoCounter as n:
+		return "no-counter " + n.Event + " " + n.Reason
+	case NotOnThisOs as o:
+		return "not-on-this-os " + o.Os
+	case Failed as f:
+		return "failed " + f.Name + " " + f.Reason
+	}
+	"status \(r.Status) counted \(r.Instructions > uint64(0)) whole \(Whole(r)) out \(r.Stdout) err \(r.Stderr) regions \(r.Regions)"
+}
+
+// onHostCheck is the law's verdict on the test's host.
+let onHostCheck = context needs os.TestAmbient {
+	hostCheck: newHostVerdict(),
+}
+
+// nativeReason is the reason of a Failed run as the Go binding words it:
+// the C half names the step (stat, stat dir, exec) and not the path, Go's
+// os and exec name both.
+func nativeReason(path string, dir string, reason string) string {
+	if strings.HasPrefix(reason, "stat: ") {
+		return "stat " + path + reason.Slice(4, reason.Len())
+	}
+	if strings.HasPrefix(reason, "stat dir: ") {
+		return "chdir " + dir + reason.Slice(8, reason.Len())
+	}
+	if strings.HasPrefix(reason, "exec: ") {
+		return "fork/exec " + path + reason.Slice(4, reason.Len())
+	}
+	if reason == "not a directory" {
+		return "fork/exec " + path + ": " + reason
+	}
+	reason
 }

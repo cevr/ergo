@@ -13,9 +13,9 @@ func Close(r Res) {}
 
 func lend[T own](x T) {}
 
-func keep[T own](x own T) {} //want: flow
+func keep[T own](x own T) {} //want: flow // want S108
 
-func both[T own](x T, y own T) {} //want: flow
+func both[T own](x T, y own T) {} //want: flow // want S108
 
 func cond(n int) bool { n > 2 }
 
@@ -25,33 +25,33 @@ func give[T own](x own T) T { x }
 
 func moved[T own](a own T) {
 	let b = a
-	lend(a) //want: flow
+	lend(a) //want: flow // want S108
 	keep(b)
 }
 
-func maybe[T own](a own T, n int) { //want: flow
+func maybe[T own](a own T, n int) { //want: flow // want S108
 	if cond(n) {
 		keep(a)
 	}
-	lend(a) //want: flow
+	lend(a) //want: flow // want S108
 }
 
 func lent[T own](p T) {
-	keep(p) //want: flow
+	keep(p) //want: flow // want S108
 }
 
 func fromBlock[T own](a own T) {
 	run(func() {
-		keep(a) //want: flow
+		keep(a) //want: flow // want S108
 	})
 	keep(a)
 }
 
 func oneCall[T own](a own T) {
-	both(a, a) //want: flow
+	both(a, a) //want: flow // want S108
 }
 
-func dropped[T own](a own T) {} //want: flow
+func dropped[T own](a own T) {} //want: flow // want S108
 
 func returned[T own](a own T, n int) T {
 	if cond(n) {
@@ -68,7 +68,7 @@ func pair[A, B own](a A, b own B) {
 	keep(b)
 }
 
-func mixed[A, B own](x own (A, B)) {} //want: flow
+func mixed[A, B own](x own (A, B)) {} //want: flow // want S108
 
 func plain[T](a T) T {
 	let b = a
@@ -87,7 +87,7 @@ func fail(n int) int fails Bad {
 	n
 }
 
-func failTake[T own](c bool, x own T) int fails Bad { //want: flow
+func failTake[T own](c bool, x own T) int fails Bad { //want: flow // want S108
 	if c {
 		return Bad
 	}
@@ -108,7 +108,7 @@ func tryMovedFirst[T own](a own T, n int) fails Bad {
 func tryBlock[T own](mk func() T, n int) fails Bad {
 	try runMk(mk, func(m func() T) fails Bad {
 		let b = m()
-		let _ = fail(n)
+		let _ = fail(n) // want S105
 		keep(b)
 	})
 }

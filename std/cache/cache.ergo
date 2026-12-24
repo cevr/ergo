@@ -478,42 +478,35 @@ law FailureIsNotKept(k int, v int) {
 	ok
 }
 
-// FailedLookupIsOver: after a failed lookup, the next Get runs its
-// lookup again and ends (a loading kept behind would wait for ever).
+// FailedLookupIsOver: after a failed lookup nothing is kept for its key
+// and nothing is in flight, which is what a false Invalidate reports, so
+// the next Get runs its lookup and ends (behind a lookup left in flight it
+// would never end).
 law FailedLookupIsOver() {
 	let m = time.NewManual(0)
 	let c = New[int, int](Config{Capacity: 1, Life: 0s, Idle: 0s}) catch {
 	case BadConfig:
 		return false
 	}
-	let done = sync.NewRef[int](-1)
 	let ok = with context { time.Clock: m } {
 		let failed = Get(c, 7, func(key int) int fails BadConfig { BadConfig{Reason: "down"} }) catch {
 		case BadConfig:
 			-1
 		}
-		let t = task.Go() {
-			let got = Get(c, 7, func(key int) int { 42 })
-			done.Set(got)
+		if Invalidate(c, 7) {
+			return false
 		}
-		let mut spins = 0
-		for done.Get() == -1 && spins < 100000 {
-			spins += 1
-		}
-		let finished = done.Get() == 42
-		if finished {
-			t.Wait()
-		}
-		failed == -1 && finished && StatsOf(c).Size == 1
+		let got = Get(c, 7, func(key int) int { 42 })
+		failed == -1 && got == 42 && StatsOf(c).Size == 1
 	}
 	ok
 }
 
 // OneLookupAtOnce: three tasks that Get one key at once run at most one
 // lookup at a time, and each gets its value. The lookup holds until the
-// law ends a gate, so the tasks that come while it runs wait for it. Under
-// Go's scheduler the overlap is likely; `ergo test --explore` searches the
-// schedules (examples/lru's explored test).
+// law ends a gate, and the law ends it only once all three tasks wait, so
+// the Gets overlap under every scheduler: one holds in its lookup and the
+// others wait for it.
 law OneLookupAtOnce(k int) {
 	let c = New[int, int](Config{Capacity: 4, Life: 0s, Idle: 0s}) catch {
 	case BadConfig:
@@ -527,8 +520,7 @@ law OneLookupAtOnce(k int) {
 		let a = task.Go() { Get(c, k, func(key int) int { gated(inflight, most, gate, key) }) }
 		let b = task.Go() { Get(c, k, func(key int) int { gated(inflight, most, gate, key) }) }
 		let d = task.Go() { Get(c, k, func(key int) int { gated(inflight, most, gate, key) }) }
-		for inflight.Get() == 0 {
-		}
+		m.Advance(0s)
 		gate.End()
 		let sum = a.Wait() + b.Wait() + d.Wait()
 		sum == 3*(k%1000) && most.Get() == 1 && StatsOf(c).Misses+StatsOf(c).Hits == 3

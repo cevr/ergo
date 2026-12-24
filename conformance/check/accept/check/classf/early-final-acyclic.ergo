@@ -2,7 +2,7 @@ type Bang {}
 type Box[T] { M(T) }
 func BoxOf[T](x T) Box[T] { BoxOf(x) }
 func Choose[T](x T,y T) fails Bang { return Bang }
-func a() { return Bang }
-func c() { return Bang }
-func b() { return Choose(BoxOf(a),BoxOf(c)) }
-func F() { b() } // want S101
+func a() { return Bang } // want S101
+func c() { return Bang } // want S101
+func b() { return Choose(BoxOf(a),BoxOf(c)) } // want S101
+func F() { b() }

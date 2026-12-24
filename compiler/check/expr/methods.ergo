@@ -704,6 +704,33 @@ func methodsReceiverOf(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[synta
 	methodsOp{T: recv}
 }
 
+// methodsTrailingReceiver reports the receiver of the call fun(…) { … }
+// when methodsReceiverOf refuses it. A call with a trailing block and no
+// resolved callee is not typed (call.ergo call), so valueCall never reads
+// its receiver.
+func methodsTrailingReceiver(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[syntax.Node]) {
+	match syntax.ViewOf(k.Parsed[t.file].Tree, fun) {
+	case syntax.SelectorExpr as se:
+		let _ = methodsReceiverOf(s, k, t, fun, se)
+	case _:
+	}
+}
+
+// GenericOperationIsCalledOnAValue: an operation called on its type's name
+// is refused exactly when it is generic, for its type is then a constraint
+// and no capability; on a value it is called. The argument's form, a
+// trailing block or a function literal, changes nothing.
+law GenericOperationIsCalledOnAValue(generic bool, value bool, block bool) {
+	let op = if generic { "Do[A](f func() A) A" } else { "Do(f func() int) int" }
+	let sig = if !value { "() int needs Runner" } else if generic { "[M Runner](m M) int" } else { "(m Runner) int" }
+	let recv = if value { "m" } else { "Runner" }
+	let arg = if block { "() { 1 }" } else { "(func() int { 1 })" }
+	let head = "type Runner {\n\t\(op),\n}\n\nfunc f\(sig) {\n\t"
+	let (_, _, diags) = methodsReceiversOf("\(head)\(recv).Do\(arg)\n}\n")
+	let want = if generic && !value { "\(head.Len()) S108 Runner.Do: \(methodsExpressionText)" } else { "" }
+	diags == want
+}
+
 // methodsRefuse reports a refused receiver.
 func methodsRefuse(t mut Typer, at dense.ID[syntax.Node], code string, message string) methodsReceiver {
 	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: at, Code: code, Message: message})

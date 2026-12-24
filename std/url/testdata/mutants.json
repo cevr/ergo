@@ -11,8 +11,7 @@
       "rule": "Escape writes only unreserved bytes and escapes, so a slash inside a segment stays escaped.",
       "killers": [
         "std/url:law:UnescapeInvertsEscape"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "sh2-escape-space-plus",
@@ -24,8 +23,7 @@
       "rule": "Escape writes a space as %20, not the query form's '+'.",
       "killers": [
         "std/url:law:UnescapeInvertsEscape"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "sh2-unescape-drops-byte",
@@ -37,8 +35,7 @@
       "rule": "Unescape reads back what Escape writes.",
       "killers": [
         "std/url:law:UnescapeInvertsEscape"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "sh2-unescape-strict",
@@ -50,8 +47,7 @@
       "rule": "A '%' with no two hex digits after it stays as written.",
       "killers": [
         "std/url:law:UnescapeKeepsBadEscapes"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "url-addr-text-compresses-first-short-run",

@@ -1,8 +1,7 @@
-// want S105
 type Fault {}
 type Box { Value string }
-func fail() string fails Fault { return Fault{} }
+func fail() string fails Fault { return Fault{} } // want S108
 func main() needs Console {
-	let b = Box{Value: fail()}
+	let b = Box{Value: fail()} // want S105
 	Console.Println("\(b.Value)")
 }

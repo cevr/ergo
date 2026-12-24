@@ -119,3 +119,21 @@ Atlas document: `modules/atlas/cache/RULES.md` (with `docs/specs/atlas/spec.md` 
 - **What worked:** workers that hold the 1-hour lifetime from their first request had 0 expiries on gaps under an hour.
 - **1 hour against 5 minutes, priced on real gaps:** the hour is cheapest for implementors over 100k and verifiers over 200k where workers wait often (158M against 190M with keep-warm and 240M with plain 5 minutes, input-price tokens, implementors of 200–300k on the Ergo box). Where they rarely wait, keep-warm wins by about 10%.
 - **Still open:** workers resumed after more than an hour rewrite their whole prompt (35 requests over 100k, 6.13M in 14.4 h). Compacting every idle worker would waste summaries, as 194 large ones never came back; a derived checkpoint at resume needs no model call.
+
+## Added Dec 23 (daily riff, three hosts, 24 h to 11:00Z)
+
+- **What we measured:** efficiency 96.59% on the Mac, 97.58% on the Ergo box, 97.20% on the workbox (97.00, 97.57 and 98.21 the day before). With new text left out: 99.30, 99.27 and 99.35.
+- **Largest avoidable cause, five installs, 4.90M written:** 22 wakes for a shell the restart had cancelled met an expired cache (2.64M), and three edits to one paragraph of the orchestrator's prompt rewrote every live root (10 requests, 2.26M). Two installs that left the prompt text alone broke no prefix.
+- **Second, cold resumes, 4.28M:** 32 resumes after more than an hour's gap, 13 of them the first request after a restart but caused by a new message.
+- **What failed:** the draft analysis charged all 35 expired first requests after a restart to the restart. Reading what woke each session moved 13 of them to ordinary resumes. A "restored" mark in a cache ledger says when, not why; record the wake's cause beside it.
+- **Still open:** the system prompt has no freeze across installs; the tool text's freeze ends when its stamp changes.
+
+## Added Dec 24 (daily riff, three stores, 24 h to 11:00Z)
+
+- **What we measured:** efficiency 96.81% on the Mac, 97.20% on the Ergo box, 95.86% for the work user now on that same box. With new text and deliberate folds left out: 99.81, 99.76 and 99.65.
+- **A cause we had filed as the provider's is ours.** 22 requests rewrote their whole conversation (4.27M written) with an unchanged prefix, seconds to minutes after the one before, inside the lifetime. All 22 had 20 to 321 letters (worker reports, shell results) between the two requests; no hit had more than 19. The day before shows the same split: 6 misses at 23 to 37, hits up to 19. The provider looks back about 20 blocks from a cache marker, and we place one marker at the end of the messages. The lookback as the cause is inferred from that split; no request with a second marker has been tried.
+- **For Atlas:** place a marker where the last request ended as well as at the new end, whenever more than a few blocks were added. A runtime that delivers many letters at once needs this from the start. The marker on the tools can go, because the system marker after it covers them.
+- **What worked, the fold at a cold resume** (gap over an hour, prompt over 100k): 45 resumes before the install wrote 80k tokens each; 56 after it wrote 29k each. Open: the derived checkpoint can drop the file path, the decision and the failing test's name that a worker needs.
+- **What worked, frozen prompt and tool text:** one install, no running session's prefix broken, about 0.53M written, against 4.90M for five installs the day before.
+- **Folds pay.** Priced over the turns that followed each one, the day's folds and compactions saved about 195M input-price tokens net. About one worker fold in six on the Ergo box lost a little, because few turns followed.
+- **Still open:** new text is 75 to 86% of all writes (3.1k to 5.0k tokens per request). One worker received 321 shell results in a single turn, 98k tokens. Batch or shorten letters before they reach the prompt.

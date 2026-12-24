@@ -539,7 +539,7 @@ func suitesFor(root string, jobs []Job) ([]string, []Tool, []Suite, error) {
 			// coverage pass and the mutant pass), and enters the tree key
 			// with it.
 			own := Suite{Name: rel, Package: "./" + rel, Env: slices.Clone(j.Ledger.Env)}
-			// A package of a module nested in the checkout (hosts/mygo) is
+			// A package of a module nested in the checkout (modules/sqlite) is
 			// built and run in its own module, as namedSuite builds a
 			// killer there (MUT-MODULES).
 			if mod := nestedModule(absRoot, rel); mod != "" {

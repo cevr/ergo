@@ -9,13 +9,10 @@ cmd/ergo/ cli GO-DELETE-CMD-ERGO -- compiler/cmd/ergo built by the seed
 cmd/wayfinder/ tool WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO -- an Ergo port of check --snapshot
 examples/lintpack/ module LINT-GO-SDK-AND-GO-PACKS-DELETED -- Ergo rule packs (examples/lint-policy)
 examples/orchestrate/ generated GO-CENSUS-HOLDS-ONLY-NAMED-CONTROLS -- deleted or a shell script (planner K census unit)
-hosts/mygo/ host HOSTS-GO-LEAVES-MAIN-BY-THE-OWNERS-DECISION -- the owner decision: leave main at a tag, or a native C ABI host first
-hosts/opentui/ host HOSTS-GO-LEAVES-MAIN-BY-THE-OWNERS-DECISION -- the owner decision: leave main at a tag, or a native C ABI host first
 internal/apigen/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name under compiler/
 internal/bindc/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native seed (toolchain/seed.lock, scripts/build-ergo.sh); Go interop leaves
 internal/budget/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name under compiler/
 internal/cases/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name under compiler/
-internal/cligen/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name under compiler/
 internal/closure/ tool GATE-GO-RUNNER-DELETED -- ergo.work task gate run by ergo task (compiler/task)
 internal/ergobuild/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native seed (toolchain/seed.lock, scripts/build-ergo.sh); Go interop leaves
 internal/ergoversion/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name under compiler/

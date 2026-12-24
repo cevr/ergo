@@ -1,0 +1,5 @@
+--store
+state.db
+tui-drill
+ctl.sock
+bare

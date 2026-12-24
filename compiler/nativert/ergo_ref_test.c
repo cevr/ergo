@@ -682,6 +682,283 @@ static void law_ref_defect(void) {
     ergo_handle_drop(ref);
 }
 
+/* Inline vs heap-fallback pair laws for ergo_ref_modify:
+   - pairs up to 1024 B (including the exact 1024 B boundary and nested
+     Modify of a second Ref) perform 0 heap allocations;
+   - pairs above 1024 B fall back to ergo_alloc, preserve every byte and
+     counted reference, and free the heap block on return;
+   - a defect raised inside the closure poisons and releases the Ref and
+     leaves live_blocks unchanged on both inline and heap-fallback paths. */
+typedef struct Big512 {
+    uint64_t w[64];
+} Big512;
+
+typedef struct Pair1024 {
+    Big512 r;
+    Big512 t;
+} Pair1024;
+
+_Static_assert(sizeof(Pair1024) == 1024u, "Pair1024 must match ERGO_REF_MODIFY_INLINE_MAX");
+
+static const ErgoTypeDesc desc_big512 = {901u, (uint32_t)sizeof(Big512), 8u, 0u, 0u, NULL, NULL, NULL, NULL};
+
+typedef struct Big768 {
+    uint64_t w[96];
+} Big768;
+
+typedef struct Pair1536 {
+    Big768 r;
+    Big768 t;
+} Pair1536;
+
+_Static_assert(sizeof(Pair1536) == 1536u, "Pair1536 must exceed ERGO_REF_MODIFY_INLINE_MAX");
+
+static const ErgoTypeDesc desc_big768 = {902u, (uint32_t)sizeof(Big768), 8u, 0u, 0u, NULL, NULL, NULL, NULL};
+
+typedef struct LargeStrRet {
+    uint64_t w[130];
+    ErgoStr s;
+} LargeStrRet;
+
+typedef struct LargeStrPair {
+    LargeStrRet r;
+    ErgoStr t;
+} LargeStrPair;
+
+_Static_assert(sizeof(LargeStrPair) > 1024u, "LargeStrPair must exceed ERGO_REF_MODIFY_INLINE_MAX");
+
+static int64_t inline_int_modify(void *clo, const void *arg, void *out) {
+    (void)clo;
+    int64_t v = *(const int64_t *)arg;
+    IntPair p = {v * 2, v + 3};
+    *(IntPair *)out = p;
+    return 0;
+}
+
+static int64_t boundary_512_modify(void *clo, const void *arg, void *out) {
+    (void)clo;
+    const Big512 *in = (const Big512 *)arg;
+    Pair1024 *p = (Pair1024 *)out;
+    for (uint64_t i = 0u; i < 64u; i++) {
+        p->r.w[i] = in->w[i] ^ 0xA5A5A5A5u;
+        p->t.w[i] = in->w[i] + 13u;
+    }
+    return 0;
+}
+
+typedef struct NestedClo {
+    void *thunk;
+    BoxedFn boxed;
+    const ErgoTypeDesc *desc;
+    void *inner_ref;
+    int64_t inner_got;
+} NestedClo;
+
+static int64_t nested_outer_modify(void *clo, const void *arg, void *out) {
+    NestedClo *nc = (NestedClo *)clo;
+    const Big512 *in = (const Big512 *)arg;
+    Pair1024 *p = (Pair1024 *)out;
+    Clo inner = {0, inline_int_modify, 0};
+    ergo_ref_modify(&nc->inner_got, nc->inner_ref, &inner, sizeof(int64_t), (uint64_t)__builtin_offsetof(IntPair, t), sizeof(IntPair));
+    for (uint64_t i = 0u; i < 64u; i++) {
+        p->r.w[i] = in->w[i] + (uint64_t)nc->inner_got;
+        p->t.w[i] = in->w[i] + 100u;
+    }
+    return 0;
+}
+
+static int64_t large_768_modify(void *clo, const void *arg, void *out) {
+    (void)clo;
+    const Big768 *in = (const Big768 *)arg;
+    Pair1536 *p = (Pair1536 *)out;
+    for (uint64_t i = 0u; i < 96u; i++) {
+        p->r.w[i] = in->w[i] ^ 0x5A5A5A5Au;
+        p->t.w[i] = in->w[i] + 29u;
+    }
+    return 0;
+}
+
+static int64_t large_str_modify(void *clo, const void *arg, void *out) {
+    (void)clo;
+    ErgoStr old = *(const ErgoStr *)arg;
+    uint64_t n = num_of(old);
+    LargeStrPair *p = (LargeStrPair *)out;
+    for (uint64_t i = 0u; i < 130u; i++) {
+        p->r.w[i] = n + i;
+    }
+    p->r.s = old;
+    p->t = str_of(n + 5u);
+    return 0;
+}
+
+static int64_t defecting_modify(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    static const char text[] = "panic: in modify\n";
+    ergo_exit_defect((const uint8_t *)text, (int64_t)(sizeof(text) - 1u));
+}
+
+static int64_t defecting_inline_modify_task(void *clo, const void *arg, void *out) {
+    (void)arg;
+    (void)out;
+    Clo md = {0, defecting_modify, 0};
+    int64_t got = 0;
+    ergo_ref_modify(&got, ((LineClo *)clo)->op, &md, sizeof(int64_t), (uint64_t)__builtin_offsetof(IntPair, t), sizeof(IntPair));
+    return 0;
+}
+
+static int64_t defecting_large_modify_task(void *clo, const void *arg, void *out) {
+    (void)arg;
+    (void)out;
+    Clo md = {0, defecting_modify, 0};
+    Big768 got;
+    __builtin_memset(&got, 0, sizeof(got));
+    ergo_ref_modify(&got, ((LineClo *)clo)->op, &md, sizeof(Big768), (uint64_t)__builtin_offsetof(Pair1536, t), sizeof(Pair1536));
+    return 0;
+}
+
+static void law_ref_modify_inline(void) {
+    /* 1. Small inline pair (16 B): 0 heap allocations over 100 calls. */
+    int64_t z = 7;
+    void *rsmall = ergo_ref_new(&ergo_desc_int64, &z);
+    Clo sm = {0, inline_int_modify, 0};
+    ErgoAllocStats b0 = ergo_alloc_stats();
+    for (int i = 0; i < 100; i++) {
+        int64_t got = -1;
+        ergo_ref_modify(&got, rsmall, &sm, sizeof(int64_t), (uint64_t)__builtin_offsetof(IntPair, t), sizeof(IntPair));
+        LAW("ModifyInlineGivesR", i, got == (7 + i * 3) * 2);
+        LAW("ModifyInlineReleasesLock", i, ref_lock_free(rsmall));
+    }
+    ErgoAllocStats a0 = ergo_alloc_stats();
+    LAW("ModifyInlineAllocatesNothing", 0, a0.allocs == b0.allocs && a0.live_blocks == b0.live_blocks);
+    int64_t final_small = 0;
+    ergo_ref_get(&final_small, rsmall);
+    LAW("ModifyInlineStoresT", 0, final_small == 7 + 100 * 3);
+    ergo_handle_drop(rsmall);
+
+    /* 2. Exact 1024 B inline boundary: 0 heap allocations, every word preserved. */
+    Big512 init512;
+    for (uint64_t i = 0u; i < 64u; i++) {
+        init512.w[i] = 0x2000u + i;
+    }
+    void *r512 = ergo_ref_new(&desc_big512, &init512);
+    Clo bd = {0, boundary_512_modify, 0};
+    Big512 out512;
+    __builtin_memset(&out512, 0, sizeof(out512));
+    ErgoAllocStats b1 = ergo_alloc_stats();
+    ergo_ref_modify(&out512, r512, &bd, sizeof(Big512), (uint64_t)__builtin_offsetof(Pair1024, t), sizeof(Pair1024));
+    ErgoAllocStats a1 = ergo_alloc_stats();
+    LAW("ModifyInlineBoundaryAllocatesNothing", 0, a1.allocs == b1.allocs && a1.live_blocks == b1.live_blocks);
+    LAW("ModifyInlineBoundaryReleasesLock", 0, ref_lock_free(r512));
+    Big512 stored512;
+    ergo_ref_get(&stored512, r512);
+    for (uint64_t i = 0u; i < 64u; i++) {
+        LAW("ModifyInlineBoundaryGivesR", i, out512.w[i] == ((0x2000u + i) ^ 0xA5A5A5A5u));
+        LAW("ModifyInlineBoundaryStoresT", i, stored512.w[i] == (0x2000u + i) + 13u);
+    }
+
+    /* 3. Nested Modify of a second Ref inside a 1024 B Modify: 0 allocs, no clobbering. */
+    int64_t iz = 11;
+    void *rinner = ergo_ref_new(&ergo_desc_int64, &iz);
+    NestedClo nc = {0, nested_outer_modify, 0, rinner, -1};
+    Big512 nested_out;
+    __builtin_memset(&nested_out, 0, sizeof(nested_out));
+    ErgoAllocStats b2 = ergo_alloc_stats();
+    ergo_ref_modify(&nested_out, r512, &nc, sizeof(Big512), (uint64_t)__builtin_offsetof(Pair1024, t), sizeof(Pair1024));
+    ErgoAllocStats a2 = ergo_alloc_stats();
+    LAW("ModifyNestedInlineAllocatesNothing", 0, a2.allocs == b2.allocs && a2.live_blocks == b2.live_blocks);
+    LAW("ModifyNestedInnerGivesR", 0, nc.inner_got == 22);
+    int64_t inner_stored = 0;
+    ergo_ref_get(&inner_stored, rinner);
+    LAW("ModifyNestedInnerStoresT", 0, inner_stored == 14);
+    Big512 nested_stored;
+    ergo_ref_get(&nested_stored, r512);
+    for (uint64_t i = 0u; i < 64u; i++) {
+        uint64_t prev = (0x2000u + i) + 13u;
+        LAW("ModifyNestedOuterGivesR", i, nested_out.w[i] == prev + 22u);
+        LAW("ModifyNestedOuterStoresT", i, nested_stored.w[i] == prev + 100u);
+    }
+    ergo_handle_drop(rinner);
+    ergo_handle_drop(r512);
+
+    /* 4. Large pair > 1024 B (1536 B): falls back to heap, copies all words, frees block. */
+    Big768 init768;
+    for (uint64_t i = 0u; i < 96u; i++) {
+        init768.w[i] = 0x4000u + i;
+    }
+    void *r768 = ergo_ref_new(&desc_big768, &init768);
+    Clo lg = {0, large_768_modify, 0};
+    Big768 out768;
+    __builtin_memset(&out768, 0, sizeof(out768));
+    ErgoAllocStats b3 = ergo_alloc_stats();
+    ergo_ref_modify(&out768, r768, &lg, sizeof(Big768), (uint64_t)__builtin_offsetof(Pair1536, t), sizeof(Pair1536));
+    ErgoAllocStats a3 = ergo_alloc_stats();
+    LAW("ModifyLargePairUsesHeap", 0, a3.allocs == b3.allocs + 1u);
+    LAW("ModifyLargePairFreesHeapBlock", 0, a3.live_blocks == b3.live_blocks);
+    LAW("ModifyLargePairReleasesLock", 0, ref_lock_free(r768));
+    Big768 stored768;
+    ergo_ref_get(&stored768, r768);
+    for (uint64_t i = 0u; i < 96u; i++) {
+        LAW("ModifyLargePairGivesR", i, out768.w[i] == ((0x4000u + i) ^ 0x5A5A5A5Au));
+        LAW("ModifyLargePairStoresT", i, stored768.w[i] == (0x4000u + i) + 29u);
+    }
+    ergo_handle_drop(r768);
+
+    /* 5. Large pair > 1024 B with counted ErgoStr: RC sharing/drop and 0 leaks. */
+    ErgoAllocStats b4 = ergo_alloc_stats();
+    ErgoStr s0 = str_of(1234u);
+    void *rstr = ergo_ref_new(&ergo_desc_string, &s0);
+    str_drop(s0);
+    Clo lgs = {0, large_str_modify, 0};
+    LargeStrRet lret;
+    __builtin_memset(&lret, 0, sizeof(lret));
+    ergo_ref_modify(&lret, rstr, &lgs, sizeof(LargeStrRet), (uint64_t)__builtin_offsetof(LargeStrPair, t), sizeof(LargeStrPair));
+    LAW("ModifyLargeStrGivesR", 0, num_of(lret.s) == 1234u);
+    for (uint64_t i = 0u; i < 130u; i++) {
+        LAW("ModifyLargeStrGivesWords", i, lret.w[i] == 1234u + i);
+    }
+    ErgoStr sgot;
+    ergo_ref_get(&sgot, rstr);
+    LAW("ModifyLargeStrStoresT", 0, num_of(sgot) == 1239u);
+    str_drop(lret.s);
+    str_drop(sgot);
+    ergo_handle_drop(rstr);
+    ErgoAllocStats a4 = ergo_alloc_stats();
+    LAW("ModifyLargeStrLeaksNothing", 0, a4.live_blocks == b4.live_blocks);
+
+    /* 6. Defect inside inline Modify: poisons, releases, does not free stack buffer, 0 leaks. */
+    ErgoAllocStats b5 = ergo_alloc_stats();
+    int64_t di = 1;
+    void *rdi = ergo_ref_new(&ergo_desc_int64, &di);
+    LineClo body_di = {0, defecting_inline_modify_task, 0, (LineOp *)rdi};
+    void *tk_di = ergo_task_go(&body_di, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    int64_t ex_di[2] = {0, 0};
+    ergo_task_exit_contained(ex_di, tk_di, 8u);
+    LAW("ModifyInlineDefectEndsTask", 0, ex_di[0] == 2);
+    LAW("ModifyInlineDefectPoisonsRef", 0, ((RefProbe *)rdi)->poisoned == 1u);
+    LAW("ModifyInlineDefectReleasesRef", 0, ref_lock_free(rdi));
+    ergo_handle_drop(tk_di);
+    ergo_handle_drop(rdi);
+    ErgoAllocStats a5 = ergo_alloc_stats();
+    LAW("ModifyInlineDefectLeaksNothing", 0, a5.live_blocks == b5.live_blocks);
+
+    /* 7. Defect inside large heap-fallback Modify: poisons, releases, frees heap_pair on unwind. */
+    ErgoAllocStats b6 = ergo_alloc_stats();
+    void *rdl = ergo_ref_new(&desc_big768, &init768);
+    LineClo body_dl = {0, defecting_large_modify_task, 0, (LineOp *)rdl};
+    void *tk_dl = ergo_task_go(&body_dl, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    int64_t ex_dl[2] = {0, 0};
+    ergo_task_exit_contained(ex_dl, tk_dl, 8u);
+    LAW("ModifyLargeDefectEndsTask", 0, ex_dl[0] == 2);
+    LAW("ModifyLargeDefectPoisonsRef", 0, ((RefProbe *)rdl)->poisoned == 1u);
+    LAW("ModifyLargeDefectReleasesRef", 0, ref_lock_free(rdl));
+    ergo_handle_drop(tk_dl);
+    ergo_handle_drop(rdl);
+    ErgoAllocStats a6 = ergo_alloc_stats();
+    LAW("ModifyLargeDefectFreesHeapPair", 0, a6.live_blocks == b6.live_blocks);
+}
+
 /* No fiber runs this caller, so no other use of the Ref can be under way
    and the holder it finds is itself. As in Go, an Update inside the Ref's
    own Update ends the run with Go's deadlock line, and a Get there raises
@@ -752,6 +1029,7 @@ int main(void) {
     law_ref_mask();
     law_ref_line();
     law_ref_defect();
+    law_ref_modify_inline();
     law_set_failfast();
     law_handles_by_desc();
     law_queue_model();

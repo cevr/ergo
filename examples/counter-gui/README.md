@@ -1,8 +1,9 @@
 # counter-gui
 
 A counter with buttons, a choice of step and keys, written once against
-std `ui` and shown by any ui host: `ui.TestHost` here, a MyGo window in
-`hosts/mygo/cmd/counter-gui`. Half of the desktop showcase's showcase (X-gui).
+std `ui` and shown by any ui host: `ui.TestHost` here. Half of the desktop
+showcase's showcase (X-gui). Its window leg ran on the MyGo host, which left
+main at the tag `go-hosts-final`; it is gone until a native host serves it.
 
 - `counter/` is the model: a machine (`Counter`) over a `Count`, with its
   laws. `Dec` stops at zero; a step outside 1 to 100 is ignored.
@@ -22,9 +23,5 @@ ergo build examples/counter-gui/cmd/counter-gui -o /tmp/counter-gui
 ```
 
 It prints `N: count V by B` after each step (`no node L` for a label not on
-the screen) and, with `-screen`, the screen as text. The window binary
-prints the same lines for the same script (`-headless`):
-`TestExamplesAgreeOnTheDesktop` in hosts/mygo holds them equal, byte for
-byte, on seeded scripts. This module is a dependency there (its `ergo.mod`
-names the module path `go.mod` requires), so the program itself needs no
-Go and stays in the default gate.
+the screen) and, with `-screen`, the screen as text. The program needs no Go
+and stays in the default gate.

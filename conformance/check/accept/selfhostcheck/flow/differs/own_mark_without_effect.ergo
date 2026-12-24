@@ -1,0 +1,2 @@
+// bin/ergo-self at dd265d9b90 gives nothing here: it does not refuse an own mark on a parameter whose type is no resource.
+func keep(c own int) {} // want S110

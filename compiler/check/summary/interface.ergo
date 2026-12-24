@@ -6,8 +6,11 @@ import strings
 // exported interface an importer reads from a checked dependency —
 // exported declarations, signature types, parameter modes (borrows),
 // fails/needs-clauses, generic bodies, refinement spans, constants and
-// role claims — never a private declaration and never a non-generic
-// function body. It is the CheckSection projection of s: the
+// role claims — never a private declaration that no exported one names
+// (extractReached) and never a non-generic
+// function body. Of a private field it reads its name and the flags of
+// what it holds (TyFlagHoldsCell and those beside it), never its type. It
+// is the CheckSection projection of s: the
 // LowerSection, which carries non-generic bodies for lowering, is
 // excluded, and any non-generic body token range is emptied, so a
 // body-only edit of a dependency preserves InterfaceDigest while a
@@ -29,6 +32,98 @@ func InterfaceDigest(s Summary) Digest {
 	c.FnBodyTokStarts = starts
 	c.FnBodyTokEnds = ends
 	digestOfBytes(EncodeCheckBytes(Summary{..s, Check: c}))
+}
+
+// interfaceEdit is an edit of the law's dependency: From, once in its
+// source, becomes To, and Moves is whether an importer's findings read what
+// it changes.
+type interfaceEdit {
+	Fact  string,
+	From  string,
+	To    string,
+	Moves bool,
+}
+
+// interfaceEdits is one edit or more of each fact of a dependency that an
+// importer reads with no exported declaration changed, and edits of what no
+// importer reads. f and g are the drawn names of the two unexported fields.
+func interfaceEdits(f string, g string, n string) []interfaceEdit {
+	[]interfaceEdit{
+		interfaceEdit{Fact: "a context binds", From: "Own: own1, ", To: "", Moves: true},
+		interfaceEdit{Fact: "an included context binds", From: "base.Base, ", To: "", Moves: true},
+		interfaceEdit{Fact: "a private included context binds", From: "inner = context { Spare: spare1 }", To: "inner = context {}", Moves: true},
+		interfaceEdit{Fact: "holds a resource", From: "\t\(f) int,", To: "\t\(f) base.Tok,", Moves: true},
+		interfaceEdit{Fact: "holds a cell", From: "act func() int", To: "act base.Bag", Moves: true},
+		interfaceEdit{Fact: "an operation type is a cell", From: "seal(b box)", To: "seal(b mut box)", Moves: true},
+		interfaceEdit{Fact: "an extern's target", From: "example.com/host.Run", To: "example.com/host.Go", Moves: true},
+		interfaceEdit{Fact: "a private field's name", From: "\t\(f) int,", To: "\t\(f)x int,", Moves: true},
+		interfaceEdit{Fact: "a variant's private field's name", From: "{\(g) int}", To: "{\(g)x int}", Moves: true},
+		interfaceEdit{Fact: "a variant holds a resource", From: "{\(g) int}", To: "{\(g) base.Tok}", Moves: true},
+		interfaceEdit{Fact: "has no ==", From: "\t\(f) int,", To: "\t\(f) func() int,", Moves: true},
+		interfaceEdit{Fact: "is no map key", From: "\t\(f) int,", To: "\t\(f) []int,", Moves: true},
+		interfaceEdit{Fact: "is no die payload", From: "\t\(f) int,", To: "\t\(f) uintptr,", Moves: true},
+		interfaceEdit{Fact: "a variant has no value", From: "{\(g) int}", To: "{\(g) core.Never}", Moves: true},
+		interfaceEdit{Fact: "a private field is of a type parameter", From: "last int", To: "last T", Moves: true},
+		interfaceEdit{Fact: "an unexported type a function returns", From: "door { Open int }", To: "door { Open string }", Moves: true},
+		interfaceEdit{Fact: "an unexported type no declaration names", From: "attic { Open int }", To: "attic { Open string }", Moves: false},
+		interfaceEdit{Fact: "a derive plan", From: "base.Of[A]()", To: "base.Of[B]()", Moves: true},
+		interfaceEdit{Fact: "a private field's type, no flag", From: "\t\(f) int,", To: "\t\(f) string,", Moves: false},
+		interfaceEdit{Fact: "a variant's private field's type, no flag", From: "{\(g) int}", To: "{\(g) string}", Moves: false},
+		interfaceEdit{Fact: "a body", From: "helper(x) + 1", To: "helper(x) + 1\(n)", Moves: false},
+		interfaceEdit{Fact: "a private function", From: "func helper(x int) int { x }", To: "func helper(x int) int { x * \(n) }\n\nfunc other\(n)() int { 1 }", Moves: false},
+		interfaceEdit{Fact: "a comment", From: "// note", To: "// note \(n)", Moves: false},
+	}
+}
+
+// interfaceProgram is the summaries of a program whose package pkg/dep is
+// dep, over the packages that its private parts name.
+func interfaceProgram(dep string) []Summary {
+	let base = "type Tok { id int } implements Closer\n\nfunc Close(t own Tok) {}\n\ntype Bag {\n\tmut seal(),\n}\n\ntype box { n int }\n\nfunc seal(b mut box) {}\n\ntype Log {\n\tPut(s string),\n}\n\ntype quiet {} implements Log\n\nfunc Put(_ quiet, s string) {}\n\nlet Base = context { Log: quiet }\n\ntype Of[T] {}\n"
+	let unit = func(path string, name string, text string) SourceUnit {
+		SourceUnit{PkgPath: path, PkgName: name, IsPrelude: false, Files: []SourceFile{SourceFile{Name: name + ".ergo", Text: text}}}
+	}
+	SummarizeProgram([]SourceUnit{unit("core", "core", "type Never {}\n"), unit("pkg/base", "base", base), unit("pkg/dep", "dep", dep)})
+}
+
+// InterfaceDigestMovesWithEveryFactAnImporterReads: over a dependency whose
+// private fields and numbers are drawn, each of three edits drawn from
+// interfaceEdits (a run's hundred cases draw every one) that
+// changes a fact an importer's findings read moves the digest, and each
+// that changes none leaves it. The five of the bug: the capabilities a
+// context binds, whether a type holds a resource or a provider cell, an
+// extern's host function and the names of a struct's unexported fields all
+// changed with the digest unchanged, so a warm check kept the importer's
+// old findings. The codec keeps the new columns.
+law InterfaceDigestMovesWithEveryFactAnImporterReads(seed int) {
+	let f = "raw\(seedMod(seed, 7))"
+	let g = "ms\(seedMod(seed, 11))"
+	let n = strconv.Itoa(seedMod(seed, 50) + 2)
+	let dep = "import core\nimport pkg/base\n\n// note\ntype Own {\n\tTick() int,\n}\n\ntype own1 {} implements Own\n\nfunc Tick(_ own1) int { 1 }\n\ntype Spare {\n\tTock() int,\n}\n\ntype spare1 {} implements Spare\n\nfunc Tock(_ spare1) int { 1 }\n\nlet inner = context { Spare: spare1 }\n\nlet Ctx = context { Own: own1, base.Base, inner }\n\ntype Plain {\n\t\(f) int,\n}\n\ntype Shape = Round{\(g) int} | Flat{}\n\ntype Pair[T] { Size int, last int }\n\ntype Bag {\n\tmut seal(),\n}\n\ntype box { n int }\n\nfunc seal(b box) {}\n\ntype A {}\n\ntype B {}\n\ntype Twin derive base.Calls(base.Of[A]())\n\ntype Deed { act func() int }\n\ntype door { Open int }\n\ntype attic { Open int }\n\nextern go example.com/host.Door func Enter() door\n\nextern go example.com/host.Run func Run() int\n\nfunc helper(x int) int { x }\n\nfunc Use(x int, _ base.Tok, _ core.Never) int { helper(x) + 1 }\n"
+	let sums = interfaceProgram(dep)
+	let was = sums[2]
+	let edits = interfaceEdits(f, g, n)
+	for i in 0..3 {
+		let e = edits[(seedMod(seed, edits.Len())+i)%edits.Len()]
+		assert strings.Count(dep, e.From) == 1
+		let now = interfaceProgram(strings.ReplaceAll(dep, e.From, e.To))[2]
+		assert now.Header.Flags&FlagParseFailed == uint32(0)
+		assert e.Fact != "" && (InterfaceDigest(now) != InterfaceDigest(was)) == e.Moves
+	}
+	let c = was.Check
+	let mut ok = true
+	let got = Decode(Encode(was)) catch {
+	case _:
+		ok = false
+		was
+	}
+	let d = got.Check
+	assert ok && InterfaceDigest(got) == InterfaceDigest(was)
+	assert c.CtxBindTypes.Len() == 3 && d.CtxBindTypes == c.CtxBindTypes && d.CtxBindStarts == c.CtxBindStarts && d.CtxFlags == c.CtxFlags
+	assert c.TyHiddenNames.Len() == 3 && d.TyHiddenNames == c.TyHiddenNames && d.TyHiddenStarts == c.TyHiddenStarts
+	assert d.TyDeriveStarts == c.TyDeriveStarts && d.TyDeriveEnds == c.TyDeriveEnds && d.TyFlags == c.TyFlags
+	assert d.UnionVarFlags == c.UnionVarFlags && d.UnionVarHiddenStarts == c.UnionVarHiddenStarts && d.UnionVarHiddenNames == c.UnionVarHiddenNames
+	assert d.FnTargets == c.FnTargets
+	true
 }
 
 // BodyEditPreservesInterfaceDigest: editing only the bodies of

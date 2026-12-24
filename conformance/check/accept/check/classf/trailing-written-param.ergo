@@ -1,5 +1,5 @@
 type Bang {}
 func mark() fails Bang { return Bang }
 func each(n int, f func() fails Bang) fails Bang { return f() }
-func walk(n int) { try mark(); try each(n) { try walk(n) } }
-func F() fails Bang { try walk(1) }
+func walk(n int) { try mark(); try each(n) { try walk(n) } } // want S101 S101 S108
+func F() fails Bang { try walk(1) } // want S108

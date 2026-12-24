@@ -7,7 +7,7 @@ import option
 import github.com/cevr/ergo/modules/atlas/adapter
 import strings
 
-// Next is the step a run takes next, read from its recorded steps (and, for DoWait and a revision's round, its answers): record the ask, make the workspace, run a thread's turn (implementor or verifier, by round, with its prompt and what is left of the spend bound), run a check in a round, hand back with an outcome, nothing (it handed back), or wait for an answer only the owner gives.
+// Next is the step a run takes next, read from its recorded steps (and, for DoWait and a revision's round, its answers): record the ask, make the workspace, run a thread's turn (implementor or verifier, by round, with its prompt, which for a verifier is the brief's own that VerifyPrompt puts its checks beside, and what is left of the spend bound), run a check in a round, hand back with an outcome, nothing (it handed back), or wait for an answer only the owner gives.
 type Next = DoAsk{} | DoMakeWorkspace{} | DoTurn{Role string, Family string, Model string, Script string, Round int, Prompt string, Left SpendBound} | DoCheck{Index int, Round int} | DoHandBack{Outcome memory.UnitOutcome} | Finished{Outcome memory.UnitOutcome} | DoWait{Why string}
 
 func implementorTurns(steps []memory.UnitStep) []memory.UnitTurnDone {
@@ -264,13 +264,99 @@ func FixPrompt(b Brief, c memory.UnitCheckExited) string {
 	"\(b.Prompt)\n\nThe check \(c.Name) failed with exit \(c.Exit); its output is in \(c.SpillPath). Fix it."
 }
 
-// VerifyPrompt is the verifier's prompt, after every check passed.
-func VerifyPrompt(b Brief) string {
-	let mut names = []string{}
-	for _, c in b.Checks {
-		names = names.Append(c.Name)
+// StepRan is a check of a run's last implementor round and the head it ran at.
+type StepRan {
+	Check memory.UnitCheckExited,
+	Head  string,
+}
+
+// stepsRan are the checks recorded since the last implementor turn of steps, in order, each at the head the run was at.
+func stepsRan(steps []memory.UnitStep) []StepRan {
+	let mut out = []StepRan{}
+	for i, s in steps {
+		match s {
+		case memory.UnitTurnDone as t:
+			if t.Role == "implementor" {
+				out = []StepRan{}
+			}
+		case memory.UnitCheckExited as c:
+			out = out.Append(StepRan{Check: c, Head: LastHead(steps.Slice(0, i))})
+		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitHandedBack:
+		}
 	}
-	"Verify unit \(b.Unit) by running it: \(b.Prompt)\nIts checks passed: \(strings.Join(names, ", ")). Answer `ready: ` and one line of what you read and ran to judge it, or `blocked: why`."
+	out
+}
+
+// stepsCommand is the command of b's check name as it is run: its program and arguments, as the brief's JSON list, on one line.
+func stepsCommand(b Brief, name string) string {
+	for _, c in b.Checks {
+		if c.Name == name {
+			return json.Encode(json.Codec[[]string]{MaxBytes: 0, MaxDepth: 0}, c.Argv)
+		}
+	}
+	"(not in the brief)"
+}
+
+// VerifyPrompt is the verifier's prompt: what the unit says, then a line for each check Atlas ran on the implementor's last round, read from the run's steps (its name, command, exit, the head it ran at and the file of its output; a step recorded with no file says the output was not kept), and what is left for the verifier to judge. cuts holds, by file, the note of an output that was not kept whole.
+func VerifyPrompt(b Brief, steps []memory.UnitStep, cuts Map[string, string]) string {
+	let now = LastHead(steps)
+	let mut lines = []string{}
+	for _, r in stepsRan(steps) {
+		let cut = match cuts.Get(r.Check.SpillPath) {
+		case option.Some[string] as note:
+			" \(note.Value)"
+		case option.None:
+			""
+		}
+		let output = if r.Check.SpillPath == "" { "output not kept" } else { "output in \(r.Check.SpillPath)\(cut)" }
+		lines = lines.Append("- \(r.Check.Name): command \(stepsCommand(b, r.Check.Name)), exit \(r.Check.Exit), at head \(r.Head), \(output)\n")
+	}
+	let ran = if lines.Len() == 0 {
+		"Atlas ran no check before you."
+	} else {
+		"Atlas ran these checks before you:\n\(strings.Join(lines, ""))The workspace is now at head \(now). Do not run again a check that exited 0 at that head; run one again only when its head differs, for the change is then another."
+	}
+	"Verify unit \(b.Unit): \(b.Prompt)\n\n\(ran)\nYour work is to judge that the change does what the unit says: read the diff, and run what the checks do not cover. Answer `ready: ` and one line of what you read and ran to judge it, or `blocked: why`."
+}
+
+// VerifyPromptCarriesEachCheckAsItRan: the verifier's prompt has one line for each check of the implementor's last round, in order, with its name, command, exit, head and output file (or that the output was not kept, or not whole), and none for a check that did not run or ran in an earlier round; with no check run it says so. The head it gives as the present one is the last turn's, a verifier's too.
+law VerifyPromptCarriesEachCheckAsItRan(seed int, planned int where 0 <= planned && planned <= 5, ran int where 0 <= ran && ran <= 5, again bool) {
+	let x = ((seed % 100000) + 100000) % 100000
+	let turn = func(role string, head string) memory.UnitStep {
+		memory.UnitTurnDone{Role: role, Family: "f", Model: "m", Round: 1, Head: head, Text: "t", Input: 1, Output: 1, CostMicros: json.Absent, Bounded: false, Asked: json.Absent, Delivered: json.Absent}
+	}
+	let mut checks = []CheckBrief{}
+	let mut steps = []memory.UnitStep{memory.UnitAsked{Unit: "u", BriefPath: "b"}, memory.UnitWorkspaceMade{Path: "/w", Head: "made\(x)"}, turn("implementor", "early\(x)"), memory.UnitCheckExited{Name: "check0", Round: 1, Exit: 1, SpillPath: "/w/early.txt"}, turn("implementor", "head\(x)")}
+	let mut want = []string{}
+	let mut cuts = Map[string, string]{}
+	for i in 0..planned {
+		let name = "check\(i)"
+		checks = checks.Append(CheckBrief{Name: name, Argv: []string{"sh", "-c", "run\(i) \(x)\n"}})
+		if i < ran {
+			let kind = (x + i) % 3
+			let exit = (x / (i + 1)) % 256
+			let path = if kind == 0 { "" } else { "/w/\(i)-\(x).txt" }
+			if kind == 2 {
+				cuts[path] = "(cut \(i))"
+			}
+			steps = steps.Append(memory.UnitCheckExited{Name: name, Round: 2, Exit: exit, SpillPath: path})
+			let output = if kind == 0 { "output not kept" } else if kind == 1 { "output in \(path)" } else { "output in \(path) (cut \(i))" }
+			want = want.Append("- \(name): command [\"sh\",\"-c\",\"run\(i) \(x)\\n\"], exit \(exit), at head head\(x), \(output)")
+		}
+	}
+	let now = if again { "judged\(x)" } else { "head\(x)" }
+	if again {
+		steps = steps.Append(turn("verifier", now))
+	}
+	let b = Brief{..stepsCostBrief(SpendBound{Input: 0, Output: 0, CostMicros: json.Absent}), Checks: checks}
+	let text = VerifyPrompt(b, steps, cuts)
+	let mut got = []string{}
+	for _, line in strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "- ") {
+			got = got.Append(line)
+		}
+	}
+	got == want && strings.Contains(text, "ran no check") == (want.Len() == 0) && strings.Contains(text, "now at head \(now). ") == (want.Len() > 0)
 }
 
 func checkNames(b Brief) []string {
@@ -336,7 +422,7 @@ func NextStep(b Brief, steps []memory.UnitStep) Next {
 	for _, v in b.Verifier {
 		let said = verifierTurn(steps)
 		if said.Len() == 0 {
-			return DoTurn{Role: "verifier", Family: v.Family, Model: v.Model, Script: v.Script, Round: 1, Prompt: VerifyPrompt(b), Left: left}
+			return DoTurn{Role: "verifier", Family: v.Family, Model: v.Model, Script: v.Script, Round: 1, Prompt: b.Prompt, Left: left}
 		}
 		return DoHandBack{Outcome: Verdict(b, head, said[said.Len()-1].Text)}
 	}

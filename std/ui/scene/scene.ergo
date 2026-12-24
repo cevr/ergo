@@ -5,15 +5,15 @@
 // frame. It is the vocabulary a renderer reads: the CPU rasterizer (ui/raster)
 // is the pixel reference, and every later renderer agrees with it.
 //
-// One mapping from the window seam the desktop driver paints through
-// (hosts/mygo/screen, desktop/paint.ergo): Window.Fill is Fill,
+// One mapping from the window seam the MyGo host's driver painted through
+// (tag go-hosts-final): Window.Fill is Fill,
 // Window.Border is Border, Window.Box is Box (a Fill and, with a line, a
 // Border), Window.Clip and Unclip are Clip and Unclip, Window.Text is a
 // glyph run that ui/font writes (Run and Glyph), Window.Image without a
 // transform is DrawImage. A colour is 0xRRGGBBAA with straight alpha, as
-// the seam takes it; a renderer premultiplies. Opacity is the caller's:
+// the seam took it; a renderer premultiplies. Opacity is the caller's:
 // it multiplies a colour's alpha before the op is written, as the seam's
-// faded does. Shadow, Line and the strokes have no op yet.
+// faded did. Shadow, Line and the strokes have no op yet.
 
 // The kinds of op.
 let KindFill = uint8(1)

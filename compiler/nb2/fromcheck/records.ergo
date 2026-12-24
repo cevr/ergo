@@ -508,7 +508,7 @@ law ImportedNamedContextConvertsToValue(n int) {
 func composite(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], cl syntax.CompositeLit, want int) int fails Refused {
 	let t = typeOf(pb, fb, n) catch {
 	case Refused as r:
-		if want < 0 {
+		if want < 0 || typesWiredJoinedRefusal(r) {
 			return r
 		}
 		want

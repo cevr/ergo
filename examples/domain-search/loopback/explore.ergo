@@ -41,6 +41,19 @@ func SearchDomains(r TrackedRegistry, label domains.Label, offset json.Optional[
 	out
 }
 
+// ABlockedSearchCommitsNothing: a blocked label is refused and leaves the
+// count as it was; any other is answered and counts once.
+law ABlockedSearchCommitsNothing(label domains.Label, block bool) {
+	let r = NewTrackedRegistry(if block { string(label) } else { "." })
+	let mut answered = true
+	let _ = r.SearchDomains(label, json.Absent, json.Present[domains.Limit]{Value: 1}) catch {
+	case domains.Down:
+		answered = false
+		[]domains.Listing{}
+	}
+	answered == !block && Committed(r) == (if block { 0 } else { 1 })
+}
+
 let exploreLabels = []domains.Label{"acme", "foldkit", "google", "blocked", "x9", "a-b"}
 
 func drawRegistryRequest() domainsapi.Request needs gen.Draws {

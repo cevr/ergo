@@ -1,0 +1,55 @@
+// A value whose functions take it by mut moves into a cell where an
+// operation type is wanted (types.md, Interface assignability 6), and only
+// where the cell keeps its rules: into an operation type sealed in its
+// package (Open has no unexported operation), not as the provider of a
+// context, which the tasks of a with share, and, when the value is a
+// resource, into one that includes Closer (resources R22). main's first two
+// lines are admitted. Ledger rows cells-open-type-takes-a-cell,
+// cells-context-provider-is-a-cell and cells-resource-cell-without-closer
+// each drop one of the three.
+
+type Bag {
+	mut Add(n int),
+	Total() int,
+	seal(),
+}
+
+type Open {
+	mut Add(n int),
+	Total() int,
+}
+
+type Shut {
+	..Closer,
+	mut Add(n int),
+	Total() int,
+	seal(),
+}
+
+type Box { n int } implements Bag, Open
+
+func Add(b mut Box, n int) { b.n = b.n + n }
+
+func Total(b Box) int { b.n }
+
+func seal(b Box) {}
+
+type Kept { n int } implements Bag, Shut, Closer
+
+func Add(k mut Kept, n int) { k.n = k.n + n }
+
+func Total(k Kept) int { k.n }
+
+func seal(k Kept) {}
+
+func Close(k Kept) {}
+
+let Shared = context { Bag: Box{n: 0} } // want S106 "the provider of a with is shared by the tasks of its block"
+
+func main() {
+	let bag Bag = Box{n: 1}
+	let shut Shut = Kept{n: 2}
+	let open Open = Box{n: 3} // want S108 "a cell needs an operation type sealed in its provider's package (an unexported operation)"
+	let lost Bag = Kept{n: 4} // want S108 "Kept is a resource and Bag does not include Closer, so the value would never be released"
+	_ = bag.Total() + shut.Total() + open.Total() + lost.Total()
+}

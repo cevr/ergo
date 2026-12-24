@@ -30,7 +30,7 @@ The Ergo side is the same count of the program `ergo build` makes, or `ergo reco
 | `absence` | control | `benchmarks/absence` | none known |
 | `apifirst` | cli/control, mcp/control | `benchmarks/apifirst` | none known |
 | `awss3` | control, floor | `benchmarks/awss3` | none known |
-| `canvas-scenes` | control | `examples/canvas-scenes` (`hosts/mygo` keeps a copy of `model.go` and compares the two) | none known |
+| `canvas-scenes` | control | `examples/canvas-scenes` (the MyGo control, a copy of `model.go` on MyGo's widgets, left main with its host at the tag `go-hosts-final`) | none known |
 | `collect` | control | `benchmarks/collect` | none known |
 | `datafile` | control | `benchmarks/datafile` | [RESULTS.md](../datafile/RESULTS.md) |
 | `domain-search` | control | `examples/domain-search` | [README](../../examples/domain-search/README.md) |

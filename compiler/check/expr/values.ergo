@@ -185,6 +185,52 @@ func packageContexts(s mut store.Store, k Pkg, t mut Typer) {
 // for a package let.
 func ownParams(k Pkg, t Typer) []string { if t.fn >= 0 { k.Fns[t.fn].Params } else { []string{} } }
 
+// valuesUncalledOperation is whether the selector x, which no call has as
+// its callee, names an operation of a capability (Clock.Now,
+// Store[int].Get) or a receiver stage 0 refuses there, and reports it: an
+// operation is only called (types.md, Capabilities 2; expr.go needValue).
+func valuesUncalledOperation(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) bool {
+	match methodsReceiverOf(s, k, t, x, syntax.SelectorExprOf(k.Parsed[t.file].Tree, x)) {
+	case methodsValue:
+		return false
+	case methodsOp:
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a capability method is only called (types.md, Capabilities 2)"})
+	case methodsRefused:
+	}
+	markBadNode(k, t, x, uint8(1))
+	true
+}
+
+// AnUncalledOperationIsRefusedAsStageZero: an operation selected on a
+// capability, of a type with and without type parameters, of the package
+// or of an import, is refused once where the selection starts, bound or
+// passed; the same operation called, with a literal or a trailing block
+// too, a method value and a field of function type are not.
+law AnUncalledOperationIsRefusedAsStageZero(form uint8, imported bool, paren bool, passed bool) {
+	let local = "type Store[T comparable] {\n\tGet(v T) T,\n}\n\ntype Cap {\n\tPut(v int) int,\n}\n\ntype Each[T comparable] {\n\tRun(v T, f func() int) int,\n}\n\ntype Once {\n\tRun(v int, f func() int) int,\n}\n\n"
+	let decls = "import op\n\n" + local + "type Acc { N int, F func(int) int }\n\nfunc Add(a Acc, b int) int { a.N + b }\n\nfunc take(f func(int) int) {}\n\nfunc f(a Acc) {\n\t"
+	let q = if imported { "op." } else { "" }
+	let of = func(ty string) string { if paren { "(\(ty))" } else { ty } }
+	let refused = []string{"\(of("\(q)Store[int]")).Get", "\(of("\(q)Cap")).Put"}
+	let kept = []string{
+		"\(of("\(q)Store[int]")).Get(1)",
+		"\(of("\(q)Cap")).Put(1)",
+		"\(of("Each[int]")).Run(1, func() int { 2 })",
+		"\(of("Once")).Run(1, func() int { 2 })",
+		"\(of("Each[int]")).Run(1) { 2 }",
+		"\(of("Once")).Run(1) { 2 }",
+		"a.Add",
+		"a.F",
+	}
+	let i = int(form) % (refused.Len() + kept.Len())
+	let uncalled = i < refused.Len()
+	let e = if uncalled { refused[i] } else { kept[i-refused.Len()] }
+	let bind = if passed && (uncalled || i >= refused.Len()+6) { "take(" } else { "let _ = " }
+	let close = if bind == "take(" { ")" } else { "" }
+	let (_, _, diags) = methodsReceiversOf(decls + bind + e + close + "\n}\n")
+	diags == if uncalled { "\(decls.Len() + bind.Len()) S108 a capability method is only called (types.md, Capabilities 2)" } else { "" }
+}
+
 // sink is where the branches of a value if, match or catch yield: the
 // expected type (want), else the type the first branch with a value gives
 // (join); valued is whether a branch gave a value, bad whether a branch's

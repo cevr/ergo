@@ -13,9 +13,10 @@ import (
 //	cur = cur.Append(q)
 //
 // cost Go two allocations for its first two elements: the literal's array
-// of one, then append's array of two. hosts/mygo's flatten starts each
-// contour so, and most of its contours hold two points: 226 of its 569
-// allocations a frame were the literals and 259 the first growth.
+// of one, then append's array of two. A canvas's flatten starts each
+// contour so, and most of its contours hold two points: in the MyGo host
+// (tag go-hosts-final) 226 of its 569 allocations a frame were the
+// literals and 259 the first growth.
 //
 // The IR lowers such a literal as append(slices.Grow([]T{}, seedCap), e):
 // one allocation of room for seedCap elements, and the next appends find

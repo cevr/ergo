@@ -7,7 +7,8 @@ import option
 // (internal/stage0/check/typeset.go, decl.go; types.md, Generics 2): a
 // written type set beside an included one, ~comparable, and ~N of a
 // defined type N of this package whose underlying type is basic. A term
-// whose type comes from another package is left to the type pass.
+// whose type comes from another package is left to the type pass. An alias
+// that declares type parameters is S108 at their bracket (types.md, Unions 7).
 func TypeTerms(k []syntax.Parsed) []Diag {
 	let mut out = []Diag{}
 	for f, p in k {
@@ -19,11 +20,22 @@ func TypeTerms(k []syntax.Parsed) []Diag {
 			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
 				continue
 			}
-			let terms = typeTermsOf(p, syntax.TypeDeclOf(p.Tree, d).Spec)
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			match dense.Unpack(td.TypeParams) {
+			case option.Some{Value: tp}:
+				if typeTermsIsAlias(p, td.Spec) {
+					let at = syntax.NodePos(p, tp)
+					let msg = "\(syntax.NodeText(p, td.Name)) is an alias of its one variant, an existing type, and an alias takes no type parameters yet; write the type where it is used (types.md, Unions 7)"
+					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, tp) - at, Code: CodeType, Message: msg})
+					continue
+				}
+			case option.None:
+			}
+			let terms = typeTermsOf(p, td.Spec)
 			if terms.Len() == 0 {
 				continue
 			}
-			if typeTermsIncludesSet(p, decls, syntax.TypeDeclOf(p.Tree, d).Spec, 0) {
+			if typeTermsIncludesSet(p, decls, td.Spec, 0) {
 				let at = syntax.NodePos(p, terms[0])
 				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, terms[0]) - at, Code: CodeType, Message: "an operation type has one type set, and an included type gives it one already (types.md, Generics 2)"})
 				continue
@@ -49,6 +61,22 @@ func typeTermsDecls(p syntax.Parsed) Map[string, dense.ID[syntax.Node]] {
 		}
 	}
 	decls
+}
+
+// typeTermsIsAlias reports a spec `= B` of one existing type: a union of
+// one entry that is no variant declared in place (stage 0's aliasTarget).
+func typeTermsIsAlias(p syntax.Parsed, spec dense.Opt[syntax.Node]) bool {
+	match dense.Unpack(spec) {
+	case option.Some{Value: sp}:
+		match syntax.ViewOf(p.Tree, sp) {
+		case syntax.InterfaceType as it:
+			it.Lbrace < 0 && syntax.Len(it.Members) == 1 && syntax.KindOf(p.Tree, syntax.Item(p.Tree, it.Members, 0)) != syntax.KVariantSpec
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
 }
 
 // typeTermsMembers is the member list of a braced operation type, and
@@ -213,5 +241,22 @@ test TypeTermsAreRefused {
 		} else {
 			assert ds.Len() == 1 && ds[0].Offset == at[i] && ds[0].Code == "S108" && ds[0].Message == msgs[i]
 		}
+	}
+}
+
+// GenericAliasIsRefused: an alias that declares type parameters gives one
+// S108 at their bracket, with stage 0's text; a generic union of two
+// variants, a generic union of one variant declared in place and an alias
+// with no type parameters give none (types.md, Unions 7).
+test GenericAliasIsRefused {
+	let box = "type R[T] { V T }\n\n"
+	let refused = syntax.Parse(box + "type A[T] = R[T]\n")
+	assert !refused.Failed
+	let ds = TypeTerms([]syntax.Parsed{refused})
+	assert ds.Len() == 1 && ds[0].Offset == 25 && ds[0].Length == 3 && ds[0].Code == "S108"
+	assert ds[0].Message == "A is an alias of its one variant, an existing type, and an alias takes no type parameters yet; write the type where it is used (types.md, Unions 7)"
+	for src in []string{"type N {}\n\ntype U[T] = R[T] | N\n", "type U[T] = Only{ V T }\n", "type A = R[int]\n"} {
+		let p = syntax.Parse(box + src)
+		assert !p.Failed && TypeTerms([]syntax.Parsed{p}).Len() == 0
 	}
 }

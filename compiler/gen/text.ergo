@@ -14,7 +14,7 @@ func LastElem(path string) string {
 }
 
 // Kebab converts an Ergo CamelCase or initialism identifier into kebab-case
-// matching rpcgen.Kebab and cligen.kebab.
+// matching rpcgen.Kebab.
 func Kebab(s string) string {
 	let mut b = strings.NewBuilder()
 	for i in 0..s.Len() {

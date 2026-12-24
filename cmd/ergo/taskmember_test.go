@@ -89,7 +89,7 @@ func TestTaskGenRegeneratesMemberGen(t *testing.T) {
 // to write; when no generator's run writes it, `ergo task gen` fails
 // naming it, since nothing would keep it current. It catches
 // task-member-orphan-allowed (cmd/ergo/testdata/mutants.json). Our own
-// tree is the positive case: the linked gen line writes codeapi and
+// tree is the positive case: the codecli gen line writes codeapi and
 // codecli, and `ergo task --list` names it as their writer.
 func TestTaskGenRefusesAnOrphanGeneratedPackage(t *testing.T) {
 	t.Setenv("ERGO_CACHE", t.TempDir())
