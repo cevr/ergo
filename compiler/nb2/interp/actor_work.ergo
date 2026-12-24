@@ -125,7 +125,7 @@ func actorWorkDied(m mut Machine, ts []V) fails Defect {
 	for t in ts {
 		let tc = t.N - 1
 		if tc >= 0 && tc < m.cells.Len() && m.cells[tc].N == tasksStatusDefect {
-			return actorCloRefusal(m, "actor: the defect of a timer, a work or a source ends the actor Defected, which waits on AR-5's exit record: "+tasksPlainRecordGet(m.cells[tc]).reason)
+			return actorCloRefusal(m, "nb2 interp: actor: the defect of a timer, a work or a source ends the actor Defected, which waits on AR-5's exit record: "+tasksPlainRecordGet(m.cells[tc]).reason)
 		}
 	}
 }
@@ -381,10 +381,12 @@ func actorWorkDefectProg(source bool) mir.Program {
 // never dropped, rule 10), so an actor that goes on is a wrong answer.
 // So does a source's defect while the actor runs (startFeed, rule 14),
 // which a caller that waits on the actor would else wait on for ever.
+// The text starts with "nb2 interp: ", which a test's verdict reads as a
+// refusal (nb2/laws assertsVerdict); any other text is a failed test.
 // Kills interp-actor-work-drops-the-works-defect and
 // interp-actor-work-drops-a-running-sources-defect.
 law ActorWorkDefectIsNotDropped(source bool) {
 	let mut m = New(actorWorkDefectProg(source), 1000000)
 	let r = Run(&m, []V{})
-	r.Kind == RDefect && strings.HasPrefix(r.Msg, "actor: the defect of a timer, a work or a source") && strings.Contains(r.Msg, "drawn")
+	r.Kind == RDefect && strings.HasPrefix(r.Msg, "nb2 interp: actor: the defect of a timer, a work or a source") && strings.Contains(r.Msg, "drawn")
 }
