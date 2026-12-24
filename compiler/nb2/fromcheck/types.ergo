@@ -647,7 +647,7 @@ func typesWiredRowReport(seed int) string {
 	if got == want {
 		return ""
 	}
-	"seed \(seed): Go route (model) \(want), native route \(got); replay: bin/ergo test --fresh -k AWiredRowArgumentLowersAsTheGoRouteRunsIt --seed \(seed) ./nb2/fromcheck; program: \(strings.ReplaceAll(src, "\n", "\\n"))"
+	"seed \(seed): Go route (model) \(want), native route \(got); program: \(strings.ReplaceAll(src, "\n", "\\n"))"
 }
 
 // typesRowValueRun lowers src with fromcheck and runs its Main(1) on the
