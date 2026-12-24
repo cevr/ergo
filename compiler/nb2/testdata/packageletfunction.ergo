@@ -1,0 +1,58 @@
+// packageletfunction: a package let whose value is a function is called by
+// its name: a literal, a named function, a closure a call made, a literal
+// that calls another let, one that fails, and a let whose initializer calls
+// a let declared after it.
+import io
+
+type Odd { N int }
+
+let early = twice(20) + 1
+
+let twice = func(x int) int { x * factor[0] }
+
+let factor = []int{2, 3}
+
+func add(x int, y int) int { x + y }
+
+let plus = add
+
+func adder(by int) func(int) int { func(x int) int { x + by } }
+
+let addSeven = adder(factor[1] + 4)
+
+let nested = func(x int) int { twice(addSeven(x)) }
+
+let shout = func(s string) string { s + "!" }
+
+let half = func(x int) int fails Odd {
+	if x%2 == 1 {
+		fail Odd{N: x}
+	}
+	x / 2
+}
+
+func halved(x int) int {
+	half(x) catch {
+	case Odd as o:
+		-o.N
+	}
+}
+
+// shadowed calls its own twice, not the package's.
+func shadowed(x int) int {
+	let twice = func(y int) int { y + 100 }
+	twice(x)
+}
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let mut sum = 0
+		for i in 0..4 {
+			sum = sum + twice(i)
+		}
+		io.Stdout.Print("early \(early) twice \(twice(21)) sum \(sum)\n")
+		io.Stdout.Print("plus \(plus(2, 3)) adder \(addSeven(1)) nested \(nested(3))\n")
+		io.Stdout.Print("half \(halved(8)) \(halved(5)) shadowed \(shadowed(1))\n")
+		io.Stdout.Print(shout("done") + "\n")
+	}
+}

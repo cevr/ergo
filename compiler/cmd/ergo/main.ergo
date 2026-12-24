@@ -124,6 +124,14 @@ func mainCommandNeedsCache(args []string) bool {
 	args.Len() > 0 && args[0] == "task"
 }
 
+// mainCommandNeedsUnderGoTest reports whether args dispatches to a command
+// that reads HostSelf.UnderGoTest. Only lint uses UnderGoTest (to confine
+// its copy-store cache root to ERGO_CACHE under a Go test); version and
+// every other command skip walking /proc/<pid> ancestors altogether.
+func mainCommandNeedsUnderGoTest(args []string) bool {
+	args.Len() > 0 && args[0] == "lint"
+}
+
 // mainStreamExeDigest hashes the executable at exe once by opening it
 // through seam in fixed chunks of seam.chunkSize bytes and hashing the
 // stream once. It returns "" when exe is empty, unreadable, or 0 bytes
@@ -175,10 +183,61 @@ func mainToolingForCommand(args []string, env Map[string, string], cores int, se
 	Tooling{Identity: "process:ergo", Cache: root, Workers: cores, Self: self, Copies: copystore.None()}
 }
 
-func mainHostSelf(files fs.Host) HostSelf needs os.Self | fs.Files {
-	let exe = os.Self.Executable() catch { case os.NoDir: "" }
-	let pid = os.Self.Pid()
-	HostSelf{Exe: exe, UnderGoTest: build.UnderGoTest(pid), Pid: pid, Disk: evict.NewHostDisk(files, "\(pid)")}
+// mainHostSeam is the ancestor-query and disk seam beneath RunHost and
+// HostTooling: underGoTest asks whether pid descends from a Go test
+// process (build.UnderGoTest in production), and disk builds the
+// eviction disk for pid.
+type mainHostSeam {
+	exe         string,
+	pid         int,
+	underGoTest func(pid int) bool needs fs.Files,
+	disk        func(pid int) evict.Disk,
+}
+
+func mainHostUnderGoTest(pid int) bool needs fs.Files {
+	build.UnderGoTest(pid)
+}
+
+func mainRealHostSeam(exe string, pid int, files fs.Host) mainHostSeam {
+	mainHostSeam{
+		exe:         exe,
+		pid:         pid,
+		underGoTest: mainHostUnderGoTest,
+		disk:        func(p int) evict.Disk { evict.NewHostDisk(files, "\(p)") },
+	}
+}
+
+func mainHostSelfFor(args []string, hostSeam mainHostSeam) HostSelf needs fs.Files {
+	let underGoTest = if mainCommandNeedsUnderGoTest(args) { hostSeam.underGoTest(hostSeam.pid) } else { false }
+	HostSelf{Exe: hostSeam.exe, UnderGoTest: underGoTest, Pid: hostSeam.pid, Disk: hostSeam.disk(hostSeam.pid)}
+}
+
+// mainRunHostPrepare sorts RunHost's environment list and builds HostSelf
+// and Tooling, asking hostSeam.underGoTest only when the command named by
+// args uses HostSelf.UnderGoTest.
+func mainRunHostPrepare(args []string, envMap Map[string, string], cores int, hostSeam mainHostSeam, exeSeam mainExeSeam) ([]string, Tooling) needs fs.Files {
+	let mut envList = []string{}
+	for k, v in envMap {
+		envList = envList.Append(k + "=" + v)
+	}
+	envList = slices.Sort(envList)
+	let self = mainHostSelfFor(args, hostSeam)
+	let tooling = mainToolingForCommand(args, envMap, cores, self, exeSeam)
+	(envList, tooling)
+}
+
+func mainRunHostWith(
+	args []string,
+	workDir string,
+	envMap Map[string, string],
+	cores int,
+	hostSeam mainHostSeam,
+	exeSeam mainExeSeam,
+	dispatch func([]string, string, []string, Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin,
+) fails os.Exit needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+	let (envList, tooling) = mainRunHostPrepare(args, envMap, cores, hostSeam, exeSeam)
+	let code = dispatch(args, workDir, envList, tooling)
+	try os.ExitStatus(code)
 }
 
 // RunHost runs the self-hosted ergo CLI against ambient host capabilities,
@@ -188,12 +247,9 @@ func RunHost(cores int, files fs.Host) fails os.Exit needs os.Process | os.Self 
 	let args = os.Process.Args()
 	let workDir = os.Process.Getwd() catch { case os.NoWorkdir: "." }
 	let envMap = os.Process.Environ()
-	let mut envList = []string{}
-	for k, v in envMap {
-		envList = envList.Append(k + "=" + v)
-	}
-	envList = slices.Sort(envList)
-	let tooling = mainToolingForCommand(args, envMap, cores, mainHostSelf(files), mainHostExeSeam(mainExeChunkBytes))
+	let exe = os.Self.Executable() catch { case os.NoDir: "" }
+	let pid = os.Self.Pid()
+	let (envList, tooling) = mainRunHostPrepare(args, envMap, cores, mainRealHostSeam(exe, pid, files), mainHostExeSeam(mainExeChunkBytes))
 	let code = DispatchHost(args, workDir, envList, tooling)
 	try os.ExitStatus(code)
 }
@@ -205,7 +261,9 @@ func RunHost(cores int, files fs.Host) fails os.Exit needs os.Process | os.Self 
 // its workers the machine's cores. files reads and writes the store, and
 // its writers evict on it (compiler/evict).
 func HostTooling(env Map[string, string], cores int, files fs.Host) Tooling needs os.Self | fs.Files {
-	mainToolingWithDigest(env, cores, mainHostSelf(files), mainHostExeSeam(mainExeChunkBytes))
+	let exe = os.Self.Executable() catch { case os.NoDir: "" }
+	let pid = os.Self.Pid()
+	mainToolingWithDigest(env, cores, mainHostSelfFor([]string{"lint"}, mainRealHostSeam(exe, pid, files)), mainHostExeSeam(mainExeChunkBytes))
 }
 
 func main() fails os.Exit needs os.Ambient {
@@ -398,5 +456,130 @@ law ACommandHashesItsExecutableAtMostOnce(payload string, sel uint8, chunk uint8
 			}
 		}
 		true
+	}
+}
+
+type mainHostProbe {
+	exe  string,
+	pid  int,
+	asks sync.Ref[int],
+}
+
+func mainNewHostProbe(exe string, pid int) mainHostProbe {
+	mainHostProbe{
+		exe:  exe,
+		pid:  pid,
+		asks: sync.NewRef[int](0),
+	}
+}
+
+func mainHostSeamOf(p mainHostProbe) mainHostSeam {
+	mainHostSeam{
+		exe:         p.exe,
+		pid:         p.pid,
+		underGoTest: func(curPid int) bool needs fs.Files {
+			p.asks.Update(func(cur int) int { cur + 1 })
+			mainHostUnderGoTest(curPid)
+		},
+		disk: func(_ int) evict.Disk { evict.NewMemoryDisk() },
+	}
+}
+
+func mainStubExeSeam() mainExeSeam {
+	mainExeSeam{
+		chunkSize: mainExeChunkBytes,
+		open:      func(_ string, _ int) mainExeStream needs fs.Files { mainNoExeStream() },
+		hash:      func(_ mainExeStream) string { "" },
+	}
+}
+
+func mainWriteProcMem(pid int, depth int, underGoTest bool, goTestStyle bool) fstest.Memory {
+	let mem = fstest.NewMemory()
+	for i in 0..depth+1 {
+		let cur = pid - i*10
+		let parent = if i == depth { 1 } else { pid - (i+1)*10 }
+		let dir = "/proc/\(cur)"
+		mem.MkdirAll(dir) catch { case fs.Denied | fs.Failed: }
+		let cmdline = if i == 0 {
+			"/bin/ergo\x00version\x00"
+		} else if i == depth && underGoTest {
+			if goTestStyle { "go\x00test\x00./...\x00" } else { "/tmp/pkg.test\x00-test.v\x00" }
+		} else {
+			"/bin/sh\x00"
+		}
+		mem.WriteFile(dir+"/cmdline", cmdline) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+		mem.WriteFile(dir+"/status", "Name:\tproc\nPPid:\t\(parent)\n") catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+	mem
+}
+
+// AVersionAsksForNoAncestor holds that RunHost's startup path asks
+// build.UnderGoTest only for commands that use HostSelf.UnderGoTest
+// (lint). Running version (plain or --json) and every other non-lint
+// command asks zero ancestor questions on the counting host seam, while
+// lint asks once and detects Go test ancestors over /proc/<pid>.
+law AVersionAsksForNoAncestor(pidSeed uint8, depthSeed uint8, sel uint8) {
+	let pid = 100 + int(pidSeed)%100
+	let depth = 1 + int(depthSeed)%2
+	let goTestStyle = int(depthSeed)%2 == 0
+	let underGoTest = int(pidSeed)%2 == 0
+	let mem = mainWriteProcMem(pid, depth, underGoTest, goTestStyle)
+	let env = Map[string, string]{}
+	let stubSeam = mainStubExeSeam()
+	let hostSeam = mainHostExeSeam(mainExeChunkBytes)
+	let jsonFlag = int(sel)%2 == 1
+	let versionArgs = if jsonFlag { []string{"version", "--json"} } else { []string{"version"} }
+	if int(sel)%5 == 0 {
+		let versionProbe = mainNewHostProbe("/bin/ergo", pid)
+		let versionOut = io.NewRecorder()
+		let versionErr = io.NewRecorder()
+		let versionOk = with context {
+			exec.Runner: exec.Script{Map[string, exec.Result]{}},
+			fs.Files:    mem,
+			fs.Writes:   mem,
+			io.Stdout:   versionOut,
+			io.Stderr:   versionErr,
+			io.Stdin:    io.NewInput(""),
+		} {
+			let mut ok = true
+			mainRunHostWith(versionArgs, "/ws", env, 4, versionProbe.mainHostSeamOf(), hostSeam, DispatchExec) catch {
+			case os.Exit:
+				ok = false
+			}
+			ok
+		}
+		let versionText = versionOut.Text()
+		let versionPrinted = if jsonFlag {
+			strings.Contains(versionText, "\"version\":")
+		} else {
+			strings.HasPrefix(versionText, "ergo ")
+		}
+		if !versionOk || !versionPrinted || versionErr.Text() != "" || versionProbe.asks.Get() != 0 {
+			return false
+		}
+	}
+	let noProcCmds = [][]string{
+		[]string{"version"},
+		[]string{"version", "--json"},
+		[]string{"help"},
+		[]string{"fmt", "."},
+		[]string{"build", "."},
+		[]string{"test", "."},
+		[]string{"check", "."},
+		[]string{"diagnostics", "."},
+		[]string{"dev", "."},
+		[]string{"task", "--list"},
+		[]string{},
+	}
+	let pickedArgs = noProcCmds[int(sel)%noProcCmds.Len()]
+	let nonLintProbe = mainNewHostProbe("/bin/ergo", pid)
+	let lintProbe = mainNewHostProbe("/bin/ergo", pid)
+	with context { fs.Files: mem } {
+		let (_, nonLintTooling) = mainRunHostPrepare(pickedArgs, env, 4, nonLintProbe.mainHostSeamOf(), stubSeam)
+		if nonLintProbe.asks.Get() != 0 || nonLintTooling.Self.UnderGoTest || nonLintTooling.Self.Pid != pid || nonLintTooling.Self.Exe != "/bin/ergo" {
+			return false
+		}
+		let (_, lintTooling) = mainRunHostPrepare([]string{"lint", "."}, env, 4, lintProbe.mainHostSeamOf(), stubSeam)
+		lintProbe.asks.Get() == 1 && lintTooling.Self.UnderGoTest == underGoTest
 	}
 }
