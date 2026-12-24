@@ -1,0 +1,9 @@
+type U = A | Nope // want S104
+type A { n int }
+func f(u U) int {
+	match u {
+	case A{n: 1}: 1
+	case int{}: 3
+	case _: 2
+	}
+}
