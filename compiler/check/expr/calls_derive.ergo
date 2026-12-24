@@ -246,7 +246,7 @@ func callsSites(s mut store.Store, k Pkg, t Typer, stub int, tn string, names []
 						continue
 					}
 					let x = types.Resolve(s, env, syntax.Item(p.Tree, ix.Indices, 0))
-					match types.CallsTypeText(*s, k.Ifaces, k.Foreign, x) {
+					match types.CallsTypeText(s, k.Ifaces, k.Foreign, x) {
 					case option.Some{Value: xt}:
 						out = out.Append(callsSite{file: f, name: head, role: hn, x: xt.Text, xt: x, at: syntax.NodePos(p, n), end: syntax.NodeEnd(p, n)})
 					case option.None:
@@ -266,7 +266,7 @@ func callsSites(s mut store.Store, k Pkg, t Typer, stub int, tn string, names []
 				let at = pnode(k, f, n)
 				for inst in t.Insts {
 					if (inst.Call == at || inst.At == pnode(k, f, ce.Fun)) && inst.Args.Len() > 0 {
-						match types.CallsTypeText(*s, k.Ifaces, k.Foreign, inst.Args[0]) {
+						match types.CallsTypeText(s, k.Ifaces, k.Foreign, inst.Args[0]) {
 						case option.Some{Value: xt}:
 							out = out.Append(callsSite{file: f, name: ce.Fun, role: names[1], x: xt.Text, xt: inst.Args[0], at: syntax.NodePos(p, n), end: syntax.NodeEnd(p, n)})
 						case option.None:
@@ -337,12 +337,12 @@ func callsInstOf(s mut store.Store, k Pkg, tn string, st callsSite) (callsInst, 
 		return (inst, head + "\(st.x) is not an operation type" + tail, []string{})
 	}
 	let mut imps = []string{}
-	match types.CallsTypeText(*s, k.Ifaces, k.Foreign, xt) {
+	match types.CallsTypeText(s, k.Ifaces, k.Foreign, xt) {
 	case option.Some{Value: t}:
 		imps = imps.Concat(t.Imports)
 	case option.None:
 	}
-	let pnames = callsParamNames(k, *s, xt)
+	let pnames = callsParamNames(k, s, xt)
 	let mut row = []string{}
 	for oi, fd in fields {
 		if fd.Name.Len() > 0 && fd.Name[0] >= byte(97) && fd.Name[0] <= byte(122) {
@@ -360,10 +360,10 @@ func callsInstOf(s mut store.Store, k Pkg, tn string, st callsSite) (callsInst, 
 			if pk == store.KPointer {
 				return (inst, head + "\(st.x).\(fd.Name) takes a borrow (\(pn)): a call record owns its values" + tail, []string{})
 			}
-			if callsResource(*s, k, ops[j]) {
+			if callsResource(s, k, ops[j]) {
 				return (inst, head + "\(st.x).\(fd.Name) takes a resource (\(pn)): a call record is played on more than one provider" + tail, []string{})
 			}
-			match types.CallsTypeText(*s, k.Ifaces, k.Foreign, ops[j]) {
+			match types.CallsTypeText(s, k.Ifaces, k.Foreign, ops[j]) {
 			case option.Some{Value: pt}:
 				imps = imps.Concat(pt.Imports)
 				let draw = callsDrawOf(pt.Text)
@@ -379,7 +379,7 @@ func callsInstOf(s mut store.Store, k Pkg, tn string, st callsSite) (callsInst, 
 			return (inst, head + "\(st.x).\(fd.Name) returns a Task: a call record is played to its answer" + tail, []string{})
 		}
 		if !(store.KindOfType(*s, res) == store.KTuple && store.OperandsOf(*s, res).Len() == 0) {
-			match types.CallsTypeText(*s, k.Ifaces, k.Foreign, res) {
+			match types.CallsTypeText(s, k.Ifaces, k.Foreign, res) {
 			case option.Some{Value: rt}:
 				imps = imps.Concat(rt.Imports)
 				op.result = rt.Text
@@ -388,7 +388,7 @@ func callsInstOf(s mut store.Store, k Pkg, tn string, st callsSite) (callsInst, 
 			}
 		}
 		for e in store.OperandsOf(*s, ops[np+1]) {
-			match types.CallsTypeText(*s, k.Ifaces, k.Foreign, e) {
+			match types.CallsTypeText(s, k.Ifaces, k.Foreign, e) {
 			case option.Some{Value: et}:
 				imps = imps.Concat(et.Imports)
 				op.errs = op.errs.Append(et.Text)
@@ -397,7 +397,7 @@ func callsInstOf(s mut store.Store, k Pkg, tn string, st callsSite) (callsInst, 
 			}
 		}
 		for u in store.OperandsOf(*s, ops[np+2]) {
-			match types.CallsTypeText(*s, k.Ifaces, k.Foreign, u) {
+			match types.CallsTypeText(s, k.Ifaces, k.Foreign, u) {
 			case option.Some{Value: ut}:
 				if !slices.Contains(row, ut.Text) {
 					row = row.Append(ut.Text)
@@ -415,11 +415,11 @@ func callsInstOf(s mut store.Store, k Pkg, tn string, st callsSite) (callsInst, 
 // callsParamNames is the parameter names of each operation of the
 // capability x as its declaration writes them, when x is a type of the
 // package; none for another (callsInstOf names them a0, a1, …).
-func callsParamNames(k Pkg, s store.Store, x dense.ID[store.TKey]) [][]string {
-	let name = if store.KindOfType(s, x) == store.KNamed {
-		store.TypeNameText(s, store.ArgOf(s, x))
-	} else if store.KindOfType(s, x) == store.KInstance && int(store.OriginOfType(s, x).Import) == 0 {
-		store.DeclText(s, int(store.OriginOfType(s, x).Decl))
+func callsParamNames(k Pkg, s mut store.Store, x dense.ID[store.TKey]) [][]string {
+	let name = if store.KindOfType(*s, x) == store.KNamed {
+		store.TypeNameText(*s, store.ArgOf(*s, x))
+	} else if store.KindOfType(*s, x) == store.KInstance && int(store.OriginOfType(*s, x).Import) == 0 {
+		store.DeclText(*s, int(store.OriginOfType(*s, x).Decl))
 	} else {
 		return [][]string{}
 	}
@@ -472,14 +472,17 @@ func callsParamNames(k Pkg, s store.Store, x dense.ID[store.TKey]) [][]string {
 
 // callsResource is whether t is a type of the package with a Close of the
 // resource shape (Fn.Close): a resource.
-func callsResource(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
-	slices.Any(k.Fns, func(f Fn) bool {
+func callsResource(s mut store.Store, k Pkg, t dense.ID[store.TKey]) bool {
+	for f in k.Fns {
 		if !f.Close || f.fromDep >= 0 {
-			return false
+			continue
 		}
-		let ops = store.OperandsOf(s, f.Sig)
-		ops.Len() > 0 && ops[0] == t
-	})
+		let ops = store.OperandsOf(*s, f.Sig)
+		if ops.Len() > 0 && ops[0] == t {
+			return true
+		}
+	}
+	false
 }
 
 // callsDrawOf is the generator a parameter of the spelled type draws with
