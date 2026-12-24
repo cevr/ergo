@@ -77,6 +77,78 @@
         "std/nettest:law:MemoryDupFDAgreesWithGo",
         "std/nettest:law:AgreesWithRecordedGo"
       ]
+    },
+    {
+      "name": "nettest-memory-frame-drops-its-fds",
+      "origin": "wf10 STD-NETTESTS-MEMORY-PIPE-HANDS-OVER-A-FILE-DESCRIPTOR r1",
+      "file": "std/nettest/native.ergo",
+      "decl": "nativeSendFrame",
+      "from": "\t\t\tnh.CMsgs = hf.CMsgs.Append(pipeCmsg{Pos: hf.Written, Fds: qs})",
+      "to": "\t\t\tnh.CMsgs = hf.CMsgs",
+      "rule": "A frame carries the FDs it was sent with.",
+      "killers": [
+        "std/nettest:law:MemoryFramesCarryTheirFDs"
+      ]
+    },
+    {
+      "name": "nettest-memory-frame-takes-another-networks-fd",
+      "origin": "wf10 STD-NETTESTS-MEMORY-PIPE-HANDS-OVER-A-FILE-DESCRIPTOR r1",
+      "file": "std/nettest/native.ergo",
+      "decl": "nativeOwns",
+      "from": "\tp.claimed.Get()",
+      "to": "\ttrue",
+      "rule": "An FD of another network fails \"invalid or closed FD\", though its handle has the number of one of this network's (Go's f.pipe != p).",
+      "killers": [
+        "std/nettest:law:MemoryFramesCarryTheirFDs"
+      ]
+    },
+    {
+      "name": "nettest-memory-frame-unsent-keeps-its-references",
+      "origin": "wf10 STD-NETTESTS-MEMORY-PIPE-HANDS-OVER-A-FILE-DESCRIPTOR r1",
+      "file": "std/nettest/native.ergo",
+      "decl": "nativeSendFrame",
+      "from": "\theld = qs",
+      "to": "\theld = []pipeQFD{}",
+      "rule": "A frame no byte of which was sent gives its FDs' references back.",
+      "killers": [
+        "std/nettest:law:MemoryFramesCarryTheirFDs"
+      ]
+    },
+    {
+      "name": "nettest-memory-frame-refused-keeps-its-references",
+      "origin": "wf10 STD-NETTESTS-MEMORY-PIPE-HANDS-OVER-A-FILE-DESCRIPTOR r1",
+      "file": "std/nettest/native.ergo",
+      "decl": "nativeRecvFrame",
+      "from": "\t\theld = if fr.Whole { []pipeQFD{} } else { fr.Fds }",
+      "to": "\t\theld = []pipeQFD{}",
+      "rule": "A frame refused past the bound gives its FDs' references back.",
+      "killers": [
+        "std/nettest:law:MemoryFramesCarryTheirFDs"
+      ]
+    },
+    {
+      "name": "nettest-memory-frame-bound-not-applied",
+      "origin": "wf10 STD-NETTESTS-MEMORY-PIPE-HANDS-OVER-A-FILE-DESCRIPTOR r1",
+      "file": "std/nettest/native.ergo",
+      "decl": "nativeFrameStep",
+      "from": "\t\t\t\tif f.Fds.Len() > max {",
+      "to": "\t\t\t\tif f.Fds.Len() > pipeMaxControlFDs {",
+      "rule": "A frame with more FDs than the receiver's bound fails.",
+      "killers": [
+        "std/nettest:law:MemoryFramesCarryTheirFDs"
+      ]
+    },
+    {
+      "name": "nettest-memory-frame-fd-is-another-number",
+      "origin": "wf10 STD-NETTESTS-MEMORY-PIPE-HANDS-OVER-A-FILE-DESCRIPTOR r1",
+      "file": "std/nettest/native.ergo",
+      "decl": "nativeRecvFrame",
+      "from": "FdKind: q.Kind, FdNum: q.FdNum})",
+      "to": "FdKind: q.Kind, FdNum: q.FdNum + 1})",
+      "rule": "An FD received has the number of the one sent: it is that descriptor, no fresh one.",
+      "killers": [
+        "std/nettest:law:MemoryFramesCarryTheirFDs"
+      ]
     }
   ]
 }

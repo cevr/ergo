@@ -100,7 +100,8 @@ func recordedText(code string) string {
 }
 
 // recordedSendFDs sends a frame that carries descriptors: the store's step,
-// as the native arm sends none (nativeNoFD).
+// whose answers are the recording's; MemoryFramesCarryTheirFDs holds the
+// native arm's.
 func recordedSendFDs(r recordedNet, ch int, data string, names []string) string {
 	let mut fds = []int{}
 	for name in names {
@@ -189,13 +190,11 @@ func recordedAct(r recordedNet, w []string, h int) string {
 		if !mem.pipeUnixRecvReady(h, max) {
 			return recordedWait
 		}
-		let data = r.Ops.RecvFrame(h, max) catch {
+		let (data, fds) = r.Ops.RecvFrame(h, max) catch {
 		case net.Failed as f:
 			return "failed|" + f.Reason
-		case net.Unsupported as u:
-			return "unsupported|" + u.Reason
 		}
-		"ok|" + recordedWord(data) + "|0"
+		"ok|" + recordedWord(data) + "|\(fds.Len())"
 	case "unlink":
 		r.Ops.SetUnlink(h, w[2] == "true")
 		"ok"

@@ -10,6 +10,8 @@
 
 import net
 import option
+import scope
+import slices
 import strconv
 import strings
 import sync
@@ -2221,23 +2223,20 @@ law PipeNetBodyAgreesWithGo(ops []uint8) {
 // stop of the task ending the wait, then tries again. Its listeners and
 // connections are net's bodies whose memory arm (net.PipeEnd) runs these
 // steps.
-type nativePipeBody { mem pipeNetBody, lock sync.Semaphore, waiters sync.Ref[[]sync.Latch] }
+type nativePipeBody { mem pipeNetBody, lock sync.Semaphore, waiters sync.Ref[[]sync.Latch], claimed sync.Ref[bool] }
 
 // nativeAccepted is an Accept's connection: its handle and its two ends.
 type nativeAccepted { H int, Local string, Remote string }
 
 // nativeFrame is a RecvFrame in progress: the header and data read so
-// far, the descriptors queued with the header, and whether it is whole.
+// far, the descriptors queued with the header (it holds a reference of
+// each), and whether it is whole.
 type nativeFrame { Hdr string, Data string, Fds []pipeQFD, Whole bool }
-
-// nativeNoFD is why a frame that carries descriptors fails on the native
-// route.
-let nativeNoFD = "no extern makes an FD from a pipe end: needs a row in std/native.externs"
 
 // nativeNewPipe is NetNewPipe on the native route: an empty memory
 // network.
 func nativeNewPipe() nativePipeBody {
-	nativePipeBody{mem: newPipeNetBody(), lock: sync.NewSemaphore(1), waiters: sync.NewRef[[]sync.Latch]([]sync.Latch{})}
+	nativePipeBody{mem: newPipeNetBody(), lock: sync.NewSemaphore(1), waiters: sync.NewRef[[]sync.Latch]([]sync.Latch{}), claimed: sync.NewRef(false)}
 }
 
 func listen(p nativePipeBody, addr string) net.ListenerBody fails net.ListenFailed {
@@ -2269,8 +2268,9 @@ func nativeOps(p nativePipeBody) net.PipeOps {
 		},
 		Read:      func(h int) string fails net.Failed { try p.nativeRead(h) },
 		Write:     func(h int, data string) fails net.Failed { try p.nativeWrite(h, data) },
-		SendFrame: func(h int, data string, n int) fails net.Failed { try p.nativeSendFrame(h, data, n) },
-		RecvFrame: func(h int, max int) string fails net.Failed | net.Unsupported { try p.nativeRecvFrame(h, max) },
+		SendFrame: func(h int, data string, fds []net.PipeEnd) fails net.Failed { try p.nativeSendFrame(h, data, fds) },
+		RecvFrame: func(h int, max int) (string, []int) fails net.Failed { try p.nativeRecvFrame(h, max) },
+		Claim:     func() { p.claimed.Set(true) },
 		DupFD:     func(h int) int fails net.Failed | net.Unsupported { try p.nativeDupFD(h) },
 		FdNum:     func(h int) int { p.nativeStep(func() int { p.mem.pipeFDFd(h) }) },
 		FdDup:     func(h int) int fails net.Failed { try p.nativeStep(func() int fails net.Failed { try p.mem.pipeFDDup(h) }) },
@@ -2414,68 +2414,400 @@ func nativeWrite(p nativePipeBody, h int, data string) fails net.Failed {
 	}
 }
 
-// nativeSendFrame is SendFDs on the Unix connection h of data with n
-// descriptors: h's close fails first, then any descriptor (none is of
-// this network on the native route, so Go's check of each fails), then
-// the frame (a 4-byte big-endian length and data) is written as Write
-// writes.
-func nativeSendFrame(p nativePipeBody, h int, data string, n int) fails net.Failed {
-	try p.nativeStep(func() bool fails net.Failed {
-		if pipeFindHandle(p.mem.state.Get(), h).Closed {
-			fail net.Failed{Reason: "use of closed network connection"}
-		}
-		if n > 0 {
-			fail net.Failed{Reason: "invalid or closed FD"}
-		}
+// nativeOwns is whether the FD handle e is of the network p: e's own steps
+// mark their network, so p is marked only by its own; a handle of another
+// network may have the number of one of p's. p's lock is held.
+func nativeOwns(p nativePipeBody, e net.PipeEnd) bool {
+	p.claimed.Set(false)
+	e.Ops.Claim()
+	p.claimed.Get()
+}
+
+// nativeReleaseFDs gives back the references qs holds.
+func nativeReleaseFDs(p nativePipeBody, qs []pipeQFD) {
+	p.nativeStep(func() bool {
+		p.mem.state.Set(p.mem.state.Get().pipeReleaseQFDs(qs))
 		true
 	})
+}
+
+// nativeSendFrame is SendFDs on the Unix connection h of data with the FDs
+// fds: Go's frame, data's length as 4 big-endian bytes, then data, the
+// FDs' references queued at its first byte (pipeConnEnd.sendFDs). A closed
+// FD, or one of no handle of p, fails "invalid or closed FD" with nothing
+// sent (Go's pipeHandleLocked: "f.closed || f.pipe != p"). References no
+// byte carried are given back.
+func nativeSendFrame(p nativePipeBody, h int, data string, fds []net.PipeEnd) fails net.Failed {
+	let mut held = []pipeQFD{}
+	scope.OnExit() {
+		if held.Len() > 0 {
+			p.nativeReleaseFDs(held)
+		}
+	}
+	let qs = try sync.With(p.lock, func() []pipeQFD fails net.Failed {
+		let mut s = p.mem.state.Get()
+		if pipeFindHandle(s, h).Closed {
+			fail net.Failed{Reason: "use of closed network connection"}
+		}
+		let mut found = []pipeQFD{}
+		for e in fds {
+			let fh = pipeFindHandle(s, e.H)
+			if !p.nativeOwns(e) || fh.Kind != pipeFDKind || fh.Closed {
+				fail net.Failed{Reason: "invalid or closed FD"}
+			}
+			found = found.Append(pipeQFD{Kind: fh.FdKind, FdNum: fh.FdNum, State: fh.State})
+		}
+		for q in found {
+			s = s.pipeRetainFd(q)
+		}
+		p.mem.state.Set(s)
+		found
+	})
+	held = qs
 	let k = data.Len()
-	let hdr = []byte{byte(k / 16777216 % 256), byte(k / 65536 % 256), byte(k / 256 % 256), byte(k % 256)}.Text()
-	try p.nativeWrite(h, hdr+data)
+	let msg = []byte{byte(k / 16777216 % 256), byte(k / 65536 % 256), byte(k / 256 % 256), byte(k % 256)}.Text() + data
+	let sent = try p.nativeWait(func() option.Option[int] fails net.Failed {
+		let s = p.mem.state.Get()
+		let hd = pipeFindHandle(s, h)
+		if hd.Closed || s.Halves[s.CEnds[hd.State].Out].Gone {
+			// Fails with Go's reason.
+			try p.mem.pipeConnWrite(h, msg)
+			return option.Some{0}
+		}
+		let out = s.CEnds[hd.State].Out
+		let hf = s.Halves[out]
+		let n = pipeMin(pipeReadMax-hf.Buf.Len(), msg.Len())
+		if n <= 0 {
+			return option.None
+		}
+		if qs.Len() > 0 {
+			let mut nh = hf
+			nh.CMsgs = hf.CMsgs.Append(pipeCmsg{Pos: hf.Written, Fds: qs})
+			p.mem.state.Set(s.pipeSetHalf(out, nh))
+		}
+		try p.mem.pipeConnWrite(h, msg.Slice(0, n))
+		option.Some{n}
+	})
+	held = []pipeQFD{}
+	if sent < msg.Len() {
+		try p.nativeWrite(h, msg.Slice(sent, msg.Len()))
+	}
 }
 
 // nativeRecvFrame is RecvFDs on the Unix connection h with room for max
 // descriptors: one frame's data, read as it arrives, as Go's recvFDs
-// reads it. A frame that carries descriptors fails Unsupported once read
-// (nativeNoFD), its descriptors released.
-func nativeRecvFrame(p nativePipeBody, h int, max int) string fails net.Failed | net.Unsupported {
+// reads it, and the handle of a new FD for each descriptor it carried, in
+// order, of the number sent and holding the frame's reference. A frame
+// that ends in a failure gives its references back.
+func nativeRecvFrame(p nativePipeBody, h int, max int) (string, []int) fails net.Failed {
 	if max < 0 || max > pipeMaxControlFDs {
 		fail net.Failed{Reason: "invalid maxFDs"}
+	}
+	let mut held = []pipeQFD{}
+	scope.OnExit() {
+		if held.Len() > 0 {
+			p.nativeReleaseFDs(held)
+		}
 	}
 	let mut fr = nativeFrame{Hdr: "", Data: "", Fds: []pipeQFD{}, Whole: false}
 	for {
 		let l = sync.NewLatch()
 		let cur = fr
-		fr = try sync.With(p.lock, func() nativeFrame fails net.Failed {
-			let (s, next, moved, failure) = p.nativeFrameStep(h, max, cur)
-			match failure {
-			case option.Some as f:
-				p.mem.state.Set(s.pipeReleaseQFDs(next.Fds))
-				p.nativeWakeLocked()
-				fail net.Failed{Reason: f.Value}
-			case option.None:
+		let (next, hs, failure) = sync.With(p.lock, func() (nativeFrame, []int, option.Option[string]) {
+			let (after, step, moved, why) = p.nativeFrameStep(h, max, cur)
+			let mut s = after
+			let mut made = []int{}
+			if step.Whole {
+				for q in step.Fds {
+					let (st, id) = s.pipeStoreHandle(pipeHandle{Kind: pipeFDKind, Closed: false, State: q.State, Unlink: false, FdKind: q.Kind, FdNum: q.FdNum})
+					s = st
+					made = made.Append(id)
+				}
 			}
 			p.mem.state.Set(s)
 			if moved {
 				p.nativeWakeLocked()
 			}
-			if !next.Whole {
-				p.waiters.Set(p.waiters.Get().Append(l))
+			match why {
+			case option.None:
+				if !step.Whole {
+					p.waiters.Set(p.waiters.Get().Append(l))
+				}
+			case option.Some:
 			}
-			next
+			(step, made, why)
 		})
+		fr = next
+		held = if fr.Whole { []pipeQFD{} } else { fr.Fds }
+		match failure {
+		case option.Some as f:
+			fail net.Failed{Reason: f.Value}
+		case option.None:
+		}
 		if fr.Whole {
-			if fr.Fds.Len() > 0 {
-				try p.nativeStep(func() bool fails net.Failed {
-					p.mem.state.Set(p.mem.state.Get().pipeReleaseQFDs(fr.Fds))
-					true
-				})
-				fail net.Unsupported{Reason: nativeNoFD}
-			}
-			return fr.Data
+			return (fr.Data, hs)
 		}
 		l.Await()
 	}
+}
+
+// memoryFrameKinds are the FDs a frame of the law below carries, from the
+// drawn picks (at most 4): 0 an FD of the listener, 1 of the sender, 2 of
+// the receiver, 3 of another network, 4 a closed one.
+func memoryFrameKinds(picks []uint8) []int {
+	let mut out = []int{}
+	for i, x in picks {
+		if i >= 4 {
+			break
+		}
+		let u = int(x) % 16
+		out = out.Append(if u == 13 { 3 } else if u == 14 { 4 } else { u % 3 })
+	}
+	out
+}
+
+// memoryFrameUnheld is whether no end of p has a reference left.
+func memoryFrameUnheld(p nativePipeBody) bool {
+	let st = p.mem.state.Get()
+	for l in st.LStates {
+		if l.Refs != 0 {
+			return false
+		}
+	}
+	for e in st.CEnds {
+		if e.Refs != 0 {
+			return false
+		}
+	}
+	true
+}
+
+// memoryGoFrameSend sends on Go's connection in o, if any.
+func memoryGoFrameSend(o own option.Option[net.UnixConn], data string, fds []net.FD) (option.Option[net.UnixConn], string) {
+	match o {
+	case option.Some[net.UnixConn]{Value: c}:
+		let gc = pipeGoUnixSendCode(c, data, fds)
+		(option.Some[net.UnixConn]{Value: c}, gc)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+// memoryGoFrameRecv receives a frame on Go's connection in o, if any: the
+// outcome as memoryFrameText writes it, and the FDs.
+func memoryGoFrameRecv(o own option.Option[net.UnixConn], max int) (option.Option[net.UnixConn], string, []net.FD) {
+	match o {
+	case option.Some[net.UnixConn]{Value: c}:
+		let (code, fds) = memoryGoRecvFDs(c, max)
+		(option.Some[net.UnixConn]{Value: c}, code, fds)
+	case option.None:
+		(option.None, "none", []net.FD{})
+	}
+}
+
+// memoryGoRecvFDs is memoryGoFrameRecv on the connection c.
+func memoryGoRecvFDs(c net.UnixConn, max int) (string, []net.FD) {
+	let r = c.RecvFDs(max) catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, []net.FD{})
+	case net.Unsupported as u:
+		return ("unsupported|" + u.Reason, []net.FD{})
+	}
+	match r {
+	case net.ReceivedFDs{Data: data, FDs: fds}:
+		let mut nums = []int{}
+		for i in 0..fds.Len() {
+			nums = nums.Append(fds[i].Fd())
+		}
+		(memoryFrameText(data, nums), fds)
+	}
+}
+
+// memoryFrameText is a frame received: its data and its FDs' numbers.
+func memoryFrameText(data string, nums []int) string {
+	let mut out = "ok|" + data + "|\(nums.Len())"
+	for n in nums {
+		out = out + "|\(n)"
+	}
+	out
+}
+
+// memoryGoFDsClose closes each of Go's fds.
+func memoryGoFDsClose(fds own []net.FD) {
+	let mut rest = fds
+	for rest.Len() > 0 {
+		let (fd, left) = slices.Take(rest, 0)
+		fd.Close()
+		rest = left
+	}
+}
+
+// MemoryFramesCarryTheirFDs: a frame sent on a memory Unix connection
+// with 0 to 4 FDs (of the listener, of either end, of another network whose
+// handle has the number of one of this network's, or closed) and received
+// with a drawn bound gives what the list sent says, and what Go's NewPipe
+// gives: the data and the same numbers in order, each FD then the end it
+// was made of though the sender's FDs and the listener are closed; no
+// frame when one is closed or another network's; a failure past the bound.
+// The receiver may be closed before the send, or never read. Once all is
+// closed no end has a reference left, but a receiver whose own unread
+// queue holds an FD of it (a cycle Go's pipe keeps too).
+law MemoryFramesCarryTheirFDs(picks []uint8, bound uint8, data string) {
+	let kinds = memoryFrameKinds(picks)
+	let mode = int(bound/8) % 3
+	let max = int(bound%8) % 6
+	let path = "a.sock"
+	let nb = nativeNewPipe()
+	let o = nb.nativeOps()
+	let far = nativeNewPipe()
+	let fo = far.nativeOps()
+	let (_, nl) = nativeListenUnixCode(nb, path)
+	let (_, ntx) = nativeDialUnixCode(nb, path)
+	let (_, nrx) = nativeAcceptCode(o, nl)
+	let (_, fl) = nativeListenUnixCode(far, path)
+	let (_, ftx) = nativeDialUnixCode(far, path)
+	let (_, frx) = nativeAcceptCode(fo, fl)
+	let (_, first) = memoryNativeDupCode(o, nl)
+	let (_, alien) = memoryNativeDupCode(fo, fl)
+	assert first == alien
+	let p = NewPipe()
+	let gfar = NewPipe()
+	let (_, gl0) = pipeGoListenUnixCode(p, path)
+	let (_, gtx0) = pipeGoDialUnixCode(p, path)
+	let (gl1, _, grx0) = pipeGoUnixAcceptStep(gl0)
+	let (gl2, _, gfirst) = pipeGoDupUnixListenerStep(gl1)
+	let (_, gfl0) = pipeGoListenUnixCode(gfar, path)
+	let mut goLn = gl2
+	let mut goTx = gtx0
+	let mut goRx = grx0
+	let mut goFar = gfl0
+	let mut goFDs = []net.FD{}
+	let mut ends = []net.PipeEnd{}
+	let mut nums = []int{}
+	for kind in kinds {
+		if kind == 3 {
+			ends = ends.Append(net.PipeEnd{H: alien, Ops: fo})
+			let (f2, _, fd) = pipeGoDupUnixListenerStep(goFar)
+			goFar = f2
+			match fd {
+			case option.Some[net.FD]{Value: v}:
+				goFDs = goFDs.Append(v)
+			case option.None:
+				return false
+			}
+			continue
+		}
+		let (code, fh) = memoryNativeDupCode(o, if kind == 1 { ntx } else if kind == 2 { nrx } else { nl })
+		ends = ends.Append(net.PipeEnd{H: fh, Ops: o})
+		nums = nums.Append(o.FdNum(fh))
+		let mut gc = ""
+		let mut made option.Option[net.FD] = option.None
+		if kind == 1 {
+			let (c2, c, fd) = pipeGoDupUnixConnStep(goTx)
+			goTx = c2
+			gc = c
+			made = fd
+		} else if kind == 2 {
+			let (c2, c, fd) = pipeGoDupUnixConnStep(goRx)
+			goRx = c2
+			gc = c
+			made = fd
+		} else {
+			let (l2, c, fd) = pipeGoDupUnixListenerStep(goLn)
+			goLn = l2
+			gc = c
+			made = fd
+		}
+		assert gc == code
+		if kind == 4 {
+			o.FdClose(fh)
+			made = memoryGoFDClose(made)
+		}
+		match made {
+		case option.Some[net.FD]{Value: v}:
+			goFDs = goFDs.Append(v)
+		case option.None:
+		}
+	}
+	if mode == 1 {
+		o.Close(nrx)
+		goRx = pipeGoCloseUnixConn(goRx)
+	}
+	let bad = slices.Contains(kinds, 3) || slices.Contains(kinds, 4)
+	let rxHeld = slices.Contains(kinds, 2)
+	let wantSend = if bad {
+		"failed|invalid or closed FD"
+	} else if mode == 1 && !rxHeld {
+		"failed|broken pipe"
+	} else {
+		"ok"
+	}
+	assert nativeSendFDsCode(o, ntx, data, ends) == wantSend
+	// A closed FD is no value Go's side can name: Close takes it.
+	if !slices.Contains(kinds, 4) {
+		let (t2, gc) = memoryGoFrameSend(goTx, data, goFDs)
+		goTx = t2
+		assert gc == wantSend
+	}
+	memoryGoFDsClose(goFDs)
+	let shut = memoryGoFDClose(gfirst)
+	goLn = pipeGoCloseUnixListener(goLn)
+	goFar = pipeGoCloseUnixListener(goFar)
+	for i, e in ends {
+		if kinds[i] < 3 {
+			o.FdClose(e.H)
+		}
+	}
+	o.FdClose(first)
+	o.Close(nl)
+	fo.FdClose(alien)
+	for h in []int{frx, ftx, fl} {
+		fo.Close(h)
+	}
+	let read = wantSend == "ok" && mode != 2
+	if read {
+		let wantRecv = if mode == 1 {
+			"failed|use of closed network connection"
+		} else if kinds.Len() > max {
+			"failed|received FDs exceeded maxFDs"
+		} else {
+			memoryFrameText(data, nums)
+		}
+		let (got, hs) = memoryNativeFrameRecv(o, nrx, max)
+		assert got == wantRecv
+		let (r2, gc, goGot) = memoryGoFrameRecv(goRx, max)
+		goRx = r2
+		assert mode == 1 || gc == wantRecv
+		let mut rest = goGot
+		for i, fh in hs {
+			let into = if kinds[i] == 0 { 1 } else { 3 }
+			let nc = memoryNativeIntoCode(o, fh, into)
+			let (fd, left) = slices.Take(rest, 0)
+			rest = left
+			assert strings.HasPrefix(nc, "ok|") && memoryGoInto(option.Some[net.FD]{Value: fd}, into) == nc
+		}
+		memoryGoFDsClose(rest)
+	}
+	goTx = pipeGoCloseUnixConn(goTx)
+	goRx = pipeGoCloseUnixConn(goRx)
+	o.Close(ntx)
+	o.Close(nrx)
+	let cycle = wantSend == "ok" && rxHeld && mode != 0
+	memoryFrameUnheld(far) && (cycle || memoryFrameUnheld(nb))
+}
+
+// memoryNativeFrameRecv receives a frame on the native connection h: the
+// outcome as memoryFrameText writes it, and the FDs' handles.
+func memoryNativeFrameRecv(o net.PipeOps, h int, max int) (string, []int) {
+	let (data, hs) = o.RecvFrame(h, max) catch {
+	case net.Failed as f:
+		return ("failed|" + f.Reason, []int{})
+	}
+	let mut nums = []int{}
+	for fh in hs {
+		nums = nums.Append(o.FdNum(fh))
+	}
+	(memoryFrameText(data, nums), hs)
 }
 
 // nativeFrameStep reads what h's direction holds into the frame fr: the
@@ -2923,8 +3255,10 @@ func nativeWriteCode(o net.PipeOps, h int, data string) string {
 	"ok"
 }
 
-func nativeSendCode(o net.PipeOps, h int, data string) string {
-	o.SendFrame(h, data, 0) catch {
+func nativeSendCode(o net.PipeOps, h int, data string) string { nativeSendFDsCode(o, h, data, []net.PipeEnd{}) }
+
+func nativeSendFDsCode(o net.PipeOps, h int, data string, fds []net.PipeEnd) string {
+	o.SendFrame(h, data, fds) catch {
 	case net.Failed as f:
 		return "failed|" + f.Reason
 	}
@@ -2932,13 +3266,11 @@ func nativeSendCode(o net.PipeOps, h int, data string) string {
 }
 
 func nativeRecvCode(o net.PipeOps, h int, max int) string {
-	let data = o.RecvFrame(h, max) catch {
+	let (data, fds) = o.RecvFrame(h, max) catch {
 	case net.Failed as f:
 		return "failed|" + f.Reason
-	case net.Unsupported as u:
-		return "unsupported|" + u.Reason
 	}
-	"ok|" + data + "|0"
+	"ok|" + data + "|\(fds.Len())"
 }
 
 // nativeDialOrder: two connections dialed to one listener are accepted in
@@ -2981,8 +3313,7 @@ func nativeDialOrder(nb nativePipeBody, o net.PipeOps, p Pipe) bool {
 // give the same addresses, bytes and failures; accept takes the dials in
 // their order. A step Go would wait on is drawn only when it need not
 // wait. DupFD is MemoryDupFDAgreesWithGo's; the transfer of a descriptor
-// is outside it: the native arm fails a frame that carries one
-// Unsupported (nativeNoFD) where Go's pipe sends it.
+// is MemoryFramesCarryTheirFDs's.
 law PipeNetAgreesWithGo(ops []uint8, data string) {
 	let nb = nativeNewPipe()
 	let o = nb.nativeOps()
