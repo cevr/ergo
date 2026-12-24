@@ -7,9 +7,42 @@
       "file": "examples/domain-search/server/server.ergo",
       "from": "\t\treturn refused(415)\n",
       "to": "\t\treturn refused(400)\n",
-      "rule": "A content type that is not JSON is 415, as the recorded origin answers (WireAgreesWithOrigin, 15-not-json-type).",
+      "rule": "A content type that is not JSON is 415, as the recorded origin answers. Law ARefusalIsInOrderAndNotStored holds it; test WireAgreesWithOrigin (15-not-json-type) holds it too on the Go route.",
       "killers": [
-        "examples/domain-search/server:WireAgreesWithOrigin"
+        "examples/domain-search/server:law:ARefusalIsInOrderAndNotStored"
+      ]
+    },
+    {
+      "name": "fd1-1025-accepted",
+      "origin": "wf10/fd1a",
+      "file": "examples/domain-search/server/server.ergo",
+      "from": "func MaxBodyBytes() int { 1024 }",
+      "to": "func MaxBodyBytes() int { 1025 }",
+      "rule": "A body of 1,025 bytes is 413 (WireAgreesWithOrigin, 20-exactly-1025).",
+      "killers": [
+        "examples/domain-search/server:law:MaxBodyBytesIsTheOrigins"
+      ]
+    },
+    {
+      "name": "fd1-1024-refused",
+      "origin": "wf10/fd1a",
+      "file": "examples/domain-search/server/server.ergo",
+      "from": "func MaxBodyBytes() int { 1024 }",
+      "to": "func MaxBodyBytes() int { 1023 }",
+      "rule": "A body of 1,024 bytes is answered (WireAgreesWithOrigin, 19-exactly-1024).",
+      "killers": [
+        "examples/domain-search/server:law:MaxBodyBytesIsTheOrigins"
+      ]
+    },
+    {
+      "name": "fd1-no-store-missing",
+      "origin": "wf10/fd1a",
+      "file": "examples/domain-search/server/server.ergo",
+      "from": "Header: a.Header.Append(noStore())",
+      "to": "Header: a.Header",
+      "rule": "Every answer of the endpoint carries Cache-Control: no-store (WireAgreesWithOrigin).",
+      "killers": [
+        "examples/domain-search/server:law:AnAnswerIsNotStored"
       ]
     }
   ]

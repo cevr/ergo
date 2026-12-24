@@ -362,9 +362,155 @@ func unwindEmitEmptyTable(c mut Ctx) uint32 {
 	sym
 }
 
+// unwindLiveSlots is f without the slots that are live at none of its
+// sites: a walk stops a frame only at a site, so it never reads them. The
+// kept slots keep their order (the order a walk drops them in), and each
+// site's bits name the kept slots' new places. A temporary that never lives
+// across a call costs the table nothing.
+func unwindLiveSlots(f unwindFuncRec) unwindFuncRec {
+	let n = f.slots.Len()
+	let mut used = []bool{false}.Repeat(n)
+	for s in f.sites {
+		for b in s.slotBits {
+			if b >= 0 && b < n {
+				used[b] = true
+			}
+		}
+	}
+	let mut place = []int{-1}.Repeat(n)
+	let mut slots = []unwindDropSlotRec{}
+	for i, sl in f.slots {
+		if used[i] {
+			place[i] = slots.Len()
+			slots = slots.Append(sl)
+		}
+	}
+	let mut sites = []unwindSiteRec{}
+	for s in f.sites {
+		let mut at = []int{}
+		for b in s.slotBits {
+			if b >= 0 && b < n {
+				at = at.Append(place[b])
+			}
+		}
+		sites = sites.Append(unwindSiteRec{..s, slotBits: at})
+	}
+	unwindFuncRec{..f, slots: slots, sites: sites}
+}
+
+// unwindDrawFuncs draws one to three functions of up to 150 slots (so the
+// kept slots fall on both sides of the pool's 63) and up to six sites. Slot
+// i of function fi has a frame offset no other slot has.
+func unwindDrawFuncs(seed int) []unwindFuncRec {
+	let mut st = ((seed % 2147483647) + 2147483647) % 2147483647
+	let mut out = []unwindFuncRec{}
+	st = frameDrawNext(st)
+	for fi in 0..1+(st/65536)%3 {
+		st = frameDrawNext(st)
+		let n = 1 + (st/65536)%150
+		st = frameDrawNext(st)
+		let sparse = 1 + (st/65536)%12
+		let mut slots = []unwindDropSlotRec{}
+		for i in 0..n {
+			slots = slots.Append(unwindDropSlotRec{fpOff: 8 * (1000*fi + i + 1), dropKind: unwindDropRc, descSym: uint32(0)})
+		}
+		let mut sites = []unwindSiteRec{}
+		st = frameDrawNext(st)
+		for si in 0..1+(st/65536)%6 {
+			let mut bs = []int{}
+			for i in 0..n {
+				st = frameDrawNext(st)
+				if (st/65536)%sparse == 0 {
+					bs = bs.Append(i)
+				}
+			}
+			sites = sites.Append(unwindSiteRec{fnSym: uint32(0), textOff: uint32(4096 * fi), retOff: uint32(8 * (si + 1)), slotBits: bs})
+		}
+		out = out.Append(unwindFuncRec{fnSym: uint32(0), textOff: uint32(4096 * fi), codeLen: uint32(4096), slots: slots, sites: sites})
+	}
+	out
+}
+
+// unwindDataSym is the symbol the pointer at off of o's data names, or -1.
+func unwindDataSym(o objfmt.Object, off int) int {
+	for i, ro in o.RelocOff {
+		if o.RelocSec[i] == objfmt.SecData && int(ro) == off {
+			return int(o.RelocSym[i])
+		}
+	}
+	-1
+}
+
+// ASlotDeadAtEverySiteIsNotInTheTable: read back as ergo_unwind.c reads it,
+// the emitted table gives every site exactly the frame offsets that were
+// live there, in order, and holds no slot that is live at no site. So the
+// 65535 slots a function may have count only what some call holds.
+//
+// Kills mutant 'emit-unwind-keeps-dead-slots'.
+law ASlotDeadAtEverySiteIsNotInTheTable(seed int) {
+	let mut funcs = unwindDrawFuncs(seed)
+	let mut c = newCtx(mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	for i, f in funcs {
+		let sym = c.Obj.AddGlobalFunc("f\(i)", uint64(f.textOff), uint64(f.codeLen))
+		let mut sites = []unwindSiteRec{}
+		for s in f.sites {
+			sites = sites.Append(unwindSiteRec{..s, fnSym: sym})
+		}
+		funcs[i] = unwindFuncRec{..f, fnSym: sym, sites: sites}
+	}
+	let tbl = unwindEmitTable(&c, funcs) catch {
+	case NotEmitted:
+		return false
+	}
+	let data = c.Obj.Data
+	let ro = c.Obj.Rodata
+	let head = int(c.Obj.SymValue[int(tbl)])
+	let slotsSym = unwindDataSym(c.Obj, head)
+	let funcsAt = int(c.Obj.SymValue[unwindDataSym(c.Obj, head+8)])
+	let sitesAt = int(c.Obj.SymValue[unwindDataSym(c.Obj, head+16)])
+	let poolSym = unwindDataSym(c.Obj, head+24)
+	let mut ok = true
+	let mut kept = 0
+	let mut site = 0
+	for fi, f in funcs {
+		let first = int(unwindReadU32(data, funcsAt+24*fi+16))
+		let n = int(unwindReadU16(data, funcsAt+24*fi+20))
+		ok = ok && first == kept
+		kept = kept + n
+		let mut held = []bool{false}.Repeat(n)
+		for s in f.sites {
+			let mut want = []int{}
+			for b in s.slotBits {
+				want = want.Append(f.slots[b].fpOff)
+			}
+			let word = unwindReadU64(data, sitesAt+16*site+8)
+			let mut got = []int{}
+			for i in 0..n {
+				let w = if n <= 63 {
+					word
+				} else {
+					let at = int(word&((uint64(1)<<uint64(63))-uint64(1))) + i/64
+					unwindReadU64(ro, int(c.Obj.SymValue[poolSym])+8*at)
+				}
+				if (w>>uint64(i%64))&uint64(1) == uint64(1) {
+					held[i] = true
+					got = got.Append(int(unwindReadU32(ro, int(c.Obj.SymValue[slotsSym])+16*(first+i))))
+				}
+			}
+			ok = ok && got == want
+			site = site + 1
+		}
+		for h in held {
+			ok = ok && h
+		}
+	}
+	ok && kept == int(unwindReadU32(data, head+32))
+}
+
 // unwindEmitTable serializes ErgoDropSlot[], ErgoUnwindFunc[], ErgoUnwindSite[],
 // the >63-slot bitvec overflow pool, and the ErgoUnwindTable header matching
 // compiler/nativert/ergo_unwind.h byte-for-byte, and returns the table symbol.
+// Only slots some site finds live are in it (unwindLiveSlots).
 func unwindEmitTable(c mut Ctx, funcsIn []unwindFuncRec) uint32 fails NotEmitted {
 	if funcsIn.Len() == 0 {
 		return unwindEmitEmptyTable(c)
@@ -374,7 +520,8 @@ func unwindEmitTable(c mut Ctx, funcsIn []unwindFuncRec) uint32 fails NotEmitted
 	let mut flatFuncs = []unwindFlatFunc{}
 	let mut flatSites = []unwindFlatSite{}
 	let mut poolWords = []uint64{}
-	for f in funcs {
+	for rec in funcs {
+		let f = unwindLiveSlots(rec)
 		let sLen = f.slots.Len()
 		if sLen > 65535 {
 			return refuse(*c, "unwind", "function exceeds 65535 counted unwind slots")
@@ -861,8 +1008,8 @@ test unwindTableLayoutAndPool {
 		assert plainObj[emptyOff+b] == byte(0)
 	}
 
-	// 2. Counted program with 70 counted locals (>63 slots) uses the bitvec pool.
-	let t = mir.NewTable()
+	// 2. Counted program with 70 locals live across a call (>63 slots) uses the bitvec pool.
+	let mut t = mir.NewTable()
 	let mut locals = []int{mir.TInt}
 	let mut code = []mir.Ins{}
 	for _ in 0..70 {
@@ -880,17 +1027,21 @@ test unwindTableLayoutAndPool {
 	let resLocal = locals.Len()
 	locals = locals.Append(mir.TInt)
 	code = code.Append(mir.Ins{..unwindMkIns(mir.OCall, resLocal, 0, -1, -1), Xs: []int{}})
-	// Keep slot 1 and slot 68 (index 67 >= 64) live across OCall.
+	// One slice literal takes every string after OCall, so all 70 slots are
+	// live across it (one instruction: the law evaluator has a step budget).
+	let all = locals.Len()
+	locals = locals.Append(mir.SliceOf(&t, mir.TString))
 	let l1 = locals.Len()
-	locals = locals.Append(mir.TInt)
-	let l2 = locals.Len()
 	locals = locals.Append(mir.TInt)
 	let lSum = locals.Len()
 	locals = locals.Append(mir.TInt)
-	code = code.Append(unwindMkIns(mir.OLen, l1, 1, -1, -1))
-	code = code.Append(unwindMkIns(mir.OLen, l2, 68, -1, -1))
-	code = code.Append(unwindMkIns(mir.OBin, lSum, l1, l2, mir.BAdd))
-	code = code.Append(unwindMkIns(mir.OBin, lSum, lSum, resLocal, mir.BAdd))
+	let mut held = []int{}
+	for i in 0..70 {
+		held = held.Append(1 + i)
+	}
+	code = code.Append(mir.Ins{..unwindMkIns(mir.OSlice, all, -1, -1, -1), Xs: held})
+	code = code.Append(unwindMkIns(mir.OLen, l1, all, -1, -1))
+	code = code.Append(unwindMkIns(mir.OBin, lSum, l1, resLocal, mir.BAdd))
 	code = code.Append(unwindMkIns(mir.ORet, -1, lSum, -1, -1))
 	let bigF = mir.Func{
 		..mir.NewFunc("Main", 1, locals, mir.TInt, []int{}, code, 0),
@@ -929,8 +1080,8 @@ test unwindTableLayoutAndPool {
 	let pOff = int(dBig.SecOffsets[pSec]) + int(dBig.SymValues[poolSym])
 	let w0 = unwindReadU64(bigObj, pOff)
 	let w1 = unwindReadU64(bigObj, pOff+8)
-	assert w0 == uint64(1)
-	assert w1 == (uint64(1) << uint64(67-64))
+	assert w0 == ^uint64(0)
+	assert w1 == (uint64(1)<<uint64(70-64))-uint64(1)
 }
 
 // unwindIfaceProg is a counted Main that calls method get of an interface
