@@ -1,0 +1,255 @@
+import compiler/nb2/mir
+import compiler/objfmt
+import compiler/objfmt/amd64model
+
+// The law runs on externc_test.ergo's x86-64 (externcCpu), whose memory is
+// externcBelow bytes: its blocks lie at the bottom, externcCstringBlock
+// bytes each, then the text the strings are cut from, then the call's stack
+// and the frame's locals. No byte of the blocks or of the text is 0 when
+// the run starts.
+let externcCstringBlock = 16
+
+let externcCstringText = 256
+
+let externcCstringTextLen = 64
+
+// externcCstringSig is one drawn call: which arguments are a c.CString (the
+// others are 8-byte words), and where in the text each string starts and how
+// long it is.
+type externcCstringSig {
+	strs []bool,
+	at   []int,
+	lens []int,
+}
+
+// externcCstringDraw is one to eight arguments, so the last is at times on
+// the stack: the last one a c.CString and at most two before it, each string
+// at most five bytes and at times empty.
+func externcCstringDraw(seed int) externcCstringSig {
+	let mut s = externcNext(((seed % 2147483648) + 2147483648) % 2147483648)
+	s = externcNext(s)
+	let n = 1 + (s>>8)%8
+	let mut sig = externcCstringSig{strs: []bool{}, at: []int{}, lens: []int{}}
+	let mut held = 0
+	for i in 0..n {
+		s = externcNext(s)
+		let str = i == n-1 || (held < 2 && (s>>8)%2 == 0)
+		held = held + if str { 1 } else { 0 }
+		sig.strs = sig.strs.Append(str)
+		sig.at = sig.at.Append((s >> 10) % 32)
+		sig.lens = sig.lens.Append((s >> 16) % 6)
+	}
+	sig
+}
+
+// externcCstringHost is what the run's runtime and C function have seen: the
+// size of each block ergo_alloc gave, in order, which of them ergo_free took
+// back, and the calls of the C function.
+type externcCstringHost {
+	sizes []int,
+	freed []bool,
+	calls int,
+}
+
+// externcCstringBlockAt is the address of block k.
+func externcCstringBlockAt(k int) uint64 { externcRbp - uint64(externcBelow) + uint64(externcCstringBlock*k) }
+
+// externcCstringTake answers ergo_alloc of the size in rdi with the next
+// block, as it lies (its bytes are what an earlier use left).
+func externcCstringTake(h mut externcCstringHost, m mut externcCpu) bool {
+	let size = m.r[int(objfmt.X64Rdi)]
+	if h.calls != 0 || size == uint64(0) || size > uint64(externcCstringBlock) {
+		return false
+	}
+	m.r[int(objfmt.X64Rax)] = externcCstringBlockAt(h.sizes.Len())
+	h.sizes = h.sizes.Append(int(size))
+	h.freed = h.freed.Append(false)
+	true
+}
+
+// externcCstringGive takes the block in rdi back for ergo_free: a block
+// given and not yet freed, after the C function has returned.
+func externcCstringGive(h mut externcCstringHost, m externcCpu) bool {
+	for k in 0..h.sizes.Len() {
+		if m.r[int(objfmt.X64Rdi)] == externcCstringBlockAt(k) && !h.freed[k] && h.calls == 1 {
+			h.freed[k] = true
+			return true
+		}
+	}
+	false
+}
+
+// externcCstringSees is whether the C function finds each argument of sig
+// where System V AMD64 puts it: a word as its local holds it, a c.CString as
+// the address of a block of its own, which holds the string's bytes and then
+// a NUL, and past the size asked for only what lay there in mem0.
+func externcCstringSees(h externcCstringHost, m mut externcCpu, sig externcCstringSig, mem0 []byte) bool {
+	let mut seen = 0
+	for i, str in sig.strs {
+		let got = if i < externcArgRegs.Len() { m.r[int(externcArgRegs[i])] } else { m.externcRead(m.r[int(objfmt.X64Rsp)]+uint64(8*(i-externcArgRegs.Len())), 8) }
+		if !str {
+			if got != m.externcRead(externcSlot(i), 8) {
+				return false
+			}
+			continue
+		}
+		if seen >= h.sizes.Len() || got != externcCstringBlockAt(seen) {
+			return false
+		}
+		let base = externcCstringBlock * seen
+		let n = sig.lens[i]
+		for k in 0..externcCstringBlock {
+			let have = m.mem[base+k]
+			if k < n && have != mem0[externcCstringText+sig.at[i]+k] || k == n && have != byte(0) || k >= h.sizes[seen] && have != mem0[base+k] {
+				return false
+			}
+		}
+		seen = seen + 1
+	}
+	seen == h.sizes.Len() && !m.bad
+}
+
+// externcCstringRun emits the OCCall of abs on sig's arguments (local i
+// argument i, the result's local after them) through emitCall, writes it as
+// ELF, decodes it and runs its x86-64 with externcCstringHost behind its
+// calls. It is whether the C function was called once and saw its arguments
+// (externcCstringSees), every block was freed after it returned, its result
+// reached its local over the frees, and no string's bytes changed.
+func externcCstringRun(sig externcCstringSig, seed int) bool {
+	let word = mir.CWord{Width: 8, Signed: true}
+	let argc = sig.strs.Len()
+	let mut locals = []int{}
+	let mut classes = []mir.CArgClass{}
+	let mut xs = []int{}
+	let mut homes = []Home{}
+	for i, str in sig.strs {
+		locals = locals.Append(if str { mir.TString } else { mir.TInt })
+		classes = classes.Append(if str { mir.CCString } else { word })
+		xs = xs.Append(i)
+		homes = homes.Append(Stack{Off: 32 * (i + 1)})
+	}
+	locals = locals.Append(mir.TInt)
+	homes = homes.Append(Stack{Off: 32 * (argc + 1)})
+	let ins = mir.CCallIns(argc, "abs", classes, xs, word)
+	let f = mir.Func{..mir.NewFunc("externc_cstring", 0, locals, mir.TUnit, []int{}, []mir.Ins{ins}, 0), MutArgs: []bool{}}
+	let mut c = newCtx(mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	c.fn = 0
+	c.arch = objfmt.ArchX86_64
+	c.regs = archRegs(objfmt.ArchX86_64)
+	c.homes = homes
+	let mut a = objfmt.NewAmd64Asm()
+	emitCall(&c, &a, ins, -1) catch {
+	case NotEmitted:
+		return false
+	}
+	let _ = objfmt.EmitAmd64Func(&c.Obj, "externc_cstring", objfmt.BindGlobal, &a) catch {
+	case objfmt.UndefinedLabel:
+		return false
+	}
+	let raw = objfmt.WriteELF64(c.Obj) catch {
+	case objfmt.ObjError:
+		return false
+	}
+	let d = objfmt.DecodeELF64(raw) catch {
+	case objfmt.DecodeError:
+		return false
+	}
+	let (text, hasText) = objfmt.ELFSectionByName(d, ".text")
+	let (fnSym, hasFn) = objfmt.ELFSymbolIndex(d, "externc_cstring")
+	if !hasText || !hasFn {
+		return false
+	}
+	let code = objfmt.ELFSectionBytes(raw, d, text)
+	let mut pc = int(d.SymValues[int(fnSym)])
+	let end = pc + int(d.SymSizes[int(fnSym)])
+	let mut s = externcNext(((seed % 2147483648) + 2147483648) % 2147483648)
+	let mut mem = []byte{}
+	for _ in 0..externcBelow {
+		s = externcNext(s)
+		mem = mem.Append(byte(1 + (s>>16)%255))
+	}
+	let mut m = externcCpu{r: []uint64{}, x: []uint64{}, mem: mem, cl: uint64(0), cr: uint64(0), cw: 8, bad: false}
+	for k in 0..16 {
+		m.r = m.r.Append((uint64(0xdead) << uint64(48)) | uint64(k))
+		m.x = m.x.Append((uint64(0xbeef) << uint64(48)) | uint64(k))
+	}
+	m.r[int(objfmt.X64Rbp)] = externcRbp
+	m.r[int(objfmt.X64Rsp)] = externcRsp0
+	for i, str in sig.strs {
+		if str {
+			let ptr = if sig.lens[i] == 0 { uint64(0) } else { externcRbp - uint64(externcBelow-externcCstringText-sig.at[i]) }
+			m.externcWrite(externcSlot(i), 8, ptr)
+			m.externcWrite(externcSlot(i)+uint64(8), 8, uint64(sig.lens[i]))
+		}
+	}
+	let mem0 = m.mem.Clone()
+	let answer = uint64(0x7766554433221100) ^ uint64(s)
+	let mut h = externcCstringHost{sizes: []int{}, freed: []bool{}, calls: 0}
+	let mut steps = 0
+	for pc < end {
+		steps = steps + 1
+		if steps > 2000 || m.bad {
+			return false
+		}
+		let i = amd64model.DecodeAmd64(code, pc) catch {
+		case amd64model.Undecodable:
+			return false
+		}
+		if i.Op != 0xE8 {
+			pc = m.externcStep(i, pc)
+			if pc < 0 {
+				return false
+			}
+			continue
+		}
+		let j = externcRelocAt(d, text, pc+1)
+		if j < 0 {
+			return false
+		}
+		let name = d.SymNames[int(d.RelocSyms[j])]
+		let ok = if name == "ergo_alloc" {
+			h.externcCstringTake(&m)
+		} else if name == "ergo_free" {
+			h.externcCstringGive(m)
+		} else if name == "abs" {
+			h.calls = h.calls + 1
+			h.externcCstringSees(&m, sig, mem0)
+		} else {
+			name == externcFlushSym
+		}
+		if !ok {
+			return false
+		}
+		let block = m.r[int(objfmt.X64Rax)]
+		for reg in externcCallerSaved {
+			m.r[int(reg)] = (uint64(0xc1088e7ed0) << uint64(24)) | uint64(reg)
+		}
+		if name == "ergo_alloc" {
+			m.r[int(objfmt.X64Rax)] = block
+		} else if name == "abs" {
+			m.r[int(objfmt.X64Rax)] = answer
+		}
+		pc = pc + i.Len
+	}
+	for freed in h.freed {
+		if !freed {
+			return false
+		}
+	}
+	for k in externcCstringText..externcCstringText+externcCstringTextLen {
+		if m.mem[k] != mem0[k] {
+			return false
+		}
+	}
+	h.calls == 1 && m.externcRead(externcSlot(argc), 8) == answer && !m.bad
+}
+
+// ACStringArgumentIsItsOwnCopyUntilTheCallReturns: C sees each c.CString
+// argument, in a register or on the stack, as the address of a copy of its
+// own: the string's bytes and a NUL, whatever the block held before, also for
+// a string with other text after it and for an empty one with a null pointer.
+// Each copy is freed once, after the C function returns and with its result
+// kept. The laws of compiler/nb2/laws/testdata/cforeign say it of a whole
+// program, but a mutant run links theirs with the emitter of the running
+// ergo; this one runs what this package emits.
+law ACStringArgumentIsItsOwnCopyUntilTheCallReturns(seed int) { externcCstringRun(externcCstringDraw(seed), seed) }

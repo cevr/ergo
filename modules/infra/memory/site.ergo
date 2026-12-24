@@ -1,0 +1,59 @@
+// Sites: a small stack on the memory providers, a stage each its own, for
+// the laws of what runs over a whole infra.Deployment (package api and its
+// generated clients).
+
+import fstest
+import github.com/cevr/ergo/modules/infra
+import json
+import option
+import sync
+import testing
+
+// SiteStage is one stage of a site: its cloud, its stores and its lock.
+type SiteStage { Cloud Cloud, dirs State[DirProps], files State[FileProps], lock Lock }
+
+// Sites is a site's stages, each empty until it is first asked for. Every
+// call to a cloud or a store burns Fuse, so one crash can be drawn.
+type Sites { stages sync.Ref[Map[string, SiteStage]], Fuse testing.Fuse, disk fstest.Memory }
+
+// NewSites is a site with no stage and an unarmed fuse.
+func NewSites() Sites { Sites{stages: sync.NewRef(Map[string, SiteStage]{}), Fuse: testing.NewFuse(), disk: fstest.NewMemory()} }
+
+// Stage is the stage named name of s.
+func Stage(s Sites, name string) SiteStage {
+	match s.stages.Get().Get(name) {
+	case option.Some[SiteStage] as known:
+		known.Value
+	case option.None:
+		let made = SiteStage{Cloud: NewCloud(s.Fuse), dirs: NewState[DirProps](s.Fuse), files: NewState[FileProps](s.Fuse), lock: NewLock()}
+		s.stages.Update(func(m Map[string, SiteStage]) Map[string, SiteStage] { m.Put(name, made) })
+		made
+	}
+}
+
+// SiteOutputs is what a site's stack gives: its page's path.
+type SiteOutputs { Page string }
+
+// SiteText is the JSON of o.
+func SiteText(o SiteOutputs) string { json.Encode(json.Codec[SiteOutputs]{MaxBytes: 0, MaxDepth: 0}, o) }
+
+// Deployment is the site on s: a directory and a page in it.
+func Deployment(s Sites) infra.Deployment[SiteOutputs] {
+	infra.Deployment[SiteOutputs]{
+		Name:   "site",
+		Holder: "planner",
+		Lock:   func(stage string) infra.Lock { s.Stage(stage).lock },
+		Bind:   func(stage string, pass infra.Pass) infra.Bound[SiteOutputs] {
+			let at = s.Stage(stage)
+			let dirs = infra.Engine[DirProps, Dir]{Kind: "dir", Driver: DirsIn(at.Cloud), State: at.dirs, Pass: pass}
+			let files = infra.Engine[FileProps, File]{Kind: "file", Driver: FilesIn(at.Cloud), State: at.files, Pass: pass}
+			infra.Bound[SiteOutputs]{Engines: []infra.Sweeper{dirs, files}, Stack: func() SiteOutputs fails infra.Failed {
+				let d = try dirs.Ensure("home", DirProps{Path: "/srv"})
+				let f = try files.Ensure("page", FileProps{Dir: d.Path, Name: "index.html", Text: "hello"})
+				SiteOutputs{Page: f.Path}
+			}}
+		},
+		Writes:  s.disk,
+		Outputs: func(_ string) string { "/outputs.json" },
+	}
+}

@@ -1,0 +1,45 @@
+import embed
+import exec
+import fs
+import os
+import strings
+
+let netReadTestC = embed.File[string]("ergo_net_test.c")
+
+// netReadSuite compiles the current Headers() and Freestanding() C sources,
+// links ergo_net_test.c with them with no libc, and runs it under a
+// kernel-enforced memory bound.
+func netReadSuite() string needs fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	for h in Headers() {
+		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(h.Name)" }
+	}
+	let mut objs = []string{}
+	for s in Freestanding() {
+		let err = compileFreestandingUnit(s.Name, s.Bytes.Text(), dir, []string{})
+		if err != "" {
+			return err
+		}
+		objs = objs.Append(s.Name + ".o")
+	}
+	let serr = compileFreestandingUnit("free_start.c", freeStartC, dir, []string{})
+	if serr != "" {
+		return serr
+	}
+	objs = objs.Append("free_start.c.o")
+	runFreestandingDriver("ergo_net_test.c", netReadTestC, dir, objs, []string{}, "--as=268435456", []string{})
+}
+
+// AReadGivesItsBytesAndLeavesNoOtherBlock builds C because the prebuilt
+// objects hide a source mutant (nativert-net-read-drops-no-empty-text): it
+// compiles ergo_net.c freestanding, links its driver with no libc, and runs
+// it (full tier). A read or a recvmsg that gave bytes kept the empty text it
+// had made first (net.ReadAll's live block at exit).
+test AReadGivesItsBytesAndLeavesNoOtherBlock {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rep = strings.ReplaceAll(with onFreestandingHost { netReadSuite() }, "\n", "; ")
+	assert rep == ""
+}

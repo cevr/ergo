@@ -157,7 +157,7 @@
 #  43  light-verify-runs-in-boxes: for seeded draws of caller lines (green; red
 #      with an exit) the landing with LAND_VERIFY_BOXES=3, against a stand-in
 #      instabox (testdata/instabox.sh) that fails creates, fetches and jobs as
-#      drawn, prints the verdict and DONE lines of the same landing without it
+#      drawn (a job also by a failed toolchain download), prints the verdict and DONE lines of the same landing without it
 #      (the sequential run, the reference model, which calls no instabox);
 #      every line ran to an exit once; each box failure is one BOX-RETRY line,
 #      never a verdict; nb2fixpoint's box is made large; no box and no scratch
@@ -1771,7 +1771,7 @@ c43_seed() {
   case $((s % 4)) in
     0) echo lose ;;
     1) echo oom ;;
-    2) echo kill ;;
+    2) printf 'net\nkill\n' ;;
     3) printf 'lose\noom\n' ;;
   esac >"$fb/job.faults"
   : >"$fb/calls"
@@ -1832,7 +1832,7 @@ case43() {
   for s in ${DRY_BOX_SEEDS:-1 2 3 4 5 6}; do
     c43_seed "$s" || { report 43 fail "LAND_VERIFY_BOXES seed $s: $c43_why"; return; }
   done
-  report 43 ok "light-verify-runs-in-boxes: with LAND_VERIFY_BOXES=3, seeds ${DRY_BOX_SEEDS:-1 2 3 4 5 6} of green and red caller lines against stand-in boxes that fail creates, fetches and jobs (lost, killed, killed by memory) print the verdict and DONE lines of the sequential landing, each line ran to an exit once, each box failure is one BOX-RETRY line, nb2fixpoint's box is large, and no box or scratch ref is left"
+  report 43 ok "light-verify-runs-in-boxes: with LAND_VERIFY_BOXES=3, seeds ${DRY_BOX_SEEDS:-1 2 3 4 5 6} of green and red caller lines against stand-in boxes that fail creates, fetches and jobs (lost, killed, killed by memory, red by a failed toolchain download) print the verdict and DONE lines of the sequential landing, each line ran to an exit once, each box failure is one BOX-RETRY line, nb2fixpoint's box is large, and no box or scratch ref is left"
 }
 
 for c in $cases; do

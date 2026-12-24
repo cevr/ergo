@@ -76,7 +76,15 @@ void ergo_task_drain(void) {
    starter is masked (an exit action, a Ref's Update: I2) is shielded:
    no walk from above reaches it or its subtree. A task that ends hands
    its children to its own starter (rt finish), which stops each
-   unshielded one when its own stop was taken. */
+   unshielded one when its own stop was taken.
+
+   ergo_task_fiber_under is the one other reader of the tree:
+   ergo_timeline.c's ergo_timeline_asleep asks whether a task cell's
+   fiber is a parked waiter's or an ancestor of its node. It reads under
+   task_joins_mu only, changes no node, and wakes, stops or frees
+   nothing; its caller may hold a timeline's lock (ergo_timeline_asleep
+   holds it), and no path takes a timeline's lock while holding
+   task_joins_mu, so that order has no cycle. */
 typedef struct TaskNode {
     ErgoFiber *fiber;
     struct TaskNode *up;
@@ -596,9 +604,15 @@ int64_t ergo_set_spawn(void *h, void *body, uint64_t tags) {
     return 0;
 }
 
+uint32_t *ergo_set_waited_word(void *h);
+
+/* Joins the Set for its Wait and for its Stop, so a stop of the waiter
+   ends it only after its members did, and a Wait's stop is raised where
+   the Wait reads its result (ergo_set_wait). */
 void ergo_set_join(void *h) {
     int64_t *running = ergo_set_running_word(h);
     SetWaiter me = { ergo_fiber_self(), NULL, 0 };
+    uint32_t waited = *running > 0 ? 1u : 0u;
     while (*running > 0) {
         if (me.listed == 0) {
             void **w = ergo_set_waiters_word(h);
@@ -608,6 +622,7 @@ void ergo_set_join(void *h) {
         }
         ergo_park();
     }
+    *ergo_set_waited_word(h) = waited;
 }
 
 /* A join in flight: the fiber that waits and the task fiber it waits
@@ -617,10 +632,12 @@ void ergo_set_join(void *h) {
    joined fiber stays listed until its join has seen its end and before
    its slot goes back to the pool (ergo_join_wait, then
    ergo_join_release), so a stop under the lock never reads a fiber
-   another spawn reuses. */
+   another spawn reuses. task is the joined task's cell, whose fiber word
+   the join cleared: an alarm finds the fiber here. */
 typedef struct TaskJoin {
     ErgoFiber *waiter;
     ErgoFiber *joined;
+    void *task;
     struct TaskJoin *next;
 } TaskJoin;
 
@@ -663,18 +680,24 @@ static void task_stop_tree(ErgoFiber *f) {
 }
 
 /* ergo_tokens.c's alarm fire on task cell h, from any worker: under
-   task_joins_mu, the fiber the cell's word names is stopped unless the
-   word is NULL (the task ran inline or a join took it), the fiber ended,
-   or it is the caller's own (the task whose end runs the settle has
-   ended: Done). task_joins_mu and not ergo_tokens.c's task_alarms_mu:
-   the join writes the word under this one already, a stop under it is
-   task_stop_tree's form, and task_alarms_mu is innermost (no stop runs
-   while it is held). Lock order: the caller holds neither task_alarms_mu
+   task_joins_mu, the fiber the cell's word names, or the one a listed join
+   of the cell waits for (the join took the word: After, ExitOf and Wait
+   wait past the deadline), is stopped unless there is none (the task ran
+   inline or its join is over), it ended, or it is the caller's own (the
+   task whose end runs the settle has ended: Done). task_joins_mu and not
+   ergo_tokens.c's task_alarms_mu: the join writes the word under this one
+   already, a stop under it is task_stop_tree's form, and task_alarms_mu
+   is innermost (no stop runs while it is held). Lock order: the caller holds neither task_alarms_mu
    nor a timeline's lock (a settle fires after releasing both), and
    ergo_fiber_stop under task_joins_mu takes only a worker's inbox lock. */
 void ergo_task_stop_unless_ended(void *h) {
     ergo_lock(&task_joins_mu);
     ErgoFiber *f = (ErgoFiber *)*ergo_task_fiber_word(h);
+    for (TaskJoin *j = task_joins; j != NULL && f == NULL; j = j->next) {
+        if (j->task == h) {
+            f = j->joined;
+        }
+    }
     if (f != NULL && atomic_load(&f->state) != ERGO_FIBER_ENDED && f != ergo_fiber_self()) {
         task_walks += 1u;
         task_stop_tree_locked(f);
@@ -693,7 +716,13 @@ void ergo_task_join(void *h) {
         ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
     }
     TaskRun *r = NULL;
-    TaskJoin me = { ergo_fiber_self(), f, NULL };
+    TaskJoin me = { ergo_fiber_self(), f, h, NULL };
+    /* Listed before the word is cleared, so an alarm that fires between
+       the two still finds the fiber (testdata/tla/TaskAlarms.tla). */
+    ergo_lock(&task_joins_mu);
+    me.next = task_joins;
+    task_joins = &me;
+    ergo_unlock(&task_joins_mu);
     /* Cleared under the lock: an alarm on another worker reads the word
        and stops its fiber under it (ergo_task_stop_unless_ended), so it
        never stops f after ergo_join_release below freed it for another
@@ -705,10 +734,6 @@ void ergo_task_join(void *h) {
        (task_node_end): NULL once the task ended its run, the record when
        it is over its steps and its end is this join's. */
     r = (TaskRun *)f->arg;
-    ergo_unlock(&task_joins_mu);
-    ergo_lock(&task_joins_mu);
-    me.next = task_joins;
-    task_joins = &me;
     ergo_unlock(&task_joins_mu);
     if (ergo_fiber_stopping()) {
         task_stop_tree(f);
@@ -847,6 +872,31 @@ static TaskNode *task_node_of(ErgoFiber *f) {
         return &((TransformCall *)f->arg)->node;
     }
     return NULL;
+}
+
+/* Whether task (a Task cell) is f's task or an ancestor's in the start
+   tree: 1 when f's node or one of its up nodes names the fiber the task
+   cell's word holds, else 0. Read-only under task_joins_mu; it takes no
+   other lock, changes no node and wakes, stops or frees nothing. Its
+   caller may hold a timeline's lock (ergo_timeline_asleep does); no path
+   takes a timeline's lock while holding task_joins_mu. */
+int ergo_task_fiber_under(void *task, ErgoFiber *f) {
+    if (task == NULL || f == NULL) {
+        return 0;
+    }
+    ergo_lock(&task_joins_mu);
+    ErgoFiber *tf = (ErgoFiber *)*ergo_task_fiber_word(task);
+    int under = 0;
+    if (tf != NULL) {
+        for (TaskNode *n = task_node_of(f); n != NULL; n = n->up) {
+            if (n->fiber == tf) {
+                under = 1;
+                break;
+            }
+        }
+    }
+    ergo_unlock(&task_joins_mu);
+    return under;
 }
 
 static void transform_unlist(TransformRun *r, TransformCall *c) {

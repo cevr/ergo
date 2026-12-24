@@ -12,7 +12,7 @@
       "name": "vr-step-line-dropped",
       "origin": "wf10 H-RUNNER-COVERAGE r1",
       "file": "scripts/verify-runner/steps.txt",
-      "from": "nativert-freestanding 1800 8G make -C compiler/nativert test-freestanding\n",
+      "from": "nativert-freestanding 1800 8G make -C compiler/nativert test-free test-map test-ref\n",
       "to": "",
       "rule": "Every green compiler/nativert test target is covered by a step in steps.txt unless listed in exclusions.txt.",
       "killers": [
@@ -23,8 +23,8 @@
       "name": "runner-drops-nativert-scope-step",
       "origin": "wf10 V-RUNNER-NATIVERT-SCOPE-STEPS r1",
       "file": "scripts/verify-runner/steps.txt",
-      "from": "nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-free test-scope-asan test-scope-tsan\n",
-      "to": "nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-free test-scope-asan\n",
+      "from": "nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-asan test-scope-tsan\n",
+      "to": "nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-asan\n",
       "rule": "Every green compiler/nativert scope and heap target is a make target of a step in steps.txt, so the runner compiles and runs it.",
       "killers": [
         "command:self-test"
@@ -45,9 +45,9 @@
       "name": "vr-exclusion-line-dropped",
       "origin": "wf10 H-RUNNER-COVERAGE r1",
       "file": "scripts/verify-runner/exclusions.txt",
-      "from": "hosts/mygo\tseparate Go module (hosts/mygo/go.mod); desktop GUI host tested via hosts/mygo/check.sh\n",
+      "from": "compiler/nb2/nb2laws.sh\tred at main: known-reds.md sh compiler/nb2/nb2laws.sh exits 1 (api.ExitKeepsTheCode interp disagrees); timeout 600s exits 124 on merged tree\n",
       "to": "",
-      "rule": "Every Go test package outside the gates and steps.txt is accounted for in exclusions.txt.",
+      "rule": "Every test target outside the gates and steps.txt (compiler/nb2/nb2laws.sh) is accounted for in exclusions.txt.",
       "killers": [
         "command:self-test"
       ]

@@ -1,9 +1,10 @@
 // api: std/api's shared command-line surface. This program reads and
 // writes an Output and its Exit, kebab-cases operation names, writes
-// completion scripts for three shells, reads global flags, answers values
-// and failures in both forms, splits and joins a command line, and runs a
+// completion scripts for three shells, answers values and failures
+// in both forms, splits and joins a command line, and runs a
 // session script.
 import api
+import option
 import os
 import strings
 
@@ -28,15 +29,6 @@ func names() string {
 func completion(shell api.Shell) string {
 	let commands = []api.Entry{api.Entry{Name: "run", Doc: "Run the thing: now\nmore"}, api.Entry{Name: "build-all", Doc: "It's built"}, api.Entry{Name: "x", Doc: ""}}
 	api.Completion("prog", shell, commands)
-}
-
-func globals(args []string) string {
-	let g = api.GlobalsOf(args)
-	let mut rest = ""
-	for r in g.Rest {
-		rest = rest + r + ";"
-	}
-	"\(g.JSON):\(g.Yes):" + rest
 }
 
 func words(text string) string {
@@ -72,12 +64,10 @@ func Main(argc int) string {
 	let mut out = "exit:" + exitOf(0, "ok\n", "") + ":" + exitOf(1, "", "bad thing\n") + ":" + exitOf(200, "", "") + ":" + exitOf(130, "", "stopped\n") + ":" + exitOf(-4, "", "neg\n") + "\n"
 	out = out + "kebab:" + names() + "\n"
 	out = out + "bash:" + completion(api.Bash) + "zsh:" + completion(api.Zsh) + "fish:" + completion(api.Fish) + "\n"
-	out = out + "globals:" + globals([]string{}) + "|" + globals([]string{"--json", "-yes", "cmd", "--json", "x"}) + "|" + globals([]string{"-yes", "go", "--", "--json"}) + "\n"
-	out = out + "jsonfirst:" + globals(api.JSONFirst([]string{"cmd", "a", "--json", "b"})) + "|" + globals(api.JSONFirst([]string{"cmd", "--", "--json"})) + "|" + globals(api.JSONFirst([]string{"--json", "cmd"})) + "\n"
 	out = out + "outline:[" + api.OutLine("") + "][" + api.OutLine("x") + "]\n"
 	out = out + "answer:" + output(api.Answer(false, "value", "{\"v\":1}")) + ":" + output(api.Answer(true, "value", "{\"v\":1}")) + "\n"
-	out = out + "failed:" + output(api.Failed(false, "{\"_tag\":\"api.NotFound\",\"x\":1}", 3)) + ":" + output(api.Failed(true, "{\"_tag\":\"api.NotFound\",\"x\":1}", 3)) + "\n"
-	out = out + "ask:" + output(api.NeedsYes("Do it?")) + ":" + output(api.Declined("Do it?")) + "\n"
+	out = out + "failed:" + output(api.FailedAs(false, "{\"_tag\":\"api.NotFound\",\"x\":1}", option.None, 3)) + ":" + output(api.FailedAs(true, "{\"_tag\":\"api.NotFound\",\"x\":1}", option.None, 3)) + "\n"
+	out = out + "ask:" + output(api.NeedsYesAs("Do it?", 2)) + ":" + output(api.Declined("Do it?")) + "\n"
 	out = out + "words:" + words("") + "|" + words("a  b\tc") + "|" + words("'a b' \"c d\" e") + "|" + words("-why=\"no longer needed\"") + "|" + words("a\\ b \\\"q\\\" 'it'\\''s'") + "|" + words("'open") + "|" + words("\"open") + "\n"
 	out = out + "line:" + quoted([]string{}) + "|" + quoted([]string{"a", "b c", "", "d'e", "f\"g", "h\ti"}) + "|" + quoted([]string{"-why=no longer needed"}) + "\n"
 	out + "session:\n" + session()

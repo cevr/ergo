@@ -241,7 +241,7 @@ func collectPartialDeltaText(deltas []llm.Delta) string {
 		match d {
 		case llm.Text as t:
 			txt = txt + t.Text
-		case llm.Reasoning, llm.CallStart, llm.CallArgs, llm.CallEnd:
+		case llm.Reasoning, llm.ReasoningEnd, llm.CallStart, llm.CallArgs, llm.CallEnd:
 		}
 	}
 	txt
@@ -474,8 +474,7 @@ func RunDirectLoop(cfg DirectConfig, prompt string, initTools tools.ToolState, s
 		let so = try streamWithPreDeltaRetry(req, cfg.MaxPreDeltaRetries, cfg.RetryPause)
 		st = loopExecState{..st, Retries: st.Retries + so.Retries}
 
-		let asstMsg = llm.Assistant{Text: so.Turn.Text, Calls: so.Turn.Calls}
-		let nextMsgs = st.Messages.Append(asstMsg)
+		let nextMsgs = st.Messages.Append(so.Turn.Transcribe())
 		let thDone = try finishLoopTurn(thActive)
 		st = loopExecState{..st, Messages: nextMsgs, Thread: thDone, Turns: st.Turns + 1, TurnAt: st.TurnAt.Append(turnNow)}
 
@@ -829,4 +828,49 @@ func checkSubagentAndDriverGate() bool {
 // DirectSubagentAndDriverGateLaw verifies child ParentThreadID linkage, open-handle hand-back refusal, and AntigravityDirect refusal.
 law DirectSubagentAndDriverGateLaw() {
 	checkSubagentAndDriverGate()
+}
+
+// loopSecondRequestReasoning is the reasoning of the Assistant messages of
+// the second request a scripted loop's model saw, in order.
+func loopSecondRequestReasoning(model memory.ScriptedModel) []llm.ReplyReasoning {
+	let rec = memory.RecordedRequests(model)
+	if rec.Len() < 2 {
+		return []llm.ReplyReasoning{}
+	}
+	let mut out = []llm.ReplyReasoning{}
+	for m in rec[1].Messages {
+		match m {
+		case llm.Assistant as a:
+			out = out.Append(a.Reasoning)
+		case llm.User, llm.Result:
+		}
+	}
+	out
+}
+
+// ALoopsNextRequestCarriesTheReplysReasoning: over the scripted model, a
+// first reply with reasoning and a call, then the tool's result: the
+// second request the model sees holds the Assistant message of the first
+// reply with that reasoning (the loop adds a reply by llm.Transcribe).
+law ALoopsNextRequestCarriesTheReplysReasoning(why string) {
+	let reason = "why: " + why
+	let (mem, script, kport) = setupDirectTestEnv() catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let u = makeTestUsage()
+	let model = memory.NewScriptedModel([]memory.ScriptStep{
+		memory.ScriptReply{Text: "looking", Reasoning: reason, ToolCalls: []llm.Call{llm.Call{Id: "r1", Name: "read", Arguments: "{\"path\":\"src/a.txt\"}"}}, Stop: llm.ToolUse, Usage: u},
+		memory.ScriptReply{Text: "done", Reasoning: "", ToolCalls: []llm.Call{}, Stop: llm.Ended, Usage: u},
+	})
+	let cfg = DefaultDirectConfig("/repo", adapter.CodexDirect, false, adapter.ModeYolo)
+	let initState = tools.NewToolState("th-root", subagent.TreeBounds{MaxDepth: 3, MaxFanOut: 4, MaxBudget: 8}, 1000)
+	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: model, time.Clock: NewStepClock(int64(0), int64(100)) } {
+		let res = RunDirectLoop(cfg, "read a", initState, queue.NewQueue("th-root")) catch {
+		case DirectError:
+			return false
+		}
+		let want = llm.ReasoningOf([]llm.ReasoningPart{llm.ReasoningPart{Kind: llm.Plain, Text: reason, Opaque: "", TextBefore: "looking".Len()}})
+		res.FinalText == "done" && loopSecondRequestReasoning(model) == []llm.ReplyReasoning{want}
+	}
 }

@@ -2,5 +2,5 @@
 unit op
 sizes 2457600 14745600
 args bench plainint {n}
-control benchmarks/nbexp/testdata/control
-floor benchmarks/nbexp/testdata/floor
+control benchmarks/rivals/go/nbexp/control
+floor benchmarks/rivals/go/nbexp/floor

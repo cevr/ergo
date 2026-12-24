@@ -3,7 +3,8 @@
    trip, dup gives a close-on-exec descriptor at 3 or above, reattach
    sets FD_CLOEXEC on a live descriptor and refuses a negative, a closed
    and an O_PATH one, and a write to a pipe whose reader has gone gives
-   EPIPE without ending the process. Run freestanding by
+   EPIPE without ending the process; and of ergo_exec.c's syscall.Open
+   body: a path that holds a NUL is EINVAL and opens nothing. Run freestanding by
    exec_pipe_test.ergo's ExecPipeFreestandingOpenDupReattachAndBrokenPipe. */
 
 #include "ergo_os.h"
@@ -15,6 +16,7 @@ int64_t ergo_exec_pipe_dup(int64_t fd, int64_t *out_fd);
 int64_t ergo_exec_pipe_read(int64_t fd, uint8_t *buf, int64_t n);
 int64_t ergo_exec_pipe_write(int64_t fd, const uint8_t *buf, int64_t n);
 int64_t ergo_exec_pipe_close(int64_t fd);
+int64_t ergo_exec_pipe_sys_open(const uint8_t *p, int64_t n, int64_t flags, uint32_t perm);
 
 static int g_failures = 0;
 
@@ -105,9 +107,27 @@ static void law_broken_pipe(void) {
     LAW("CloseWrite", 1, ergo_exec_pipe_close(w) == 0);
 }
 
+/* The path before the NUL opens, so a body that cuts there answers a
+   descriptor; a path too long to open is EINVAL too, since Go looks for
+   the NUL before the kernel sees a length. */
+static void law_open_path_nul(void) {
+    static const uint8_t cut[] = "/dev/null\0b";
+    int64_t fd = ergo_exec_pipe_sys_open(cut, 9, T_O_CLOEXEC, 0);
+    LAW("OpenPath", 0, fd >= 0 && ergo_exec_pipe_close(fd) == 0);
+    LAW("OpenPathNul", 0, ergo_exec_pipe_sys_open(cut, (int64_t)sizeof(cut) - 1, T_O_CLOEXEC, 0) == -T_EINVAL);
+    static uint8_t longer[5000];
+    for (int64_t i = 0; i < (int64_t)sizeof(longer); i++) {
+        longer[i] = 'a';
+    }
+    longer[4999] = 0;
+    LAW("OpenPathNul", 1, ergo_exec_pipe_sys_open(longer, (int64_t)sizeof(longer), T_O_CLOEXEC, 0) == -T_EINVAL);
+    OUT_LIT("an_open_of_a_path_with_a_nul_is_einval=1\n");
+}
+
 int main(void) {
     law_open_dup_reattach();
     law_broken_pipe();
+    law_open_path_nul();
     if (g_failures != 0) {
         OUT_LIT("ergo_exec_pipe_test: ");
         out_u64((uint64_t)g_failures);

@@ -20,7 +20,7 @@ type PlainOpt[T] = PlainSome[T] | MyNone
 
 type Held { a MyOpt[Res], b Option[Res], c Maybe }
 
-type Bad { a PlainOpt[Res] } //want: own
+type Bad { a PlainOpt[Res] } //want: own // want S108
 
 func isSome[T](o MyOpt[T]) bool {
 	match o {
@@ -33,7 +33,7 @@ func isSome[T](o MyOpt[T]) bool {
 
 func pass[T own](o own MyOpt[T]) MyOpt[T] { o }
 
-func probe(o MyOpt[Res]) bool { isSome(o) } //want: own
+func probe(o MyOpt[Res]) bool { isSome(o) } //want: own // want S108
 
 func keep(o own Maybe) MyOpt[Res] { pass(o) }
 

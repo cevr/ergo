@@ -149,6 +149,11 @@ func handle[R](tag string, payload string, answer func(r Request) apiapi.Outcome
 	case HoldDownRequest:
 	case HoldReleaseRequest:
 	case ContextMeterRequest:
+	case DockNewsAfterRequest as r:
+		exactDockNewsAfterRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
 	case PoolViewRequest as r:
 		exactPoolViewRequest(r) catch {
 		case rpc.Unrepresentable as u:
@@ -423,6 +428,13 @@ func handle[R](tag string, payload string, answer func(r Request) apiapi.Outcome
 		case apiapi.ContextMeterReply as reply:
 			let v = reply.Value
 			exactApiContextMeterOutput(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case apiapi.DockNewsAfterReply as reply:
+			let v = reply.Value
+			exactApiDockNewsAfterOutput(v) catch {
 			case rpc.Unrepresentable as u:
 				return rpc.Refuse[string](u)
 			}
@@ -707,6 +719,11 @@ func Fits(r Request, o apiapi.Outcome) bool {
 		case rpc.Unrepresentable:
 			return false
 		}
+	case apiapi.DockNewsAfterRequest as x:
+		exactDockNewsAfterRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
 	case apiapi.PoolViewRequest as x:
 		exactPoolViewRequest(x) catch {
 		case rpc.Unrepresentable:
@@ -903,6 +920,11 @@ func Fits(r Request, o apiapi.Outcome) bool {
 			}
 		case apiapi.ContextMeterReply as reply:
 			exactApiContextMeterOutput(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case apiapi.DockNewsAfterReply as reply:
+			exactApiDockNewsAfterOutput(reply.Value) catch {
 			case rpc.Unrepresentable:
 				return false
 			}

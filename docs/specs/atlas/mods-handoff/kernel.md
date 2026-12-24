@@ -76,3 +76,22 @@ Atlas documents: `docs/specs/atlas/kernel/spec.md` (r3), `docs/specs/atlas/kerne
 - **The fix** (unit `kernel-snapshot-writes-are-bounded`, mods `ee862b70` and `d355f39d`; TLA+ `mods/kernel/KeptBindings.tla`, 4 of 4 configurations green): each kernel worker keeps its session's bindings in its own SQLite file, writes only the rows that changed, and restores them itself. The server sends only the file's path and never opens the file.
 - **A trap in the law** (measured, round 2): round 1 judged the loop's widest gap. Under host load (load 46 to 96) the gap was 5 to 250 ms at the head, while the host's own CPU stayed at 12 to 18 ms and the frames stayed at 2,765 and 2,775 bytes. The gap came from the busy machine, not from the server. The law now judges bytes crossed and host CPU only, and passed 10 of 10 under load.
 - **Rule for Atlas:** a kernel's state lives with the kernel's worker, written by delta. The server never handles data that grows with a session's bindings. Judge such a law by bytes crossed and host CPU time, never by wall-clock gaps on a loaded host. (measured, then adopted)
+
+
+## A cell outlives its turn (mods spec, 2026-12-23; specified, not built; mods head 3d99b72a, mods/kernel/CELL-OUTLIVES-TURN.md and CellOutlivesTurn.tla)
+
+Why: in mods a tools call still running at the waiting bound cut the cell and ran on as a handle; the code after it never ran, a 9 s call cost three turns, quick bookkeeping calls became stored handles on a busy server (7,817 stored, one open), and a registry walk over them stalled a server start for 26 s. Two needs were joined: the turn must not block, and code must be able to wait. Also found in the old design by probing: a restart could run a line twice; a worker crash or an interrupt lost running work unsaid.
+
+
+1. The unit that outlives a turn is the cell. A call is never tracked by itself.
+2. The turn's bound and the cell's life are two clocks. Only the first belongs to the turn.
+3. An await never throws because time passed. It gives the result or the call's own failure.
+4. Wake once per ended cell, with what the session has not seen, its last value or its failure.
+5. One compute limit per cell for its whole life; waiting is free.
+6. Many cells, one set of bindings, one thread; a cap on how many run. A cell keeps a name a newer one declares again.
+7. Write the line ahead, durably, before it runs. Everything said about a crash rests on that.
+8. Resume only from where the cell stands. If it moved on, or its engine cannot save it, name the unrun lines; never replay.
+9. Host calls live outside the worker, so that a result survives it and can be told.
+10. A row exists while its cell does. History belongs in the transcript, not in the registry.
+
+On an engine that cannot save a running cell (Bun): a reload or crash loses it; it is told once with its unrun lines. Code that never awaits can only be stopped by ending the worker, which loses the other running cells: each is told. Two cells that declare the same top-level name need a scope per cell.

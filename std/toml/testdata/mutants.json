@@ -17,6 +17,90 @@
           "std/toml:law:ReadsGeneratedRecord"
         ]
       }
+    },
+    {
+      "name": "toml-recorded-refusal-list-index",
+      "origin": "STD-TOML-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/toml/native.ergo",
+      "decl": "encParse",
+      "from": "path+\"[\"+strconv.Itoa(idx)+\"]\"",
+      "to": "path+\"[\"+strconv.Itoa(idx+1)+\"]\"",
+      "rule": "A refusal inside a list names the element's index from zero in its Key, as Go's TOMLFromJSON did on every recorded input",
+      "killers": [
+        "std/toml:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "toml-recorded-blank-line-between-tables",
+      "origin": "STD-TOML-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/toml/native.ergo",
+      "decl": "writeEncTable",
+      "from": "\t\tif b.Len() > 0 {",
+      "to": "\t\tif path.Len() > 0 {",
+      "rule": "A blank line stands before each table header but one that opens the document, as in Go's recorded TOML texts",
+      "killers": [
+        "std/toml:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "toml-recorded-depth-bound",
+      "origin": "STD-TOML-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/toml/native.ergo",
+      "decl": "jcValue",
+      "from": "\t\tif depth >= v.max {",
+      "to": "\t\tif depth > v.max {",
+      "rule": "JSON nested deeper than 10000 levels is refused at the first level past the bound, as Go refused it",
+      "killers": [
+        "std/toml:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "toml-corpus-duplicate-key-accepted",
+      "origin": "STD-TOML-HOLDS-THE-TOML-TEST-CORPUS r1",
+      "file": "std/toml/native.ergo",
+      "decl": "assignment",
+      "from": "\tif nodeIndex(p.nodes[parent].fields.Get(k)) >= 0 {",
+      "to": "\tif false && nodeIndex(p.nodes[parent].fields.Get(k)) >= 0 {",
+      "rule": "A key a table already holds is refused (the corpus's invalid/key and invalid/table documents).",
+      "killers": [
+        "std/toml:law:TomlTestCorpusDecodesAndRefuses"
+      ]
+    },
+    {
+      "name": "toml-corpus-array-table-first-element",
+      "origin": "STD-TOML-HOLDS-THE-TOML-TEST-CORPUS r1",
+      "file": "std/toml/native.ergo",
+      "decl": "descend",
+      "from": "\t\t\tchild = c.items[c.items.Len()-1]",
+      "to": "\t\t\tchild = c.items[0]",
+      "rule": "A header below an array of tables extends its newest element (the corpus's valid/table/array documents).",
+      "killers": [
+        "std/toml:law:TomlTestCorpusDecodesAndRefuses"
+      ]
+    },
+    {
+      "name": "toml-corpus-double-underscore-accepted",
+      "origin": "STD-TOML-HOLDS-THE-TOML-TEST-CORPUS r1",
+      "file": "std/toml/native.ergo",
+      "decl": "digitsOk",
+      "from": "\t\t\tif i == 0 || i == s.Len()-1 || s[i-1] == byte('_') {",
+      "to": "\t\t\tif i == 0 || i == s.Len()-1 {",
+      "rule": "An underscore in a number stands between two digits (the corpus's invalid/integer documents).",
+      "killers": [
+        "std/toml:law:TomlTestCorpusDecodesAndRefuses"
+      ]
+    },
+    {
+      "name": "toml-corpus-multiline-quotes-lost",
+      "origin": "STD-TOML-HOLDS-THE-TOML-TEST-CORPUS r1",
+      "file": "std/toml/native.ergo",
+      "decl": "quoted",
+      "from": "\t\t\t\tfor r < take-3 {",
+      "to": "\t\t\t\tfor r < take-5 {",
+      "rule": "One or two quotes before a multi-line string's closing quotes are its text (the corpus's valid/string documents).",
+      "killers": [
+        "std/toml:law:TomlTestCorpusDecodesAndRefuses"
+      ]
     }
   ]
 }

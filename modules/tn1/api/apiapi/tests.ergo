@@ -1,0 +1,15 @@
+// Exercise the hub's generated Client over Call and the Engine over an
+// empty in-memory file system, so the Api's laws run at the Client too.
+import ergo.dev/tn1/api
+import fs
+import fstest
+
+func apiOver() Client needs api.Api {
+	ClientInForce()
+}
+
+let overEngine = context {
+	api.Api: with context { fs.Files: fstest.NewMemory() } { api.New() },
+}
+
+let overHub = context { overEngine, replace api.Api: apiOver() }

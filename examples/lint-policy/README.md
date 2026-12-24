@@ -1,8 +1,8 @@
 # lint-policy
 
-A rule pack written in Ergo with std `lint`. `ergo lint` starts it for the rules of the namespace `policy`, writes one request frame to its standard input and reads one response frame from its standard output (the rule-pack process protocol v1, `docs/specs/custom-lint.md`). Its two policies are the policies of the Go pack `examples/lintpack`, and over the same program and configuration `ergo lint` reports both packs byte for byte the same (`cmd/ergo` `TestErgoPackAgreesWithGoPack`, a property over generated programs).
+A rule pack written in Ergo with std `lint`. `ergo lint` starts it for the rules of the namespace `policy`, writes one request frame to its standard input and reads one response frame from its standard output (the rule-pack process protocol v1, `docs/specs/custom-lint.md`). Its two policies are the policies of the Go pack `examples/lintpack`. The recorded cases hold it to the Go pack's output, and the laws `ProviderBoundaryEnforcesAllowAndSpan` and `ForbiddenFailureChecksEscapingRowAndCapsRelated` (`policy/`) to what each policy reports.
 
-Tag: `default`. It is an original program, not a port. The goldens of `provider`, `failure`, `version` and `malformed` are the output of the Go pack (`examples/lintpack/cmd/policy-lint`) on the same standard input: the Go SDK is the independent model. `manifest` is the Ergo pack's own output, which `TestErgoPackAgreesWithGoPack` holds equal to the Go pack's manifest with this program's path. `usage` was written by hand.
+Tag: `default`. It is an original program, not a port. The goldens of `provider`, `failure`, `version` and `malformed` are the output of the Go pack (`examples/lintpack/cmd/policy-lint`) on the same standard input: the Go SDK is the independent model. `manifest` is the Ergo pack's own output, and the law `PackManifestAndSelection` (`policy/`) checks the manifest's rules. `usage` was written by hand.
 
 ## Layout
 
@@ -30,12 +30,12 @@ A configured name that declares nothing fails the rule (`configured function "ma
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 mkdir -p /tmp/pack/bin
 bin/ergo build examples/lint-policy/cmd/lint-policy -o /tmp/pack/bin/lint-policy
 /tmp/pack/bin/lint-policy manifest > /tmp/pack/policy.json
 # a configuration beside the manifest: {"version":1,"packs":[{"manifest":"policy.json"}],"rules":{...}}
 cp examples/lintpack/failure.lint.json /tmp/pack/
 bin/ergo lint --lint-config /tmp/pack/failure.lint.json examples/lintpack/testdata/forbidden_failure.ergo
-go run ./scripts/examples lint-policy
+./bin/ergo test ./examples/lint-policy/cmd/lint-policy --cases examples/lint-policy/cases
 ```

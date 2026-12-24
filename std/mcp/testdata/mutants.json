@@ -168,6 +168,7 @@
       "killers": [
         "std/mcp:law:SubscriptionFiltersNotifications"
       ]
-    }
+    },
+    {"name":"hoist-mcp-callthrough-names-nothing","origin":"wf10 STD-HOIST-DUPLICATES","file":"std/mcp/mcp.ergo","decl":"CallThrough","from":"\"params\\\":{\\\"name\\\":\" + quoted(name) +","to":"\"params\\\":{\\\"name\\\":\" + quoted(\"\") +","rule":"CallThrough calls the tool it names: CallThroughIsCall.","anchor":{"tests":["std/mcp:law:CallThroughIsCall"]},"killers":["std/mcp:law:CallThroughIsCall"]}
   ]
 }

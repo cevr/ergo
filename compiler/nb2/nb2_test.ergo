@@ -255,7 +255,7 @@ test CheckAndCompileRefuseDiscoverAndExternErrors {
 	// Malformed std/native.externs refuses Compile with line info.
 	mem.WriteFile("/std/native.externs", "malformed\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
 	let wBadExt = compileRefusal(mem, "/m", "/std", []string{"./app"}, "m/app", "Main")
-	assert strings.Contains(wBadExt, "extern: native.externs line 1:")
+	assert strings.Contains(wBadExt, "native.externs line 1:")
 }
 
 // tmsProgramSrc exercises timeout.After (completing, advancing past the
@@ -473,8 +473,14 @@ func tmsStandinStdMem() (fstest.Memory, bool) {
 		"extern go github.com/cevr/ergo/runtime/v1.New func New[T own](cap int) Queue[T]",
 	}, "\n") + "\n"
 	let scopeSrc = "extern go github.com/cevr/ergo/runtime/v1.OnExit func OnExit[R](body func() needs R) needs R\n"
+	let taskSrc = strings.Join([]string{
+		"extern go github.com/cevr/ergo/runtime/v1.TaskAlarm type Alarm {",
+		"\truntimeOnly(),",
+		"}",
+	}, "\n") + "\n"
 	let timeoutSrc = strings.Join([]string{
 		"import queue",
+		"import task",
 		"import time",
 		"extern go github.com/cevr/ergo/runtime/v1.Expired type Expired {}",
 		"extern go github.com/cevr/ergo/runtime/v1.After func After[A own, E, R](d duration, f own func() A fails E needs R) A fails E | Expired needs R | time.Scheduler",
@@ -494,6 +500,7 @@ func tmsStandinStdMem() (fstest.Memory, bool) {
 		"github.com/cevr/ergo/runtime/v1.Timeline\tt\ttimeline",
 		"github.com/cevr/ergo/runtime/v1.AlarmClock\tt\talarms",
 		"github.com/cevr/ergo/runtime/v1.Deadline\tt\tdeadline",
+		"github.com/cevr/ergo/runtime/v1.TaskAlarm\tt\ttaskalarm",
 		"github.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th",
 		"github.com/cevr/ergo/runtime/v1.Queue.Push\tc\tergo_queue_push\th,T\tstatus:ok/Closed",
 		"github.com/cevr/ergo/runtime/v1.Queue.Pop\tc\tergo_queue_pop\th\tstatus:ok/Closed,T",
@@ -508,11 +515,12 @@ func tmsStandinStdMem() (fstest.Memory, bool) {
 		"github.com/cevr/ergo/runtime/v1.Deadline.Stop\tc\tergo_deadline_stop\th\t",
 	}, "\n") + "\n"
 	memWith(
-		[]string{"/std/option", "/std/queue", "/std/scope", "/std/time", "/std/timeout", "/m"},
+		[]string{"/std/option", "/std/queue", "/std/scope", "/std/task", "/std/time", "/std/timeout", "/m"},
 		[]string{
 			"/std/option/option.ergo",
 			"/std/queue/queue.ergo",
 			"/std/scope/scope.ergo",
+			"/std/task/task.ergo",
 			"/std/time/time.ergo",
 			"/std/timeout/timeout.ergo",
 			"/std/builtin.ergo",
@@ -520,7 +528,7 @@ func tmsStandinStdMem() (fstest.Memory, bool) {
 			"/std/native.externs",
 			"/m/ergo.mod",
 		},
-		[]string{optionSrc, queueSrc, scopeSrc, timeSrc, timeoutSrc, "", preludeSrc, externsText, "module m\n"},
+		[]string{optionSrc, queueSrc, scopeSrc, taskSrc, timeSrc, timeoutSrc, "", preludeSrc, externsText, "module m\n"},
 	)
 }
 

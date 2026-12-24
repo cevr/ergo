@@ -1,0 +1,59 @@
+# go1.27.4
+# Go's tasks.Race (runtime/v1 TasksRace) answers recorded once while Go lived, written by the scratch program of unit STD-TASKS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1. Fields are tab separated.
+# r KINDS SLEEPS OUTCOME EXITS TOOK: a race of one block for each letter of KINDS, block i sleeping the i-th of SLEEPS under a virtual clock; times are virtual nanoseconds from the race's start; '-' is no block.
+# A block ends by its letter: v gives i+100; f fails with i; d has a defect (it reads index N+i of the N sleeps); x gives i+100 and its exit action has a defect (index 2N+i); s gives i+100 and its exit action sleeps 50.
+# OUTCOME is "value V", "fail I", "defect REASON" or "stopped"; EXITS is the time each block's exit action ended at; TOOK is when Race returned.
+r	-	-	defect tasks.Race: no blocks to race		0
+r	v	7	value 100	7	7
+r	f	7	fail 0	7	7
+r	d	7	defect runtime error: index out of range [1] with length 1	7	7
+r	x	7	defect runtime error: index out of range [2] with length 1	7	7
+r	s	7	value 100	57	57
+r	vv	3,9	value 100	3,3	3
+r	vv	9,3	value 101	3,3	3
+r	vf	3,9	value 100	3,3	3
+r	vf	9,3	fail 1	3,3	3
+r	fv	3,9	fail 0	3,3	3
+r	fv	9,3	value 101	3,3	3
+r	ff	3,9	fail 0	3,3	3
+r	ff	9,3	fail 1	3,3	3
+r	dv	3,9	defect runtime error: index out of range [2] with length 2	3,3	3
+r	dv	9,3	value 101	3,3	3
+r	vd	3,9	value 100	3,3	3
+r	vd	9,3	defect runtime error: index out of range [3] with length 2	3,3	3
+r	df	3,9	defect runtime error: index out of range [2] with length 2	3,3	3
+r	df	9,3	fail 1	3,3	3
+r	dd	3,9	defect runtime error: index out of range [2] with length 2	3,3	3
+r	dd	9,3	defect runtime error: index out of range [3] with length 2	3,3	3
+r	xv	3,9	defect runtime error: index out of range [4] with length 2	3,3	3
+r	xv	9,3	defect runtime error: index out of range [4] with length 2	3,3	3
+r	vx	3,9	defect runtime error: index out of range [5] with length 2	3,3	3
+r	vx	9,3	defect runtime error: index out of range [5] with length 2	3,3	3
+r	fx	3,9	defect runtime error: index out of range [5] with length 2	3,3	3
+r	xf	9,3	defect runtime error: index out of range [4] with length 2	3,3	3
+r	sv	3,9	value 101	53,9	53
+r	sv	9,3	value 101	53,3	53
+r	vs	3,9	value 100	3,53	53
+r	vs	9,3	value 100	9,53	53
+r	sf	9,3	fail 1	53,3	53
+r	sd	9,3	defect runtime error: index out of range [3] with length 2	53,3	53
+r	vvv	1,2,3	value 100	1,1,1	1
+r	vvv	2,1,3	value 101	1,1,1	1
+r	vvv	3,2,1	value 102	1,1,1	1
+r	fvd	5,6,4	defect runtime error: index out of range [5] with length 3	4,4,4	4
+r	dfv	6,4,5	fail 1	4,4,4	4
+r	vdf	4,5,6	value 100	4,4,4	4
+r	svv	90,20,10	value 102	60,10,10	60
+r	svv	90,10,20	value 101	60,10,10	60
+r	sfv	90,20,10	value 102	60,10,10	60
+r	svf	90,20,10	fail 2	60,10,10	60
+r	sdv	90,20,10	value 102	60,10,10	60
+r	ssv	90,95,10	value 102	60,60,10	60
+r	vss	10,90,95	value 100	10,60,60	60
+r	sxv	90,95,10	defect runtime error: index out of range [7] with length 3	60,10,10	60
+r	vfvfv	10,20,30,40,50	value 100	10,10,10,10,10	10
+r	vfvfv	50,40,30,20,10	value 104	10,10,10,10,10	10
+r	vfvfv	30,20,10,50,40	value 102	10,10,10,10,10	10
+r	vfvfv	30,10,50,20,40	fail 1	10,10,10,10,10	10
+r	fsdxv	30,40,50,60,10	defect runtime error: index out of range [13] with length 5	10,60,10,10,10	60
+r	sfvdv	900,300,200,100,500	defect runtime error: index out of range [8] with length 5	150,100,100,100,100	150

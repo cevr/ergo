@@ -1427,10 +1427,11 @@ void surface_tests(void) {
 #endif
 }
 
-/* ---- --play2: the agreement's second player (scripts/actoragree) ----
+/* ---- --play2: the second player of testdata/actor-events ----
 
-   The same script families as player2.ergo.txt, line for line: the
-   surface, supervision (rule 16) and a supervisor. Each line is
+   The script families whose one driver plays in order, so the lines are
+   the recorded ones, line for line: the surface, supervision (rule 16), a
+   supervisor and the children of an entry (rule 13). Each line is
    "C A B D". */
 
 static int pl_n;
@@ -1985,7 +1986,7 @@ int run_play(int argc, char **argv) {
     return rc != 0 || atomic_load(&failures) != 0;
 }
 
-/* ---- --bench: the surface's costs, against bench.ergo.txt's modes ---- */
+/* ---- --bench: the surface's costs, for docs/receipts/native-actors.md ---- */
 
 static uint64_t bn;
 
@@ -2145,7 +2146,7 @@ int surface_bench(const char *what, uint64_t n) {
    models/supervise where they happen: supervise.ergo's Design for a
    supervised actor whose restarts' fresh states may defect (a crash
    during a restart), and shutdown.ergo's Shutdown for a supervisor that
-   ends while two adders start children. scripts/actoragree checks each
+   ends while two adders start children. make test-actor-conform checks each
    trace against its model: the lines a run may log are the model's. Runs
    are deterministic (one worker, seeded), so a trace replays. */
 

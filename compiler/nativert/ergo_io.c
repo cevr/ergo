@@ -3,9 +3,11 @@
 /* Standard output as runtime/v1's writeStdout keeps it (stdout.go;
    stdlib.md io 11): direct on a terminal, else held in one buffer of
    ERGO_STDOUT_CHUNK bytes that reaches the host when it would pass that
-   size, before any other write (standard error's included), and at the
-   program's exit (ergo_stdout_flush). Workers share it under one lock
-   (NB-5A r7): a print is whole, and prints keep their order per thread. */
+   size, before any other write (standard error's included), before the
+   program waits (a read of standard input, a sleep, a fiber's park, the
+   network, a lock), and at its exit (ergo_stdout_flush). Workers share it
+   under one lock (NB-5A r7): a print is whole, and prints keep their
+   order per thread. */
 static struct {
     bool decided;
     bool direct;
@@ -41,15 +43,29 @@ static void stdout_write(const uint8_t *p, int64_t n) {
 
 static ErgoLock out_mu = ERGO_LOCK_INIT;
 
+/* 1 while the buffer holds bytes (rt.OutputHeld): a flush point with
+   nothing held is one load. A thread sees its own prints; a print on
+   another worker is flushed by that worker's own wait. */
+static _Atomic uint32_t out_held;
+
 static void flush_locked(void) {
     if (out.len > 0) {
         stdout_write(out.buf, out.len);
         out.len = 0;
     }
+    atomic_store_explicit(&out_held, 0u, memory_order_relaxed);
 }
 
+/* A flush point: call it before a wait of the program, never from a
+   signal handler. */
 void ergo_stdout_flush(void) {
+    if (atomic_load_explicit(&out_held, memory_order_relaxed) == 0u) {
+        return;
+    }
     ergo_lock(&out_mu);
+    if (out.len > 0) {
+        out.points++;
+    }
     flush_locked();
     ergo_unlock(&out_mu);
 }
@@ -103,6 +119,9 @@ static void print_locked(const uint8_t *p, int64_t n) {
         out.buf[out.len + i] = p[i];
     }
     out.len += n;
+    if (out.len > 0) {
+        atomic_store_explicit(&out_held, 1u, memory_order_relaxed);
+    }
 }
 
 void ergo_io_print(const uint8_t *p, int64_t n) {

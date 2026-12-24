@@ -17,7 +17,8 @@ import strings
 // once one closed it; the policy, limit, decide and restarts are Box keys.
 // A Task's cell: N its tag (0 the value, 1 the failure, 2 a defect, 3 the
 // stop, 4 over steps, taskRunning while its fiber runs), Xs that value or
-// failure, a defect's record Box keys. F 1.0 once its value moved out.
+// failure, a defect's record Box keys. F 1.0 once its value moved out or
+// its defect was read (tasksStopRaises).
 //   ergo_set_new(descE, kind[, limit[, decide]]) h
 //   ergo_set_go(h, body) int: 0 ran, 1 Closed
 //   ergo_set_wait(h) (int, E)        ergo_set_stop(h)     ergo_set_len(h) int
@@ -507,6 +508,18 @@ func tasksFailTextRC(h mut rcHeap, ty int, v rv) string {
 	TextOf(h.p.Types, ty, fromRV(h, ty, v), "tasks.Set fail")
 }
 
+// tasksStopRaises is whether ergo_task_stop_join (Task.Stop and Task.Close
+// both lower to it) raises in its caller, of a task that ended with status
+// and whose defect a join has read or not: runtime/rt's Handle.StopBy,
+// which gives the defects of a handle nothing consumed and nothing of a
+// consumed one. Wait (ergo_task_exit), ExitOf (ergo_task_exit_contained),
+// Stop and Close consume it, so a Stop after any of them returns; a task's
+// value, typed failure or stop never raises here. A Wait after a Stop that
+// raised is no checked program (S108): here it raises the defect again,
+// where runtime/rt panics that a second task waits on the handle. The
+// tiers keep the mark in their own cells (V's F, rcCell's str).
+func tasksStopRaises(status int, read bool) bool { status == tasksStatusDefect && !read }
+
 func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 	let pair = func(s int, v V) V { V{..unit(), Xs: []V{IntV(s), v}} }
 	try tasksArity(name, args.Len())
@@ -532,7 +545,15 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 		return tasksNewSetCellPlain(m, args[0].N, kind, limit, if keep { args[3] } else { unit() }, keep)
 	}
 	let c = try handleRefCell(m, args[0], name)
-	if name == "ergo_task_join" || name == "ergo_set_join" || name == "ergo_task_stop_join" {
+	if name == "ergo_task_join" || name == "ergo_set_join" {
+		return unit()
+	}
+	if name == "ergo_task_stop_join" {
+		let k = m.cells[c]
+		if tasksStopRaises(k.N, k.F != 0.0) {
+			m.cells[c] = V{..k, F: 1.0}
+			fail Defect{Msg: tasksPlainRecordGet(k).reason}
+		}
 		return unit()
 	}
 	if name == "ergo_set_stop_members" {
@@ -557,6 +578,9 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	if name == "ergo_task_exit" || name == "ergo_task_exit_contained" {
 		let k = m.cells[c]
+		if k.N == tasksStatusDefect {
+			m.cells[c] = V{..k, F: 1.0}
+		}
 		if name == "ergo_task_exit" && k.N == tasksStatusDefect {
 			// ergo_task.c's ergo_task_exit raises the recorded defect in
 			// the joiner, as Go's Task.Wait does; only the contained exit
@@ -592,7 +616,8 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 // once closed, valTy the policy, elems [failure, decide, reason, site,
 // taskSite], entries its limit, restarts, outcome and member count. A
 // Task's cell (rcKindTask): elemTy its status, elems its payload or its
-// defect's reason/site/taskSite strings. A body's closure is borrowed:
+// defect's reason/site/taskSite strings, str "read" once that defect was
+// read (tasksStopRaises). A body's closure is borrowed:
 // its captures are dup'd for the call, as a Ref's Update does.
 func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defect {
 	let fields = if resTy >= 0 { typeAt(h, resTy).Fields } else { []mir.Field{} }
@@ -632,7 +657,14 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 		fail Defect{Msg: "nb2 interp: \(name) of no task cell"}
 	}
 	let c = h.cells[id]
-	if name == "ergo_task_join" || name == "ergo_set_join" || name == "ergo_task_stop_join" || name == "ergo_set_stop_members" {
+	if name == "ergo_task_join" || name == "ergo_set_join" || name == "ergo_set_stop_members" {
+		return rvZero()
+	}
+	if name == "ergo_task_stop_join" {
+		if tasksStopRaises(c.elemTy, c.str != "") {
+			h.cells[id] = rcCell{..c, str: "read"}
+			fail Defect{Msg: tasksTaskDefectRecordRC(*h, c).reason}
+		}
 		return rvZero()
 	}
 	if name == "ergo_set_wait" {
@@ -654,6 +686,9 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 		return rvInt(0)
 	}
 	if name == "ergo_task_exit" || name == "ergo_task_exit_contained" {
+		if c.elemTy == tasksStatusDefect {
+			h.cells[id] = rcCell{..c, str: "read"}
+		}
 		if name == "ergo_task_exit" && c.elemTy == tasksStatusDefect {
 			// As the plain tier: ergo_task_exit raises the recorded defect.
 			fail Defect{Msg: tasksTaskDefectRecordRC(*h, c).reason}
@@ -739,6 +774,19 @@ func tasksDieKey(t mir.Table, ty int) string {
 // the head and no newline: the newline is the printer's, where the report
 // is written, so a text that ends in a newline keeps it.
 func tasksDefectText(reason string) string { strings.TrimPrefix(reason, "panic: ") }
+
+// tasksReasonText is Defect.Text of a record: where an exit action or a
+// release raised the defect is the report's to say (docs/spec/runtime.md,
+// Defects), so its text leaves the report's inAction out, once for each
+// frame the defect left by a release. A die this task raised in no exit
+// action (it holds the die's payload, dieType) keeps its text as it is.
+func tasksReasonText(reason string, action bool, dieType int) string {
+	let mut s = tasksDefectText(reason)
+	for (action || dieType < 0) && strings.HasSuffix(s, inAction) {
+		s = strings.TrimSuffix(s, inAction)
+	}
+	s
+}
 
 // tasksDieRaise is ergo_die_raise(text, desc, payload, key[, at]): the
 // defect ergo_assert_failed raises, its payload (read through the ref)
@@ -841,7 +889,7 @@ func tasksDefectExtern(m mut Machine, name string, args []V) V fails Defect {
 	let has = func(key V) bool { rec.payloadType >= 0 && tasksDieKey(m.P.Types, rec.payloadType) == key.S }
 	match name {
 	case "ergo_defect_text":
-		tasksVStr(tasksDefectText(rec.reason))
+		tasksVStr(tasksReasonText(rec.reason, rec.inExitAction, rec.payloadType))
 	case "ergo_defect_position":
 		tasksVStr(if rec.payloadType >= 0 { rec.site } else { "" })
 	case "ergo_defect_occurrence":
@@ -881,7 +929,7 @@ func tasksDefectExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	let has = rec.payloadType >= 0 && tasksDieKey(h.p.Types, rec.payloadType) == key
 	match name {
 	case "ergo_defect_text":
-		allocStr(h, tasksDefectText(rec.reason))
+		allocStr(h, tasksReasonText(rec.reason, rec.inExitAction, rec.payloadType))
 	case "ergo_defect_position":
 		allocStr(h, if rec.payloadType >= 0 { rec.site } else { "" })
 	case "ergo_defect_occurrence":
@@ -1117,6 +1165,176 @@ law InterpTaskExitRaisesTheDefectInTheJoiner(depth uint8) {
 	assert plain.Msg == "die"
 	assert m.Out.String() == wantOut
 	CheckRC(prog, []V{}, plain, wantOut) == ""
+}
+
+// tasksStopLawProgram builds Main: tasksLawTaskProgram(1)'s defected task,
+// read by first in a second task (its reader), whose end Main contains;
+// Main then stops the first task itself and returns the reader's status.
+func tasksStopLawProgram(first string) mir.Program {
+	let base = tasksLawTaskProgram(1, "ergo_task_exit")
+	let mut t = base.Types
+	let bodyTy = mir.FuncOf(&t, []int{}, mir.TInt, false)
+	let taskTy = mir.Handle(&t, "task", mir.TInt)
+	let pairTy = mir.TupleOf(&t, []int{mir.TInt, mir.TUnit})
+	let reader = mir.NewFunc("reader", 1, []int{taskTy, pairTy, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		tasksExt(first, if first == "ergo_task_stop_join" { -1 } else { 1 }, []int{0}),
+		tasksIns(mir.ODrop, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.OConst, 2, -1, -1, -1, 7, []int{}),
+		tasksIns(mir.ORet, -1, 2, -1, -1, 0, []int{}),
+	}, 0)
+	let main = mir.NewFunc("Main", 0, []int{mir.TInt, mir.TInt, bodyTy, taskTy, bodyTy, taskTy, pairTy, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OTypeDesc, 0, -1, -1, -1, mir.TInt, []int{}),
+		tasksIns(mir.OTypeDesc, 1, -1, -1, -1, mir.TUnit, []int{}),
+		tasksIns(mir.OClosure, 2, 3, -1, -1, 0, []int{}),
+		tasksExt("ergo_task_go", 3, []int{2, 0, 1}),
+		tasksIns(mir.ODrop, -1, 2, -1, -1, 0, []int{}),
+		tasksIns(mir.ODup, -1, 3, -1, -1, 0, []int{}),
+		tasksIns(mir.OClosure, 4, 4, -1, -1, 0, []int{3}),
+		tasksExt("ergo_task_go", 5, []int{4, 0, 1}),
+		tasksIns(mir.ODrop, -1, 4, -1, -1, 0, []int{}),
+		tasksExt("ergo_task_exit_contained", 6, []int{5}),
+		tasksIns(mir.OField, 7, 6, 0, -1, 0, []int{}),
+		tasksIns(mir.ODrop, -1, 5, -1, -1, 0, []int{}),
+		tasksExt("ergo_task_stop_join", -1, []int{3}),
+		tasksIns(mir.ODrop, -1, 3, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 7, -1, -1, 0, []int{}),
+	}, 0)
+	mir.Program{..base, Types: t, Funcs: base.Funcs.Slice(0, 4).Concat([]mir.Func{reader, main}), Entry: 5}
+}
+
+// InterpTaskStopRaisesTheDefectOfAnEndedTask: ergo_task_stop_join, Stop's
+// and Close's operation, of a task a defect ended raises that defect in
+// its caller when nothing read it before, as Wait's ergo_task_exit does,
+// and returns when a Stop, a Wait or an ExitOf did (first), as runtime/rt's
+// StopBy of a consumed handle does: the reader's own end is the defect
+// (2), or the value (0) after ExitOf, and Main's Stop after it changes
+// nothing. On the plain tier and under reference counting. Before, both
+// tiers answered unit and the defect was lost.
+//
+// Kills 'interp-task-stop-drops-an-ended-tasks-defect',
+// 'interp-rc-task-stop-drops-an-ended-tasks-defect',
+// 'interp-task-stop-raises-a-read-defect-again',
+// 'interp-task-exit-leaves-its-defect-unread' and
+// 'interp-rc-task-exit-leaves-its-defect-unread'.
+law InterpTaskStopRaisesTheDefectOfAnEndedTask(which uint8) {
+	let first = match which % 3 {
+	case 0:
+		"ergo_task_stop_join"
+	case 1:
+		"ergo_task_exit"
+	case _:
+		"ergo_task_exit_contained"
+	}
+	let wantOut = "g\nb\ng\ng\nb\ng\n"
+	let once = tasksLawTaskProgram(1, "ergo_task_stop_join")
+	let mut m = New(once, 2000000)
+	let raised = Call(&m, once.Entry, []V{})
+	assert raised.Kind == RDefect
+	assert raised.Msg == "die"
+	assert m.Out.String() == wantOut
+	assert CheckRC(once, []V{}, raised, wantOut) == ""
+	let twice = tasksStopLawProgram(first)
+	let want = valueOf(IntV(if which%3 == 2 { tasksStatusValue } else { tasksStatusDefect }))
+	let mut n = New(twice, 2000000)
+	let second = Call(&n, twice.Entry, []V{})
+	assert second.Kind == RValue
+	assert second.V.N == want.V.N
+	assert n.Out.String() == wantOut
+	CheckRC(twice, []V{}, want, wantOut) == ""
+}
+
+// ReasonTextLeavesTheReportsPlaceOut: the text a program reads of a defect
+// (Defect.Text) names no exit action, however many releases and Waits the
+// defect passed through (n): where it was raised is the report's to say.
+// The text of a die the task itself raised is kept as it is, even when it
+// ends as the report would.
+//
+// Kills 'interp-reason-text-says-in-an-exit-action' and
+// 'interp-reason-text-cuts-a-dies-own-text'.
+law ReasonTextLeavesTheReportsPlaceOut(text string, n uint8, action bool) {
+	let t = "x" + text + "."
+	let mut raised = t
+	for _ in 0..int(n%4) {
+		raised = raised + inAction
+	}
+	assert tasksReasonText("panic: "+raised, action, -1) == t
+	tasksReasonText("panic: "+raised, false, 0) == raised
+}
+
+// tasksUnwindLawProgram builds Main: a task whose body r calls itself d
+// frames down; its last frame registers the exit actions last and first, each of
+// which defects ("last", "first") when lastBad and firstBad say so, then
+// parks on an empty queue. Main stops the task, which raises the task's
+// defect, and returns 0. With spend the task has a budget of 40 steps and
+// its last frame loops for ever; Main returns the task's exit status.
+func tasksUnwindLawProgram(d int, lastBad bool, firstBad bool, spend bool) mir.Program {
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let end = if spend {
+		[]mir.Ins{tasksExt("ergo_task_join", -1, []int{5}), tasksExt("ergo_task_exit_contained", 6, []int{5}), tasksIns(mir.OField, 7, 6, 0, -1, 0, []int{})}
+	} else {
+		[]mir.Ins{tasksExt("ergo_task_stop_join", -1, []int{5}), tasksIns(mir.OConst, 7, -1, -1, -1, 0, []int{})}
+	}
+	let main = mir.NewFunc("Main", 0, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 0, -1, -1, -1, mir.TInt, []int{}),
+		tasksIns(mir.OConst, 1, -1, -1, -1, 1, []int{}),
+		tasksExt("ergo_queue_new", 2, []int{0, 1}),
+		tasksIns(mir.OConst, 3, -1, -1, -1, d, []int{}),
+		tasksIns(mir.OClosure, 4, 1, -1, -1, 0, []int{2, 3}),
+		tasksExt("ergo_task_spawn", 5, []int{4, 0, 0}),
+	}.Concat(end).Append(tasksIns(mir.ORet, -1, 7, -1, -1, 0, []int{})), 0)
+	let limit = if spend { []mir.Ins{tasksIns(mir.OConst, 2, -1, -1, -1, 40, []int{}), tasksExt("ergo_task_limit_steps", -1, []int{2})} } else { []mir.Ins{} }
+	let wait = if spend {
+		[]mir.Ins{tasksIns(mir.OLabel, -1, 2, -1, -1, 0, []int{}), tasksIns(mir.OJump, -1, 2, -1, -1, 0, []int{})}
+	} else {
+		[]mir.Ins{tasksExt("ergo_queue_pop", 5, []int{0}), tasksExt("ergo_exit_leave", -1, []int{}), tasksIns(mir.ORet, -1, 2, -1, -1, 0, []int{})}
+	}
+	let r = mir.NewFunc("r", 2, ints, mir.TInt, []int{}, limit.Concat([]mir.Ins{
+		tasksIns(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		tasksIns(mir.OBin, 3, 1, 2, mir.BEq, 0, []int{}),
+		tasksIns(mir.OBranch, -1, 3, 0, 1, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		tasksIns(mir.OConst, 4, -1, -1, -1, 1, []int{}),
+		tasksIns(mir.OBin, 5, 1, 4, mir.BSub, 0, []int{}),
+		tasksIns(mir.OCall, 6, 1, -1, -1, 0, []int{0, 5}),
+		tasksIns(mir.ORet, -1, 6, -1, -1, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		tasksExt("ergo_exit_enter", -1, []int{}),
+		tasksIns(mir.OClosure, 7, if lastBad { 2 } else { 4 }, -1, -1, 0, []int{}),
+		tasksExt("ergo_on_exit", -1, []int{7}),
+		tasksIns(mir.OClosure, 8, if firstBad { 3 } else { 4 }, -1, -1, 0, []int{}),
+		tasksExt("ergo_on_exit", -1, []int{8}),
+	}).Concat(wait), 3)
+	let last = mir.NewFunc("last", 0, ints, mir.TUnit, []int{}, []mir.Ins{tasksIns(mir.ODefect, -1, 0, -1, -1, 0, []int{})}, 0)
+	let first = mir.NewFunc("first", 0, ints, mir.TUnit, []int{}, []mir.Ins{tasksIns(mir.ODefect, -1, 1, -1, -1, 0, []int{})}, 0)
+	let good = mir.NewFunc("good", 0, ints, mir.TUnit, []int{}, []mir.Ins{tasksIns(mir.ORet, -1, -1, -1, -1, 0, []int{})}, 0)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main, r, last, first, good}, Strs: []string{"last", "first"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// StopKeepsTheDefectAnUnwindRaises: a defect an exit action (or a Task's
+// release, which is one) raises while a stop unwinds a frame ends the
+// task, whatever the number of frames between it and the task's body: a
+// defect beats an interruption (runtime/rt's Cause). The first one raised
+// is the one the Stop raises, reported as an exit action's. A task no
+// action of which defects ends stopped, and a task whose budget is spent
+// ends OverSteps whatever its actions raise.
+//
+// Kills 'interp-a-stop-beats-the-defect-its-unwind-raises',
+// 'interp-an-outer-frame-overwrites-the-defect-with-stopped',
+// 'interp-a-later-defect-of-a-stops-unwind-wins' and
+// 'interp-a-defect-of-an-unwind-beats-a-spent-budget'.
+law StopKeepsTheDefectAnUnwindRaises(depth uint8, lastBad bool, firstBad bool) {
+	let d = int(depth % 4)
+	let mut m = New(tasksUnwindLawProgram(d, lastBad, firstBad, false), 100000)
+	let r = Run(&m, []V{})
+	if firstBad || lastBad {
+		assert r.Kind == RDefect
+		assert r.Msg == (if firstBad { "first" } else { "last" })+inAction
+	} else {
+		assert r.Kind == RValue
+	}
+	let mut o = New(tasksUnwindLawProgram(d, lastBad, firstBad, true), 100000)
+	let spent = Run(&o, []V{})
+	spent.Kind == RValue && spent.V.N == tasksStatusOverSteps
 }
 
 // tasksDieLawProgram builds Main: a task whose body dies by
@@ -1483,7 +1701,7 @@ func tasksTransformEnd(m mut Machine, fb fiber) {
 		let mut got = s.got
 		got[fb.tfAt] = fb.r.V
 		s = tasksTransform{..s, got: got}
-	} else if s.end.Kind == rNone && !(fb.r.Kind == RDefect && fb.r.Msg == stopped) {
+	} else if s.end.Kind == rNone && !(fb.r.Kind == RDefect && fb.r.Msg == StopText) {
 		s = tasksTransform{..s, end: fb.r}
 		for i in 0..m.queue.Len() {
 			let f = m.queue[i]

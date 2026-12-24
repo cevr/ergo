@@ -1,0 +1,85 @@
+// The operations on a stage of a Deployment, each one function: the
+// command line (Exec) and the Api (package api) both call them, so a
+// surface decides only how an order is read and an answer shown.
+
+import option
+
+// Applied is an apply that ended: the changes it made, in order, and the
+// path of the file its outputs were written to.
+type Applied {
+	// Steps is each change the apply made, in order; empty when the stage was already what the stack wants.
+	Steps []Step,
+	// Outputs is the path of the JSON file that holds the stack's outputs.
+	Outputs string,
+}
+
+// Recorded is what a stage's state stores and its lock say.
+type Recorded {
+	// Holder is who holds the stage's lock, none when it is free.
+	Holder option.Option[string],
+	// Rows is each object's row: its kind, id, status and place in the order of creation.
+	Rows []Listed,
+}
+
+// Unheld is the failure of an unlock of Stage, whose lock is free.
+type Unheld { Stage string }
+
+// PlanStage is the changes an apply of stage would make; it calls no host.
+func PlanStage[O wire](d Deployment[O], stage string) []Step fails Failed needs wired[O] { try stagePlan(d, stage, Planning) }
+
+// RefreshStage is PlanStage's changes and, read from the host, the live
+// objects that drifted or are gone. It writes nothing.
+func RefreshStage[O wire](d Deployment[O], stage string) []Step fails Failed needs wired[O] { try stagePlan(d, stage, Refreshing) }
+
+// stagePlan is the steps of a pass of stage in mode, one that applies nothing.
+func stagePlan[O wire](d Deployment[O], stage string, mode Mode) []Step fails Failed needs wired[O] {
+	let pass = NewPass(mode)
+	let b = d.Bind(stage, pass)
+	let _ = Deploy(pass, d.Lock(stage), d.Holder, b.Engines, d.Writes, d.Outputs(stage), b.Stack) catch {
+	case Failed as f:
+		return f
+		// Only an applying pass takes the lock or writes outputs.
+	case Held, Unwritten:
+		return Steps(pass)
+	}
+	Steps(pass)
+}
+
+// ApplyStage makes stage what d's stack wants, as holder, and then writes
+// its outputs. A Failed one leaves the lock held.
+func ApplyStage[O wire](d Deployment[O], stage string, holder string) Applied fails Held | Failed | Unwritten needs wired[O] {
+	let pass = NewPass(Applying)
+	let b = d.Bind(stage, pass)
+	let path = d.Outputs(stage)
+	let _ = try Deploy(pass, d.Lock(stage), holder, b.Engines, d.Writes, path, b.Stack)
+	Applied{Steps: Steps(pass), Outputs: path}
+}
+
+// DestroyStage deletes every object of stage, newest first, as holder,
+// and then its outputs, and is the deletes. A Failed one leaves the lock
+// held.
+func DestroyStage[O wire](d Deployment[O], stage string, holder string) []Step fails Held | Failed | Unremoved {
+	let pass = NewPass(Applying)
+	try Destroy(pass, d.Lock(stage), holder, d.Bind(stage, pass).Engines)
+	try RemoveOutputs(d.Writes, d.Outputs(stage))
+	Steps(pass)
+}
+
+// StageState is stage's rows, engine by engine, and who holds its lock.
+func StageState[O wire](d Deployment[O], stage string) Recorded {
+	let mut rows = []Listed{}
+	for e in d.Bind(stage, NewPass(Planning)).Engines {
+		rows = rows.Concat(e.Rows())
+	}
+	Recorded{Holder: d.Lock(stage).Holder(), Rows: rows}
+}
+
+// UnlockStage breaks the lock holder holds on stage: the operator's act on
+// a run that crashed.
+func UnlockStage[O wire](d Deployment[O], stage string, holder string) fails Held | Unheld {
+	let lock = d.Lock(stage)
+	if lock.Holder() == option.None {
+		return Unheld{Stage: stage}
+	}
+	try lock.Break(holder)
+}

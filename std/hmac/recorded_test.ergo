@@ -1,0 +1,90 @@
+// Go's crypto/hmac answers, recorded once while Go lived
+// (testdata/go-answers.txt; its first line names the Go version) by the
+// scratch program of unit STD-HMAC-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS
+// r1, whose text is in that unit's round request. The inputs are an
+// authored list: keys on both sides of the 64- and 128-byte blocks,
+// messages on both sides of each hash's padding edge, and pairs that
+// differ at each end, in the middle or in length.
+
+import strings
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+func recordedHexDigit(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	int(c-'a') + 10
+}
+
+func recordedHexText(s string) string {
+	if s == "-" {
+		return ""
+	}
+	let mut b = MakeSlice[byte](s.Len() / 2)
+	for i in 0..s.Len()/2 {
+		b = b.Append(byte(recordedHexDigit(s[2*i])*16 + recordedHexDigit(s[2*i+1])))
+	}
+	b.Text()
+}
+
+func recordedInt(s string) int {
+	let mut v = 0
+	for i in 0..s.Len() {
+		v = v*10 + int(s[i]-'0')
+	}
+	v
+}
+
+// recordedKeyedTag is the tag of message under the states of key.
+func recordedKeyedTag(alg int, key string, message string) string {
+	let inner, outer = keyStateBody(alg, key)
+	keyedSumBody(alg, inner, outer, message)
+}
+
+// recordedTagsHold: the one-shot and the keyed bodies give Go's tags; the
+// fields are the line's own, KEYLEN first.
+func recordedTagsHold(f []string) bool {
+	let key = recordedHexText(f[3])
+	let message = recordedHexText(f[4])
+	if key.Len() != recordedInt(f[1]) || message.Len() != recordedInt(f[2]) {
+		return false
+	}
+	if hmac1Body(key, message) != recordedHexText(f[5]) || hmac256Body(key, message) != recordedHexText(f[6]) || hmac512Body(key, message) != recordedHexText(f[7]) {
+		return false
+	}
+	recordedKeyedTag(1, key, message) == recordedHexText(f[8]) && recordedKeyedTag(256, key, message) == recordedHexText(f[9]) && recordedKeyedTag(512, key, message) == recordedHexText(f[10])
+}
+
+func recordedLineHolds(f []string) bool {
+	if f[0] == "m" {
+		return recordedTagsHold(f)
+	}
+	if f[0] == "s" {
+		let key = recordedHexText(f[3])
+		let inner, outer = keyStateBody(recordedInt(f[1]), key)
+		return key.Len() == recordedInt(f[2]) && inner == recordedHexText(f[4]) && outer == recordedHexText(f[5])
+	}
+	if f[0] == "e" {
+		return equalBody(recordedHexText(f[1]), recordedHexText(f[2])) == (f[3] == "true")
+	}
+	false
+}
+
+// AgreesWithRecordedGo: the bodies of Sum, Key, Tag and Equal answer as
+// Go's crypto/hmac did on every recorded input, key states byte for byte.
+// It never calls the Go binding.
+law AgreesWithRecordedGo() {
+	let mut seen = 0
+	for line in strings.Split(recordedAnswers, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		assert recordedLineHolds(strings.Split(line, "\t"))
+		seen = seen + 1
+	}
+	assert seen > 0
+	true
+}

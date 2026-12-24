@@ -4,5 +4,5 @@
 unit round
 sizes 20 120
 args fib {n}
-control examples/stackvm/testdata/control
-floor examples/stackvm/testdata/floor
+control benchmarks/rivals/go/stackvm/control
+floor benchmarks/rivals/go/stackvm/floor

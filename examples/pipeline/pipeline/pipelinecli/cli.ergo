@@ -19,85 +19,162 @@ type Request = pipelineapi.Request
 // Err to standard error, and the exit status).
 type Output = api.Output
 
-// Commands are the commands of pipeline.Pipeline, one per operation, in its order.
-func Commands() []flag.Command[Request] {
-	[]flag.Command[Request]{commandSubmit(), commandCancel(), commandRetry(), commandBoard(), commandRunOf()}
+// Line is a command line read: its call, and the global flags --json (the
+// answer or the failure as JSON) and --yes (every question answered yes).
+type Line { Request Request, JSON bool, Yes bool }
+
+// Commands are the commands of pipeline.Pipeline under the policy p, one per
+// operation, in its order.
+func Commands(p Policy) []flag.Command[Line] { commandsAfter(p, api.Front{JSON: option.None, Yes: option.None, Rest: []string{}}) }
+
+func commandsAfter(p Policy, g api.Front) []flag.Command[Line] {
+	[]flag.Command[Line]{commandSubmit(p, g), commandCancel(p, g), commandRetry(p, g), commandBoard(p, g), commandRunOf(p, g)}
 }
 
-func commandSubmit() flag.Command[Request] {
-	let f0 = flag.RequiredString("id", "c.ID (string)")
-	let f1 = flag.RequiredString("run", "c.Run (string)")
-	let f2 = flag.RequiredInt("stages", "c.Stages (int)")
+func globalJSON(p Policy) flag.BoolFlag { flag.Bool("json", false, "print the answer or the failure as JSON").WithShort(p.JSONShort) }
+
+func globalYes(p Policy) flag.BoolFlag { flag.Bool("yes", false, "answer every question yes").WithShort(p.YesShort) }
+
+func commandSubmit(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let d0 = match p.Flags.Submit.ID.Default {
+	case option.Some[string] as d:
+		flag.String("id", d.Value, "c.ID (string)")
+	case option.None:
+		flag.RequiredString("id", "c.ID (string)")
+	}
+	let f0 = d0.WithShort(p.Flags.Submit.ID.Short)
+	let d1 = match p.Flags.Submit.Run.Default {
+	case option.Some[string] as d:
+		flag.String("run", d.Value, "c.Run (string)")
+	case option.None:
+		flag.RequiredString("run", "c.Run (string)")
+	}
+	let f1 = d1.WithShort(p.Flags.Submit.Run.Short)
+	let d2 = match p.Flags.Submit.Stages.Default {
+	case option.Some[int] as d:
+		flag.Int("stages", d.Value, "c.Stages (int)")
+	case option.None:
+		flag.RequiredInt("stages", "c.Stages (int)")
+	}
+	let f2 = d2.WithShort(p.Flags.Submit.Stages.Short)
 	let usage = pipelineapi.Doc(pipelineapi.SubmitOp)
-	flag.Command[Request]{Name: "submit", Usage: usage, Set: flag.Set{Name: "submit", Usage: usage, Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		pipelineapi.SubmitRequest{C: pipeline.SubmitRun{ID: f0.Get(v), Run: f1.Get(v), Stages: f2.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "submit", Usage: usage, Set: flag.Set{Name: "submit", Usage: usage, Flags: []flag.Flag{f0, f1, f2, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: pipelineapi.SubmitRequest{C: pipeline.SubmitRun{ID: f0.Get(v), Run: f1.Get(v), Stages: f2.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandCancel() flag.Command[Request] {
-	let f0 = flag.RequiredString("id", "c.ID (string)")
-	let f1 = flag.RequiredString("run", "c.Run (string)")
-	let f2 = flag.RequiredString("why", "c.Why (string)")
+func commandCancel(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let d0 = match p.Flags.Cancel.ID.Default {
+	case option.Some[string] as d:
+		flag.String("id", d.Value, "c.ID (string)")
+	case option.None:
+		flag.RequiredString("id", "c.ID (string)")
+	}
+	let f0 = d0.WithShort(p.Flags.Cancel.ID.Short)
+	let d1 = match p.Flags.Cancel.Run.Default {
+	case option.Some[string] as d:
+		flag.String("run", d.Value, "c.Run (string)")
+	case option.None:
+		flag.RequiredString("run", "c.Run (string)")
+	}
+	let f1 = d1.WithShort(p.Flags.Cancel.Run.Short)
+	let d2 = match p.Flags.Cancel.Why.Default {
+	case option.Some[string] as d:
+		flag.String("why", d.Value, "c.Why (string)")
+	case option.None:
+		flag.RequiredString("why", "c.Why (string)")
+	}
+	let f2 = d2.WithShort(p.Flags.Cancel.Why.Short)
 	let usage = pipelineapi.Doc(pipelineapi.CancelOp)
-	flag.Command[Request]{Name: "cancel", Usage: usage, Set: flag.Set{Name: "cancel", Usage: usage, Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		pipelineapi.CancelRequest{C: pipeline.CancelRun{ID: f0.Get(v), Run: f1.Get(v), Why: f2.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "cancel", Usage: usage, Set: flag.Set{Name: "cancel", Usage: usage, Flags: []flag.Flag{f0, f1, f2, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: pipelineapi.CancelRequest{C: pipeline.CancelRun{ID: f0.Get(v), Run: f1.Get(v), Why: f2.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandRetry() flag.Command[Request] {
-	let f0 = flag.RequiredString("id", "c.ID (string)")
-	let f1 = flag.RequiredString("run", "c.Run (string)")
-	let f2 = flag.RequiredInt("stage", "c.Stage (int)")
+func commandRetry(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let d0 = match p.Flags.Retry.ID.Default {
+	case option.Some[string] as d:
+		flag.String("id", d.Value, "c.ID (string)")
+	case option.None:
+		flag.RequiredString("id", "c.ID (string)")
+	}
+	let f0 = d0.WithShort(p.Flags.Retry.ID.Short)
+	let d1 = match p.Flags.Retry.Run.Default {
+	case option.Some[string] as d:
+		flag.String("run", d.Value, "c.Run (string)")
+	case option.None:
+		flag.RequiredString("run", "c.Run (string)")
+	}
+	let f1 = d1.WithShort(p.Flags.Retry.Run.Short)
+	let d2 = match p.Flags.Retry.Stage.Default {
+	case option.Some[int] as d:
+		flag.Int("stage", d.Value, "c.Stage (int)")
+	case option.None:
+		flag.RequiredInt("stage", "c.Stage (int)")
+	}
+	let f2 = d2.WithShort(p.Flags.Retry.Stage.Short)
 	let usage = pipelineapi.Doc(pipelineapi.RetryOp)
-	flag.Command[Request]{Name: "retry", Usage: usage, Set: flag.Set{Name: "retry", Usage: usage, Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		pipelineapi.RetryRequest{C: pipeline.RetryRun{ID: f0.Get(v), Run: f1.Get(v), Stage: f2.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "retry", Usage: usage, Set: flag.Set{Name: "retry", Usage: usage, Flags: []flag.Flag{f0, f1, f2, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: pipelineapi.RetryRequest{C: pipeline.RetryRun{ID: f0.Get(v), Run: f1.Get(v), Stage: f2.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandBoard() flag.Command[Request] {
+func commandBoard(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let usage = pipelineapi.Doc(pipelineapi.BoardOp)
-	flag.Command[Request]{Name: "board", Usage: usage, Set: flag.Set{Name: "board", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		pipelineapi.BoardRequest
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "board", Usage: usage, Set: flag.Set{Name: "board", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: pipelineapi.BoardRequest, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandRunOf() flag.Command[Request] {
+func commandRunOf(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let a0 = flag.Arg("id", "id (string)")
 	let usage = pipelineapi.Doc(pipelineapi.RunOfOp)
-	flag.Command[Request]{Name: "run-of", Usage: usage, Set: flag.Set{Name: "run-of", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "run-of", Usage: usage, Set: flag.Set{Name: "run-of", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let t1 = a0.Text(v)
-		pipelineapi.RunOfRequest{Id: t1}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: pipelineapi.RunOfRequest{Id: t1}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-// Parse reads args as a command line of pipeline.Pipeline: a command and its
-// flags and arguments. It builds only the command args[0] names; the
-// list of every command is built only for help or an unknown command.
-func Parse(args []string) Request fails flag.Failure {
-	let first = if args.Len() > 0 { args[0] } else { "" }
+// Parse reads args as a command line of pipeline.Pipeline under the policy p: a
+// command and its flags and arguments, with the global flags in any
+// position. It builds only the command named; the list of every command is
+// built only for help or an unknown command.
+func Parse(args []string, p Policy) Line fails flag.Failure {
+	let g = try api.FrontOf(args, globalJSON(p), globalYes(p), false)
+	let first = if g.Rest.Len() > 0 { g.Rest[0] } else { "" }
 	match first {
 	case "submit":
-		let c = commandSubmit()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "pipeline submit"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandSubmit(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " submit"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "cancel":
-		let c = commandCancel()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "pipeline cancel"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandCancel(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " cancel"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "retry":
-		let c = commandRetry()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "pipeline retry"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandRetry(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " retry"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "board":
-		let c = commandBoard()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "pipeline board"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandBoard(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " board"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "run-of":
-		let c = commandRunOf()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "pipeline run-of"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandRunOf(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " run-of"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case _:
-		try flag.ParseCommand("pipeline", "pipeline.Pipeline on a command line", Commands(), args)
+		try flag.ParseCommand(p.Name, "pipeline.Pipeline on a command line; every command takes --json and --yes", commandsAfter(p, g), g.Rest)
 	}
 }
 
@@ -106,61 +183,118 @@ func Parse(args []string) Request fails flag.Failure {
 func Print(r Request) []string {
 	match r {
 	case pipelineapi.SubmitRequest as x:
-		let mut out = []string{"submit"}
-		out = out.Append("-id=\(x.C.ID)")
-		out = out.Append("-run=\(x.C.Run)")
-		out = out.Append("-stages=\(x.C.Stages)")
-		out
+		printSubmit(x)
 	case pipelineapi.CancelRequest as x:
-		let mut out = []string{"cancel"}
-		out = out.Append("-id=\(x.C.ID)")
-		out = out.Append("-run=\(x.C.Run)")
-		out = out.Append("-why=\(x.C.Why)")
-		out
+		printCancel(x)
 	case pipelineapi.RetryRequest as x:
-		let mut out = []string{"retry"}
-		out = out.Append("-id=\(x.C.ID)")
-		out = out.Append("-run=\(x.C.Run)")
-		out = out.Append("-stage=\(x.C.Stage)")
-		out
+		printRetry(x)
 	case pipelineapi.BoardRequest:
 		[]string{"board"}
 	case pipelineapi.RunOfRequest as x:
-		let mut out = []string{"run-of"}
-		out = out.Append("--")
-		out = out.Append("\(x.Id)")
-		out
+		printRunOf(x)
 	}
 }
 
-// RoundTrips reports whether Parse reads what Print writes of r as r.
-func RoundTrips(r Request) bool {
-	let back = Parse(Print(r)) catch {
+func printSubmit(x pipelineapi.SubmitRequest) []string {
+	let mut out = []string{"submit"}
+	out = out.Append("-id=\(x.C.ID)")
+	out = out.Append("-run=\(x.C.Run)")
+	out = out.Append("-stages=\(x.C.Stages)")
+	out
+}
+
+func printCancel(x pipelineapi.CancelRequest) []string {
+	let mut out = []string{"cancel"}
+	out = out.Append("-id=\(x.C.ID)")
+	out = out.Append("-run=\(x.C.Run)")
+	out = out.Append("-why=\(x.C.Why)")
+	out
+}
+
+func printRetry(x pipelineapi.RetryRequest) []string {
+	let mut out = []string{"retry"}
+	out = out.Append("-id=\(x.C.ID)")
+	out = out.Append("-run=\(x.C.Run)")
+	out = out.Append("-stage=\(x.C.Stage)")
+	out
+}
+
+func printRunOf(x pipelineapi.RunOfRequest) []string {
+	let mut out = []string{"run-of"}
+	out = out.Append("--")
+	out = out.Append("\(x.Id)")
+	out
+}
+
+// RoundTrips reports whether Parse under p reads what Print writes of r as r.
+func RoundTrips(r Request, p Policy) bool {
+	let back = Parse(Print(r), p) catch {
 	case flag.Failure:
 		return false
 	}
-	back == r
+	back == Line{Request: r, JSON: false, Yes: false}
 }
 
-// ArgsRoundTrip: Parse reads what Print writes as the same Request.
-law ArgsRoundTrip(r Request) { RoundTrips(r) }
+// ArgsRoundTrip: under every sound declaration of the flags, Parse reads
+// what Print writes as the same Request.
+law ArgsRoundTrip(r Request, f Flags, j option.Option[flag.ShortName], y option.Option[flag.ShortName]) {
+	let d = Defaults()
+	let p = Policy{..d, Flags: f, JSONShort: j, YesShort: y}
+	!Sound(p) || RoundTrips(r, p)
+}
 
-// Policy is what a binary decides of its command line: Code, the exit
-// status of a typed failure (default 1); Text, the text of a value
-// without --json (default None: a basic value as its text, else its
-// JSON; --json never calls it); Confirm, the question a call asks before
-// it runs (default None: none; --yes answers it).
-type Policy { Code func(f pipelineapi.Failure) int, Text func(r pipelineapi.Reply) option.Option[string], Confirm func(r Request) option.Option[string] }
+// Flags is what a binary declares of the flags of each command: a short
+// name, and for a flag that must be given the value it has when it is left
+// out.
+type Flags { Submit SubmitFlags, Cancel CancelFlags, Retry RetryFlags }
+
+// SubmitFlags declares the flags of Submit.
+type SubmitFlags { ID api.Flag[string], Run api.Flag[string], Stages api.Flag[int] }
+
+func flagsSubmit() SubmitFlags { SubmitFlags{ID: api.Required[string](), Run: api.Required[string](), Stages: api.Required[int]()} }
+
+// CancelFlags declares the flags of Cancel.
+type CancelFlags { ID api.Flag[string], Run api.Flag[string], Why api.Flag[string] }
+
+func flagsCancel() CancelFlags { CancelFlags{ID: api.Required[string](), Run: api.Required[string](), Why: api.Required[string]()} }
+
+// RetryFlags declares the flags of Retry.
+type RetryFlags { ID api.Flag[string], Run api.Flag[string], Stage api.Flag[int] }
+
+func flagsRetry() RetryFlags { RetryFlags{ID: api.Required[string](), Run: api.Required[string](), Stage: api.Required[int]()} }
+
+// Policy is what a binary decides of its command line. Name is the program
+// its help names. Code is the exit status of a typed failure (default 1)
+// and FailureText its text on standard error; Text is the text of a value.
+// UsageCode is the exit status of a usage error (default 2) and UsageText
+// its text; NeedsYesCode the status of a question nobody can answer
+// (default 2). A text that is None is the default: a basic value as its
+// text, any other as its JSON; a failure as its tag and its JSON;
+// flag.Describe. --json asks neither Text nor FailureText. Confirm is the
+// question a call asks before it runs (default None: none; --yes answers
+// it). JSONShort and YesShort are the short names of --json and --yes, and
+// Flags declares the commands' own flags.
+type Policy { Name string, Code func(f pipelineapi.Failure) int, Text func(r pipelineapi.Reply) option.Option[string], FailureText func(f pipelineapi.Failure) option.Option[string], UsageCode int, UsageText func(f flag.Failure) option.Option[string], NeedsYesCode int, Confirm func(r Request) option.Option[string], JSONShort option.Option[flag.ShortName], YesShort option.Option[flag.ShortName], Flags Flags }
 
 // Defaults is the Policy of a binary that decides nothing.
 func Defaults() Policy {
-	Policy{Code: func(f pipelineapi.Failure) int { 1 }, Text: func(r pipelineapi.Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}
+	Policy{Name: "pipeline", Code: func(f pipelineapi.Failure) int { 1 }, Text: func(r pipelineapi.Reply) option.Option[string] { option.None }, FailureText: func(f pipelineapi.Failure) option.Option[string] { option.None }, UsageCode: 2, UsageText: func(f flag.Failure) option.Option[string] { option.None }, NeedsYesCode: 2, Confirm: func(r Request) option.Option[string] { option.None }, JSONShort: option.None, YesShort: option.None, Flags: Flags{Submit: flagsSubmit(), Cancel: flagsCancel(), Retry: flagsRetry()}}
 }
+
+// Fault is what makes the policy p unsound, one short name for two flags of
+// a command, as a sentence that names the letter and both flags; or None.
+func Fault(p Policy) option.Option[string] { api.Unsound[Line](Commands(p), []flag.Flag{globalJSON(p), globalYes(p)}) }
+
+// Sound reports whether p gives each short name to one flag of a command. A
+// binary states it as a law of its policy; Run refuses an unsound one
+// before it reads an argument.
+func Sound(p Policy) bool { Fault(p) == option.None }
 
 // Show is what Run prints of the outcome o under the policy p: the value
 // (p's Text when it has one and there is no --json; else its text when it
 // is a basic value, else its JSON; its JSON with --json), or a typed
-// failure (failed) with p's Code.
+// failure (p's FailureText when it has one and there is no --json) with
+// p's Code.
 func Show(o pipelineapi.Outcome, asJSON bool, p Policy) Output {
 	match o {
 	case pipelineapi.Done as done:
@@ -173,43 +307,59 @@ func Show(o pipelineapi.Outcome, asJSON bool, p Policy) Output {
 		}
 		match done.Reply {
 		case pipelineapi.SubmitReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showSubmit(reply.Value, asJSON)
 		case pipelineapi.CancelReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showCancel(reply.Value, asJSON)
 		case pipelineapi.RetryReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showRetry(reply.Value, asJSON)
 		case pipelineapi.BoardReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showBoard(reply.Value, asJSON)
 		case pipelineapi.RunOfReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showRunOf(reply.Value, asJSON)
 		}
 	case pipelineapi.Rejected as rejected:
 		let status = p.Code(rejected.Failure)
+		let text = if asJSON { option.None } else { p.FailureText(rejected.Failure) }
 		match rejected.Failure {
 		case pipelineapi.WrongState as failure:
-			api.Failed(asJSON, rpc.Tagged("WrongState", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("WrongState", rpc.Encode(failure.E)), text, status)
 		case pipelineapi.WrongStage as failure:
-			api.Failed(asJSON, rpc.Tagged("WrongStage", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("WrongStage", rpc.Encode(failure.E)), text, status)
 		case pipelineapi.Closed as failure:
-			api.Failed(asJSON, rpc.Tagged("Closed", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Closed", rpc.Encode(failure.E)), text, status)
 		case pipelineapi.BadLength as failure:
-			api.Failed(asJSON, rpc.Tagged("BadLength", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("BadLength", rpc.Encode(failure.E)), text, status)
 		case pipelineapi.NoSuchRun as failure:
-			api.Failed(asJSON, rpc.Tagged("NoSuchRun", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("NoSuchRun", rpc.Encode(failure.E)), text, status)
 		case pipelineapi.Unavailable as failure:
-			api.Failed(asJSON, rpc.Tagged("Unavailable", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Unavailable", rpc.Encode(failure.E)), text, status)
 		}
 	}
+}
+
+func showSubmit(v pipeline.Receipt, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showCancel(v pipeline.Receipt, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showRetry(v pipeline.Receipt, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showBoard(v board.View, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showRunOf(v run.Run, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
 }
 
 // Read is the outcome of r that the Output of Run with --json and its
@@ -217,163 +367,189 @@ func Show(o pipelineapi.Outcome, asJSON bool, p Policy) Output {
 // status 0, or an admitted failure's tagged JSON with status 1. Invalid
 // or missing replies fail Transport, outside the operation's own row.
 func Read(r Request, out Output) pipelineapi.Outcome fails rpc.Transport {
-	let text = strings.TrimSuffix(out.Out, "\n")
-	if out.Code == 0 {
-		match r {
-		case pipelineapi.SubmitRequest:
-			let v = try rpc.Decode[pipeline.Receipt]("value", text)
-			pipelineapi.Done{Reply: pipelineapi.SubmitReply{Value: v}}
-		case pipelineapi.CancelRequest:
-			let v = try rpc.Decode[pipeline.Receipt]("value", text)
-			pipelineapi.Done{Reply: pipelineapi.CancelReply{Value: v}}
-		case pipelineapi.RetryRequest:
-			let v = try rpc.Decode[pipeline.Receipt]("value", text)
-			pipelineapi.Done{Reply: pipelineapi.RetryReply{Value: v}}
-		case pipelineapi.BoardRequest:
-			let v = try rpc.Decode[board.View]("value", text)
-			pipelineapi.Done{Reply: pipelineapi.BoardReply{Value: v}}
-		case pipelineapi.RunOfRequest:
-			let v = try rpc.Decode[run.Run]("value", text)
-			pipelineapi.Done{Reply: pipelineapi.RunOfReply{Value: v}}
-		}
-	} else if out.Code == 1 {
-		match r {
-		case pipelineapi.SubmitRequest:
-			match rpc.TagOf(text) {
-			case "WrongState":
-				let e = try rpc.Decode[run.WrongState]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.WrongState{E: e}}
-			case "WrongStage":
-				let e = try rpc.Decode[run.WrongStage]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.WrongStage{E: e}}
-			case "Closed":
-				let e = try rpc.Decode[run.Closed]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.Closed{E: e}}
-			case "BadLength":
-				let e = try rpc.Decode[run.BadLength]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.BadLength{E: e}}
-			case "NoSuchRun":
-				let e = try rpc.Decode[pipeline.NoSuchRun]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.NoSuchRun{E: e}}
-			case "Unavailable":
-				let e = try rpc.Decode[pipeline.Unavailable]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.Unavailable{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Submit with an undeclared failure: " + text}
-			}
-		case pipelineapi.CancelRequest:
-			match rpc.TagOf(text) {
-			case "WrongState":
-				let e = try rpc.Decode[run.WrongState]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.WrongState{E: e}}
-			case "WrongStage":
-				let e = try rpc.Decode[run.WrongStage]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.WrongStage{E: e}}
-			case "Closed":
-				let e = try rpc.Decode[run.Closed]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.Closed{E: e}}
-			case "BadLength":
-				let e = try rpc.Decode[run.BadLength]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.BadLength{E: e}}
-			case "NoSuchRun":
-				let e = try rpc.Decode[pipeline.NoSuchRun]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.NoSuchRun{E: e}}
-			case "Unavailable":
-				let e = try rpc.Decode[pipeline.Unavailable]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.Unavailable{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Cancel with an undeclared failure: " + text}
-			}
-		case pipelineapi.RetryRequest:
-			match rpc.TagOf(text) {
-			case "WrongState":
-				let e = try rpc.Decode[run.WrongState]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.WrongState{E: e}}
-			case "WrongStage":
-				let e = try rpc.Decode[run.WrongStage]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.WrongStage{E: e}}
-			case "Closed":
-				let e = try rpc.Decode[run.Closed]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.Closed{E: e}}
-			case "BadLength":
-				let e = try rpc.Decode[run.BadLength]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.BadLength{E: e}}
-			case "NoSuchRun":
-				let e = try rpc.Decode[pipeline.NoSuchRun]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.NoSuchRun{E: e}}
-			case "Unavailable":
-				let e = try rpc.Decode[pipeline.Unavailable]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.Unavailable{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Retry with an undeclared failure: " + text}
-			}
-		case pipelineapi.BoardRequest:
-			return rpc.Transport{Reason: "the command line answered Board with an undeclared failure: " + text}
-		case pipelineapi.RunOfRequest:
-			match rpc.TagOf(text) {
-			case "NoSuchRun":
-				let e = try rpc.Decode[pipeline.NoSuchRun]("failure", text)
-				pipelineapi.Rejected{Failure: pipelineapi.NoSuchRun{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered RunOf with an undeclared failure: " + text}
-			}
-		}
-	} else {
+	if out.Code != 0 && out.Code != 1 {
 		return rpc.Transport{Reason: "the command line answered status \(out.Code): " + out.Err}
+	}
+	let text = strings.TrimSuffix(out.Out, "\n")
+	let done = out.Code == 0
+	match r {
+	case pipelineapi.SubmitRequest:
+		try readSubmit(text, done)
+	case pipelineapi.CancelRequest:
+		try readCancel(text, done)
+	case pipelineapi.RetryRequest:
+		try readRetry(text, done)
+	case pipelineapi.BoardRequest:
+		try readBoard(text, done)
+	case pipelineapi.RunOfRequest:
+		try readRunOf(text, done)
 	}
 }
 
-type front = asked{R Request, JSON bool, Yes bool} | ended{O Output}
-
-func frontOf(args []string) front {
-	let g = api.GlobalsOf(args)
-	let r = Parse(g.Rest) catch {
-	case err:
-		return ended{O: api.Refused(err)}
+func readSubmit(text string, done bool) pipelineapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[pipeline.Receipt]("value", text)
+		return pipelineapi.Done{Reply: pipelineapi.SubmitReply{Value: v}}
 	}
-	asked{R: r, JSON: g.JSON, Yes: g.Yes}
+	match rpc.TagOf(text) {
+	case "WrongState":
+		let e = try rpc.Decode[run.WrongState]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.WrongState{E: e}}
+	case "WrongStage":
+		let e = try rpc.Decode[run.WrongStage]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.WrongStage{E: e}}
+	case "Closed":
+		let e = try rpc.Decode[run.Closed]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.Closed{E: e}}
+	case "BadLength":
+		let e = try rpc.Decode[run.BadLength]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.BadLength{E: e}}
+	case "NoSuchRun":
+		let e = try rpc.Decode[pipeline.NoSuchRun]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.NoSuchRun{E: e}}
+	case "Unavailable":
+		let e = try rpc.Decode[pipeline.Unavailable]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.Unavailable{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Submit with an undeclared failure: " + text}
+	}
+}
+
+func readCancel(text string, done bool) pipelineapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[pipeline.Receipt]("value", text)
+		return pipelineapi.Done{Reply: pipelineapi.CancelReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "WrongState":
+		let e = try rpc.Decode[run.WrongState]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.WrongState{E: e}}
+	case "WrongStage":
+		let e = try rpc.Decode[run.WrongStage]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.WrongStage{E: e}}
+	case "Closed":
+		let e = try rpc.Decode[run.Closed]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.Closed{E: e}}
+	case "BadLength":
+		let e = try rpc.Decode[run.BadLength]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.BadLength{E: e}}
+	case "NoSuchRun":
+		let e = try rpc.Decode[pipeline.NoSuchRun]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.NoSuchRun{E: e}}
+	case "Unavailable":
+		let e = try rpc.Decode[pipeline.Unavailable]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.Unavailable{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Cancel with an undeclared failure: " + text}
+	}
+}
+
+func readRetry(text string, done bool) pipelineapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[pipeline.Receipt]("value", text)
+		return pipelineapi.Done{Reply: pipelineapi.RetryReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "WrongState":
+		let e = try rpc.Decode[run.WrongState]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.WrongState{E: e}}
+	case "WrongStage":
+		let e = try rpc.Decode[run.WrongStage]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.WrongStage{E: e}}
+	case "Closed":
+		let e = try rpc.Decode[run.Closed]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.Closed{E: e}}
+	case "BadLength":
+		let e = try rpc.Decode[run.BadLength]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.BadLength{E: e}}
+	case "NoSuchRun":
+		let e = try rpc.Decode[pipeline.NoSuchRun]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.NoSuchRun{E: e}}
+	case "Unavailable":
+		let e = try rpc.Decode[pipeline.Unavailable]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.Unavailable{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Retry with an undeclared failure: " + text}
+	}
+}
+
+func readBoard(text string, done bool) pipelineapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[board.View]("value", text)
+		return pipelineapi.Done{Reply: pipelineapi.BoardReply{Value: v}}
+	}
+	return rpc.Transport{Reason: "the command line answered Board with an undeclared failure: " + text}
+}
+
+func readRunOf(text string, done bool) pipelineapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[run.Run]("value", text)
+		return pipelineapi.Done{Reply: pipelineapi.RunOfReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "NoSuchRun":
+		let e = try rpc.Decode[pipeline.NoSuchRun]("failure", text)
+		pipelineapi.Rejected{Failure: pipelineapi.NoSuchRun{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered RunOf with an undeclared failure: " + text}
+	}
+}
+
+type front = asked{Line Line} | ended{O Output}
+
+func frontOf(args []string, p Policy) front {
+	match Fault(p) {
+	case option.Some[string] as s:
+		return ended{O: api.RefusedUnsound(s.Value)}
+	case option.None:
+	}
+	let line = Parse(args, p) catch {
+	case err:
+		return ended{O: api.RefusedAs(err, p.UsageText, p.UsageCode)}
+	}
+	asked{Line: line}
 }
 
 func runOver[R](args []string, p Policy, answer func(r Request) pipelineapi.Outcome needs R) Output needs R {
-	match frontOf(args) {
+	match frontOf(args, p) {
 	case ended as e:
 		e.O
 	case asked as a:
-		if !a.Yes {
-			match p.Confirm(a.R) {
+		if !a.Line.Yes {
+			match p.Confirm(a.Line.Request) {
 			case option.Some[string] as q:
-				return api.NeedsYes(q.Value)
+				return api.NeedsYesAs(q.Value, p.NeedsYesCode)
 			case option.None:
 			}
 		}
-		Show(answer(a.R), a.JSON, p)
+		Show(answer(a.Line.Request), a.Line.JSON, p)
 	}
 }
 
-// Run reads args as [--json] [--yes] COMMAND ARGS..., answers the call
+// Run reads args as a command line (Parse), answers the call
 // through the hub's Call on the pipeline.Pipeline the caller binds, and is what to
 // print under the policy p: the value, a typed failure with p's Code, the
-// help (status 0) or a usage error (status 2). It asks nothing: a call p
-// asks a question of needs --yes (status 2 without it).
+// help (status 0) or a usage error (p's UsageCode). It asks nothing: a call p
+// asks a question of needs --yes (p's NeedsYesCode without it).
 func Run(args []string, p Policy) Output needs pipeline.Pipeline {
 	runOver(args, p, pipelineapi.Call)
 }
 
 // RunOnTerminal is Run that asks p's question on the terminal (std
 // prompt) when there is no --yes: a yes runs the call, a no or a cancel
-// ends with status 1, and standard input that is not a terminal ends with
-// status 2, as Run does.
+// ends with status 1, and standard input that is not a terminal ends as
+// Run does.
 func RunOnTerminal(args []string, p Policy) Output needs pipeline.Pipeline | term.Terminal | io.Stderr {
-	match frontOf(args) {
+	match frontOf(args, p) {
 	case ended as e:
 		e.O
 	case asked as a:
-		if !a.Yes {
-			match p.Confirm(a.R) {
+		if !a.Line.Yes {
+			match p.Confirm(a.Line.Request) {
 			case option.Some[string] as q:
 				let yes = prompt.Confirm(q.Value, false) catch {
 				case prompt.NotInteractive:
-					return api.NeedsYes(q.Value)
+					return api.NeedsYesAs(q.Value, p.NeedsYesCode)
 				case prompt.Cancelled:
 					return api.Declined(q.Value)
 				case io.ReadFailed:
@@ -385,7 +561,7 @@ func RunOnTerminal(args []string, p Policy) Output needs pipeline.Pipeline | ter
 			case option.None:
 			}
 		}
-		Show(pipelineapi.Call(a.R), a.JSON, p)
+		Show(pipelineapi.Call(a.Line.Request), a.Line.JSON, p)
 	}
 }
 
@@ -437,4 +613,37 @@ law TextIsThePolicy(r Request, g pipelineapi.Given, t string) {
 	case pipelineapi.Rejected:
 		same && Show(o, false, p) == Show(o, false, d)
 	}
+}
+
+// FailureTextIsThePolicy: without --json a typed failure prints as the
+// policy's FailureText, a line on standard error; with --json every outcome
+// prints as the wire's JSON, whatever FailureText says.
+law FailureTextIsThePolicy(r Request, g pipelineapi.Given, t string) {
+	let d = Defaults()
+	let p = Policy{..d, FailureText: func(f pipelineapi.Failure) option.Option[string] { option.Some[string]{Value: t} }}
+	let o = pipelineapi.OutcomeOf(r, g)
+	let same = Show(o, true, p) == Show(o, true, d)
+	match o {
+	case pipelineapi.Done:
+		same && Show(o, false, p) == Show(o, false, d)
+	case pipelineapi.Rejected:
+		same && Show(o, false, p) == Output{Out: "", Err: api.OutLine(t), Code: 1}
+	}
+}
+
+// UsageStatusAndTextAreThePolicy: a usage error ends with the policy's
+// UsageCode and prints its UsageText, or flag.Describe's text when it has
+// none, on standard error; the help keeps status 0.
+law UsageStatusAndTextAreThePolicy(r Request, g pipelineapi.Given, t string, k int) {
+	let status = 1 + ((k%125)+125)%125
+	let d = Policy{..Defaults(), UsageCode: status}
+	let p = Policy{..d, UsageText: func(f flag.Failure) option.Option[string] { option.Some[string]{Value: t} }}
+	let answer = func(c Request) pipelineapi.Outcome { pipelineapi.OutcomeOf(r, g) }
+	let bad = []string{"--no such flag"}
+	let _ = Parse(bad, d) catch {
+	case err:
+		let help = runOver([]string{"--help"}, p, answer)
+		return runOver(bad, p, answer) == Output{Out: "", Err: api.OutLine(t), Code: status} && runOver(bad, d, answer) == Output{Out: "", Err: flag.Describe(err) + "\n", Code: status} && help.Code == 0 && help.Err == ""
+	}
+	false
 }

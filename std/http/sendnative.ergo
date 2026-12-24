@@ -50,7 +50,7 @@ func sendVia(h net.Host, origin string, limits Limits, method string, path strin
 	let addr = if url.Port(u) == "" { u.Host + ":80" } else { u.Host }
 	let c = net.Dial(h, addr) catch {
 	case net.DialFailed as f:
-		let kind = if f.Reason == "connection refused" { 0 } else { 1 }
+		let kind = if dialRefused(f) { 0 } else { 1 }
 		return SendFailed{Kind: kind, Reason: f.Reason, Limit: 0}
 	case net.Denied as d:
 		return SendFailed{Kind: 0, Reason: "the host does not grant the address " + d.Addr, Limit: 0}
@@ -72,6 +72,25 @@ func sendVia(h net.Host, origin string, limits Limits, method string, path strin
 		return SendFailed{Kind: 1, Reason: "the request body could not be written", Limit: 0}
 	}
 	readResponse(c, limits, method)
+}
+
+// dialRefused is whether the dial failure f is a refusal: the address's
+// host was reached and nothing listens there, the Cause Refused. It reads
+// f's text because net.DialFailed {Addr, Reason} carries no code today.
+func dialRefused(f net.DialFailed) bool { f.Reason == refusedReason() }
+
+// refusedReason is std net's Reason for a refused connect: the call and
+// the host's text of ECONNREFUSED.
+func refusedReason() string { "connect: " + os.ErrnoText(refusedErrno()) }
+
+func refusedErrno() int { if os.Current().OS == "darwin" { 61 } else { 111 } }
+
+// OnlyARefusedConnectIsARefusal: of the errnos a connect fails with, only
+// ECONNREFUSED is a refusal; every other is a transport failure, as Go's
+// client tells them apart (http_client.go's httpDoErr).
+law OnlyARefusedConnectIsARefusal(errno uint8) {
+	let e = int(errno)
+	dialRefused(net.DialFailed{Addr: "127.0.0.1:1", Reason: "connect: " + os.ErrnoText(e)}) == (e == refusedErrno())
 }
 
 // queryTextOf is query as Go's url.QueryEscape writes it, std http's
@@ -259,6 +278,7 @@ func responseFields(fields []Field) []Field {
 
 type sendCheck {
 	SendsAgree(status uint16, body string, big bool) bool,
+	RefusalsAgree() bool,
 
 	// SendAgreesWithGoOverLoopback: for a seeded status and body, and a
 	// big body past MaxBodyBytes, sendVia and Go's send give the same
@@ -269,19 +289,25 @@ type sendCheck {
 	law SendAgreesWithGoOverLoopback(status uint16, body string, big bool) {
 		sendCheck.SendsAgree(status, body, big)
 	},
+
+	// ARefusedDialIsRefusedAsGo: a request to an address whose listener was
+	// closed fails Refused, not Transport, by sendVia and by Go's send.
+	law ARefusedDialIsRefusedAsGo() { sendCheck.RefusalsAgree() },
 }
 
-type sendVerdict { agreesOf func(uint16, string, bool) bool } implements sendCheck
+type sendVerdict { agreesOf func(uint16, string, bool) bool, refusalsOf func() bool } implements sendCheck
 
 func SendsAgree(v sendVerdict, status uint16, body string, big bool) bool {
 	v.agreesOf(status, body, big)
 }
 
+func RefusalsAgree(v sendVerdict) bool { v.refusalsOf() }
+
 func newSendVerdict() sendVerdict needs os.TestAmbient | os.TestLoopback {
 	let h = net.NewTestHost()
 	sendVerdict{agreesOf: func(status uint16, body string, big bool) bool {
 		sendAgreesOn(h, status, body, big)
-	}}
+	}, refusalsOf: func() bool { refusalsAgreeOn(h) }}
 }
 
 let onSendCheck = context needs os.TestAmbient | os.TestLoopback {
@@ -311,6 +337,24 @@ func sendAgreesOn(h net.Host, status uint16, body string, big bool) bool {
 	let goHangup = exchangeOutcome(h, false, 200, "", false, true, path, rawPath, query, header, requestBody)
 	let nativeHangup = exchangeOutcome(h, true, 200, "", false, true, path, rawPath, query, header, requestBody)
 	normalOK && goHangup == "fail:1:0" && nativeHangup == goHangup
+}
+
+// refusalsAgreeOn is RefusalsAgree on h: one request each way to the
+// address of a listener that was closed.
+func refusalsAgreeOn(h net.Host) bool {
+	let l = net.Listen(h, "127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return false
+	}
+	let origin = "http://" + l.Addr()
+	l.Close()
+	let goSend = sendOutcome(func() Response fails SendFailed {
+		send(origin, loopbackLimits(), "GET", "/", "", []Field{}, []Field{}, "")
+	})
+	let nativeSend = sendOutcome(func() Response fails SendFailed {
+		sendVia(h, origin, loopbackLimits(), "GET", "/", "", []Field{}, []Field{}, "")
+	})
+	goSend == "fail:0:0" && nativeSend == goSend
 }
 
 // exchangeOutcome is one request over a fresh raw loopback listener:

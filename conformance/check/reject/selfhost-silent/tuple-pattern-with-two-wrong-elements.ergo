@@ -1,0 +1,17 @@
+// Each element of a tuple pattern is judged on its own, so two wrong
+// elements are two findings (rows.md, Totality 1). The self-hosted checker
+// once stopped at the first.
+
+func g(p (int, int)) int {
+	match p {
+	case (int{}, // want S108
+		int{}): // want S108
+		1
+	case _:
+		2
+	}
+}
+
+func main() {
+	_ = g((1, 2))
+}

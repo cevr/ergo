@@ -1,0 +1,3 @@
+tree started: store-owner pool-hold-scheduler handle-kernel-sup turn-subagent-sup
+tree stopped
+atlas serve: control socket: bind: no such file or directory

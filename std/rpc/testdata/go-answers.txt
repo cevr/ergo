@@ -1,0 +1,652 @@
+# go1.27.4
+# Go's answers for std/rpc (runtime/v1/rpc), recorded once while Go lived by the scratch program of unit STD-RPC-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1. Fields are tab separated; in a text \b is a backslash, \t \n \r the controls, \xNN a byte and \e no text; numbers are decimal.
+# c PATH FIELDS TAG PAYLOAD RESPONSE REQUEST OUTCOME: a call against a loopback server that answers with RESPONSE and closes. Normalised: the id is @ID@; REQUEST leaves out host, user-agent, accept-encoding, connection and content-length, lowers and sorts the field names; a connection or HTTP answer that could not be read is 'transport:unread'.
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[{"_tag":"Exit","requestId":@ID@,"exit":{"_tag":"Success","value":{"ok":true}}}]	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	value:{"ok":true}
+c	/rpc/	\e	Echo	{}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[{"_tag":"Exit","requestId":@ID@,"exit":{"_tag":"Success","value":{"ok":true}}}]	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{},"headers":[]}	value:{"ok":true}
+c	\e	\e	Echo	{}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[{"_tag":"Exit","requestId":@ID@,"exit":{"_tag":"Success","value":{"ok":true}}}]	POST / HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{},"headers":[]}	value:{"ok":true}
+c	/a/b	X-Mark: one\nX-Other: two	Ns.Op	{"s":"\xc3\xa9"}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[{"_tag":"Exit","requestId":@ID@,"exit":{"_tag":"Success","value":{"ok":true}}}]	POST /a/b/ HTTP/1.1\ncontent-type: application/json\nx-mark: one\nx-other: two\n\n{"_tag":"Request","id":@ID@,"tag":"Ns.Op","payload":{"s":"\xc3\xa9"},"headers":[]}	value:{"ok":true}
+c	/rpc	Authorization: Bearer t0\nX-Same: 1\nX-Same: 2	a"b	[]	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[{"_tag":"Exit","requestId":@ID@,"exit":{"_tag":"Success","value":{"ok":true}}}]	POST /rpc/ HTTP/1.1\nauthorization: Bearer t0\ncontent-type: application/json\nx-same: 1\nx-same: 2\n\n{"_tag":"Request","id":@ID@,"tag":"a\b"b","payload":[],"headers":[]}	value:{"ok":true}
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[{"_tag":"Exit","requestId":@ID@,"exit":{"_tag":"Success"}}]	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	value:null
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[{"_tag":"Exit","requestId":@ID@,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"Nope","n":1}}]}}]	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	failed:{"_tag":"Nope","n":1}
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[{"_tag":"Exit","requestId":@ID@,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"wide","path":"a.b","value":"9007199254740993"}}]}}]	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	unrepresentable:a.b:9007199254740993
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[{"_tag":"Exit","requestId":@ID@,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"RpcError","message":"unknown tag"}}]}}]	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:the server refused the call: unknown tag
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[{"_tag":"Exit","requestId":@ID@,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Boom","message":"went wrong"}}]}}]	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	defect:Boom: went wrong
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[{"_tag":"Exit","requestId":@ID@,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt","fiberId":null}]}}]	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:the server interrupted the call
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\n\r\n{"_tag":"Ack"}\n{"_tag":"Exit","requestId":@ID@,"exit":{"_tag":"Success","value":2}}\n	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	value:2
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.0 200 OK\r\ncontent-type: application/json\r\n\r\n{"_tag":"Exit","requestId":"@ID@","exit":{"_tag":"Success","value":3}}	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	value:3
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[{"_tag":"Exit","requestId":999,"exit":{"_tag":"Success"}}]	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:no Exit for request @ID@
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 67\r\n\r\n[{"_tag":"Defect","defect":{"name":"Boom","message":"went wrong"}}]	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:the server failed: Boom: went wrong
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 8\r\n\r\nnot json	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:unread
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 0\r\n\r\n	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:unread
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n[{"_t\r\n3D;x=1\r\nag":"Defect","defect":{"name":"Boom","message":"went wrong"}}\r\n1\r\n]\r\n0\r\n\r\n	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:the server failed: Boom: went wrong
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n[]\r\n0\r\n\r\n	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:unread
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n[{	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:unread
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 50\r\n\r\n[]	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:unread
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: 67\r\n\r\n[{"_tag":"Exit","requestId":0,"exit":{"_tag":"Success","value":1}}]	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:status 500 Internal Server Error: [{"_tag":"Exit","requestId":0,"exit":{"_tag":"Success","value":1}}]
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:status 404 Not Found:\x20
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 14\r\n\r\n bad request \n	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:status 400 Bad Request: bad request
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 413 Too Big\r\nContent-Length: 4\r\n\r\nover	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:status 413 Too Big: over
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 67\r\n\r\n[{"_tag":"Defect","defect":{"name":"Boom","message":"went wrong"}}]	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:status 201 Created: [{"_tag":"Defect","defect":{"name":"Boom","message":"went wrong"}}]
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 503 Service Unavailable\r\n\r\ndown	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:status 503 Service Unavailable: down
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 204 No Content\r\n\r\n	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:status 204 No Content:\x20
+c	/rpc	\e	Echo	{"v":1}	\e	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:unread
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 200 OK\r\nContent-	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:unread
+c	/rpc	\e	Echo	{"v":1}	not http\r\n\r\n	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:unread
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 abc OK\r\n\r\n	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:unread
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[{"_tag":"Exit","requestId":@ID@,"exit":{"_tag":"Success","value":{"ok":true}}}]	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	value:{"ok":true}
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 102 Processing\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[{"_tag":"Exit","requestId":@ID@,"exit":{"_tag":"Success","value":{"ok":true}}}]	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	value:{"ok":true}
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\nContent-Type: text/plain\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n[{"_tag":"Exit","requestId":@ID@,"exit":{"_tag":"Success","value":{"ok":true}}}]	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	value:{"ok":true}
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 500 Internal Server Error\r\nContent-Length: 4\r\n\r\noops	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:status 500 Internal Server Error: oops
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 101 Switching Protocols\r\n\r\nrest	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:status 101 Switching Protocols:\x20
+c	/rpc	\e	Echo	{"v":1}	HTTP/1.1 100 Continue\r\n\r\n	POST /rpc/ HTTP/1.1\ncontent-type: application/json\n\n{"_tag":"Request","id":@ID@,"tag":"Echo","payload":{"v":1},"headers":[]}	transport:unread
+# k URL OUTCOME: a call of a URL no request reaches, normalised as c.
+k	\e	transport:unread
+k	://	transport:unread
+k	ftp://127.0.0.1:1/rpc	transport:unread
+k	http://	transport:unread
+k	http://127.0.0.1:1/rpc	transport:unread
+k	http://127.0.0.1:x/rpc	transport:unread
+# w TAG OBJECT TEXT: Tagged.
+w	\e	{}	{"_tag":""}
+w	\e	 { }\x20	{"_tag":""}
+w	\e	{"a":1}	{"_tag":"","a":1}
+w	\e	\t{"a":1,"b":[2]}\n	{"_tag":"","a":1,"b":[2]}
+w	\e	{ "x" : null }	{"_tag":"","x" : null }
+w	a	{}	{"_tag":"a"}
+w	a	 { }\x20	{"_tag":"a"}
+w	a	{"a":1}	{"_tag":"a","a":1}
+w	a	\t{"a":1,"b":[2]}\n	{"_tag":"a","a":1,"b":[2]}
+w	a	{ "x" : null }	{"_tag":"a","x" : null }
+w	a"b\bc	{}	{"_tag":"a\b"b\b\bc"}
+w	a"b\bc	 { }\x20	{"_tag":"a\b"b\b\bc"}
+w	a"b\bc	{"a":1}	{"_tag":"a\b"b\b\bc","a":1}
+w	a"b\bc	\t{"a":1,"b":[2]}\n	{"_tag":"a\b"b\b\bc","a":1,"b":[2]}
+w	a"b\bc	{ "x" : null }	{"_tag":"a\b"b\b\bc","x" : null }
+w	\n\r\t\x01\x7f	{}	{"_tag":"\bn\br\bt\bu0001\x7f"}
+w	\n\r\t\x01\x7f	 { }\x20	{"_tag":"\bn\br\bt\bu0001\x7f"}
+w	\n\r\t\x01\x7f	{"a":1}	{"_tag":"\bn\br\bt\bu0001\x7f","a":1}
+w	\n\r\t\x01\x7f	\t{"a":1,"b":[2]}\n	{"_tag":"\bn\br\bt\bu0001\x7f","a":1,"b":[2]}
+w	\n\r\t\x01\x7f	{ "x" : null }	{"_tag":"\bn\br\bt\bu0001\x7f","x" : null }
+w	<&>	{}	{"_tag":"<&>"}
+w	<&>	 { }\x20	{"_tag":"<&>"}
+w	<&>	{"a":1}	{"_tag":"<&>","a":1}
+w	<&>	\t{"a":1,"b":[2]}\n	{"_tag":"<&>","a":1,"b":[2]}
+w	<&>	{ "x" : null }	{"_tag":"<&>","x" : null }
+w	\xe2\x80\xa8\xe2\x80\xa9	{}	{"_tag":"\bu2028\bu2029"}
+w	\xe2\x80\xa8\xe2\x80\xa9	 { }\x20	{"_tag":"\bu2028\bu2029"}
+w	\xe2\x80\xa8\xe2\x80\xa9	{"a":1}	{"_tag":"\bu2028\bu2029","a":1}
+w	\xe2\x80\xa8\xe2\x80\xa9	\t{"a":1,"b":[2]}\n	{"_tag":"\bu2028\bu2029","a":1,"b":[2]}
+w	\xe2\x80\xa8\xe2\x80\xa9	{ "x" : null }	{"_tag":"\bu2028\bu2029","x" : null }
+w	\xc3\xa9	{}	{"_tag":"\xc3\xa9"}
+w	\xc3\xa9	 { }\x20	{"_tag":"\xc3\xa9"}
+w	\xc3\xa9	{"a":1}	{"_tag":"\xc3\xa9","a":1}
+w	\xc3\xa9	\t{"a":1,"b":[2]}\n	{"_tag":"\xc3\xa9","a":1,"b":[2]}
+w	\xc3\xa9	{ "x" : null }	{"_tag":"\xc3\xa9","x" : null }
+w	\xf0\x9f\x98\x80	{}	{"_tag":"\xf0\x9f\x98\x80"}
+w	\xf0\x9f\x98\x80	 { }\x20	{"_tag":"\xf0\x9f\x98\x80"}
+w	\xf0\x9f\x98\x80	{"a":1}	{"_tag":"\xf0\x9f\x98\x80","a":1}
+w	\xf0\x9f\x98\x80	\t{"a":1,"b":[2]}\n	{"_tag":"\xf0\x9f\x98\x80","a":1,"b":[2]}
+w	\xf0\x9f\x98\x80	{ "x" : null }	{"_tag":"\xf0\x9f\x98\x80","x" : null }
+w	\xff\xfe	{}	{"_tag":"\budcff\budcfe"}
+w	\xff\xfe	 { }\x20	{"_tag":"\budcff\budcfe"}
+w	\xff\xfe	{"a":1}	{"_tag":"\budcff\budcfe","a":1}
+w	\xff\xfe	\t{"a":1,"b":[2]}\n	{"_tag":"\budcff\budcfe","a":1,"b":[2]}
+w	\xff\xfe	{ "x" : null }	{"_tag":"\budcff\budcfe","x" : null }
+w	0	{}	{"_tag":"0"}
+w	0	 { }\x20	{"_tag":"0"}
+w	0	{"a":1}	{"_tag":"0","a":1}
+w	0	\t{"a":1,"b":[2]}\n	{"_tag":"0","a":1,"b":[2]}
+w	0	{ "x" : null }	{"_tag":"0","x" : null }
+w	 x\x20	{}	{"_tag":" x "}
+w	 x\x20	 { }\x20	{"_tag":" x "}
+w	 x\x20	{"a":1}	{"_tag":" x ","a":1}
+w	 x\x20	\t{"a":1,"b":[2]}\n	{"_tag":" x ","a":1,"b":[2]}
+w	 x\x20	{ "x" : null }	{"_tag":" x ","x" : null }
+w	{}	{}	{"_tag":"{}"}
+w	{}	 { }\x20	{"_tag":"{}"}
+w	{}	{"a":1}	{"_tag":"{}","a":1}
+w	{}	\t{"a":1,"b":[2]}\n	{"_tag":"{}","a":1,"b":[2]}
+w	{}	{ "x" : null }	{"_tag":"{}","x" : null }
+w	null	{}	{"_tag":"null"}
+w	null	 { }\x20	{"_tag":"null"}
+w	null	{"a":1}	{"_tag":"null","a":1}
+w	null	\t{"a":1,"b":[2]}\n	{"_tag":"null","a":1,"b":[2]}
+w	null	{ "x" : null }	{"_tag":"null","x" : null }
+# x PATH N OUTCOME: Exact, 'ok' or 'Unrepresentable PATH N'.
+x	\e	0	ok
+x	a.b[0]	0	ok
+x	\e	1	ok
+x	a.b[0]	1	ok
+x	\e	-1	ok
+x	a.b[0]	-1	ok
+x	\e	9007199254740990	ok
+x	a.b[0]	9007199254740990	ok
+x	\e	9007199254740991	ok
+x	a.b[0]	9007199254740991	ok
+x	\e	9007199254740992	Unrepresentable  9007199254740992
+x	a.b[0]	9007199254740992	Unrepresentable a.b[0] 9007199254740992
+x	\e	-9007199254740990	ok
+x	a.b[0]	-9007199254740990	ok
+x	\e	-9007199254740991	ok
+x	a.b[0]	-9007199254740991	ok
+x	\e	-9007199254740992	Unrepresentable  -9007199254740992
+x	a.b[0]	-9007199254740992	Unrepresentable a.b[0] -9007199254740992
+x	\e	9223372036854775807	Unrepresentable  9223372036854775807
+x	a.b[0]	9223372036854775807	Unrepresentable a.b[0] 9223372036854775807
+x	\e	-9223372036854775808	Unrepresentable  -9223372036854775808
+x	a.b[0]	-9223372036854775808	Unrepresentable a.b[0] -9223372036854775808
+# y PATH N OUTCOME: ExactUint, as x.
+y	q	0	ok
+y	q	1	ok
+y	q	9007199254740990	ok
+y	q	9007199254740991	ok
+y	q	9007199254740992	Unrepresentable q 9007199254740992
+y	q	9223372036854775808	Unrepresentable q 9223372036854775808
+y	q	18446744073709551615	Unrepresentable q 18446744073709551615
+# q ID TAG PAYLOAD BODY: the Request body.
+q	7	\e	{"a":1}	{"_tag":"Request","id":7,"tag":"","payload":{"a":1},"headers":[]}
+q	\e	T	\e	{"_tag":"Request","id":,"tag":"T","payload":,"headers":[]}
+q	7	a	{"a":1}	{"_tag":"Request","id":7,"tag":"a","payload":{"a":1},"headers":[]}
+q	a	T	a	{"_tag":"Request","id":a,"tag":"T","payload":a,"headers":[]}
+q	7	a"b\bc	{"a":1}	{"_tag":"Request","id":7,"tag":"a\b"b\b\bc","payload":{"a":1},"headers":[]}
+q	a"b\bc	T	a"b\bc	{"_tag":"Request","id":a"b\bc,"tag":"T","payload":a"b\bc,"headers":[]}
+q	7	\n\r\t\x01\x7f	{"a":1}	{"_tag":"Request","id":7,"tag":"\bn\br\bt\bu0001\x7f","payload":{"a":1},"headers":[]}
+q	\n\r\t\x01\x7f	T	\n\r\t\x01\x7f	{"_tag":"Request","id":\n\r\t\x01\x7f,"tag":"T","payload":\n\r\t\x01\x7f,"headers":[]}
+q	7	<&>	{"a":1}	{"_tag":"Request","id":7,"tag":"<&>","payload":{"a":1},"headers":[]}
+q	<&>	T	<&>	{"_tag":"Request","id":<&>,"tag":"T","payload":<&>,"headers":[]}
+q	7	\xe2\x80\xa8\xe2\x80\xa9	{"a":1}	{"_tag":"Request","id":7,"tag":"\bu2028\bu2029","payload":{"a":1},"headers":[]}
+q	\xe2\x80\xa8\xe2\x80\xa9	T	\xe2\x80\xa8\xe2\x80\xa9	{"_tag":"Request","id":\xe2\x80\xa8\xe2\x80\xa9,"tag":"T","payload":\xe2\x80\xa8\xe2\x80\xa9,"headers":[]}
+q	7	\xc3\xa9	{"a":1}	{"_tag":"Request","id":7,"tag":"\xc3\xa9","payload":{"a":1},"headers":[]}
+q	\xc3\xa9	T	\xc3\xa9	{"_tag":"Request","id":\xc3\xa9,"tag":"T","payload":\xc3\xa9,"headers":[]}
+q	7	\xf0\x9f\x98\x80	{"a":1}	{"_tag":"Request","id":7,"tag":"\xf0\x9f\x98\x80","payload":{"a":1},"headers":[]}
+q	\xf0\x9f\x98\x80	T	\xf0\x9f\x98\x80	{"_tag":"Request","id":\xf0\x9f\x98\x80,"tag":"T","payload":\xf0\x9f\x98\x80,"headers":[]}
+q	7	\xff\xfe	{"a":1}	{"_tag":"Request","id":7,"tag":"\budcff\budcfe","payload":{"a":1},"headers":[]}
+q	\xff\xfe	T	\xff\xfe	{"_tag":"Request","id":\xff\xfe,"tag":"T","payload":\xff\xfe,"headers":[]}
+q	7	0	{"a":1}	{"_tag":"Request","id":7,"tag":"0","payload":{"a":1},"headers":[]}
+q	0	T	0	{"_tag":"Request","id":0,"tag":"T","payload":0,"headers":[]}
+q	7	 x\x20	{"a":1}	{"_tag":"Request","id":7,"tag":" x ","payload":{"a":1},"headers":[]}
+q	 x\x20	T	 x\x20	{"_tag":"Request","id": x ,"tag":"T","payload": x ,"headers":[]}
+q	7	{}	{"a":1}	{"_tag":"Request","id":7,"tag":"{}","payload":{"a":1},"headers":[]}
+q	{}	T	{}	{"_tag":"Request","id":{},"tag":"T","payload":{},"headers":[]}
+q	7	null	{"a":1}	{"_tag":"Request","id":7,"tag":"null","payload":{"a":1},"headers":[]}
+q	null	T	null	{"_tag":"Request","id":null,"tag":"T","payload":null,"headers":[]}
+# t TEXT TAG: TagOf.
+t	\e	\e
+t	null	\e
+t	 null\x20	\e
+t	{}	\e
+t	[]	\e
+t	"x"	\e
+t	1	\e
+t	{"_tag":"A"}	A
+t	 { "_tag" : "A" , "b":[1,2,{}]}\x20	A
+t	{"_TAG":"B"}	B
+t	{"_Tag":"a","_tag":"b"}	b
+t	{"_tag":"a","_tag":null}	a
+t	{"_tag":5}	\e
+t	{"_tag":{}}	\e
+t	{"_tag":true}	\e
+t	{"\bu005ftag":"esc"}	esc
+t	{"_tag":"\bud83d\bude00 \bud800 \bn\bu00e9"}	\xf0\x9f\x98\x80 \xef\xbf\xbd \n\xc3\xa9
+t	{"_tag":"a",}	\e
+t	{"_tag":"a"} x	\e
+t	{"_tag":01}	\e
+t	{"_tag":"a","n":-0.5e+3}	a
+t	{"_tag":"a","n":1.}	\e
+t	{"_tag":"\t"}	\e
+t	{"x":{"_tag":"inner"}}	\e
+t	{"_tagx":"no"}	\e
+t	[]	\e
+t	{"k":,"_tag":"z"}	\e
+t	{"_tag":"A"}	A
+t	[null]	\e
+t	{"k":null,"_tag":"z"}	z
+t	null { "_tag" : "A" , "b":[1,2,{}]}\x20	\e
+t	[ null ]	\e
+t	{"k": null ,"_tag":"z"}	z
+t	 null {"_TAG":"B"}	\e
+t	[{}]	\e
+t	{"k":{},"_tag":"z"}	z
+t	{}{"_Tag":"a","_tag":"b"}	\e
+t	[[]]	\e
+t	{"k":[],"_tag":"z"}	z
+t	[]{"_tag":"a","_tag":null}	\e
+t	["x"]	\e
+t	{"k":"x","_tag":"z"}	z
+t	"x"{"_tag":5}	\e
+t	[1]	\e
+t	{"k":1,"_tag":"z"}	z
+t	1{"_tag":{}}	\e
+t	[{"_tag":"A"}]	\e
+t	{"k":{"_tag":"A"},"_tag":"z"}	z
+t	{"_tag":"A"}{"_tag":true}	\e
+t	[ { "_tag" : "A" , "b":[1,2,{}]} ]	\e
+t	{"k": { "_tag" : "A" , "b":[1,2,{}]} ,"_tag":"z"}	z
+t	 { "_tag" : "A" , "b":[1,2,{}]} {"\bu005ftag":"esc"}	\e
+t	[{"_TAG":"B"}]	\e
+t	{"k":{"_TAG":"B"},"_tag":"z"}	z
+t	{"_TAG":"B"}{"_tag":"\bud83d\bude00 \bud800 \bn\bu00e9"}	\e
+t	[{"_Tag":"a","_tag":"b"}]	\e
+t	{"k":{"_Tag":"a","_tag":"b"},"_tag":"z"}	z
+t	{"_Tag":"a","_tag":"b"}{"_tag":"a",}	\e
+t	[{"_tag":"a","_tag":null}]	\e
+t	{"k":{"_tag":"a","_tag":null},"_tag":"z"}	z
+t	{"_tag":"a","_tag":null}{"_tag":"a"} x	\e
+t	[{"_tag":5}]	\e
+t	{"k":{"_tag":5},"_tag":"z"}	z
+t	{"_tag":5}{"_tag":01}	\e
+t	[{"_tag":{}}]	\e
+t	{"k":{"_tag":{}},"_tag":"z"}	z
+t	{"_tag":{}}{"_tag":"a","n":-0.5e+3}	\e
+t	[{"_tag":true}]	\e
+t	{"k":{"_tag":true},"_tag":"z"}	z
+t	{"_tag":true}{"_tag":"a","n":1.}	\e
+t	[{"\bu005ftag":"esc"}]	\e
+t	{"k":{"\bu005ftag":"esc"},"_tag":"z"}	z
+t	{"\bu005ftag":"esc"}{"_tag":"\t"}	\e
+t	[{"_tag":"\bud83d\bude00 \bud800 \bn\bu00e9"}]	\e
+t	{"k":{"_tag":"\bud83d\bude00 \bud800 \bn\bu00e9"},"_tag":"z"}	z
+t	{"_tag":"\bud83d\bude00 \bud800 \bn\bu00e9"}{"x":{"_tag":"inner"}}	\e
+t	[{"_tag":"a",}]	\e
+t	{"k":{"_tag":"a",},"_tag":"z"}	\e
+t	{"_tag":"a",}{"_tagx":"no"}	\e
+t	[{"_tag":"a"} x]	\e
+t	{"k":{"_tag":"a"} x,"_tag":"z"}	\e
+t	{"_tag":"a"} x	\e
+t	[{"_tag":01}]	\e
+t	{"k":{"_tag":01},"_tag":"z"}	\e
+t	{"_tag":01}null	\e
+t	[{"_tag":"a","n":-0.5e+3}]	\e
+t	{"k":{"_tag":"a","n":-0.5e+3},"_tag":"z"}	z
+t	{"_tag":"a","n":-0.5e+3} null\x20	\e
+t	[{"_tag":"a","n":1.}]	\e
+t	{"k":{"_tag":"a","n":1.},"_tag":"z"}	\e
+t	{"_tag":"a","n":1.}{}	\e
+t	[{"_tag":"\t"}]	\e
+t	{"k":{"_tag":"\t"},"_tag":"z"}	\e
+t	{"_tag":"\t"}[]	\e
+t	[{"x":{"_tag":"inner"}}]	\e
+t	{"k":{"x":{"_tag":"inner"}},"_tag":"z"}	z
+t	{"x":{"_tag":"inner"}}"x"	\e
+t	[{"_tagx":"no"}]	\e
+t	{"k":{"_tagx":"no"},"_tag":"z"}	z
+t	{"_tagx":"no"}1	\e
+t	{"_tag":""}	\e
+t	{"_tag":""}	\e
+t	\e	\e
+t	{"_tag":"a"}	a
+t	{"_tag":"a"}	a
+t	a	\e
+t	{"_tag":"a\b"b\b\bc"}	a"b\bc
+t	{"_tag":"a"b\bc"}	\e
+t	a"b\bc	\e
+t	{"_tag":"\bn\br\bt\bx01\bx7f"}	\e
+t	{"_tag":"\n\r\t\x01\x7f"}	\e
+t	\n\r\t\x01\x7f	\e
+t	{"_tag":"<&>"}	<&>
+t	{"_tag":"<&>"}	<&>
+t	<&>	\e
+t	{"_tag":"\bu2028\bu2029"}	\xe2\x80\xa8\xe2\x80\xa9
+t	{"_tag":"\xe2\x80\xa8\xe2\x80\xa9"}	\xe2\x80\xa8\xe2\x80\xa9
+t	\xe2\x80\xa8\xe2\x80\xa9	\e
+t	{"_tag":"\xc3\xa9"}	\xc3\xa9
+t	{"_tag":"\xc3\xa9"}	\xc3\xa9
+t	\xc3\xa9	\e
+t	{"_tag":"\xf0\x9f\x98\x80"}	\xf0\x9f\x98\x80
+t	{"_tag":"\xf0\x9f\x98\x80"}	\xf0\x9f\x98\x80
+t	\xf0\x9f\x98\x80	\e
+t	{"_tag":"\bxff\bxfe"}	\e
+t	{"_tag":"\xff\xfe"}	\xef\xbf\xbd\xef\xbf\xbd
+t	\xff\xfe	\e
+t	{"_tag":"0"}	0
+t	{"_tag":"0"}	0
+t	0	\e
+t	{"_tag":" x "}	 x\x20
+t	{"_tag":" x "}	 x\x20
+t	 x\x20	\e
+t	{"_tag":"{}"}	{}
+t	{"_tag":"{}"}	{}
+t	{}	\e
+t	{"_tag":"null"}	null
+t	{"_tag":"null"}	null
+t	null	\e
+# p FRAMED BODY OUTCOME: the envelopes of a body (FRAMED 1 is ndjson), or 'Malformed NAME'. Normalised: Malformed's Reason, encoding/json's own wording, is left out.
+p	0	\e	Malformed SyntaxError
+p	1	\e	0
+p	0	\x20	Malformed SyntaxError
+p	1	\x20	0
+p	0	null	1|""|""|""|""
+p	1	null	1|""|""|""|""
+p	0	 null\x20	1|""|""|""|""
+p	1	 null\x20	1|""|""|""|""
+p	0	{}	1|""|""|""|""
+p	1	{}	1|""|""|""|""
+p	0	 { }\x20	1|""|""|""|""
+p	1	 { }\x20	1|""|""|""|""
+p	0	{"_tag":"Request","id":0,"tag":"A","payload":{"a":1}}	1|"Request"|"0"|"A"|"{\b"a\b":1}"
+p	1	{"_tag":"Request","id":0,"tag":"A","payload":{"a":1}}	1|"Request"|"0"|"A"|"{\b"a\b":1}"
+p	0	{"_tag":"Exit","id":"a\bu0041","tag":"t","payload":[1,2]}	1|"Exit"|"\b"a\b\bu0041\b""|"t"|"[1,2]"
+p	1	{"_tag":"Exit","id":"a\bu0041","tag":"t","payload":[1,2]}	1|"Exit"|"\b"a\b\bu0041\b""|"t"|"[1,2]"
+p	0	{"id" : "0" , "payload" : { "a" : 1 } , "_tag" : "Request"}	1|"Request"|"\b"0\b""|""|"{ \b"a\b" : 1 }"
+p	1	{"id" : "0" , "payload" : { "a" : 1 } , "_tag" : "Request"}	1|"Request"|"\b"0\b""|""|"{ \b"a\b" : 1 }"
+p	0	{"_TAG":"Request","ID":7,"Tag":"x","PAYLOAD":null}	1|"Request"|"7"|"x"|"null"
+p	1	{"_TAG":"Request","ID":7,"Tag":"x","PAYLOAD":null}	1|"Request"|"7"|"x"|"null"
+p	0	{"tag":"a","tag":null,"id":1,"id":2}	1|""|"2"|"a"|""
+p	1	{"tag":"a","tag":null,"id":1,"id":2}	1|""|"2"|"a"|""
+p	0	{"payload":null,"id":null}	1|""|"null"|""|"null"
+p	1	{"payload":null,"id":null}	1|""|"null"|""|"null"
+p	0	{"_tag":123}	Malformed Malformed
+p	1	{"_tag":123}	Malformed Malformed
+p	0	{"tag":{}}	Malformed Malformed
+p	1	{"tag":{}}	Malformed Malformed
+p	0	{"id":true,"payload":"x"}	1|""|"true"|""|"\b"x\b""
+p	1	{"id":true,"payload":"x"}	1|""|"true"|""|"\b"x\b""
+p	0	{"unknown":[{"a":1}],"id":9}	1|""|"9"|""|""
+p	1	{"unknown":[{"a":1}],"id":9}	1|""|"9"|""|""
+p	0	{"_tag":"a"	Malformed SyntaxError
+p	1	{"_tag":"a"	Malformed SyntaxError
+p	0	{"_tag":"a"} x	Malformed SyntaxError
+p	1	{"_tag":"a"} x	Malformed SyntaxError
+p	0	{"_tag":01}	Malformed SyntaxError
+p	1	{"_tag":01}	Malformed SyntaxError
+p	0	{_tag:"a"}	Malformed SyntaxError
+p	1	{_tag:"a"}	Malformed SyntaxError
+p	0	{"_tag":"a",}	Malformed SyntaxError
+p	1	{"_tag":"a",}	Malformed SyntaxError
+p	0	42	Malformed Malformed
+p	1	42	Malformed Malformed
+p	0	-0.5e+3	Malformed Malformed
+p	1	-0.5e+3	Malformed Malformed
+p	0	"s"	Malformed Malformed
+p	1	"s"	Malformed Malformed
+p	0	true	Malformed Malformed
+p	1	true	Malformed Malformed
+p	0	[]	0
+p	1	[]	Malformed Malformed
+p	0	[null]	1|""|""|""|""
+p	1	[null]	Malformed Malformed
+p	0	[1]	Malformed Malformed
+p	1	[1]	Malformed Malformed
+p	0	[{"_tag":"Request","id":0},{"_tag":"Exit","id":1}]	2|"Request"|"0"|""|""|"Exit"|"1"|""|""
+p	1	[{"_tag":"Request","id":0},{"_tag":"Exit","id":1}]	Malformed Malformed
+p	0	[{"id":0},null, {"payload":[]}]	3|""|"0"|""|""|""|""|""|""|""|""|""|"[]"
+p	1	[{"id":0},null, {"payload":[]}]	Malformed Malformed
+p	0	[{"_tag":5}]	Malformed Malformed
+p	1	[{"_tag":5}]	Malformed Malformed
+p	0	[	Malformed SyntaxError
+p	1	[	Malformed SyntaxError
+p	0	[{}] x	Malformed SyntaxError
+p	1	[{}] x	Malformed SyntaxError
+p	0	{"_tag":"","id":"","payload":"","tag":"t"}	1|""|"\b"\b""|"t"|"\b"\b""
+p	1	{"_tag":"","id":"","payload":"","tag":"t"}	1|""|"\b"\b""|"t"|"\b"\b""
+p	0	{"_tag":"Request","id":,"payload":}	Malformed SyntaxError
+p	1	{"_tag":"Request","id":,"payload":}	Malformed SyntaxError
+p	0	{"_tag":"Request","id":0}\n\n  {"_tag":"","id":"","payload":"","tag":"t"}\n{"_tag":"Exit","id":1}\n	Malformed SyntaxError
+p	1	{"_tag":"Request","id":0}\n\n  {"_tag":"","id":"","payload":"","tag":"t"}\n{"_tag":"Exit","id":1}\n	3|"Request"|"0"|""|""|""|"\b"\b""|"t"|"\b"\b""|"Exit"|"1"|""|""
+p	0	{"_tag":"a","id":"a","payload":"a","tag":"t"}	1|"a"|"\b"a\b""|"t"|"\b"a\b""
+p	1	{"_tag":"a","id":"a","payload":"a","tag":"t"}	1|"a"|"\b"a\b""|"t"|"\b"a\b""
+p	0	{"_tag":"Request","id":a,"payload":a}	Malformed SyntaxError
+p	1	{"_tag":"Request","id":a,"payload":a}	Malformed SyntaxError
+p	0	{"_tag":"Request","id":0}\n\n  {"_tag":"a","id":"a","payload":"a","tag":"t"}\n{"_tag":"Exit","id":1}\n	Malformed SyntaxError
+p	1	{"_tag":"Request","id":0}\n\n  {"_tag":"a","id":"a","payload":"a","tag":"t"}\n{"_tag":"Exit","id":1}\n	3|"Request"|"0"|""|""|"a"|"\b"a\b""|"t"|"\b"a\b""|"Exit"|"1"|""|""
+p	0	{"_tag":"a\b"b\b\bc","id":"a\b"b\b\bc","payload":"a\b"b\b\bc","tag":"t"}	1|"a\b"b\b\bc"|"\b"a\b\b\b"b\b\b\b\bc\b""|"t"|"\b"a\b\b\b"b\b\b\b\bc\b""
+p	1	{"_tag":"a\b"b\b\bc","id":"a\b"b\b\bc","payload":"a\b"b\b\bc","tag":"t"}	1|"a\b"b\b\bc"|"\b"a\b\b\b"b\b\b\b\bc\b""|"t"|"\b"a\b\b\b"b\b\b\b\bc\b""
+p	0	{"_tag":"Request","id":a"b\bc,"payload":a"b\bc}	Malformed SyntaxError
+p	1	{"_tag":"Request","id":a"b\bc,"payload":a"b\bc}	Malformed SyntaxError
+p	0	{"_tag":"Request","id":0}\n\n  {"_tag":"a\b"b\b\bc","id":"a\b"b\b\bc","payload":"a\b"b\b\bc","tag":"t"}\n{"_tag":"Exit","id":1}\n	Malformed SyntaxError
+p	1	{"_tag":"Request","id":0}\n\n  {"_tag":"a\b"b\b\bc","id":"a\b"b\b\bc","payload":"a\b"b\b\bc","tag":"t"}\n{"_tag":"Exit","id":1}\n	3|"Request"|"0"|""|""|"a\b"b\b\bc"|"\b"a\b\b\b"b\b\b\b\bc\b""|"t"|"\b"a\b\b\b"b\b\b\b\bc\b""|"Exit"|"1"|""|""
+p	0	{"_tag":"\bn\br\bt\bx01\bx7f","id":"\bn\br\bt\bx01\bx7f","payload":"\bn\br\bt\bx01\bx7f","tag":"t"}	Malformed SyntaxError
+p	1	{"_tag":"\bn\br\bt\bx01\bx7f","id":"\bn\br\bt\bx01\bx7f","payload":"\bn\br\bt\bx01\bx7f","tag":"t"}	Malformed SyntaxError
+p	0	{"_tag":"Request","id":\n\r\t\x01\x7f,"payload":\n\r\t\x01\x7f}	Malformed SyntaxError
+p	1	{"_tag":"Request","id":\n\r\t\x01\x7f,"payload":\n\r\t\x01\x7f}	Malformed SyntaxError
+p	0	{"_tag":"Request","id":0}\n\n  {"_tag":"\bn\br\bt\bx01\bx7f","id":"\bn\br\bt\bx01\bx7f","payload":"\bn\br\bt\bx01\bx7f","tag":"t"}\n{"_tag":"Exit","id":1}\n	Malformed SyntaxError
+p	1	{"_tag":"Request","id":0}\n\n  {"_tag":"\bn\br\bt\bx01\bx7f","id":"\bn\br\bt\bx01\bx7f","payload":"\bn\br\bt\bx01\bx7f","tag":"t"}\n{"_tag":"Exit","id":1}\n	Malformed SyntaxError
+p	0	{"_tag":"<&>","id":"<&>","payload":"<&>","tag":"t"}	1|"<&>"|"\b"<&>\b""|"t"|"\b"<&>\b""
+p	1	{"_tag":"<&>","id":"<&>","payload":"<&>","tag":"t"}	1|"<&>"|"\b"<&>\b""|"t"|"\b"<&>\b""
+p	0	{"_tag":"Request","id":<&>,"payload":<&>}	Malformed SyntaxError
+p	1	{"_tag":"Request","id":<&>,"payload":<&>}	Malformed SyntaxError
+p	0	{"_tag":"Request","id":0}\n\n  {"_tag":"<&>","id":"<&>","payload":"<&>","tag":"t"}\n{"_tag":"Exit","id":1}\n	Malformed SyntaxError
+p	1	{"_tag":"Request","id":0}\n\n  {"_tag":"<&>","id":"<&>","payload":"<&>","tag":"t"}\n{"_tag":"Exit","id":1}\n	3|"Request"|"0"|""|""|"<&>"|"\b"<&>\b""|"t"|"\b"<&>\b""|"Exit"|"1"|""|""
+p	0	{"_tag":"\bu2028\bu2029","id":"\bu2028\bu2029","payload":"\bu2028\bu2029","tag":"t"}	1|"\bu2028\bu2029"|"\b"\b\bu2028\b\bu2029\b""|"t"|"\b"\b\bu2028\b\bu2029\b""
+p	1	{"_tag":"\bu2028\bu2029","id":"\bu2028\bu2029","payload":"\bu2028\bu2029","tag":"t"}	1|"\bu2028\bu2029"|"\b"\b\bu2028\b\bu2029\b""|"t"|"\b"\b\bu2028\b\bu2029\b""
+p	0	{"_tag":"Request","id":\xe2\x80\xa8\xe2\x80\xa9,"payload":\xe2\x80\xa8\xe2\x80\xa9}	Malformed SyntaxError
+p	1	{"_tag":"Request","id":\xe2\x80\xa8\xe2\x80\xa9,"payload":\xe2\x80\xa8\xe2\x80\xa9}	Malformed SyntaxError
+p	0	{"_tag":"Request","id":0}\n\n  {"_tag":"\bu2028\bu2029","id":"\bu2028\bu2029","payload":"\bu2028\bu2029","tag":"t"}\n{"_tag":"Exit","id":1}\n	Malformed SyntaxError
+p	1	{"_tag":"Request","id":0}\n\n  {"_tag":"\bu2028\bu2029","id":"\bu2028\bu2029","payload":"\bu2028\bu2029","tag":"t"}\n{"_tag":"Exit","id":1}\n	3|"Request"|"0"|""|""|"\bu2028\bu2029"|"\b"\b\bu2028\b\bu2029\b""|"t"|"\b"\b\bu2028\b\bu2029\b""|"Exit"|"1"|""|""
+p	0	{"_tag":"\xc3\xa9","id":"\xc3\xa9","payload":"\xc3\xa9","tag":"t"}	1|"\xc3\xa9"|"\b"\xc3\xa9\b""|"t"|"\b"\xc3\xa9\b""
+p	1	{"_tag":"\xc3\xa9","id":"\xc3\xa9","payload":"\xc3\xa9","tag":"t"}	1|"\xc3\xa9"|"\b"\xc3\xa9\b""|"t"|"\b"\xc3\xa9\b""
+p	0	{"_tag":"Request","id":\xc3\xa9,"payload":\xc3\xa9}	Malformed SyntaxError
+p	1	{"_tag":"Request","id":\xc3\xa9,"payload":\xc3\xa9}	Malformed SyntaxError
+p	0	{"_tag":"Request","id":0}\n\n  {"_tag":"\xc3\xa9","id":"\xc3\xa9","payload":"\xc3\xa9","tag":"t"}\n{"_tag":"Exit","id":1}\n	Malformed SyntaxError
+p	1	{"_tag":"Request","id":0}\n\n  {"_tag":"\xc3\xa9","id":"\xc3\xa9","payload":"\xc3\xa9","tag":"t"}\n{"_tag":"Exit","id":1}\n	3|"Request"|"0"|""|""|"\xc3\xa9"|"\b"\xc3\xa9\b""|"t"|"\b"\xc3\xa9\b""|"Exit"|"1"|""|""
+p	0	{"_tag":"\xf0\x9f\x98\x80","id":"\xf0\x9f\x98\x80","payload":"\xf0\x9f\x98\x80","tag":"t"}	1|"\xf0\x9f\x98\x80"|"\b"\xf0\x9f\x98\x80\b""|"t"|"\b"\xf0\x9f\x98\x80\b""
+p	1	{"_tag":"\xf0\x9f\x98\x80","id":"\xf0\x9f\x98\x80","payload":"\xf0\x9f\x98\x80","tag":"t"}	1|"\xf0\x9f\x98\x80"|"\b"\xf0\x9f\x98\x80\b""|"t"|"\b"\xf0\x9f\x98\x80\b""
+p	0	{"_tag":"Request","id":\xf0\x9f\x98\x80,"payload":\xf0\x9f\x98\x80}	Malformed SyntaxError
+p	1	{"_tag":"Request","id":\xf0\x9f\x98\x80,"payload":\xf0\x9f\x98\x80}	Malformed SyntaxError
+p	0	{"_tag":"Request","id":0}\n\n  {"_tag":"\xf0\x9f\x98\x80","id":"\xf0\x9f\x98\x80","payload":"\xf0\x9f\x98\x80","tag":"t"}\n{"_tag":"Exit","id":1}\n	Malformed SyntaxError
+p	1	{"_tag":"Request","id":0}\n\n  {"_tag":"\xf0\x9f\x98\x80","id":"\xf0\x9f\x98\x80","payload":"\xf0\x9f\x98\x80","tag":"t"}\n{"_tag":"Exit","id":1}\n	3|"Request"|"0"|""|""|"\xf0\x9f\x98\x80"|"\b"\xf0\x9f\x98\x80\b""|"t"|"\b"\xf0\x9f\x98\x80\b""|"Exit"|"1"|""|""
+p	0	{"_tag":"\bxff\bxfe","id":"\bxff\bxfe","payload":"\bxff\bxfe","tag":"t"}	Malformed SyntaxError
+p	1	{"_tag":"\bxff\bxfe","id":"\bxff\bxfe","payload":"\bxff\bxfe","tag":"t"}	Malformed SyntaxError
+p	0	{"_tag":"Request","id":\xff\xfe,"payload":\xff\xfe}	Malformed SyntaxError
+p	1	{"_tag":"Request","id":\xff\xfe,"payload":\xff\xfe}	Malformed SyntaxError
+p	0	{"_tag":"Request","id":0}\n\n  {"_tag":"\bxff\bxfe","id":"\bxff\bxfe","payload":"\bxff\bxfe","tag":"t"}\n{"_tag":"Exit","id":1}\n	Malformed SyntaxError
+p	1	{"_tag":"Request","id":0}\n\n  {"_tag":"\bxff\bxfe","id":"\bxff\bxfe","payload":"\bxff\bxfe","tag":"t"}\n{"_tag":"Exit","id":1}\n	Malformed SyntaxError
+p	0	{"_tag":"0","id":"0","payload":"0","tag":"t"}	1|"0"|"\b"0\b""|"t"|"\b"0\b""
+p	1	{"_tag":"0","id":"0","payload":"0","tag":"t"}	1|"0"|"\b"0\b""|"t"|"\b"0\b""
+p	0	{"_tag":"Request","id":0,"payload":0}	1|"Request"|"0"|""|"0"
+p	1	{"_tag":"Request","id":0,"payload":0}	1|"Request"|"0"|""|"0"
+p	0	{"_tag":"Request","id":0}\n\n  {"_tag":"0","id":"0","payload":"0","tag":"t"}\n{"_tag":"Exit","id":1}\n	Malformed SyntaxError
+p	1	{"_tag":"Request","id":0}\n\n  {"_tag":"0","id":"0","payload":"0","tag":"t"}\n{"_tag":"Exit","id":1}\n	3|"Request"|"0"|""|""|"0"|"\b"0\b""|"t"|"\b"0\b""|"Exit"|"1"|""|""
+p	0	{"_tag":" x ","id":" x ","payload":" x ","tag":"t"}	1|" x "|"\b" x \b""|"t"|"\b" x \b""
+p	1	{"_tag":" x ","id":" x ","payload":" x ","tag":"t"}	1|" x "|"\b" x \b""|"t"|"\b" x \b""
+p	0	{"_tag":"Request","id": x ,"payload": x }	Malformed SyntaxError
+p	1	{"_tag":"Request","id": x ,"payload": x }	Malformed SyntaxError
+p	0	{"_tag":"Request","id":0}\n\n  {"_tag":" x ","id":" x ","payload":" x ","tag":"t"}\n{"_tag":"Exit","id":1}\n	Malformed SyntaxError
+p	1	{"_tag":"Request","id":0}\n\n  {"_tag":" x ","id":" x ","payload":" x ","tag":"t"}\n{"_tag":"Exit","id":1}\n	3|"Request"|"0"|""|""|" x "|"\b" x \b""|"t"|"\b" x \b""|"Exit"|"1"|""|""
+p	0	{"_tag":"{}","id":"{}","payload":"{}","tag":"t"}	1|"{}"|"\b"{}\b""|"t"|"\b"{}\b""
+p	1	{"_tag":"{}","id":"{}","payload":"{}","tag":"t"}	1|"{}"|"\b"{}\b""|"t"|"\b"{}\b""
+p	0	{"_tag":"Request","id":{},"payload":{}}	1|"Request"|"{}"|""|"{}"
+p	1	{"_tag":"Request","id":{},"payload":{}}	1|"Request"|"{}"|""|"{}"
+p	0	{"_tag":"Request","id":0}\n\n  {"_tag":"{}","id":"{}","payload":"{}","tag":"t"}\n{"_tag":"Exit","id":1}\n	Malformed SyntaxError
+p	1	{"_tag":"Request","id":0}\n\n  {"_tag":"{}","id":"{}","payload":"{}","tag":"t"}\n{"_tag":"Exit","id":1}\n	3|"Request"|"0"|""|""|"{}"|"\b"{}\b""|"t"|"\b"{}\b""|"Exit"|"1"|""|""
+p	0	{"_tag":"null","id":"null","payload":"null","tag":"t"}	1|"null"|"\b"null\b""|"t"|"\b"null\b""
+p	1	{"_tag":"null","id":"null","payload":"null","tag":"t"}	1|"null"|"\b"null\b""|"t"|"\b"null\b""
+p	0	{"_tag":"Request","id":null,"payload":null}	1|"Request"|"null"|""|"null"
+p	1	{"_tag":"Request","id":null,"payload":null}	1|"Request"|"null"|""|"null"
+p	0	{"_tag":"Request","id":0}\n\n  {"_tag":"null","id":"null","payload":"null","tag":"t"}\n{"_tag":"Exit","id":1}\n	Malformed SyntaxError
+p	1	{"_tag":"Request","id":0}\n\n  {"_tag":"null","id":"null","payload":"null","tag":"t"}\n{"_tag":"Exit","id":1}\n	3|"Request"|"0"|""|""|"null"|"\b"null\b""|"t"|"\b"null\b""|"Exit"|"1"|""|""
+# r ID STATUS CONTENTTYPE BODY OUTCOME: readExit. Normalised: the wording after 'malformed response:' is left out.
+r	1	500	application/json	oops	transport:status 500: oops
+r	1	404	application/json	  not found \n	transport:status 404: not found
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":{"a":1}}}	value:{"a":1}
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":42}}	value:42
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":"hi"}}	value:"hi"
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success"}}	value:null
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":null}}	value:null
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":{ "a" : [ 1 , 2 ] }}}	value:{ "a" : [ 1 , 2 ] }
+r	1	200	application/json	 {"_tag":"Exit","requestId":"1","exit":{"_tag":"Success","value":7}}\x20	value:7
+r	1	200	application/json	{"_tag":"Exit","requestId":2,"exit":{"_tag":"Success","value":7}}	transport:no Exit for request 1
+r	null	200	application/json	{"_tag":"Exit","requestId":null,"exit":{"_tag":"Success","value":1}}	value:1
+r	1	200	application/json	[{"_tag":"Ack"},{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":1}}]	value:1
+r	1	200	application/json	[null,{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":1}}]	value:1
+r	1	200	application/json	{"_tag":"Defect","defect":{"name":"Boom","message":"went wrong"}}	transport:the server failed: Boom: went wrong
+r	1	200	application/json	{"_tag":"Defect","defect":"plain"}	transport:the server failed: Error: plain
+r	1	200	application/json	{"_tag":"Defect","defect":{}}	transport:the server failed: Error: {}
+r	1	200	application/json	{"_tag":"Defect","defect":{"message":"no name"}}	transport:the server failed: Error: no name
+r	1	200	application/json	{"_tag":"ClientProtocolError","requestId":1}	transport:the server refused the request
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"PermissionDenied","message":"no"}}]}}	failed:{"_tag":"PermissionDenied","message":"no"}
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":"plain"}]}}	failed:"plain"
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt","fiberId":null}]}}	transport:the server interrupted the call
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[]}}	transport:the server interrupted the call
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":null}}	transport:the server interrupted the call
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"wide","path":"a.b","value":"9007199254740992"}}]}}	unrepresentable:a.b:9007199254740992
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"wide"}}]}}	unrepresentable::
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"RpcError","message":"bad call"}}]}}	transport:the server refused the call: bad call
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Boom","message":"m"}}]}}	defect:Boom: m
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":"text"}]}}	defect:Error: text
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Fail","error":5}]}}	failed:5
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":1},{"_tag":"Die","defect":{"name":"RpcError","message":"x"}}]}}	failed:1
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Die","defect":{"name":"Unrepresentable","message":"w","path":"p","value":"v"}}]}}	unrepresentable:p:v
+r	1	200	application/json	{"_tag":	transport:malformed response:
+r	1	200	application/json	{"_tag":"Exit"} x	transport:malformed response:
+r	1	200	application/json	5	transport:malformed response:
+r	1	200	application/json	null	transport:no Exit for request 1
+r	1	200	application/json	\e	transport:malformed response:
+r	1	200	application/json	{"_tag":"Ack","_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":1}}	value:1
+r	1	200	application/json	{"_TAG":"Exit","REQUESTID":1,"EXIT":{"_Tag":"Success","VALUE":7}}	value:7
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Interrupted"}}	transport:no Exit for request 1
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":null}	transport:no Exit for request 1
+r	1	200	application/json	{"_tag":"Exit","requestId":{},"exit":{"_tag":"Success","value":1}}	transport:no Exit for request 1
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":"no"}	transport:malformed response:
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":5}}	transport:malformed response:
+r	1	200	application/json	{"_tag":5,"requestId":1}	transport:malformed response:
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"wide","path":"p"}}]}}	unrepresentable::
+r	1	200	application/json	{"_tag":"Defect","defect":{"message":"x","other":{"a":1}}}	transport:the server failed: Error: x
+r	1	200	application/json	{"_tag":"Defect","defect":{"message":"x","message":null}}	transport:the server failed: Error: {"message":"x","message":null}
+r	1	200	application/json	{"_tag":"Defect","defect":{"name":null,"message":"x"}}	transport:the server failed: Error: x
+r	1	200	application/x-ndjson; charset=utf-8	\n{"_tag":"Exit","requestId":2,"exit":{"_tag":"Success","value":2}}\n\n{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":1}}\n	value:1
+r	1	200	application/x-ndjson	{"_tag":"Exit","requestId":1\n	transport:malformed response:
+r	1	200	application/x-ndjson	null\n{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":1}}	value:1
+r	\e	200	application/json	{"_tag":"Exit","requestId":"","exit":{"_tag":"Success","value":""}}	value:""
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":""}]}}	failed:""
+r	1	200	application/json	{"_tag":"Defect","defect":{"name":"","message":""}}	transport:the server failed: :\x20
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Die","defect":""}]}}	defect:Error:\x20
+r	a	200	application/json	{"_tag":"Exit","requestId":"a","exit":{"_tag":"Success","value":"a"}}	value:"a"
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":"a"}]}}	failed:"a"
+r	1	200	application/json	{"_tag":"Defect","defect":{"name":"a","message":"a"}}	transport:the server failed: a: a
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Die","defect":"a"}]}}	defect:Error: a
+r	a"b\bc	200	application/json	{"_tag":"Exit","requestId":"a\b"b\b\bc","exit":{"_tag":"Success","value":"a\b"b\b\bc"}}	transport:no Exit for request a"b\bc
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":"a\b"b\b\bc"}]}}	failed:"a\b"b\b\bc"
+r	1	200	application/json	{"_tag":"Defect","defect":{"name":"a\b"b\b\bc","message":"a\b"b\b\bc"}}	transport:the server failed: a"b\bc: a"b\bc
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Die","defect":"a\b"b\b\bc"}]}}	defect:Error: a"b\bc
+r	\n\r\t\x01\x7f	200	application/json	{"_tag":"Exit","requestId":"\bn\br\bt\bx01\bx7f","exit":{"_tag":"Success","value":"\bn\br\bt\bx01\bx7f"}}	transport:malformed response:
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":"\bn\br\bt\bx01\bx7f"}]}}	transport:malformed response:
+r	1	200	application/json	{"_tag":"Defect","defect":{"name":"\bn\br\bt\bx01\bx7f","message":"\bn\br\bt\bx01\bx7f"}}	transport:malformed response:
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Die","defect":"\bn\br\bt\bx01\bx7f"}]}}	transport:malformed response:
+r	<&>	200	application/json	{"_tag":"Exit","requestId":"<&>","exit":{"_tag":"Success","value":"<&>"}}	value:"<&>"
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":"<&>"}]}}	failed:"<&>"
+r	1	200	application/json	{"_tag":"Defect","defect":{"name":"<&>","message":"<&>"}}	transport:the server failed: <&>: <&>
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Die","defect":"<&>"}]}}	defect:Error: <&>
+r	\xe2\x80\xa8\xe2\x80\xa9	200	application/json	{"_tag":"Exit","requestId":"\bu2028\bu2029","exit":{"_tag":"Success","value":"\bu2028\bu2029"}}	transport:no Exit for request \xe2\x80\xa8\xe2\x80\xa9
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":"\bu2028\bu2029"}]}}	failed:"\bu2028\bu2029"
+r	1	200	application/json	{"_tag":"Defect","defect":{"name":"\bu2028\bu2029","message":"\bu2028\bu2029"}}	transport:the server failed: \xe2\x80\xa8\xe2\x80\xa9: \xe2\x80\xa8\xe2\x80\xa9
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Die","defect":"\bu2028\bu2029"}]}}	defect:Error: \xe2\x80\xa8\xe2\x80\xa9
+r	\xc3\xa9	200	application/json	{"_tag":"Exit","requestId":"\xc3\xa9","exit":{"_tag":"Success","value":"\xc3\xa9"}}	value:"\xc3\xa9"
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":"\xc3\xa9"}]}}	failed:"\xc3\xa9"
+r	1	200	application/json	{"_tag":"Defect","defect":{"name":"\xc3\xa9","message":"\xc3\xa9"}}	transport:the server failed: \xc3\xa9: \xc3\xa9
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Die","defect":"\xc3\xa9"}]}}	defect:Error: \xc3\xa9
+r	\xf0\x9f\x98\x80	200	application/json	{"_tag":"Exit","requestId":"\xf0\x9f\x98\x80","exit":{"_tag":"Success","value":"\xf0\x9f\x98\x80"}}	value:"\xf0\x9f\x98\x80"
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":"\xf0\x9f\x98\x80"}]}}	failed:"\xf0\x9f\x98\x80"
+r	1	200	application/json	{"_tag":"Defect","defect":{"name":"\xf0\x9f\x98\x80","message":"\xf0\x9f\x98\x80"}}	transport:the server failed: \xf0\x9f\x98\x80: \xf0\x9f\x98\x80
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Die","defect":"\xf0\x9f\x98\x80"}]}}	defect:Error: \xf0\x9f\x98\x80
+r	\xff\xfe	200	application/json	{"_tag":"Exit","requestId":"\bxff\bxfe","exit":{"_tag":"Success","value":"\bxff\bxfe"}}	transport:malformed response:
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":"\bxff\bxfe"}]}}	transport:malformed response:
+r	1	200	application/json	{"_tag":"Defect","defect":{"name":"\bxff\bxfe","message":"\bxff\bxfe"}}	transport:malformed response:
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Die","defect":"\bxff\bxfe"}]}}	transport:malformed response:
+r	0	200	application/json	{"_tag":"Exit","requestId":"0","exit":{"_tag":"Success","value":"0"}}	value:"0"
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":"0"}]}}	failed:"0"
+r	1	200	application/json	{"_tag":"Defect","defect":{"name":"0","message":"0"}}	transport:the server failed: 0: 0
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Die","defect":"0"}]}}	defect:Error: 0
+r	 x\x20	200	application/json	{"_tag":"Exit","requestId":" x ","exit":{"_tag":"Success","value":" x "}}	value:" x "
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":" x "}]}}	failed:" x "
+r	1	200	application/json	{"_tag":"Defect","defect":{"name":" x ","message":" x "}}	transport:the server failed:  x :  x\x20
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Die","defect":" x "}]}}	defect:Error:  x\x20
+r	{}	200	application/json	{"_tag":"Exit","requestId":"{}","exit":{"_tag":"Success","value":"{}"}}	value:"{}"
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":"{}"}]}}	failed:"{}"
+r	1	200	application/json	{"_tag":"Defect","defect":{"name":"{}","message":"{}"}}	transport:the server failed: {}: {}
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Die","defect":"{}"}]}}	defect:Error: {}
+r	null	200	application/json	{"_tag":"Exit","requestId":"null","exit":{"_tag":"Success","value":"null"}}	value:"null"
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":"null"}]}}	failed:"null"
+r	1	200	application/json	{"_tag":"Defect","defect":{"name":"null","message":"null"}}	transport:the server failed: null: null
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Die","defect":"null"}]}}	defect:Error: null
+r	1	200	application/json	{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Die","defect":{"name":"A","message":"m"}},{"_tag":"Fail","error":7}]}}	failed:7
+# e EXITS [TAG ID RPC PAYLOAD]...: exits' array for the envelopes, its items sorted (calls end in no fixed order).
+e	[]
+e	[]	Ack	1	ok	1
+e	[{"_tag":"Exit","requestId":null,"exit":{"_tag":"Success","value":{}}}]	Request	\e	ok	\e
+e	[{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":{"a":1}}}]	Request	1	ok	{"a":1}
+e	[{"_tag":"Exit","requestId":"q","exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"Nope","n":1}}]}}]	Request	"q"	fail	{"_tag":"Nope","n":1}
+e	[{"_tag":"Exit","requestId":3,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Error","message":"runtime error: index out of range [5] with length 0"}}]}}]	Request	3	fault	"abc"
+e	[{"_tag":"Exit","requestId":0,"exit":{"_tag":"Success","value":"\xc3\xa9"}},{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":"x"}]}},{"_tag":"Exit","requestId":2,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Error","message":"runtime error: index out of range [2] with length 0"}}]}}]	Request	0	ok	"\xc3\xa9"	Request	1	fail	"x"	Request	2	fault	\e
+e	[{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":1}},{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":1}},{"_tag":"Exit","requestId":2,"exit":{"_tag":"Success","value":null}}]	Request	1	ok	1	Ping	\e	\e	\e	Request	1	ok	1	Eof	\e	\e	\e	Request	2	ok	null
+e	[{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":1}},{"_tag":"Exit","requestId":2,"exit":{"_tag":"Success","value":2}},{"_tag":"Exit","requestId":3,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":3}]}},{"_tag":"Exit","requestId":4,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":4}]}},{"_tag":"Exit","requestId":5,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Error","message":"runtime error: index out of range [1] with length 0"}}]}}]	Request	1	ok	1	Request	2	ok	2	Request	3	fail	3	Request	4	fail	4	Request	5	fault	5
+# f AT COUNT FAILED [TAG ID RPC PAYLOAD]...: how many lines exitLines emits when its emit fails at call AT (-1 is never), and whether it failed.
+f	-1	0	false
+f	0	0	false
+f	1	0	false
+f	2	0	false
+f	-1	0	false	Ack	1	ok	1
+f	0	0	false	Ack	1	ok	1
+f	1	0	false	Ack	1	ok	1
+f	2	0	false	Ack	1	ok	1
+f	-1	1	false	Request	\e	ok	\e
+f	0	0	true	Request	\e	ok	\e
+f	1	1	false	Request	\e	ok	\e
+f	2	1	false	Request	\e	ok	\e
+f	-1	1	false	Request	1	ok	{"a":1}
+f	0	0	true	Request	1	ok	{"a":1}
+f	1	1	false	Request	1	ok	{"a":1}
+f	2	1	false	Request	1	ok	{"a":1}
+f	-1	1	false	Request	"q"	fail	{"_tag":"Nope","n":1}
+f	0	0	true	Request	"q"	fail	{"_tag":"Nope","n":1}
+f	1	1	false	Request	"q"	fail	{"_tag":"Nope","n":1}
+f	2	1	false	Request	"q"	fail	{"_tag":"Nope","n":1}
+f	-1	1	false	Request	3	fault	"abc"
+f	0	0	true	Request	3	fault	"abc"
+f	1	1	false	Request	3	fault	"abc"
+f	2	1	false	Request	3	fault	"abc"
+f	-1	3	false	Request	0	ok	"\xc3\xa9"	Request	1	fail	"x"	Request	2	fault	\e
+f	0	0	true	Request	0	ok	"\xc3\xa9"	Request	1	fail	"x"	Request	2	fault	\e
+f	1	1	true	Request	0	ok	"\xc3\xa9"	Request	1	fail	"x"	Request	2	fault	\e
+f	2	2	true	Request	0	ok	"\xc3\xa9"	Request	1	fail	"x"	Request	2	fault	\e
+f	-1	3	false	Request	1	ok	1	Ping	\e	\e	\e	Request	1	ok	1	Eof	\e	\e	\e	Request	2	ok	null
+f	0	0	true	Request	1	ok	1	Ping	\e	\e	\e	Request	1	ok	1	Eof	\e	\e	\e	Request	2	ok	null
+f	1	1	true	Request	1	ok	1	Ping	\e	\e	\e	Request	1	ok	1	Eof	\e	\e	\e	Request	2	ok	null
+f	2	2	true	Request	1	ok	1	Ping	\e	\e	\e	Request	1	ok	1	Eof	\e	\e	\e	Request	2	ok	null
+f	-1	5	false	Request	1	ok	1	Request	2	ok	2	Request	3	fail	3	Request	4	fail	4	Request	5	fault	5
+f	0	0	true	Request	1	ok	1	Request	2	ok	2	Request	3	fail	3	Request	4	fail	4	Request	5	fault	5
+f	1	1	true	Request	1	ok	1	Request	2	ok	2	Request	3	fail	3	Request	4	fail	4	Request	5	fault	5
+f	2	2	true	Request	1	ok	1	Request	2	ok	2	Request	3	fail	3	Request	4	fail	4	Request	5	fault	5
+# d NAME MESSAGE EXITS: the answer to a call 7 that Die ended.
+d	Boom	\e	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Boom","message":""}}]}}]
+d	\e	\e	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"","message":""}}]}}]
+d	Boom	a	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Boom","message":"a"}}]}}]
+d	a	a	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"a","message":"a"}}]}}]
+d	Boom	a"b\bc	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Boom","message":"a\b"b\b\bc"}}]}}]
+d	a"b\bc	a"b\bc	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"a\b"b\b\bc","message":"a\b"b\b\bc"}}]}}]
+d	Boom	\n\r\t\x01\x7f	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Boom","message":"\bn\br\bt\bu0001\x7f"}}]}}]
+d	\n\r\t\x01\x7f	\n\r\t\x01\x7f	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"\bn\br\bt\bu0001\x7f","message":"\bn\br\bt\bu0001\x7f"}}]}}]
+d	Boom	<&>	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Boom","message":"<&>"}}]}}]
+d	<&>	<&>	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"<&>","message":"<&>"}}]}}]
+d	Boom	\xe2\x80\xa8\xe2\x80\xa9	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Boom","message":"\bu2028\bu2029"}}]}}]
+d	\xe2\x80\xa8\xe2\x80\xa9	\xe2\x80\xa8\xe2\x80\xa9	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"\bu2028\bu2029","message":"\bu2028\bu2029"}}]}}]
+d	Boom	\xc3\xa9	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Boom","message":"\xc3\xa9"}}]}}]
+d	\xc3\xa9	\xc3\xa9	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"\xc3\xa9","message":"\xc3\xa9"}}]}}]
+d	Boom	\xf0\x9f\x98\x80	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Boom","message":"\xf0\x9f\x98\x80"}}]}}]
+d	\xf0\x9f\x98\x80	\xf0\x9f\x98\x80	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"\xf0\x9f\x98\x80","message":"\xf0\x9f\x98\x80"}}]}}]
+d	Boom	\xff\xfe	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Boom","message":"\budcff\budcfe"}}]}}]
+d	\xff\xfe	\xff\xfe	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"\budcff\budcfe","message":"\budcff\budcfe"}}]}}]
+d	Boom	0	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Boom","message":"0"}}]}}]
+d	0	0	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"0","message":"0"}}]}}]
+d	Boom	 x\x20	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Boom","message":" x "}}]}}]
+d	 x\x20	 x\x20	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":" x ","message":" x "}}]}}]
+d	Boom	{}	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Boom","message":"{}"}}]}}]
+d	{}	{}	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"{}","message":"{}"}}]}}]
+d	Boom	null	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Boom","message":"null"}}]}}]
+d	null	null	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"null","message":"null"}}]}}]
+# u PATH VALUE EXITS: Refuse's answer, as d.
+u	p.	\e	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"the int  at p. is beyond +-(2^53-1), which a JavaScript number holds exactly","path":"p.","value":""}}]}}]
+u	p.a	a	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"the int a at p.a is beyond +-(2^53-1), which a JavaScript number holds exactly","path":"p.a","value":"a"}}]}}]
+u	p.a"b\bc	a"b\bc	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"the int a\b"b\b\bc at p.a\b"b\b\bc is beyond +-(2^53-1), which a JavaScript number holds exactly","path":"p.a\b"b\b\bc","value":"a\b"b\b\bc"}}]}}]
+u	p.\n\r\t\x01\x7f	\n\r\t\x01\x7f	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"the int \bn\br\bt\bu0001\x7f at p.\bn\br\bt\bu0001\x7f is beyond +-(2^53-1), which a JavaScript number holds exactly","path":"p.\bn\br\bt\bu0001\x7f","value":"\bn\br\bt\bu0001\x7f"}}]}}]
+u	p.<&>	<&>	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"the int <&> at p.<&> is beyond +-(2^53-1), which a JavaScript number holds exactly","path":"p.<&>","value":"<&>"}}]}}]
+u	p.\xe2\x80\xa8\xe2\x80\xa9	\xe2\x80\xa8\xe2\x80\xa9	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"the int \bu2028\bu2029 at p.\bu2028\bu2029 is beyond +-(2^53-1), which a JavaScript number holds exactly","path":"p.\bu2028\bu2029","value":"\bu2028\bu2029"}}]}}]
+u	p.\xc3\xa9	\xc3\xa9	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"the int \xc3\xa9 at p.\xc3\xa9 is beyond +-(2^53-1), which a JavaScript number holds exactly","path":"p.\xc3\xa9","value":"\xc3\xa9"}}]}}]
+u	p.\xf0\x9f\x98\x80	\xf0\x9f\x98\x80	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"the int \xf0\x9f\x98\x80 at p.\xf0\x9f\x98\x80 is beyond +-(2^53-1), which a JavaScript number holds exactly","path":"p.\xf0\x9f\x98\x80","value":"\xf0\x9f\x98\x80"}}]}}]
+u	p.\xff\xfe	\xff\xfe	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"the int \budcff\budcfe at p.\budcff\budcfe is beyond +-(2^53-1), which a JavaScript number holds exactly","path":"p.\budcff\budcfe","value":"\budcff\budcfe"}}]}}]
+u	p.0	0	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"the int 0 at p.0 is beyond +-(2^53-1), which a JavaScript number holds exactly","path":"p.0","value":"0"}}]}}]
+u	p. x\x20	 x\x20	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"the int  x  at p. x  is beyond +-(2^53-1), which a JavaScript number holds exactly","path":"p. x ","value":" x "}}]}}]
+u	p.{}	{}	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"the int {} at p.{} is beyond +-(2^53-1), which a JavaScript number holds exactly","path":"p.{}","value":"{}"}}]}}]
+u	p.null	null	[{"_tag":"Exit","requestId":7,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"the int null at p.null is beyond +-(2^53-1), which a JavaScript number holds exactly","path":"p.null","value":"null"}}]}}]
+# n IDS: the first ids of nextID in a process.
+n	0,1,2,3,4,5,6,7,8,9,10,11

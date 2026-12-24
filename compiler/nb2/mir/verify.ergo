@@ -725,6 +725,12 @@ func typeErrs(p Program, f Func, x Ins, i int) []string {
 	if op == OIfaceMake && x.D >= 0 && tyOf(f, x.D) >= 0 && tys[tyOf(f, x.D)].Kind == KCap {
 		for k, o in tys[tyOf(f, x.D)].Fields {
 			let g = if k < x.Xs.Len() { funcRefAt(f, x.Xs[k]) } else { -1 }
+			// A call through the table passes the provider and the
+			// operation's parameters, nothing more: a method taking
+			// another count reads, and drops, a word no caller wrote.
+			if g >= 0 && g < p.Funcs.Len() && o.T >= 0 && o.T < tys.Len() && tys[o.T].Kind == KFunc && p.Funcs[g].Params != tys[o.T].Params.Len()+1 {
+				errs = errs.Append("\(f.Name): ifacemake at \(i): method \(p.Funcs[g].Name) of operation \(o.Name) takes \(p.Funcs[g].Params) parameters, the table's call passes \(tys[o.T].Params.Len() + 1)")
+			}
 			if g >= 0 && g < p.Funcs.Len() {
 				for ft in p.Funcs[g].Fails {
 					if !slices.Contains(tys[o.T].Variants, ft) {
@@ -794,6 +800,25 @@ func typeErrs(p Program, f Func, x Ins, i int) []string {
 		}
 	}
 	errs
+}
+
+// AnOpTableMethodTakesTheTablesWords: Verify refuses an operation's table
+// (OIfaceMake) whose method takes another count of parameters than the
+// table's call passes, the provider and the operation's own: a method of
+// n parameters (0 to 4) for an operation of one is refused, naming the
+// table, exactly when n is not 2.
+law AnOpTableMethodTakesTheTablesWords(n int where 0 <= n && n <= 4) {
+	let mut t = NewTable()
+	let op = FuncFails(&t, []int{TInt}, TInt, []int{})
+	let cap = Intern(&t, Type{..scalar(KCap, "Op", 16, 8), Fields: []Field{Field{Name: "Get", T: op, Off: 0}}, Key: "cap:p.Op"})
+	let mut locals = []int{}
+	for _ in 0..n {
+		locals = locals.Append(TInt)
+	}
+	let g = NewFunc("get", n, locals.Append(TInt), TInt, []int{}, []Ins{Ins{..plain(OConst, n, -1), K: 0}, plain(ORet, -1, n)}, 0)
+	let main = NewFunc("main", 1, []int{TInt, op, cap}, TInt, []int{}, []Ins{plain(OFuncRef, 1, 0), Ins{..plain(OIfaceMake, 2, 0), Xs: []int{1}}, plain(ORet, -1, 0)}, 0)
+	let p = Program{Types: t, Funcs: []Func{g, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+	names(Verify(ProgramToSSA(p), 1), "ifacemake at") == (n != 2)
 }
 
 // SameLayout is whether types a and b have one layout: one LayoutKey, the

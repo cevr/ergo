@@ -5,4 +5,4 @@
 unit read
 sizes 409600 2457600
 args bench slotfield {n}
-control benchmarks/tailcall/testdata/control
+control benchmarks/rivals/go/tailcall/control

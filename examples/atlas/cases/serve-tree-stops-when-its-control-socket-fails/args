@@ -1,0 +1,7 @@
+--store
+state.db
+serve
+--http
+127.0.0.1:0
+--control
+nodir/ctl.sock

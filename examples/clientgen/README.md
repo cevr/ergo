@@ -1,6 +1,6 @@
 # clientgen
 
-Cuts committed slices of a provider's Smithy model with module clientgen's `smithy.Prune`, and writes provider clients from them with `emit.Emit` (AWS's restXml) and `emit.EmitCloudflare` (Cloudflare's REST-JSON v4Json).
+The command line of module clientgen's `Api` (`modules/clientgen/api`), generated from it (`api/apicli`): it cuts committed slices of a provider's Smithy model and writes provider clients from them. `cmd/clientgen/main.ergo` holds the context and the policy: each failure's sentence and exit code. `--json` before the command answers as data.
 
 `slice` keeps the named operations and the shapes they reach, with a named list of traits dropped and the provenance written into the slice's metadata. The slices under `modules/clientgen/testdata/models` are made by this binary and no other tool.
 

@@ -1,0 +1,173 @@
+import compiler/syntax
+import strconv
+import strings
+
+// nodesWrite writes the record's node of the module, then of each
+// function, type, test and law, and of each catch, in walk order.
+func nodesWrite(t tree, src string, out mut strings.Builder) {
+	let table = syntax.LinesOf(src)
+	let walk = t.treeWalk(t.root)
+	t.nodesOne(out, "module 0 "+strconv.Itoa(src.Len())+" 1 1", "", 0, t.root, []string{})
+	for at in walk {
+		let n = t.nodes[at]
+		let kind = match n.Kind {
+		case "FuncDecl":
+			"function"
+		case "TypeDecl":
+			"type"
+		case "TestDecl", "LawDecl":
+			"test"
+		case "CatchExpr":
+			"handler"
+		case _:
+			""
+		}
+		if kind == "" {
+			continue
+		}
+		// A handler is the catch and its arms: it starts at the catch, not
+		// at the expression before it, and its body is itself.
+		let handler = kind == "handler"
+		let from = if handler { n.Mark } else { n.Pos }
+		let start = syntax.PositionOf(table, from)
+		let place = kind + " " + strconv.Itoa(from) + " " + strconv.Itoa(n.End-from) + " " + strconv.Itoa(start.Line) + " " + strconv.Itoa(start.Column)
+		let shapes = if handler { t.nodesArms(at) } else { t.nodesHandlers(n.Body) }
+		t.nodesOne(out, place, n.Text, n.Params, if handler { at } else { n.Body }, shapes)
+	}
+}
+
+// nodesOne writes one node: its place, its name's words, its parameters,
+// and what body holds (-1 for no body).
+func nodesOne(t tree, out mut strings.Builder, place string, name string, params int, body int, shapes []string) {
+	let mut size = nodesSize{Statements: 0, Deepest: 0}
+	let mut shape = uint64(0)
+	if body >= 0 {
+		t.nodesMeasure(body, 0, &size)
+		shape = t.nodesShape(body)
+	}
+	let handlers = if shapes.Len() > 0 { strings.Join(shapes, ",") } else { "-" }
+	out.WriteString("N " + place + " " + recordHex(recordSketch(name)) + " " + strconv.Itoa(params) + " " + strconv.Itoa(size.Statements) + " " + strconv.Itoa(size.Deepest) + " " + handlers + " " + recordHex(shape) + "\n")
+}
+
+// nodesSize is the statements under a node and the deepest nesting of
+// blocks, clauses and arms in it. A block is no statement.
+type nodesSize { Statements int, Deepest int }
+
+func nodesMeasure(t tree, at int, depth int, size mut nodesSize) {
+	let n = t.nodes[at]
+	let mut inner = depth
+	if n.Kind == "BlockStmt" || n.Kind == "CaseClause" || n.Kind == "CatchArm" {
+		inner = depth + 1
+		if inner > size.Deepest {
+			size.Deepest = inner
+		}
+	} else if strings.HasSuffix(n.Kind, "Stmt") {
+		size.Statements = size.Statements + 1
+	}
+	for k in n.Kids {
+		t.nodesMeasure(k, inner, size)
+	}
+}
+
+// nodesHandlers is the shape of every catch arm under at, in walk order.
+func nodesHandlers(t tree, at int) []string {
+	let mut out = []string{}
+	if at < 0 {
+		return out
+	}
+	for x in t.treeWalk(at) {
+		if t.nodes[x].Kind == "CatchExpr" {
+			out = out.Concat(t.nodesArms(x))
+		}
+	}
+	out
+}
+
+func nodesArms(t tree, at int) []string {
+	let mut out = []string{}
+	for arm in t.nodes[at].Kids[1:] {
+		out = out.Append(t.nodesArm(t.nodes[arm]))
+	}
+	out
+}
+
+// nodesArm is what a catch arm does with the failure it caught: nothing
+// (empty), yield a literal, yield the failure it bound (rethrows), call
+// something and then yield (records), or yield anything else (translates).
+// A name is a literal only by its type, which a parser does not know.
+func nodesArm(t tree, arm treeNode) string {
+	let body = arm.Kids[arm.Lead:]
+	if body.Len() == 0 {
+		return "empty"
+	}
+	let mut bound = ""
+	for x in arm.Kids[:arm.Lead] {
+		if t.nodes[x].Kind == "AsPattern" {
+			bound = t.nodes[x].Text
+		}
+	}
+	let last = t.nodes[body[body.Len()-1]]
+	if (last.Kind == "ReturnStmt" || last.Kind == "ExprStmt") && last.Kids.Len() == 1 {
+		let value = t.nodes[last.Kids[0]]
+		if value.Kind == "BasicLit" || value.Kind == "CompositeLit" || value.Kind == "UnaryExpr" && t.nodes[value.Kids[0]].Kind == "BasicLit" {
+			return "literal"
+		}
+		if value.Kind == "Ident" && bound != "" && value.Text == bound {
+			return "rethrows"
+		}
+	}
+	for x in body[:body.Len()-1] {
+		let s = t.nodes[x]
+		if s.Kind == "ExprStmt" && t.nodes[s.Kids[0]].Kind == "CallExpr" {
+			return "records"
+		}
+	}
+	"translates"
+}
+
+// nodesShape is a SimHash of the node kinds at and under at in walk order,
+// with the names erased: the 64 bits of the FNV-1a hash of each run of
+// three kinds vote, and a bit is set when more runs set it than clear it.
+// A kind is hashed as "*syntax.Kind/", the spelling the first records were
+// made with.
+func nodesShape(t tree, at int) uint64 {
+	let walk = t.treeWalk(at)
+	let mut votes = []int{0}.Repeat(64)
+	for i in 2..walk.Len() {
+		let mut h uint64 = 14695981039346656037
+		for k in i-2..i+1 {
+			let kind = "*syntax." + t.nodes[walk[k]].Kind + "/"
+			for j in 0..kind.Len() {
+				h = (h ^ uint64(kind[j])) * 1099511628211
+			}
+		}
+		for b in 0..64 {
+			votes[b] = votes[b] + (if h>>uint64(b)&1 == 1 { 1 } else { -1 })
+		}
+	}
+	let mut shape = uint64(0)
+	for b in 0..64 {
+		if votes[b] > 0 {
+			shape = shape | uint64(1)<<uint64(b)
+		}
+	}
+	shape
+}
+
+// AnArmRethrowsOnlyTheFailureItBinds: an arm whose value is the failure it
+// bound rethrows it; another name does not.
+law AnArmRethrowsOnlyTheFailureItBinds(other bool) {
+	let record = recordPlaceless("func F() int fails Bad {\n\tg() catch {\n\tcase Bad as e:\n\t\treturn " + (if other { "x" } else { "e" }) + "\n\t}\n}\n")
+	strings.Contains(record, " rethrows ") != other && strings.Contains(record, " translates ") == other
+}
+
+// AnOrPatternIsTheAlternativesItMeans: a case that nests alternatives has
+// the record of the case that lists the patterns they mean, all but the
+// words and the bytes of its line.
+law AnOrPatternIsTheAlternativesItMeans(first bool) {
+	let head = "func F(p P) int {\n\tmatch p {\n\tcase "
+	let tail = ":\n\t\t1\n\tcase _:\n\t\t0\n\t}\n}\n"
+	let nested = recordPlaceless(head + (if first { "(A | B, C)" } else { "(C, A | B)" }) + tail)
+	let listed = recordPlaceless(head + (if first { "(A, C), (B, C)" } else { "(C, A), (C, B)" }) + tail)
+	nested != "" && nested == listed
+}

@@ -28,10 +28,10 @@ The program is a module of packages (`ergo.mod`: `module catalog`), in the Go la
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/catalog/cmd/catalog -- feed 3
 ./bin/ergo run examples/catalog/cmd/catalog -- check < examples/catalog/cases/check/stdin
-go run ./scripts/examples catalog
+./bin/ergo test ./examples/catalog/cmd/catalog --cases examples/catalog/cases
 ```
 
 ## Cases

@@ -1,0 +1,181 @@
+// The toml-test corpus of TOML 1.0 (testdata/toml-test; its README.md names
+// the source and commit, its LICENSE is the corpus's own): each valid
+// document decodes to the value the corpus gives, each invalid one is
+// refused. It judges parseBody, the body Parse has on the native route.
+
+import base64
+import json
+import strconv
+import strings
+import time
+
+let corpusText = embedded[string]("testdata/toml-test/corpus.json")
+
+// corpusRow is one document: Raw is its bytes in base64, since some are
+// not UTF-8. Want is absent for a document the corpus calls invalid.
+type corpusRow { Name string, Raw string, Want json.Optional[json.Value] }
+
+// corpusMember is the value of o's first member named key.
+func corpusMember(o json.Object, key string) json.Optional[json.Value] {
+	for m in o.Members {
+		if m.Key == key {
+			return json.Present{m.Value}
+		}
+	}
+	json.Absent
+}
+
+// corpusStr is the text of o's member key, "" when it holds no string.
+func corpusStr(o json.Object, key string) string {
+	match corpusMember(o, key) {
+	case json.Present as p:
+		match p.Value {
+		case json.Str as s:
+			s.Value
+		case json.Null, json.Boolean, json.Num, json.Array, json.Object:
+			""
+		}
+	case json.Absent:
+		""
+	}
+}
+
+// corpusTime is s in the layout's shortest form, as Parse writes it.
+func corpusTime(layout string, s string) string {
+	let t = time.Parse(time.Custom{layout}, s) catch {
+	case time.ParseError:
+		return "the corpus's time does not parse: " + s
+	}
+	t.Format(time.Custom{layout})
+}
+
+// corpusFloat is the JSON value Parse writes for the corpus's float s.
+func corpusFloat(s string) json.Value {
+	if strings.HasSuffix(s, "nan") {
+		return json.Str{"NaN"}
+	}
+	if strings.HasSuffix(s, "inf") {
+		return json.Str{if strings.HasPrefix(s, "-") { "-Infinity" } else { "Infinity" }}
+	}
+	let f = strconv.ParseFloat(s) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return json.Str{"the corpus's float does not parse: " + s}
+	}
+	let text = strconv.FormatFloat(f, 'g', -1)
+	json.Literal(if strings.Contains(text, ".") || strings.Contains(text, "e") { text } else { text + ".0" })
+}
+
+// corpusScalar is the JSON value of the corpus's typed scalar.
+func corpusScalar(kind string, s string) json.Value {
+	match kind {
+	case "string":
+		json.Str{s}
+	case "bool":
+		json.Boolean{s == "true"}
+	case "integer":
+		json.Literal(s)
+	case "float":
+		corpusFloat(s)
+	case "datetime":
+		json.Str{corpusTime("2006-01-02T15:04:05.999999999Z07:00", s)}
+	case "datetime-local":
+		json.Str{corpusTime("2006-01-02T15:04:05.999999999", s)}
+	case "date-local":
+		json.Str{corpusTime("2006-01-02", s)}
+	case "time-local":
+		json.Str{corpusTime("15:04:05.999999999", s)}
+	case _:
+		json.Str{"unknown corpus type: " + kind}
+	}
+}
+
+// corpusSame is whether got is the value want annotates. An object whose
+// "type" is a string is a typed scalar; any other object is a table, whose
+// keys have no order.
+func corpusSame(want json.Value, got json.Value) bool {
+	match want {
+	case json.Array as w:
+		match got {
+		case json.Array as g:
+			if w.Items.Len() != g.Items.Len() {
+				return false
+			}
+			for i in 0..w.Items.Len() {
+				if !corpusSame(w.Items[i], g.Items[i]) {
+					return false
+				}
+			}
+			true
+		case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+			false
+		}
+	case json.Object as w:
+		let kind = corpusStr(w, "type")
+		if kind != "" {
+			return corpusScalar(kind, corpusStr(w, "value")) == got
+		}
+		match got {
+		case json.Object as g:
+			if w.Members.Len() != g.Members.Len() {
+				return false
+			}
+			for m in w.Members {
+				let same = match corpusMember(g, m.Key) {
+				case json.Present as p:
+					corpusSame(m.Value, p.Value)
+				case json.Absent:
+					false
+				}
+				if !same {
+					return false
+				}
+			}
+			true
+		case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+			false
+		}
+	case json.Null, json.Boolean, json.Num, json.Str:
+		false
+	}
+}
+
+// corpusHolds is whether the parser answers row as the corpus says.
+func corpusHolds(row corpusRow) bool {
+	let text = base64.Decode(base64.StdEncoding, row.Raw) catch {
+	case base64.Malformed:
+		return false
+	}
+	let got = parseBody(text, 0, 0) catch {
+	case Malformed:
+		return row.Want == json.Absent
+	}
+	match row.Want {
+	case json.Present as w:
+		corpusSame(w.Value, json.Literal(got))
+	case json.Absent:
+		false
+	}
+}
+
+// TomlTestCorpusDecodesAndRefuses: every valid document of the corpus
+// decodes to its value and every invalid one is Malformed. A failure names
+// the documents.
+law TomlTestCorpusDecodesAndRefuses() {
+	let rows = json.Decode(json.Codec[[]corpusRow]{MaxBytes: 0, MaxDepth: 0}, corpusText) catch {
+	case _:
+		return false
+	}
+	let mut valid = 0
+	let mut wrong = []string{}
+	for row in rows {
+		if row.Want != json.Absent {
+			valid = valid + 1
+		}
+		if !corpusHolds(row) {
+			wrong = wrong.Append(row.Name)
+		}
+	}
+	assert wrong == []string{}
+	assert valid > 0 && valid < rows.Len()
+	true
+}

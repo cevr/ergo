@@ -1,6 +1,6 @@
 # Receipt: the native reactor's echo against Go's net package (NB-5A)
 
-NB-5A round 2, 2026-11-29. The reactor of `compiler/nativert` (`io_linux_uring.c`: one io_uring per worker, with batched submissions and completions reaped from the CQ tail; `sched.c`; protocol `models/sched`, scope `IoDesign`) against a Go program doing the same with `net` (`compiler/nativert/testdata/gonet`, go1.27.4), with GOMAXPROCS equal to the worker count. Instructions are counted with `instructions:u` (perf 6.12.115, user mode only), never timed. System calls are counted with `strace -f -c`. Kernel 6.12.115 on x86_64.
+NB-5A round 2, 2026-11-29. The reactor of `compiler/nativert` (`io_linux_uring.c`: one io_uring per worker, with batched submissions and completions reaped from the CQ tail; `sched.c`; protocol `models/sched`, scope `IoDesign`) against a Go program doing the same with `net` (`benchmarks/rivals/go/nativert/gonet`, go1.27.4), with GOMAXPROCS equal to the worker count. Instructions are counted with `instructions:u` (perf 6.12.115, user mode only), never timed. System calls are counted with `strace -f -c`. Kernel 6.12.115 on x86_64.
 
 How the runs were made:
 

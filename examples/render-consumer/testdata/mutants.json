@@ -1,0 +1,38 @@
+{
+  "about": "render-consumer's mutants: each surface's leg is its own answer, and the verdict says so.",
+  "mutants": [
+    {
+      "name": "render-consumer-cli-leg-asks-in-process",
+      "origin": "wf10/MODULE-RENDER-API-IS-USED-BY-AN-OUTSIDE-PROJECT-BY-IMPORT-BY-ITS-CLI-AND-BY-MCP",
+      "file": "examples/render-consumer/agree/agree.ergo",
+      "from": "Outcome: try agreeByCLI(r, h.CLI)",
+      "to": "Outcome: apiapi.Call(r)",
+      "rule": "The cli leg is what the command line program answered, not the in-process Outcome again.",
+      "killers": [
+        "examples/render-consumer/agree:law:EachLegIsItsOwnProgramsAnswer"
+      ]
+    },
+    {
+      "name": "render-consumer-mcp-leg-calls-another-tool",
+      "origin": "wf10/MODULE-RENDER-API-IS-USED-BY-AN-OUTSIDE-PROJECT-BY-IMPORT-BY-ITS-CLI-AND-BY-MCP",
+      "file": "examples/render-consumer/agree/agree.ergo",
+      "from": "Name: name, Arguments: arguments}",
+      "to": "Name: if name == \"hit-test\" { \"tree\" } else { name }, Arguments: arguments}",
+      "rule": "The tools/call names the Request's own tool (the law's scripted server does not read the message, so the case against the real server says it).",
+      "killers": [
+        "examples/render-consumer:case:agree"
+      ]
+    },
+    {
+      "name": "render-consumer-agrees-when-two-differ",
+      "origin": "wf10/MODULE-RENDER-API-IS-USED-BY-AN-OUTSIDE-PROJECT-BY-IMPORT-BY-ITS-CLI-AND-BY-MCP",
+      "file": "examples/render-consumer/agree/agree.ergo",
+      "from": "let agreed = off.Len() == 0",
+      "to": "let agreed = off.Len() < legs.Len()",
+      "rule": "The verdict is agree only when every leg's Outcome equals the first's.",
+      "killers": [
+        "examples/render-consumer/agree:law:EachLegIsItsOwnProgramsAnswer"
+      ]
+    }
+  ]
+}

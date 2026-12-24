@@ -1,0 +1,209 @@
+import compiler/syntax
+import strconv
+import strings
+
+// The start bits: the node kinds a line can start.
+let linesFunction = 1
+let linesType = 2
+let linesBranch = 4
+let linesLoop = 8
+let linesHandler = 16
+let linesReturn = 32
+let linesCall = 64
+let linesAssignment = 128
+let linesTest = 256
+
+// linesStart is the bit a node of kind sets on the line it starts, 0 for
+// none.
+func linesStart(kind string) int {
+	match kind {
+	case "FuncDecl", "FuncLit":
+		linesFunction
+	case "TypeDecl":
+		linesType
+	case "IfStmt", "SwitchStmt", "TypeSwitchStmt":
+		linesBranch
+	case "ForStmt", "RangeStmt":
+		linesLoop
+	case "CatchExpr":
+		linesHandler
+	case "ReturnStmt":
+		linesReturn
+	case "CallExpr":
+		linesCall
+	case "AssignStmt", "VarDecl":
+		linesAssignment
+	case "TestDecl", "LawDecl":
+		linesTest
+	case _:
+		0
+	}
+}
+
+// linesNeutral is the words of the starts a keyword makes. A start with no
+// keyword (a call, an assignment) adds none.
+func linesNeutral(starts int) string {
+	let mut out = ""
+	let bits = []int{linesFunction, linesType, linesBranch, linesLoop, linesHandler, linesReturn, linesTest}
+	let words = []string{" function", " type", " branch", " loop", " handler", " return", " test"}
+	for i, bit in bits {
+		if starts&bit != 0 {
+			out = out + words[i]
+		}
+	}
+	out
+}
+
+// linesNests reports a kind whose bytes are one level of depth.
+func linesNests(kind string) bool {
+	match kind {
+	case "BlockStmt", "CaseClause", "CatchArm", "ContextBody", "InterfaceType", "StructType", "MachineType", "CompositeLit":
+		true
+	case _:
+		false
+	}
+}
+
+func linesBlank(c byte) bool { c == ' ' || c == '\t' || c == '\r' }
+
+// linesDirective reports a tool's directive comment: // ergo-lint-…, or
+// //name: with no space.
+func linesDirective(text string) bool {
+	if !strings.HasPrefix(text, "//") {
+		return false
+	}
+	let body = text[2:]
+	if strings.HasPrefix(strings.TrimLeft(body, " "), "ergo-lint-") {
+		return true
+	}
+	let colon = strings.IndexByte(body, ':')
+	if colon <= 0 {
+		return false
+	}
+	for i in 0..colon {
+		let c = body[i]
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			return false
+		}
+	}
+	true
+}
+
+// linesDoc reports whether the comment at offset at is in one of the
+// groups, each a pair of offsets.
+func linesDoc(groups [][]int, at int) bool {
+	for g in groups {
+		if at >= g[0] && at < g[1] {
+			return true
+		}
+	}
+	false
+}
+
+// linesWrite writes the record's line of each line of src.
+func linesWrite(t tree, src string, out mut strings.Builder) {
+	let table = syntax.LinesOf(src)
+	// The text after the last newline is a line only when it has bytes.
+	let last = syntax.NumLines(table) - 1
+	let count = if syntax.LineStart(table, last) == src.Len() { last } else { last + 1 }
+	let mut starts = []int{0}.Repeat(count)
+	let mut doc = []bool{false}.Repeat(count)
+	let mut tool = []bool{false}.Repeat(count)
+	// Bytes of a comment are 1 and of a literal 2; a block adds a level
+	// after its first byte and takes it back at its end.
+	let mut bytes = []uint8{uint8(0)}.Repeat(src.Len())
+	let mut level = []int{0}.Repeat(src.Len() + 2)
+	let mut groups = [][]int{}
+	for at in t.treeWalk(t.root) {
+		let n = t.nodes[at]
+		if n.Doc >= 0 {
+			groups = groups.Append([]int{syntax.GroupPos(t.p, n.Doc), syntax.GroupEnd(t.p, n.Doc)})
+		}
+		let bit = linesStart(n.Kind)
+		if bit != 0 && n.Mark < src.Len() {
+			let line = syntax.PositionOf(table, n.Mark).Line - 1
+			starts[line] = starts[line] | bit
+		}
+		if n.Kind == "BasicLit" {
+			for i in n.Pos..n.End {
+				bytes[i] = uint8(2)
+			}
+		}
+		if linesNests(n.Kind) && n.Pos+1 < n.End {
+			level[n.Pos+1] = level[n.Pos+1] + 1
+			level[n.End] = level[n.End] - 1
+		}
+	}
+	for c in 0..syntax.NumCommentsOf(t.p) {
+		let from = syntax.CommentStartAt(t.p, c)
+		let to = syntax.CommentEndAt(t.p, c)
+		for i in from..to {
+			bytes[i] = uint8(1)
+		}
+		let isDoc = linesDoc(groups, from)
+		let isTool = linesDirective(src[from:to])
+		for line in syntax.PositionOf(table, from).Line-1..syntax.PositionOf(table, to-1).Line {
+			doc[line] = doc[line] || isDoc
+			tool[line] = tool[line] || isTool
+		}
+	}
+	let mut depth = 0
+	for line in 0..count {
+		let from = syntax.LineStart(table, line)
+		let to = if line+1 < syntax.NumLines(table) { syntax.LineStart(table, line+1) - 1 } else { src.Len() }
+		let mut text = strings.NewBuilder()
+		let mut words = strings.NewBuilder()
+		let mut code = false
+		let mut first = -1
+		for i in from..to {
+			depth = depth + level[i]
+			let c = src[i]
+			if bytes[i] == uint8(1) && c != '\r' {
+				text.WriteByte(c)
+			}
+			words.WriteByte(if bytes[i] == uint8(0) { c } else { ' ' })
+			if !linesBlank(c) {
+				code = code || bytes[i] != uint8(1)
+				if first < 0 {
+					first = depth
+				}
+			}
+		}
+		// The newline's own byte, which no line shows.
+		if to < src.Len() {
+			depth = depth + level[to]
+		}
+		let written = text.String()
+		let comment = linesTrim(written)
+		let kind = if code {
+			"code"
+		} else if written == "" {
+			"blank"
+		} else if doc[line] {
+			"doc"
+		} else if tool[line] {
+			"directive"
+		} else {
+			"comment"
+		}
+		words.WriteString(linesNeutral(starts[line]))
+		out.WriteString("L " + kind + " " + strconv.Itoa(if first < 0 { 0 } else { first }) + " " + strconv.FormatUint(uint64(starts[line]), 16) + " " + recordHex(recordSketch(comment)) + " " + recordHex(recordSketch(words.String())) + " " + comment + "\n")
+	}
+}
+
+// linesTrim is s without the spaces and tabs at its ends.
+func linesTrim(s string) string {
+	let head = strings.TrimLeft(s, " \t")
+	let mut n = head.Len()
+	for n > 0 && (head[n-1] == ' ' || head[n-1] == '\t') {
+		n = n - 1
+	}
+	head[:n]
+}
+
+// ACommentOnADeclarationIsADoc: a comment the tree attaches to a
+// declaration is a doc comment; a blank line between them detaches it.
+law ACommentOnADeclarationIsADoc(apart bool) {
+	let record = recordPlaceless("// F is none.\n" + (if apart { "\n" } else { "" }) + "func F() int { 0 }\n")
+	strings.Contains(record, "\nL doc ") != apart && strings.Contains(record, "\nL comment ") == apart
+}

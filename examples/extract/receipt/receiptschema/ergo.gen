@@ -2,3 +2,6 @@ kind schema
 generator ergo gen schema
 subject extract/receipt.Receipt
 digest sha256:1d17061e5d3470208cfc1f3b96ac5e5c7e2075262afa1eb25031283e2d91422a
+decl Receipt e93ae102ade426a638268761dd8af64c
+decl ReceiptValuesFitTheSchema b3cdfe14d9bd24dc8d4e4cbcdd362c11
+decl receiptSchema 860b9f7a2efebcd2f0c96a844ba29753

@@ -21,8 +21,8 @@
       "name": "one-ledger-surface-rename-flag",
       "origin": "wf10/ORCH-ONE-LEDGER r1",
       "file": "modules/orchestrate/orchestrate/orchestratecli/cli.ergo",
-      "from": "\tlet f0 = flag.RequiredString(\"sql\", \"input.SQL (string)\")\n\tlet f1 = flag.OptionalInt(\"limit\", \"input.Limit (json.Optional[int])\")\n",
-      "to": "\tlet f0 = flag.RequiredString(\"sql\", \"input.SQL (string)\")\n\tlet f1 = flag.OptionalInt(\"max\", \"input.Limit (json.Optional[int])\")\n",
+      "from": "\tlet f1 = flag.OptionalInt(\"limit\", \"input.Limit (json.Optional[int])\").WithShort(p.Flags.Query.Limit)\n",
+      "to": "\tlet f1 = flag.OptionalInt(\"max\", \"input.Limit (json.Optional[int])\").WithShort(p.Flags.Query.Limit)\n",
       "rule": "A pinned CLI flag keeps its name: Surface.KeepsEveryPinnedLine.",
       "anchor": {
         "tests": [
@@ -111,6 +111,18 @@
       "rule": "The HTTP surface answers /healthz with 200 beside /readiness, /events and /mcp.",
       "killers": [
         "examples/orchestrate/server:MCPHTTPInMemorySSEPushAndEndpoints"
+      ]
+    },
+    {
+      "name": "orch-ex-server-rpc-mounted-elsewhere",
+      "origin": "wf10 MODULE-ORCHESTRATE-API-HAS-ITS-RPC-TRANSPORT-AND-A-BINARY-FOR-EACH",
+      "file": "examples/orchestrate/cmd/orchestrate-server/main.ergo",
+      "decl": "Route",
+      "from": "rpc.Answer(r, \"/rpc\", orchestraterpc.Handle)",
+      "to": "rpc.Answer(r, \"/\", orchestraterpc.Handle)",
+      "rule": "orchestrate-server serves the Api's generated Effect RPC server at /rpc.",
+      "killers": [
+        "examples/orchestrate/cmd/orchestrate-server:law:RouteServesTheProject"
       ]
     }
   ]

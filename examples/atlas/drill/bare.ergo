@@ -1,0 +1,155 @@
+import exec
+import net
+import strings
+import sync
+
+// BareWorld is what the bare drill asks of the host beside the processes it runs: the network its daemons answer on, whether a path is there, the text of a file ("" when none), and whether the lock of a file can be taken within wait (a daemon holds its store's for its life, and the kernel frees it when the process is gone).
+type BareWorld {
+	Network net.Network,
+	Exists  func(path string) bool,
+	Text    func(path string) string,
+	Free    func(path string, wait duration) bool,
+}
+
+// bareScreen is what the TUI writes first: it takes the terminal's other screen. With no unit there is nothing to draw, and it writes no more.
+let bareScreen = "\x1b[?1049h"
+
+// bareDrawn prints the first frame on which greet waits on the owner; it fails when greet leaves the dock instead, for no such frame would then come.
+func bareDrawn(tty exec.PTY, buf sync.Ref[string], what string, out func(line string)) fails DrillFailed {
+	let seen = sync.NewRef(false)
+	let left = sync.NewRef(false)
+	tuiShow(tty, buf, what, func(lines []string) bool {
+		if lines.Len() > 0 {
+			seen.Set(true)
+		} else if seen.Get() {
+			left.Set(true)
+		}
+		left.Get() || strings.Count(strings.Join(lines, "\n"), "verify waiting  codex") == 1
+	}, out) catch {
+	case DrillFailed as f:
+		return DrillFailed{Stage: f.Stage, Reason: "\(f.Reason); it held: \(strings.TrimSpace(strings.ReplaceAll(buf.Get(), "\x1b", "^[")))"}
+	}
+	if left.Get() {
+		return startFailed("tui", "greet left the dock before: \(what)")
+	}
+}
+
+// bareText is what is written on a terminal until its program ends or opens the TUI.
+func bareText(tty exec.PTY) string {
+	let mut all = ""
+	for {
+		let chunk = tty.Read() catch {
+		case exec.Failed, exec.Unsupported:
+			""
+		}
+		if chunk == "" {
+			return all
+		}
+		all = all + chunk
+		if strings.Contains(all, bareScreen) {
+			return all
+		}
+	}
+}
+
+// bareRefused runs a bare atlas on a store that is served, prints its refusal and gives the URL it names.
+func bareRefused(sessions exec.Sessions, r UnitRig, what string, out func(line string)) string fails DrillFailed {
+	let (second, tty) = try tuiStartWith(sessions, r, []string{"--store", r.StorePath})
+	let said = strings.TrimSpace(bareText(tty))
+	if strings.Contains(said, bareScreen) || !strings.Contains(said, "http://") {
+		return startFailed(what, if strings.Contains(said, bareScreen) { "it opened the TUI" } else { said })
+	}
+	let code = second.Wait()
+	tty.Close()
+	let at = strings.LastIndex(said, " ")
+	let url = said.Slice(at+1, said.Len())
+	out("\(what): exit \(code) \(strings.ReplaceAll(said, url, "URL"))")
+	url
+}
+
+func bareQuit(tty own exec.PTY, buf sync.Ref[string], tui exec.Running, what string, out func(line string)) fails DrillFailed {
+	try tuiPress(tty, "\x03")
+	for {
+		let (_, more) = tuiFrame(tty, buf)
+		if !more {
+			break
+		}
+	}
+	out("\(what): exit \(tui.Wait())")
+	tty.Close()
+}
+
+func bareAddr(url string) string { strings.TrimSuffix(strings.TrimPrefix(url, "http://"), "/rpc") }
+
+// bareLeft prints what a TUI's daemon left: whether it answers, its socket and its lock.
+func bareLeft(world BareWorld, r UnitRig, url string, wait duration, out func(line string)) {
+	let free = world.Free("\(r.StorePath).serving.lock", wait)
+	let answers = Status(world.Network, bareAddr(url)) catch {
+	case DrillFailed:
+		"nothing"
+	}
+	out("its daemon: answers \(answers), socket there: \(world.Exists("\(r.StorePath).tui.sock")), store's lock free: \(free)")
+}
+
+// bareServe starts `atlas serve` and gives it with its URL once it serves.
+func bareServe(sessions exec.Sessions, r UnitRig, label string, args []string) (exec.Running, string) fails DrillFailed {
+	let served = try startServe(sessions, ServeRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control, Terminal: "", Abort: false, Spoil: false}, label, args)
+	let addr = echoUntilPrefix(served, label, "serving epoch=", func(_ string) {})
+	if addr == "" {
+		return startFailed(label, "no address")
+	}
+	let url = "http://\(addr)/rpc"
+	(served, url)
+}
+
+// BareDrill runs atlas with no command, on terminals it opens. On an empty store it draws the dock of the daemon it started, and a unit that comes to wait on the owner; a second one on that store is refused with the first one's URL; Ctrl-C ends the TUI and its daemon. Beside a served store it is refused with that daemon's URL, and with --server it draws that daemon's dock. After a kill -9 of a daemon it starts on the store and marks it with its own URL; a kill -9 of the TUI ends its daemon; and a daemon that took over holds the store as its predecessor did.
+func BareDrill(sessions exec.Sessions, runner exec.Runner, world BareWorld, r UnitRig, write func(files Map[string, string]) fails DrillFailed, out func(line string)) fails DrillFailed {
+	try write(tuiFiles(r))
+	let bare = []string{"--store", r.StorePath}
+	let steer = SteerRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control}
+	let (first, tty) = try tuiStartWith(sessions, r, bare)
+	let buf = sync.NewRef("")
+	let opened = bareText(tty)
+	if !strings.Contains(opened, bareScreen) {
+		return startFailed("bare atlas", opened)
+	}
+	out("bare atlas on an empty store: the TUI is open")
+	buf.Set(opened)
+	let url = try bareRefused(sessions, r, "a second bare atlas", out)
+	try tuiAsk(runner, steer, url, []string{"unit-run", "--brief", "\(r.Dir)/greet.json"})
+	try bareDrawn(tty, buf, "greet waits on the owner", out)
+	try bareQuit(tty, buf, first, "bare atlas", out)
+	bareLeft(world, r, url, 0s, out)
+
+	let (served, servedURL) = try bareServe(sessions, r, "serve", []string{"--http", "127.0.0.1:0", "--control", r.Control})
+	let told = try bareRefused(sessions, r, "bare atlas beside serve", out)
+	out("it names the served daemon: \(told == servedURL)")
+	let (attached, attachedTTY) = try tuiStartWith(sessions, r, []string{"--server", servedURL})
+	let attachedBuf = sync.NewRef("")
+	try bareDrawn(attachedTTY, attachedBuf, "atlas --server URL", out)
+	try bareQuit(attachedTTY, attachedBuf, attached, "atlas --server URL", out)
+	out("serve answers \(try Status(world.Network, bareAddr(servedURL)))")
+	try signalDaemon(runner, "serve", served, "KILL")
+	out("serve: exit \(served.Wait())")
+
+	let (again, againTTY) = try tuiStartWith(sessions, r, bare)
+	try bareDrawn(againTTY, sync.NewRef(""), "bare atlas after a kill -9 of serve", out)
+	let live = try bareRefused(sessions, r, "a second bare atlas", out)
+	out("it names a daemon that answers: \(try Status(world.Network, bareAddr(live)))")
+	try signalDaemon(runner, "bare atlas", again, "KILL")
+	out("bare atlas: exit \(again.Wait())")
+	againTTY.Close()
+	bareLeft(world, r, live, 60s, out)
+
+	let (old, oldURL) = try bareServe(sessions, r, "old", []string{"--http", "127.0.0.1:0", "--control", "\(r.Control).2"})
+	let next = try startServe(sessions, ServeRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control, Terminal: "", Abort: false, Spoil: false}, "new", []string{"--take-over", "\(r.Control).2"})
+	let _ = echoUntil(next, "new", "waiting for the handover", func(_ string) {})
+	try signalDaemon(runner, "old", old, "USR1")
+	let _ = echoUntilPrefix(next, "new", "serving epoch=", func(_ string) {})
+	let _ = echoUntil(old, "old", "", func(_ string) {})
+	out("old: exit \(old.Wait())")
+	let taken = try bareRefused(sessions, r, "bare atlas after a take-over", out)
+	out("it names the same address: \(taken == oldURL)")
+	try signalDaemon(runner, "new", next, "TERM")
+	out("new: exit \(next.Wait())")
+}

@@ -113,9 +113,10 @@ test SelfScoreReportsUndefinedSymbolsByOwnerLane {
 }
 
 test SelfScorePartialClosureReportsUndefinedSymbols {
+	// Map keys must be comparable (docs/spec/types.md:380, Maps 1): this source is checker-invalid on purpose and loaded past the checker (load.LoadAll); the emitter law SeqRefusesInvalidTargets (seq.ergo:1255) guards the refusal.
 	let src = strings.Join([]string{
 		"extern go test/rt.MissDesc func missDesc(x int) int",
-		"func Broken(m Map[string, int]) bool { m == m }",
+		"func Broken(m Map[string, int]) bool { let mm = Map[Map[string, int], int]{}; let m2 = mm.Put(m, 1); m2.Len() == 1 }",
 		"func Main(argc int) int { missDesc(argc) }",
 	}, "\n") + "\n"
 	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
@@ -128,6 +129,8 @@ test SelfScorePartialClosureReportsUndefinedSymbols {
 	assert build.Link.Checked
 	assert !build.Link.Links
 	assert build.Refusals.Len() == 1 && build.Refusals[0].Func == "p.Broken"
+	assert build.Refusals[0].Stage == "emit"
+	assert strings.Contains(build.Refusals[0].Why, "is not comparable")
 	assert build.Link.Undefined.Len() == 1
 	assert build.Link.Undefined[0].Lane == "E3b" && build.Link.Undefined[0].Symbol == "ergo_rc_missing_desc"
 	assert BuildLinkLine(build) == "self build: probe link of every declaration the closure lists: links no, undefined symbols 1 (counted native)"

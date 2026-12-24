@@ -19,7 +19,7 @@ import (
 const llmSeedVariable = "ERGO_LLM_SEED"
 
 // TestLlmCallRoundTrip is L7's acceptance property: for the contracts
-// TestCliArgsRoundTrip generates (json.Optional fields included, and
+// newProgramOf generates (json.Optional fields included, and
 // contract c0's operation Flat, whose only parameter is a record, so its
 // fields are the tool's arguments), the package ergo gen llm writes over
 // the contract's hub checks, and its five laws hold over the values the

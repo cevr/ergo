@@ -28,11 +28,11 @@ The program is a module of packages (`ergo.mod`: `module forge`), in the Go layo
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/forge/cmd/forge < examples/forge/cases/basic/stdin
 ./bin/ergo run examples/forge/cmd/forge -- -brief -stock 0 < examples/forge/cases/brief/stdin
 ./bin/ergo test examples/forge/forge     # and light, drive, memory, cmd/forge
-go run ./scripts/examples forge
+./bin/ergo test ./examples/forge/cmd/forge --cases examples/forge/cases
 ```
 
 A script line is a time, a word and maybe one more word: `ore NAME` (`tin`, `copper`, `iron`, `gold`; any other name is slag, which the assayer gives back), `select SLOT` (`A1` sword 125, `A2` shield 100, `B1` arrows 75), `cancel`, `douse`, `kindle`, `button`, `fault`, `repair`, `end`. Times are whole `ms`, `s`, `m` or `h`, and never go back. `#` starts a comment.

@@ -668,3 +668,223 @@ law SleepAdvancesNow(n int64) {
 	try t.Wait()
 	try woke.Pop() >= d
 }
+
+// asleepPlan is one drawn case of AsleepSeesBelow. When mode is
+// true, A is the asker that holds its child C and asks Asleep of C
+// before and after the wake. When mode is false, A is the body's target
+// drawn from aKind: 0 a leaf asleep 2h, 1 a leaf ended at once, 2 an
+// internal task held alive at its gate with C below it. When cChild is
+// true C is internal, held at its gate, with its child D below; else C
+// is a leaf that sleeps 1h when cSleep or ends. D sleeps 2h when dSleep
+// or ends. half advances the wake by 1h between the asks, else 2h. A
+// sibling B always sleeps 2h beside A, so no ask of A or C sees it.
+type asleepPlan { mode bool, aKind int, cChild bool, cSleep bool, dSleep bool, half bool }
+
+// asleepAskAnswers is A's result when it is the asker: its two
+// Asleep asks about C.
+type asleepAskAnswers { cPre bool, cPost bool }
+
+// asleepWires are the law's plain queues: A signals started once it
+// has spawned C; the body releases A's two asks of C in mode; A and C
+// wait on aHold and cHold while they are held alive.
+type asleepWires {
+	started queue.Queue[int],
+	preAsk  queue.Queue[int],
+	preDone queue.Queue[int],
+	postAsk queue.Queue[int],
+	aHold   queue.Queue[int],
+	cHold   queue.Queue[int],
+	bReady  queue.Queue[int],
+	cReady  queue.Queue[int],
+	dReady  queue.Queue[int],
+}
+
+func asleepSpawnB(m time.Manual, wires asleepWires) Task[int, queue.Closed] {
+	Go() { try asleepBBody(m, wires) }
+}
+
+func asleepBBody(m time.Manual, wires asleepWires) int fails queue.Closed {
+	try wires.bReady.Push(0)
+	m.Sleep(2h)
+	0
+}
+
+func asleepSpawnD(m time.Manual, wires asleepWires, plan asleepPlan) Task[int, queue.Closed] {
+	Go() { try asleepDBody(m, wires, plan) }
+}
+
+func asleepDBody(m time.Manual, wires asleepWires, plan asleepPlan) int fails queue.Closed {
+	try wires.dReady.Push(0)
+	if plan.dSleep {
+		m.Sleep(2h)
+	}
+	0
+}
+
+func asleepSpawnC(m time.Manual, wires asleepWires, plan asleepPlan) Task[int, queue.Closed] {
+	Go() { try asleepCBody(m, wires, plan) }
+}
+
+func asleepCBody(m time.Manual, wires asleepWires, plan asleepPlan) int fails queue.Closed {
+	if plan.cChild {
+		let d = asleepSpawnD(m, wires, plan)
+		let _ = try wires.dReady.Pop()
+		try wires.cReady.Push(0)
+		let _ = try wires.cHold.Pop()
+		d.Stop()
+	} else {
+		try wires.cReady.Push(0)
+		if plan.cSleep {
+			m.Sleep(1h)
+		}
+	}
+	0
+}
+
+func asleepSpawnA(m time.Manual, wires asleepWires, plan asleepPlan) Task[asleepAskAnswers, queue.Closed] {
+	Go() { try asleepABody(m, wires, plan) }
+}
+
+func asleepABody(m time.Manual, wires asleepWires, plan asleepPlan) asleepAskAnswers fails queue.Closed {
+	let none = asleepAskAnswers{cPre: false, cPost: false}
+	if !plan.mode {
+		if plan.aKind == 0 {
+			try wires.started.Push(0)
+			m.Sleep(2h)
+			return none
+		}
+		if plan.aKind == 1 {
+			try wires.started.Push(0)
+			return none
+		}
+		let c = asleepSpawnC(m, wires, plan)
+		let _ = try wires.cReady.Pop()
+		try wires.started.Push(0)
+		let _ = try wires.aHold.Pop()
+		c.Stop()
+		return none
+	}
+	let c = asleepSpawnC(m, wires, plan)
+	let _ = try wires.cReady.Pop()
+	try wires.started.Push(0)
+	let _ = try wires.preAsk.Pop()
+	let cPre = time.Asleep(m, c)
+	try wires.preDone.Push(0)
+	let _ = try wires.postAsk.Pop()
+	let cPost = time.Asleep(m, c)
+	c.Stop()
+	asleepAskAnswers{cPre: cPre, cPost: cPost}
+}
+
+// asleepCWant is Asleep of C (and of A, which is held alive above
+// C): C is asleep itself when it is a leaf drawn asleep before the wake
+// (it sleeps 1h, so either wake ends it), and C or A sees its child D
+// asleep while D's 2h sleep has not been woken (only a 1h wake leaves
+// it asleep).
+func asleepCWant(plan asleepPlan, after bool) bool {
+	if plan.cChild {
+		plan.dSleep && (!after || plan.half)
+	} else {
+		plan.cSleep && !after
+	}
+}
+
+// asleepAWant is Asleep of A drawn by mode and aKind: a sleeping
+// leaf asleep until a 2h wake ends it, an ended leaf asleep on nothing,
+// and an internal A held alive sees C below as asleepCWant says.
+func asleepAWant(plan asleepPlan, after bool) bool {
+	if !plan.mode {
+		if plan.aKind == 0 {
+			!after || plan.half
+		} else if plan.aKind == 1 {
+			false
+		} else {
+			asleepCWant(plan, after)
+		}
+	} else {
+		asleepCWant(plan, after)
+	}
+}
+
+// asleepSleepers is the number of waiters armed before the wake:
+// sibling B always, A when it is the sleeping leaf, and C or D below it.
+func asleepSleepers(plan asleepPlan) int {
+	let mut n = 1
+	if !plan.mode && plan.aKind == 0 {
+		n = n + 1
+	} else if plan.mode || plan.aKind == 2 {
+		if asleepCWant(plan, false) {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// AsleepSeesBelow is time.Asleep's law: it stands here because it starts
+// tasks with Go, and std/time cannot import std/task. Over every drawn chain (depth up to 3: the body, A,
+// C and D), drawn subset asleep, a drawn task asked (A by the body, or
+// C at depth 2 asked by its starter A, with a sibling B's sleeper to
+// ignore), and a wake between the two asks, time.Asleep gives whether the
+// asked task or a task started below it sleeps on the timeline, and is
+// asleep on nothing once that task ended, as the language's rule says
+// (runtime/v1 TimeAsleep, runtime/rt Virtual.Asleep), on the interpreter
+// and in the compiled image.
+//
+// Kills task-asleep-want-ignores-wake (this law's reference rule
+// forgets the wake length), interp-timeline-asleep-own-sleeper-only and
+// interp-timeline-asleep-counts-deadline-waiter (the interpreter's model
+// of Asleep), and emit-timeline-asleep-swaps-task-and-timeline (the
+// emitter's call).
+law AsleepSeesBelow(bits uint8) {
+	let b = int(bits)
+	let plan = asleepPlan{mode: b%2 == 1, aKind: (b / 32) % 3, cChild: (b/2)%2 == 1, cSleep: (b/4)%2 == 1, dSleep: (b/8)%2 == 1, half: (b/16)%2 == 1}
+	let m = time.NewManual(0)
+	let wires = asleepWires{started: queue.New[int](1), preAsk: queue.New[int](1), preDone: queue.New[int](1), postAsk: queue.New[int](1), aHold: queue.New[int](1), cHold: queue.New[int](1), bReady: queue.New[int](1), cReady: queue.New[int](1), dReady: queue.New[int](1)}
+	let bTask = asleepSpawnB(m, wires)
+	let a = asleepSpawnA(m, wires, plan)
+	let _ = wires.bReady.Pop() catch {
+	case queue.Closed:
+		return false
+	}
+	let _ = wires.started.Pop() catch {
+	case queue.Closed:
+		return false
+	}
+	// A task says it is ready just before it sleeps: an Advance by nothing
+	// returns once each has run on to its wait.
+	m.Advance(0s)
+	let expected = asleepSleepers(plan)
+	let preSleepers = m.Sleepers() == expected
+	let aPre = time.Asleep(m, a)
+	let wantAPre = asleepAWant(plan, false)
+	if !plan.mode {
+		m.Advance(if plan.half { 1h } else { 2h })
+		let aPost = time.Asleep(m, a)
+		let wantAPost = asleepAWant(plan, true)
+		a.Stop()
+		bTask.Stop()
+		preSleepers && aPre == wantAPre && aPost == wantAPost
+	} else {
+		wires.preAsk.Push(0) catch {
+		case queue.Closed:
+			return false
+		}
+		let _ = wires.preDone.Pop() catch {
+		case queue.Closed:
+			return false
+		}
+		m.Advance(if plan.half { 1h } else { 2h })
+		let aPost = time.Asleep(m, a)
+		let wantAPost = asleepAWant(plan, true)
+		wires.postAsk.Push(0) catch {
+		case queue.Closed:
+			return false
+		}
+		let answers = a.Wait() catch {
+		case queue.Closed:
+			return false
+		}
+		bTask.Stop()
+		preSleepers && aPre == wantAPre && aPost == wantAPost && answers.cPre == asleepCWant(plan, false) && answers.cPost == asleepCWant(plan, true)
+	}
+}

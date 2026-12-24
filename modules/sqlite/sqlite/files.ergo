@@ -25,7 +25,7 @@ func RemoveDatabase(dir string, name string) needs go.Foreign {
 // named from pattern as Go's os.MkdirTemp names it (its last * becomes a
 // random string), for a database that a test or a law's provider opens.
 // RemoveTempDir removes it. Go's error comes back as sql.Other with code
-// "mkdirtemp", so no caller needs Go's error type.
+// "mkdirtemp", so no caller needs Go's error type (docs/spec/interop.md, Two levels 3).
 func TempDir(pattern string) string fails sql.Other needs go.Foreign {
 	os.MkdirTemp("", pattern) catch {
 	case go.Error as e:

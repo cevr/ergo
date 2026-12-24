@@ -1,0 +1,71 @@
+// Go's encoding/base64 answers, recorded once while Go lived
+// (testdata/go-answers.txt; its first line names the Go version) by the
+// scratch program of unit STD-BASE64-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS
+// r1, whose text is in that unit's round request. The inputs are an
+// authored list: every short text over the characters the decoder tells
+// apart, every byte value, and longer texts broken at every position.
+
+import strings
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+func recordedHexDigit(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	int(c-'a') + 10
+}
+
+func recordedHexText(s string) string {
+	if s == "-" {
+		return ""
+	}
+	let mut b = MakeSlice[byte](s.Len() / 2)
+	for i in 0..s.Len()/2 {
+		b = b.Append(byte(recordedHexDigit(s[2*i])*16 + recordedHexDigit(s[2*i+1])))
+	}
+	b.Text()
+}
+
+// recordedDecodeHolds: Decode of text in e gives want, the bytes in hex
+// or !N, the failure Malformed at offset N.
+func recordedDecodeHolds(e Encoding, text string, want string) bool {
+	let out = Decode(e, text) catch {
+	case Malformed as m:
+		return want == "!\(m.Offset)"
+	}
+	want[0] != '!' && out == recordedHexText(want)
+}
+
+func recordedLineHolds(f []string) bool {
+	if f.Len() != 4 {
+		return false
+	}
+	let input = recordedHexText(f[1])
+	if f[0] == "e" {
+		return Encode(StdEncoding, input)+"|" == f[2] && Encode(URLEncoding, input)+"|" == f[3]
+	}
+	f[0] == "d" && recordedDecodeHolds(StdEncoding, input, f[2]) && recordedDecodeHolds(URLEncoding, input, f[3])
+}
+
+// AgreesWithRecordedGo: Encode and Decode answer as Go's StdEncoding and
+// URLEncoding did on every recorded input, a refused text at the offset
+// Go named.
+law AgreesWithRecordedGo() {
+	let mut encoded = 0
+	let mut decoded = 0
+	for line in strings.Split(recordedAnswers, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		assert recordedLineHolds(strings.Split(line, "\t"))
+		if line[0] == 'e' {
+			encoded = encoded + 1
+		} else {
+			decoded = decoded + 1
+		}
+	}
+	encoded > 0 && decoded > 0
+}

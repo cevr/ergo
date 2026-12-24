@@ -166,7 +166,7 @@ Every format exceeds 2× Bun's instructions (and CSV is 7.5× Go's). All percent
 ## Environment, Versions, and Commands
 
 - **Ergo**: commit base `f87be72d51`, built with Stage-0 `CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo`, self-hosted native compiler `(cd compiler && ../bin/ergo build -o ../bin/ergo-self ./cmd/ergo)`, native benchmark binary `(cd benchmarks/datafile && ../../bin/ergo-self build -o /tmp/datafile-native ./cmd/datafile)` (ELF64 statically linked, unstripped).
-- **Go**: `go version go1.27.4 linux/amd64`, control binary `CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /tmp/datafile-go ./benchmarks/datafile/testdata/control`.
+- **Go**: `go version go1.27.4 linux/amd64`, control binary `CGO_ENABLED=0 go build -C benchmarks/rivals/go -trimpath -buildvcs=false -o /tmp/datafile-go ./datafile/control`.
 - **Bun**: `1.5.0` installed in the lane VM only (`$HOME/bun-1.5.0/bun`); `1.4.4` pre-installed on hel and in the VM.
 - **Lane VM (wall time & native allocs)**: `Linux 6.18.60-instabox x86_64`, AMD EPYC (16 vCPU, 8 NUMA0), 16 GB RAM, no hardware PMU counters (`perf` absent).
 - **hel (hardware `instructions:u` & `perf record`)**: `Linux 7.0.0-44-generic x86_64`, AMD Ryzen 9 7950X3D 16-Core Processor, `/usr/bin/perf`, run single-threaded (`GOMAXPROCS=1`) on VM-built binaries pulled via `instabox pull`.
@@ -176,7 +176,7 @@ Every format exceeds 2× Bun's instructions (and CSV is 7.5× Go's). All percent
 ```sh
 # 1. Build Ergo native binary and Go control in the lane VM:
 (cd benchmarks/datafile && ../../bin/ergo-self build -o /tmp/datafile-native ./cmd/datafile)
-CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /tmp/datafile-go ./benchmarks/datafile/testdata/control
+CGO_ENABLED=0 go build -C benchmarks/rivals/go -trimpath -buildvcs=false -o /tmp/datafile-go ./datafile/control
 
 # 2. Generate exact deterministic ~1 MB inputs (+ 2,000-name .env):
 /tmp/datafile-native gen /tmp/df-inputs

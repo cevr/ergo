@@ -9,8 +9,11 @@
 # obligation differs or is decided on only one side, and
 # "refused PKG NAME" for an obligation the self-hosted command refuses
 # (its "refused:" lines). Exits 1 on any DIFF; refusals alone exit 0.
-# A run stopped at the hang bound (TEST_AGREE_HANG seconds, default 900)
-# is a DIFF on either side, never an equal pair.
+# A run is ended only when it hangs: after TEST_AGREE_HANG seconds
+# (default 900) the script itself kills the run and every process under it
+# (macOS has no timeout command). A hung run on either side is a DIFF that
+# says "hung", and a side that never started is a DIFF that says "could not
+# run"; neither is ever an equal pair.
 #
 # Verdict lines parsed: "ok NAME", "ok law NAME", "FAIL NAME" and
 # "FAIL law NAME", with any trailing parenthetical (case counts,
@@ -21,7 +24,7 @@
 # Runs inherit the caller's memory scope (the gate's or the host's).
 # When TEST_AGREE_MEMORY_MAX is set (say 2G, the gate step budget) and
 # systemd-run can start a user scope here, each run is wrapped in one
-# with that MemoryMax; otherwise runs go directly under timeout. The
+# with that MemoryMax; otherwise runs start directly. The
 # Done line for hosts without that scope drops the wrapper the same way.
 #
 # --self-test runs no build and feeds the comparison stub outputs.
@@ -30,16 +33,35 @@
 #   - a name missing on one side read as equal (must DIFF)
 #   - a refused line read as a pass (refused name must print refused,
 #     and a missing decided name with no refusal must still DIFF)
-#   - two stopped runs read as equal (both exit 124 must DIFF)
+#   - two hung runs read as equal (runs that never end must DIFF as hung)
+#   - one hung run read as ended (hung on either side alone must DIFF)
+#   - the bound is dropped: a hung stub is waited for ever (the self-test
+#     does not end)
+#   - the bound kills only the run's first process (its child must be dead)
+#   - exit 124 read as hung (a run's own exit 124 is an exit code)
+#   - a side that could not start is compared by its verdicts (a missing
+#     command must DIFF as could not run)
+#   - a run's own exit 127 read as could not run (equal verdicts are ok)
+#   - a run's stderr lost, or written over its stdout (both must be kept,
+#     in order)
 #   - a run exiting nonzero (a refused package's 2) terminates the
 #     sweep through set -e leaked out of run_timed (must not)
-#   - scripts/land/reach.tsv invokes sh scripts/examples/test-agree.sh
+#   - scripts/land/reach.tsv invokes sh scripts/examples/test-agree.sh,
+#     for a change of bounded.sh too
 # With PKG arguments, runs only those packages (the sweep in chunks);
 # with none, every std package and native-green example package.
 # Run from the repository root.
 set -u
 
+root=$(pwd)
+
 hang=${TEST_AGREE_HANG:-900}
+case $hang in
+	'' | *[!0-9]*)
+		printf 'test-agree: TEST_AGREE_HANG must be whole seconds: %s\n' "$hang" >&2
+		exit 2
+		;;
+esac
 
 scope_prefix=""
 probe_scope() {
@@ -53,6 +75,11 @@ probe_scope() {
 	return 0
 }
 
+# bounded.sh holds bounded_run, end_tree and end_watchdog.
+. "$(dirname -- "$0")/bounded.sh"
+
+# run_timed OUT COMMAND [ARG...] runs COMMAND bounded and returns its exit
+# code; br_end says how it ended.
 run_timed() {
 	# No set -e/-e toggling here: it persists after the function returns
 	# and would kill the sweep on the first nonzero run (a refused
@@ -60,9 +87,8 @@ run_timed() {
 	# captures $? itself.
 	rt_out=$1
 	shift
-	timeout "$hang" $scope_prefix "$@" >"$rt_out" 2>&1
-	rt_rc=$?
-	return "$rt_rc"
+	bounded_run . /dev/null "$rt_out" "$rt_out" $scope_prefix "$@"
+	return "$br_rc"
 }
 
 parse_verdicts() {
@@ -118,11 +144,22 @@ compare_pkg() {
 	cp_src=$4
 	cp_hrc=$5
 	cp_work=$6
+	cp_send=$7
+	cp_hend=$8
 	cp_diff=0
 	cp_refused=0
 
-	if [ "$cp_src" -eq 124 ] || [ "$cp_hrc" -eq 124 ]; then
-		printf 'DIFF %s -: stage0 %s, selfhost %s (stopped at the hang bound of %ss)\n' "$cp_pkg" "$cp_src" "$cp_hrc" "$hang"
+	cp_bad=""
+	case $cp_send in
+		lost) cp_bad="could not run: stage0: $(head -n 1 "$cp_sfile")" ;;
+		hung) cp_bad="hung: stage0, no end after $hang s" ;;
+	esac
+	case $cp_hend in
+		lost) cp_bad="${cp_bad:+$cp_bad; }could not run: selfhost: $(head -n 1 "$cp_hfile")" ;;
+		hung) cp_bad="${cp_bad:+$cp_bad; }hung: selfhost, no end after $hang s" ;;
+	esac
+	if [ -n "$cp_bad" ]; then
+		printf 'DIFF %s -: %s\n' "$cp_pkg" "$cp_bad"
 		return 1
 	fi
 
@@ -191,16 +228,34 @@ compare_pkg() {
 	return 0
 }
 
+# judge_pkg PKG ERGO SELF WORK runs PKG's tests with both commands and
+# compares them.
+judge_pkg() {
+	set +e
+	run_timed "$4/stage0.out" "$2" test --fresh "$1"
+	jp_src=$?
+	jp_send=$br_end
+	ERGO_STD="$root/std"
+	export ERGO_STD
+	run_timed "$4/selfhost.out" "$3" test "$1"
+	jp_hrc=$?
+	jp_hend=$br_end
+	set -e
+	compare_pkg "$1" "$4/stage0.out" "$4/selfhost.out" "$jp_src" "$jp_hrc" "$4" "$jp_send" "$jp_hend"
+}
+
 run_self_test() {
 	st_self=$1
 	st_dir=$(mktemp -d "${TMPDIR:-/tmp}/ergo-test-agree-selftest.XXXXXX")
-	trap 'rm -rf "$st_dir"' EXIT INT TERM
+	trap 'end_watchdog; rm -rf "$st_dir"' EXIT
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
 	mkdir -p "$st_dir/work"
 
 	check() {
-		ck_label=$1; ck_wrc=$2; ck_pat=$3; ck_src=$4; ck_hrc=$5
+		ck_label=$1; ck_wrc=$2; ck_pat=$3; ck_src=$4; ck_hrc=$5; ck_send=${6:-exit}; ck_hend=${7:-exit}
 		set +e
-		ck_out=$(compare_pkg stub "$st_dir/stage0.out" "$st_dir/selfhost.out" "$ck_src" "$ck_hrc" "$st_dir/work")
+		ck_out=$(compare_pkg stub "$st_dir/stage0.out" "$st_dir/selfhost.out" "$ck_src" "$ck_hrc" "$st_dir/work" "$ck_send" "$ck_hend")
 		ck_rc=$?
 		set -e
 		if [ "$ck_rc" -ne "$ck_wrc" ] || ! printf '%s\n' "$ck_out" | grep -q "$ck_pat"; then
@@ -228,12 +283,76 @@ run_self_test() {
 
 	printf 'ok Alpha\n' >"$st_dir/stage0.out"
 	printf 'ok Alpha (evaluated)\n' >"$st_dir/selfhost.out"
-	check "(v) both-stopped" 1 '^DIFF stub -: stage0 124, selfhost 124' 124 124 || return 1
-	check "(v) one-stopped" 1 '^DIFF stub -: stage0 124, selfhost 0' 124 0 || return 1
+	check "(v) stage0-hung" 1 '^DIFF stub -: hung: stage0, no end after [0-9]* s$' 137 0 hung exit || return 1
+	check "(v) selfhost-hung" 1 '^DIFF stub -: hung: selfhost, no end after [0-9]* s$' 0 137 exit hung || return 1
+
+	# (v-a) two runs with equal verdicts that never end: DIFF as hung, and the
+	# child each one started is dead too. Both processes read a fifo that has a
+	# writer (8) and no data. After the comparison the fifo gets a line for each
+	# child: only a child that outlived its run reads it and says so on 9, and
+	# the command substitution ends when nobody holds 9 any more. The 1 s bound
+	# is what is under test here, not a wait for something else.
+	st_s0="$st_dir/s0.sh"
+	st_sh="$st_dir/sh.sh"
+	mkfifo "$st_dir/never"
+	exec 8<>"$st_dir/never"
+	printf '#!/bin/sh\necho "ok Alpha"\n(read -r x <"%s"; printf "alive\\n" >&9) &\nwait\n' "$st_dir/never" >"$st_s0"
+	cp "$st_s0" "$st_sh"
+	chmod +x "$st_s0" "$st_sh"
+	set +e
+	st_left=$(
+		hang=1
+		st_rc=0
+		judge_pkg stub "$st_s0" "$st_sh" "$st_dir/work" 9>&1 >"$st_dir/hung.out" 2>&1 || st_rc=$?
+		printf '%s\n' "$st_rc" >"$st_dir/hung.rc"
+		printf 'end\nend\n' >&8
+	)
+	set -e
+	exec 8>&-
+	st_out=$(cat "$st_dir/hung.out")
+	st_rc=$(cat "$st_dir/hung.rc")
+	if [ "$st_rc" -ne 1 ] || [ "$st_out" != "DIFF stub -: hung: stage0, no end after 1 s; hung: selfhost, no end after 1 s" ]; then
+		printf 'self-test (v-a) failed: rc=%s out=%s\n' "$st_rc" "$st_out" >&2
+		return 1
+	fi
+	if [ -n "$st_left" ]; then
+		printf 'self-test (v-a) failed: a child of a hung run is still alive\n' >&2
+		return 1
+	fi
+
+	# (v-b) a run's own exit 124 or 127 is an exit code, not hung or lost
+	for st_code in 124 127; do
+		printf '#!/bin/sh\necho "ok Alpha"\nexit %s\n' "$st_code" >"$st_s0"
+		cp "$st_s0" "$st_sh"
+		st_out=$(judge_pkg stub "$st_s0" "$st_sh" "$st_dir/work" 2>&1) || :
+		if [ "$st_out" != "ok stub" ]; then
+			printf 'self-test (v-b) failed: exit %s out=%s\n' "$st_code" "$st_out" >&2
+			return 1
+		fi
+	done
+
+	# (v-c) a side whose command does not exist: DIFF as could not run
+	printf '#!/bin/sh\nexit 0\n' >"$st_s0"
+	for st_side in stage0 selfhost; do
+		st_rc=0
+		if [ "$st_side" = "stage0" ]; then
+			st_out=$(judge_pkg stub "$st_dir/none" "$st_s0" "$st_dir/work" 2>&1) || st_rc=$?
+		else
+			st_out=$(judge_pkg stub "$st_s0" "$st_dir/none" "$st_dir/work" 2>&1) || st_rc=$?
+		fi
+		case $st_rc:$st_out in
+			"1:DIFF stub -: could not run: $st_side: "*) ;;
+			*)
+				printf 'self-test (v-c) failed: no %s command, rc=%s out=%s\n' "$st_side" "$st_rc" "$st_out" >&2
+				return 1
+				;;
+		esac
+	done
 
 	# (vi) run_timed returning nonzero must not kill the sweep: the
-	# caller captures the code and the comparison still runs.
-	printf '#!/bin/sh\nexit 2\n' >"$st_dir/stub.sh"
+	# caller captures the code and the comparison still runs. Its stdout and
+	# stderr are both kept, in the order it wrote them.
+	printf '#!/bin/sh\necho one\necho two >&2\necho three\nexit 2\n' >"$st_dir/stub.sh"
 	chmod +x "$st_dir/stub.sh"
 	set +e
 	run_timed "$st_dir/timed.out" "$st_dir/stub.sh"
@@ -241,6 +360,11 @@ run_self_test() {
 	set -e
 	if [ "$st_trc" -ne 2 ]; then
 		printf 'self-test (vi) failed: run_timed rc=%s, want 2\n' "$st_trc" >&2
+		return 1
+	fi
+	st_out=$(tr '\n' ' ' <"$st_dir/timed.out")
+	if [ "$st_out" != "one two three " ]; then
+		printf 'self-test (vi) failed: run_timed kept "%s", want "one two three "\n' "$st_out" >&2
 		return 1
 	fi
 	printf 'ok Alpha\n' >"$st_dir/stage0.out"
@@ -253,6 +377,10 @@ run_self_test() {
 	fi
 	if ! grep -q 'sh scripts/examples/test-agree.sh' "$st_reach"; then
 		printf 'self-test (vii) failed: missing sh scripts/examples/test-agree.sh in %s\n' "$st_reach" >&2
+		return 1
+	fi
+	if ! grep -qxF "$(printf 'scripts/examples/bounded.sh\tsh scripts/examples/test-agree.sh')" "$st_reach"; then
+		printf 'self-test (vii) failed: no row runs test-agree.sh for bounded.sh in %s\n' "$st_reach" >&2
 		return 1
 	fi
 
@@ -277,13 +405,12 @@ fi
 
 set -e
 
-root=$(pwd)
 ergo="$root/bin/ergo"
 [ -x "$ergo" ] || { printf 'test-agree: missing %s\n' "$ergo" >&2; exit 2; }
 [ -d "$root/std" ] || { printf 'test-agree: missing %s/std\n' "$root" >&2; exit 2; }
 
 out=$(mktemp -d "${TMPDIR:-/tmp}/ergo-test-agree.XXXXXX")
-trap 'rm -rf "$out"' EXIT
+trap 'end_watchdog; rm -rf "$out"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir -p "$out/work"
@@ -321,15 +448,7 @@ fi
 fail=0
 while IFS= read -r pkg || [ -n "$pkg" ]; do
 	[ -n "$pkg" ] || continue
-	set +e
-	run_timed "$out/work/stage0.out" "$ergo" test --fresh "$pkg"
-	src=$?
-	ERGO_STD="$root/std"
-	export ERGO_STD
-	run_timed "$out/work/selfhost.out" "$self_ergo" test "$pkg"
-	hrc=$?
-	set -e
-	if ! compare_pkg "$pkg" "$out/work/stage0.out" "$out/work/selfhost.out" "$src" "$hrc" "$out/work"; then
+	if ! judge_pkg "$pkg" "$ergo" "$self_ergo" "$out/work"; then
 		fail=1
 	fi
 done <"$pkg_list"

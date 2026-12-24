@@ -77,5 +77,5 @@ func ownProgramOn(pb mut fromcheck.Pb, cand candidate) mir.Program fails fromche
 	if cand.generic {
 		return try fromcheck.EquationProgramOn(pb, cand.pkg, cand.name)
 	}
-	try fromcheck.ProgramOn(pb, cand.pkg, cand.name)
+	try fromcheck.LawProgramOn(pb, cand.pkg, cand.fnIdx)
 }

@@ -2,7 +2,7 @@
 
 This page lists every idea that the research rounds of 2026-12-01 produced for the native backend, the compiler and the process. Each idea is one row with its sources, its status, its tag and the unit that owns it. The road itself is described in [direct-backend.md](direct-backend.md). The owner asked for this record on 2026-12-01T20:57:35Z (verbatim): "Alright, let's make sure we encoded all the things that NEON has told us and that we've thought about in terms of speed improvements, laws and capabilities, and all the things that our compiler can kind of keep in mind. Let's encode that into our plans and our lane so that we don't lose sight of these things."
 
-`go run ./scripts/registercheck` checks this page against [register-sources.txt](register-sources.txt). It fails when a heading of the ten Neon files is cited by no row, or when a row has no status or no tag.
+No tool checks this page. Whoever edits it keeps two rules by hand: a row cites every heading listed in [register-sources.txt](register-sources.txt), and every row has a status and a tag.
 
 ## How to read a row
 

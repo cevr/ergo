@@ -79,7 +79,7 @@ func AdmitModel(e ModelEndpoint, f proxied.Forwarded) proxied.Reply {
 	case PlaceRan as ran:
 		match ran.Reply {
 		case ProviderSent as sent:
-			proxied.Answered{Turn: llm.Turn{Text: sent.Text, Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}}
+			proxied.Answered{Turn: llm.Turn{Text: sent.Text, Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: llm.NoReasoning}}
 		case ProviderRejected as rejected:
 			endpointFailed(llm.Transport{Reason: "the provider answered \(rejected.Status)"})
 		}

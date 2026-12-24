@@ -49,7 +49,6 @@
     "TestPackageNeverWritesUnderHome": 23.44,
     "TestPlatformOfABuild": 0.03,
     "TestProducerSmoke": 2.1,
-    "TestReadmeSmoke": 0.86,
     "TestReplaceFormattedFileCleansTempAfterActualFailure": 0,
     "TestReplaceFormattedFileRejectsSameBytesDifferentInode": 0,
     "TestReplaceFormattedFileUsesResolvedParentForRawPath": 0,
@@ -2603,11 +2602,6 @@
     "TestSeedDownloadIsCheckedAgainstTheLock": 1.59,
     "TestSeedIsReproducedNotTrusted": 3.57,
     "TestStagesRefuseErgoCompilerPackages": 2.52
-  },
-  "github.com/cevr/ergo/scripts/budget": {
-    "TestHeavyTakesItsDeclaredWidthInItsUnit": 0,
-    "TestLightCritComesOnlyFromTheCritFile": 0.05,
-    "TestRunsGetTheirOwnScratch": 0.04
   },
   "github.com/cevr/ergo/scripts/buildcost": {
     "TestProbeEvidenceRule": 0.03,

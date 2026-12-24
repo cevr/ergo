@@ -1,0 +1,109 @@
+// Package ambient reads what work's binaries (cmd/work, cmd/work-mcp,
+// cmd/work-server) take from the process's surroundings: the base from the
+// working folder and WORK_BASE, its storage home, the user's data folder,
+// and the clock from WORK_NOW. It binds no provider: each binary's
+// main.ergo chooses its own.
+
+import filepath
+import fs
+import fstest
+import github.com/cevr/ergo/modules/work/journal
+import github.com/cevr/ergo/modules/work/work
+import option
+import os
+import strconv
+import time
+
+// Place is where a binary of work runs: the working folder Cwd, the base
+// of it, the base's storage Home, and the folder Data of the list of
+// bases.
+type Place { Cwd string, Base string, Home string, Data string }
+
+// PlaceOf is the place of process: Base is WORK_BASE when it is set, else
+// baseOf the working folder; Data is XDG_DATA_HOME/work, else
+// ~/.local/share/work, else .data in Home. A process with no working
+// folder ends with status 1.
+func PlaceOf(process os.Process, files fs.Files) Place fails os.Exit {
+	let cwd = process.Getwd() catch {
+	case os.NoWorkdir as n:
+		return os.Exit{Code: 1, Message: "work: \(n.Message)"}
+	}
+	let shared = match process.Getenv("XDG_DATA_HOME") {
+	case option.Some[string] as x:
+		filepath.Join([]string{x.Value, "work"})
+	case option.None:
+		match process.Getenv("HOME") {
+		case option.Some[string] as h:
+			filepath.Join([]string{h.Value, ".local", "share", "work"})
+		case option.None:
+			""
+		}
+	}
+	let base = match process.Getenv("WORK_BASE") {
+	case option.Some[string] as b:
+		// "." is the working folder: its storage beside it must not be
+		// inside it.
+		if filepath.Clean(b.Value) == "." { filepath.Clean(cwd) } else { filepath.Clean(b.Value) }
+	case option.None:
+		baseOf(files, cwd, shared)
+	}
+	let home = work.Home(base, work.StorageOf(files, base))
+	let data = if shared != "" { shared } else { filepath.Join([]string{home, ".data"}) }
+	Place{Cwd: cwd, Base: base, Home: home, Data: data}
+}
+
+// baseOf is the base of the working folder cwd, as the head says; a
+// folder with a .git that a registered base's registry holds as a
+// workspace (an adopted copy) has that base (journal.BaseHolding over
+// the list of bases in data, "" for none).
+func baseOf(files fs.Files, cwd string, data string) string {
+	let mut dir = filepath.Clean(cwd)
+	for {
+		let home = filepath.Dir(dir)
+		if filepath.Base(filepath.Dir(home)) == ".work" {
+			return filepath.Join([]string{filepath.Dir(filepath.Dir(home)), filepath.Base(home)})
+		}
+		let found = files.Stat(filepath.Join([]string{dir, ".git"})) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
+		}
+		if found.Name != "" {
+			let held = if data == "" { "" } else { journal.BaseHolding(files, data, dir) }
+			return if held != "" { held } else { dir }
+		}
+		if home == dir {
+			return filepath.Clean(cwd)
+		}
+		dir = home
+	}
+}
+
+// BaseOfResolvesWorktreeLaneAndGitRoot: a working folder in a .work/REPO/
+// lane at any depth has the base of its repository, a folder under a .git
+// has that folder, and a folder with neither has itself.
+law BaseOfResolvesWorktreeLaneAndGitRoot(depth uint8, pickRepo uint8) {
+	let fix = fstest.NewFixture([]string{"/ws/.work/ergo/lane-a/sub/pkg", "/ws/.work/work/lane-a/sub/pkg", "/repos/app/.git", "/repos/app/pkg"}, Map[string, string]{}) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let mem = fstest.MemoryOf(fix)
+	let paths = []string{"/ws/.work/ergo/lane-a", "/ws/.work/ergo/lane-a/sub", "/ws/.work/ergo/lane-a/sub/pkg", "/ws/.work/ergo/lane-a/sub/pkg/deep"}
+	let nested = paths[int(depth%uint8(4))]
+	let repo = if pickRepo%uint8(2) == uint8(0) { "ergo" } else { "work" }
+	baseOf(mem, "/ws/.work/ergo/lane-a", "") == "/ws/ergo" && baseOf(mem, nested, "") == "/ws/ergo" && baseOf(mem, "/ws/.work/"+repo+"/lane-a", "") == "/ws/"+repo && baseOf(mem, "/repos/app/pkg", "") == "/repos/app" && baseOf(mem, "/tmp/scratch/a", "") == "/tmp/scratch/a"
+}
+
+// ClockOf is the clock: the host's, or a clock fixed at the Unix second
+// now says.
+func ClockOf(now option.Option[string]) time.Clock fails os.Exit needs os.Ambient {
+	match now {
+	case option.Some[string] as text:
+		let sec = strconv.ParseInt(text.Value, 10, 64) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "work: WORK_NOW is a Unix second, not \(text.Value)"}
+		}
+		time.NewManual(sec)
+	case option.None:
+		time.NewHost()
+	}
+}

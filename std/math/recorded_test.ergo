@@ -1,0 +1,47 @@
+// Go's answers for the six checked narrow conversions, recorded once while
+// Go lived (testdata/go-answers.txt; its first line names the Go version)
+// by the scratch program of unit
+// STD-MATH-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1, whose text is in that
+// unit's round request. The inputs are authored float64 bit patterns: each
+// type's bounds, one ulp and one half to either side of them, both zeros,
+// subnormals, infinities and NaNs.
+
+import strings
+
+// recordedAnswers is the recorded file; its comment lines name the fields.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+func recordedHexBits(s string) uint64 {
+	let mut v = uint64(0)
+	for i in 0..s.Len() {
+		let c = s[i]
+		let d = if c <= '9' { c - '0' } else { c - 'a' + 10 }
+		v = v*uint64(16) + uint64(d)
+	}
+	v
+}
+
+// recordedLineHolds: each body's answer is its field, the value in decimal
+// or "-" for OutOfRange.
+func recordedLineHolds(f []string) bool {
+	if f.Len() != 8 || f[0] != "n" {
+		return false
+	}
+	let x = fromBits(recordedHexBits(f[1]))
+	int8Body(x).MapOr("-", func(v int8) string { "\(v)" }) == f[2] && int16Body(x).MapOr("-", func(v int16) string { "\(v)" }) == f[3] && int32Body(x).MapOr("-", func(v int32) string { "\(v)" }) == f[4] && uint8Body(x).MapOr("-", func(v uint8) string { "\(v)" }) == f[5] && uint16Body(x).MapOr("-", func(v uint16) string { "\(v)" }) == f[6] && uint32Body(x).MapOr("-", func(v uint32) string { "\(v)" }) == f[7]
+}
+
+// AgreesWithRecordedGo: the checked narrow bodies answer as Go did on every
+// recorded input, the value or OutOfRange.
+law AgreesWithRecordedGo() {
+	let mut seen = 0
+	for line in strings.Split(recordedAnswers, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		assert recordedLineHolds(strings.Split(line, "\t"))
+		seen = seen + 1
+	}
+	assert seen > 0
+	true
+}

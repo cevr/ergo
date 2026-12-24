@@ -1,0 +1,30 @@
+import sql
+import github.com/cevr/ergo/modules/sqlite/sqlitelaw
+
+// engineMemory is the C provider's case of sqlitelaw.Statements: the law
+// case's harness holds c.Foreign and builds the provider with it.
+type engineMemory {} implements sqlitelaw.Statements[DB]
+
+func NewMemory(_ engineMemory) DB fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
+	try OpenMemory()
+}
+
+func View(_ engineMemory, d DB) sql.DB { d }
+
+func Shutdown(_ engineMemory, d DB) fails sql.Closed | sql.Other needs c.Foreign { try d.Close() }
+
+// engineConcurrent is the C provider's case of sqlitelaw.Concurrent.
+type engineConcurrent {} implements sqlitelaw.Concurrent[DB]
+
+func NewStore(_ engineConcurrent, file bool) DB fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
+	try sqliteLawOpen(file)
+}
+
+func View(_ engineConcurrent, d DB) sql.DB { d }
+
+func ReadView(_ engineConcurrent, d DB) sql.DB { ReadOnly(d) }
+
+func Shutdown(_ engineConcurrent, d DB) fails sql.Closed | sql.Other needs c.Foreign { try d.Close() }
+
+// DropStore does nothing: SQLite removes sqliteLawOpen's file as it closes.
+func DropStore(_ engineConcurrent, _ DB) {}

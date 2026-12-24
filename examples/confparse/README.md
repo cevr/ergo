@@ -44,10 +44,10 @@ The program is a module of packages (`ergo.mod`: `module confparse`), in the Go 
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/confparse/cmd/confparse -- -h
 ./bin/ergo test examples/confparse/config
-go run ./scripts/examples confparse
+./bin/ergo test ./examples/confparse/cmd/confparse --cases examples/confparse/cases
 ```
 
 ## Cases

@@ -32,6 +32,10 @@
 
 #include "ergo_rt.h"
 
+/* ergo_task.c's, which this link does not hold: no fiber runs here, so no
+   Wait is stopped; Mach-O's ld refuses it undefined, weak or not. */
+void ergo_unwind_stop(void) {}
+
 extern int64_t ergo_exec_pty_open(int64_t *master_fd, char *slave_path, int64_t slave_cap);
 extern int64_t ergo_exec_pty_size(int64_t fd, int64_t *rows, int64_t *cols, int64_t *xpixels, int64_t *ypixels);
 extern int64_t ergo_exec_pty_resize(int64_t fd, int64_t rows, int64_t cols, int64_t xpixels, int64_t ypixels);
@@ -39,6 +43,9 @@ extern int64_t ergo_exec_fd_read(int64_t fd, uint8_t *buf, int64_t cap, int64_t 
 extern int64_t ergo_exec_fd_write(int64_t fd, const uint8_t *buf, int64_t len, int64_t *nwritten);
 extern int64_t ergo_exec_fd_dup(int64_t fd, int64_t *new_fd);
 extern int64_t ergo_exec_fd_close(int64_t fd);
+
+/* ergo_exec_darwin_bound_child.c, built beside this test. */
+#define BOUND_CHILD "./ergo_exec_darwin_bound_child_bin"
 
 static int failures;
 
@@ -202,10 +209,18 @@ static void laws_wrapper(void) {
     drop_run(r);
 
     q.n = 0;
-    const char *a3[] = {"-c", "try:\n    bytearray(256*1024*1024)\nexcept MemoryError:\n    raise SystemExit(7)"};
-    cmd(&q, "sh", "", "", 2, a3);
+    cmd(&q, "sh", "", "", 0, NULL);
     add(&q, "__ERGO_PROCESS_WRAP=1");
-    add(&q, "__ERGO_PROCESS_TARGET=python3");
+    add(&q, "__ERGO_PROCESS_TARGET=" BOUND_CHILD);
+    r = ergo_exec_run((const uint8_t *)q.p, q.n);
+    LAW("wrapper-without-a-bound-allocates",
+        r.kind == 0 && r.status == 0 && text_is(r.out, "") && text_is(r.err, ""));
+    drop_run(r);
+
+    q.n = 0;
+    cmd(&q, "sh", "", "", 0, NULL);
+    add(&q, "__ERGO_PROCESS_WRAP=1");
+    add(&q, "__ERGO_PROCESS_TARGET=" BOUND_CHILD);
     add(&q, "__ERGO_PROCESS_BYTES=134217728");
     alarm(20);
     r = ergo_exec_run((const uint8_t *)q.p, q.n);
@@ -339,6 +354,25 @@ static void laws_start(void) {
     s = ergo_exec_start(NULL, 0, false, 5000000000, req);
     LAW("start-sleep", s.kind == 0);
     LAW("stop-ends-with-sigterm", ergo_exec_running_stop(s.h) == 128 + SIGTERM);
+    drop(s.text);
+    ergo_rc_drop(s.h, ergo_exec_running_drop_payload);
+
+    /* exited: 0 for a live program, whose bytes stay unread, and it
+       returns for one that always writes; 1 once the program ended. */
+    q.n = 0;
+    sinks(&q, "3", "", "1");
+    cmd(&q, "yes", "", "", 0, NULL);
+    req.ptr = (const uint8_t *)q.p;
+    req.len = q.n;
+    s = ergo_exec_start(NULL, 0, false, 0, req);
+    for (int k = 0; k < 1000; k++) {
+        LAW("exited-of-a-writer", ergo_exec_running_exited(s.h) == 0);
+    }
+    ErgoExecNext c = ergo_exec_running_next(s.h);
+    LAW("exited-keeps-the-unread-bytes", c.ok && !c.stderr_ && c.text.len >= 2 && memcmp(c.text.ptr, "y\n", 2) == 0);
+    drop(c.text);
+    LAW("stop-of-a-writer", ergo_exec_running_stop(s.h) == 137);
+    LAW("exited-after-stop", ergo_exec_running_exited(s.h) == 1);
     drop(s.text);
     ergo_rc_drop(s.h, ergo_exec_running_drop_payload);
 

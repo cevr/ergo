@@ -1,0 +1,4 @@
+one-shot cell: a worker life began; its supervisor runs kernel-worker
+one-shot cell: the pass ended; its supervisor runs nothing
+one-shot cell: c1 answered status=completed value="marked-by-the-worker-process" logs=
+one-shot cell: exit 0

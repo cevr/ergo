@@ -141,7 +141,7 @@ func heardTexts(h Held) string {
 		match d {
 		case llm.Text as x:
 			got = got.Append(x.Text)
-		case llm.Reasoning, llm.CallStart, llm.CallArgs, llm.CallEnd:
+		case llm.Reasoning, llm.ReasoningEnd, llm.CallStart, llm.CallArgs, llm.CallEnd:
 		}
 	}) catch {
 	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema | llm.SinkFailed:

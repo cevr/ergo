@@ -5,4 +5,4 @@
 unit parse
 sizes 5 25
 args bench json {n}
-control benchmarks/datafile/testdata/control
+control benchmarks/rivals/go/datafile/control

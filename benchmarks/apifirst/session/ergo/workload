@@ -9,4 +9,4 @@ unit line
 sizes 20000 220000
 input self gen {n}
 args session
-control benchmarks/apifirst/cli/control
+control benchmarks/rivals/go/apifirst/cli/control

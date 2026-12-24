@@ -1,0 +1,51 @@
+// render-consumer is a project that uses modules/render as any other
+// project does, by its module path: it asks which node paints a pixel by
+// import, by a command line and by MCP, prints each Outcome and says
+// whether the three agree (status 1 when they do not).
+//
+// The two programs it runs, consumer-cli and consumer-mcp, are this
+// project's own hosts of the module's transports; it looks for them in the
+// folder of its own executable.
+
+import color
+import exec
+import filepath
+import github.com/cevr/ergo/modules/render/api
+import github.com/cevr/ergo/modules/render/api/apiapi
+import github.com/cevr/ergo/modules/render/raster
+import github.com/cevr/ergo/modules/render/scene
+import io
+import os
+import render-consumer/agree
+import rpc
+import uiscene ui/scene
+
+// question asks for the node at a pixel of a button cut by its card.
+func question() apiapi.Request {
+	let button = scene.Node{Id: "button", Prim: scene.Fill{Bounds: uiscene.Rect{X0: 2, Y0: 2, X1: 14, Y1: 14}, Color: color.RGBA{R: 137, G: 180, B: 250, A: 255}}}
+	let card = scene.Node{Id: "card", Prim: scene.Clip{Bounds: uiscene.Rect{X0: 4, Y0: 4, X1: 12, Y1: 12}, Children: []scene.Node{button}}}
+	apiapi.HitTestRequest{Pixel: api.Pixel{Scene: scene.Scene{Clear: color.RGBA{R: 0, G: 0, B: 0, A: 255}, Nodes: []scene.Node{card}}, W: 16, H: 16, X: 6, Y: 6}}
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let exe = os.NewHost().Executable() catch {
+	case os.NoDir:
+		return os.Exit{Code: 1, Message: "render-consumer: cannot find its own executable"}
+	}
+	let dir = filepath.Dir(exe)
+	let hosts = agree.Hosts{CLI: filepath.Join([]string{dir, "consumer-cli"}), MCP: filepath.Join([]string{dir, "consumer-mcp"})}
+	let engine = with context { raster.Renderer: raster.CpuRef } { api.New() }
+	with context { api.Api: engine, exec.Runner: exec.NewHost(), io.Stdout: io.NewHost() } {
+		let legs = agree.Ask(question(), hosts) catch {
+		case rpc.Transport as e:
+			return os.Exit{Code: 1, Message: "render-consumer: " + e.Reason}
+		}
+		let report = agree.Compare(legs)
+		for line in report.Lines {
+			io.Stdout.Println(line)
+		}
+		if !report.Agreed {
+			return os.Exit{Code: 1, Message: "render-consumer: the surfaces differ"}
+		}
+	}
+}

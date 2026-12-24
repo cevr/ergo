@@ -887,6 +887,12 @@ func Transform[T, U, E, R](xs []T, f func(x T) U fails E needs R) []U fails E ne
 law TransformFuses[T, U, V comparable](xs []T, f func(x T) U, g func(x U) V) { Transform(Transform(xs, f), g) } == { Transform(xs, func(x T) V { g(f(x)) }) }
 func main() {}
 `, nil},
+	{"law", "a top-level law with pins and one over a table (types.md, Laws 16 and 17)", `
+let rows = []int{1, 2}
+law Pinned(a int, b int) { a + b == b + a } pin { (1, 2), }
+law Listed(v int) over rows source "by hand" { v > 0 }
+func main() {}
+`, nil},
 	{"law", "a documented top-level law", `
 func add(a int, b int) int { a + b }
 // AddCommutes: the order of the operands does not matter.

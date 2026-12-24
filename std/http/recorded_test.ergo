@@ -1,0 +1,145 @@
+// Go's answers for http's native bodies, recorded once while Go lived
+// (testdata/go-answers.txt; its first line names the Go version) by the
+// scratch program of unit STD-HTTP-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS,
+// whose text is in that unit's round request. The paths and the answers
+// served are authored lists; what they decode to, and what a raw client
+// reads, are Go's. The laws call the Ergo bodies alone, never the binding.
+
+import net
+import nettest
+import strconv
+import strings
+import sync
+import task
+import time
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+// recordedHexText is the text whose bytes are the hex pairs of s; "-" is
+// the empty text.
+func recordedHexText(s string) string {
+	if s == "-" {
+		return ""
+	}
+	let mut b = strings.NewBuilder()
+	for i in 0..s.Len()/2 {
+		b.WriteByte(hexByte(s[2*i])<<4 | hexByte(s[2*i+1]))
+	}
+	b.String()
+}
+
+// recordedParts is the body parts s names, comma separated; "." is none.
+func recordedParts(s string) []string {
+	let mut out = []string{}
+	if s == "." {
+		return out
+	}
+	for part in strings.Split(s, ",") {
+		out = out.Append(recordedHexText(part))
+	}
+	out
+}
+
+// recordedServed is what a raw client reads when serveBodyAsServe answers
+// code with parts over a fresh pipe network, and what the handler's second
+// answer did: nativeServeSummary's text, a tab, the probe.
+func recordedServed(code int, parts []string, stream bool) string {
+	with context { time.Scheduler: time.NewManual(0) } {
+		let limits = loopbackLimits()
+		let pipe = nettest.NewPipe()
+		let addr = sync.NewRef[string]("")
+		let ready = sync.NewLatch()
+		let probe = sync.NewRef[string]("")
+		let finished = sync.NewLatch()
+		let server = task.Go() {
+			nativeServeErgoServe(pipe, limits, code, parts, stream, probe, finished, addr, ready)
+		}
+		sync.Await(ready)
+		let conn = nettest.Dial(pipe, addr.Get()) catch {
+		case net.DialFailed:
+			server.Stop()
+			return "dial failed"
+		}
+		if !nativeServeSend(conn, nativeServeRequest(addr.Get())) {
+			conn.Close()
+			server.Stop()
+			return "send failed"
+		}
+		sync.Await(finished)
+		let raw = conn.Read() catch {
+		case net.Failed:
+			"read failed"
+		}
+		conn.Close()
+		server.Stop()
+		nativeServeRawSummary(raw, limits) + "\t" + probe.Get()
+	}
+}
+
+// recordedLineHolds says whether the Ergo body answers one recorded line
+// as Go did.
+func recordedLineHolds(f []string) bool {
+	if f[0] == "p" {
+		let raw = recordedHexText(f[1])
+		let want = f[2] + ":" + recordedHexText(f[3])
+		return decodePathOutcome(func() string fails BadEscape { try decodePathBody(raw) }) == want
+	}
+	if f[0] == "s" {
+		let code = strconv.Atoi(f[1]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return false
+		}
+		let want = f[4] + "\n\n" + strings.ReplaceAll(f[5], " | ", "\n") + "\n" + recordedHexText(f[6]) + "\t" + f[7]
+		return recordedServed(code, recordedParts(f[3]), f[2] == "stream") == want
+	}
+	false
+}
+
+// recordedLinesOf is the recorded lines of kind, each cut at its tabs.
+func recordedLinesOf(kind string) [][]string {
+	let mut out = [][]string{}
+	for line in strings.Split(recordedAnswers, "\n") {
+		if strings.HasPrefix(line, kind+"\t") {
+			out = out.Append(strings.Split(line, "\t"))
+		}
+	}
+	out
+}
+
+// AgreesWithRecordedGo: decodePathBody decodes, or refuses, every recorded
+// path as Go's url.PathUnescape did.
+law AgreesWithRecordedGo() {
+	let lines = recordedLinesOf("p")
+	assert lines.Len() > 0
+	for f in lines {
+		assert recordedLineHolds(f)
+	}
+	true
+}
+
+// ServeAgreesWithRecordedGo: every recorded answer, buffered or streamed,
+// served by serveBodyAsServe (serveBody and exchangeBody) over nettest's
+// memory network reaches a raw client with the status, header set and body
+// bytes Go's server gave, its second answer failing Started. Go's Date
+// header, the time of the recording, is left out of both. Each of the
+// eight cases takes every fourth line of its mode, and every case runs: all
+// the lines in one case pass the native law runner's memory bound.
+law ServeAgreesWithRecordedGo(stream bool, odd bool, late bool) {
+	let mode = if stream { "stream" } else { "bytes" }
+	let at = (if odd { 1 } else { 0 }) + (if late { 2 } else { 0 })
+	let mut place = 0
+	let mut held = 0
+	for f in recordedLinesOf("s") {
+		if f[2] != mode {
+			continue
+		}
+		if place%4 == at {
+			assert recordedLineHolds(f)
+			held = held + 1
+		}
+		place = place + 1
+	}
+	held > 0
+}

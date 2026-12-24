@@ -1,11 +1,8 @@
-// One file per rule (see allow.ergo): this file is the Ergo twin of
-// scripts/dupbodies/main.go:25-144, the duplicate-body survey over
-// examples, modules, std, benchmarks and models. The Go command stays
-// the reference and is still the only caller-facing copy until
-// GO-DELETE-SCRIPTS-REST (go-left.txt:106) removes scripts/dupbodies,
-// so nothing calls DupBodyGroups or DupBodyFindings yet besides the
-// law. The rule reads the same bodies as the Go script: a top-level
-// column-0 "func " line ending in "{" up to the next column-0 "}",
+// One file per rule (see allow.ergo): this file is the duplicate-body
+// survey over examples, modules, std, benchmarks and models. It is the
+// only copy: the Go script it was ported from is deleted. Nothing calls
+// DupBodyGroups or DupBodyFindings yet besides the law. A body is a
+// top-level column-0 "func " line ending in "{" up to the next column-0 "}",
 // at least 4 newline-terminated body lines, a body appearing in at
 // least 3 distinct directories (sorted ascending), groups sorted by
 // repeated lines (copies-1)*lines descending then body ascending.
@@ -17,8 +14,8 @@ import slices
 import strconv
 import strings
 
-// DupBodyCopy is one copy of a duplicated body: the function name as
-// the Go script reads it (before "[" or "(") and its directory.
+// DupBodyCopy is one copy of a duplicated body: the function name
+// (the text before "[" or "(") and its directory.
 type DupBodyCopy {
 	Name string,
 	Dir  string,
@@ -35,7 +32,7 @@ type DupBodyGroup {
 // DupBodyGroups finds the top-level Ergo function bodies that appear in
 // at least 3 distinct directories among the judged files, grouped by
 // exact body text and sorted by (copies-1)*lines descending then body
-// ascending, as scripts/dupbodies groups them.
+// ascending.
 func DupBodyGroups(files [](string, string)) []DupBodyGroup {
 	let mut copiesByBody = Map[string, []DupBodyCopy]{}
 	let mut bodies = []string{}
@@ -85,8 +82,8 @@ func DupBodyGroups(files [](string, string)) []DupBodyGroup {
 }
 
 // DupBodyFindings returns the one ratchet finding when maxGroups is
-// non-negative and the count of duplicated bodies is above it, in the
-// Go script's words, else no findings.
+// non-negative and the count of duplicated bodies is above it,
+// else no findings.
 func DupBodyFindings(files [](string, string), maxGroups int) []string {
 	let groups = DupBodyGroups(files)
 	if maxGroups >= 0 && groups.Len() > maxGroups {
@@ -160,7 +157,7 @@ func dupBodyDecls(src string) [](string, string) {
 	out
 }
 
-// dupBodyFuncName is the name the Go script reads from a func line:
+// dupBodyFuncName is the function name of a func line:
 // the text after "func " up to the first "[" or "(", or all of it.
 func dupBodyFuncName(line string) string {
 	let rest = strings.TrimPrefix(line, "func ")
@@ -179,8 +176,7 @@ func dupBodyFuncName(line string) string {
 	rest
 }
 
-// dupBodyLines is the newline count of body, as the Go script counts
-// its lines.
+// dupBodyLines is the newline count of body.
 func dupBodyLines(body string) int { strings.Count(body, "\n") }
 
 // dupBodiesRef is a naive reference model of DupBodyGroups: linear

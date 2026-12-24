@@ -1,0 +1,25 @@
+// A program cannot forge a Task (types.md, Interface assignability 1): the
+// type below declares every operation of one, the private runtimeOnly and
+// drain included, and an unexported operation is implemented only by its own
+// package's types. The self-hosted checker once skipped a prelude type,
+// which is written with no package before it.
+
+type Fault {}
+
+type Mine {} implements Task[int, Fault] // want S106 "drain is an unexported operation of prelude.Task"
+
+func runtimeOnly(_ Mine) {}
+
+func drain(_ own Mine) []int { []int{} }
+
+func Wait(_ own Mine) int fails Fault { 0 }
+
+func Stop(_ Mine) {}
+
+func Close(_ own Mine) {}
+
+func use(t Task[int, Fault]) { t.Stop() }
+
+func main() {
+	use(Mine)
+}

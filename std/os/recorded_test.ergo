@@ -1,0 +1,167 @@
+// Go's answers for the host process, recorded once on linux while Go lived
+// (testdata/go-answers.txt; its first line names the Go version, and its
+// comment lines each kind of line and what is normalised) by the scratch
+// program of unit STD-OS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1, whose
+// text is in that unit's round request. The inputs are an authored list.
+// On the native route the "Go" side of the package's agreement laws is the
+// Ergo body itself, so this file is what holds that body to Go there.
+
+import option
+import strings
+
+// recordedAnswers is the recorded file.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+// recordedInt reads a decimal; it counts down, so it holds the least int.
+func recordedInt(s string) int {
+	let neg = s[0] == byte('-')
+	let mut v = 0
+	for i in (if neg { 1 } else { 0 })..s.Len() {
+		v = v*10 - int(s[i]-'0')
+	}
+	if neg { v } else { 0 - v }
+}
+
+// recordedGetenv reads the environment of a process started with entries.
+func recordedGetenv(entries []string) func(string) string {
+	let env = environOf(entries)
+	func(k string) string {
+		match env.Get(k) {
+		case option.Some[string] as v:
+			v.Value
+		case option.None:
+			""
+		}
+	}
+}
+
+// recordedErrnoHolds: linux's table gives the text on every host, and so
+// does ErrnoText on linux.
+func recordedErrnoHolds(e int, want string) bool {
+	let t = linuxErrnoText(e)
+	(if t == "" { "errno " + decimal(e) } else { t }) == want && (Current().OS != "linux" || ErrnoText(e) == want)
+}
+
+// recordedEnvironHolds: the Map of the N entries has the M recorded
+// variables and no other.
+func recordedEnvironHolds(f []string) bool {
+	let n = recordedInt(f[1])
+	let m = recordedInt(f[n+2])
+	let env = environOf(f[2 : n+2])
+	if env.Len() != m || f[n+m+3] != "end" {
+		return false
+	}
+	for kv in f[n+3 : n+m+3] {
+		let at = strings.Index(kv, "=")
+		if env.Get(kv[0:at]) != (option.Some[string]{Value: kv[at+1 : kv.Len()]}) {
+			return false
+		}
+	}
+	true
+}
+
+func recordedDirHolds(f []string) bool {
+	let n = recordedInt(f[1])
+	let getenv = recordedGetenv(f[2 : n+2])
+	let got = dirOutcome(func() string fails NoDir {
+		if f[0] == "home" {
+			try homeDirWith(getenv)
+		} else if f[0] == "cache" {
+			try cacheDirWith("linux", getenv)
+		} else {
+			try configDirWith("linux", getenv)
+		}
+	})
+	got == f[n+2]
+}
+
+// recordedStat is a stat result as the file writes it: here, there or eN.
+func recordedStat(s string) (int, int, int, int, int) {
+	if s == "here" {
+		(0, 0, 1, 1, 0)
+	} else if s == "there" {
+		(0, 0, 1, 2, 0)
+	} else {
+		(0, 0, 0, 0, recordedInt(s[1:s.Len()]))
+	}
+}
+
+// recordedPwd is the value of a PWD=VALUE field, "" for unset.
+func recordedPwd(s string) string {
+	if s == "unset" { "" } else { s[4:s.Len()] }
+}
+
+// recordedGetwdHolds: getwdWith over the recorded host answers as Go did
+// over the host. A stat Go had no path for is errno 5, which no line has.
+func recordedGetwdHolds(f []string) bool {
+	let pwd = recordedPwd(f[1])
+	let stat = func(p string) (int, int, int, int, int) {
+		let s = if p == "." { f[2] } else if p == pwd { f[3] } else if p == f[4] { f[6] } else { "e5" }
+		recordedStat(s)
+	}
+	let getenv = func(k string) string {
+		if k == "PWD" { pwd } else { "" }
+	}
+	wdOutcome(func() string fails NoWorkdir { try getwdWith(stat, getenv, func() (string, int) { (f[4], recordedInt(f[5])) }) }) == f[7]
+}
+
+func recordedExecutableHolds(f []string) bool {
+	let raw = func() (string, int) { (f[1], recordedInt(f[2])) }
+	let noStat = func(_ string) (int, int, int, int, int) { recordedStat("e5") }
+	let got = dirOutcome(func() string fails NoDir { try executableWith(raw, noStat, func(_ string) string { "" }, func() (string, int) { ("getwd", 5) }) })
+	got == f[3]
+}
+
+func recordedLineHolds(f []string) bool {
+	match f[0] {
+	case "errno":
+		recordedErrnoHolds(recordedInt(f[1]), f[2])
+	case "environ":
+		recordedEnvironHolds(f)
+	case "home" | "cache" | "config":
+		recordedDirHolds(f)
+	case "getwd":
+		recordedGetwdHolds(f)
+	case "exe":
+		recordedExecutableHolds(f)
+	case _:
+		false
+	}
+}
+
+// recordedHost is the host's own Process in a case's folder: a law holds
+// no Host, so its provider is built under the test's ambient (osHostGetwd).
+type recordedHost {
+	recordedHere() Host,
+
+	// AgreesWithRecordedGo: ErrnoText, Environ's Map, HomeDir, CacheDir,
+	// ConfigDir, Getwd and Executable answer as Go did on every recorded
+	// input; and Getwd of the host provider is the body so held, over this
+	// process's own stat, getenv and getcwd. No Go binding of these
+	// answers is called.
+	law AgreesWithRecordedGo() {
+		let mut seen = 0
+		for line in strings.Split(recordedAnswers, "\n") {
+			if line.Len() == 0 || line[0] == '#' {
+				continue
+			}
+			let f = strings.Split(line, "\t")
+			assert recordedLineHolds(f)
+			seen = seen + 1
+		}
+		assert seen > 0
+		wdOutcome(func() string fails NoWorkdir { try Getwd(recordedHere()) }) == wdOutcome(func() string fails NoWorkdir {
+			try getwdWith(func(p string) (int, int, int, int, int) { rawStat(p) }, func(k string) string { hostGetenv(k) }, func() (string, int) { rawGetwd() })
+		})
+	},
+}
+
+// recordedTestHost is recordedHost on the host's own Host (root "").
+type recordedTestHost { h Host } implements recordedHost
+
+func recordedHere(p recordedTestHost) Host { p.h }
+
+func recordedTestHostOf() recordedTestHost needs TestAmbient { recordedTestHost{h: Host{root: ""}} }
+
+// onRecordedHost runs recordedHost's law on the host's own Host.
+let onRecordedHost = context needs TestAmbient { recordedHost: recordedTestHostOf() }

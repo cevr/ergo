@@ -111,6 +111,7 @@ func encodeCheckFuncs(w mut byteWriter, c CheckSection) {
 	writeU32Slice(w, c.FnFactStarts)
 	writeU32Slice(w, c.FnBodyTokStarts)
 	writeU32Slice(w, c.FnBodyTokEnds)
+	writeU32Slice(w, c.FnTargets)
 	writeU32Slice(w, c.FnTPNames)
 	writeU32Slice(w, c.FnTPCons)
 	writeU32Slice(w, c.FnTPConsText)
@@ -145,6 +146,10 @@ func encodeCheckTypes(w mut byteWriter, c CheckSection) {
 	writeU32Slice(w, c.TyRoleIdx)
 	writeU32Slice(w, c.TyClaimStarts)
 	writeU32Slice(w, c.TyMachineStart)
+	writeU32Slice(w, c.TyHiddenStarts)
+	writeU32Slice(w, c.TyHiddenNames)
+	writeU32Slice(w, c.TyDeriveStarts)
+	writeU32Slice(w, c.TyDeriveEnds)
 	writeU32Slice(w, c.TyTPNames)
 	writeU32Slice(w, c.TyTPCons)
 	writeU32Slice(w, c.TyTPFlags)
@@ -158,6 +163,9 @@ func encodeCheckTypes(w mut byteWriter, c CheckSection) {
 	writeU32Slice(w, c.UnionVarFieldNames)
 	writeU32Slice(w, c.UnionVarFieldTypes)
 	writeU32Slice(w, c.UnionVarFieldFlags)
+	writeU32Slice(w, c.UnionVarFlags)
+	writeU32Slice(w, c.UnionVarHiddenStarts)
+	writeU32Slice(w, c.UnionVarHiddenNames)
 	writeU8Slice(w, c.RoleSelfSites)
 	writeU32Slice(w, c.RoleHarness)
 	writeU32Slice(w, c.RoleIncludeStarts)
@@ -211,6 +219,9 @@ func encodeCheckExtras(w mut byteWriter, c CheckSection) {
 	writeU32Slice(w, c.CtxNeedStarts)
 	writeU32Slice(w, c.CtxFailTypes)
 	writeU32Slice(w, c.CtxNeedTypes)
+	writeU32Slice(w, c.CtxFlags)
+	writeU32Slice(w, c.CtxBindStarts)
+	writeU32Slice(w, c.CtxBindTypes)
 	writeU32Slice(w, c.LawNames)
 	writeU32Slice(w, c.LawTParamStart)
 	writeU32Slice(w, c.LawParamStart)
@@ -578,6 +589,7 @@ func decodeCheckFuncs(r mut byteReader, c mut CheckSection) fails Malformed {
 	c.FnFactStarts = try readU32Slice(r)
 	c.FnBodyTokStarts = try readU32Slice(r)
 	c.FnBodyTokEnds = try readU32Slice(r)
+	c.FnTargets = try readU32Slice(r)
 	c.FnTPNames = try readU32Slice(r)
 	c.FnTPCons = try readU32Slice(r)
 	c.FnTPConsText = try readU32Slice(r)
@@ -612,6 +624,10 @@ func decodeCheckTypes(r mut byteReader, c mut CheckSection) fails Malformed {
 	c.TyRoleIdx = try readU32Slice(r)
 	c.TyClaimStarts = try readU32Slice(r)
 	c.TyMachineStart = try readU32Slice(r)
+	c.TyHiddenStarts = try readU32Slice(r)
+	c.TyHiddenNames = try readU32Slice(r)
+	c.TyDeriveStarts = try readU32Slice(r)
+	c.TyDeriveEnds = try readU32Slice(r)
 	c.TyTPNames = try readU32Slice(r)
 	c.TyTPCons = try readU32Slice(r)
 	c.TyTPFlags = try readU32Slice(r)
@@ -625,6 +641,9 @@ func decodeCheckTypes(r mut byteReader, c mut CheckSection) fails Malformed {
 	c.UnionVarFieldNames = try readU32Slice(r)
 	c.UnionVarFieldTypes = try readU32Slice(r)
 	c.UnionVarFieldFlags = try readU32Slice(r)
+	c.UnionVarFlags = try readU32Slice(r)
+	c.UnionVarHiddenStarts = try readU32Slice(r)
+	c.UnionVarHiddenNames = try readU32Slice(r)
 	c.RoleSelfSites = try readU8Slice(r)
 	c.RoleHarness = try readU32Slice(r)
 	c.RoleIncludeStarts = try readU32Slice(r)
@@ -678,6 +697,9 @@ func decodeCheckExtras(r mut byteReader, c mut CheckSection) fails Malformed {
 	c.CtxNeedStarts = try readU32Slice(r)
 	c.CtxFailTypes = try readU32Slice(r)
 	c.CtxNeedTypes = try readU32Slice(r)
+	c.CtxFlags = try readU32Slice(r)
+	c.CtxBindStarts = try readU32Slice(r)
+	c.CtxBindTypes = try readU32Slice(r)
 	c.LawNames = try readU32Slice(r)
 	c.LawTParamStart = try readU32Slice(r)
 	c.LawParamStart = try readU32Slice(r)
@@ -713,6 +735,10 @@ func validateCheckFuncs(c CheckSection, symCount int, typeCount int, tokCount in
 	try checkTypesInRange(c.FnResults, typeCount, true, "check.fnResults")
 	try checkTypesInRange(c.FnSelfRole, typeCount, true, "check.fnSelfRole")
 	try checkSpanPairs(c.FnBodyTokStarts, c.FnBodyTokEnds, tokCount, "check.fnBodyToks")
+	if c.FnTargets.Len() != nFn {
+		return OutOfBounds{Section: "check.fnTargets"}
+	}
+	try checkSymsInRange(c.FnTargets, symCount, true, "check.fnTargets")
 	if c.FnTPNames.Len() != c.FnTPCons.Len() || c.FnTPNames.Len() != c.FnTPConsText.Len() || c.FnTPNames.Len() != c.FnTPFlags.Len() {
 		return OutOfBounds{Section: "check.fnTParams"}
 	}
@@ -762,6 +788,11 @@ func validateCheckTypes(c CheckSection, symCount int, typeCount int, tokCount in
 	if c.UnionVarTypes.Len() != nVar || c.UnionVarFieldStarts.Len() != nVar || c.UnionVarFieldEnds.Len() != nVar {
 		return OutOfBounds{Section: "check.variants"}
 	}
+	if c.UnionVarFlags.Len() != nVar {
+		return OutOfBounds{Section: "check.variantFlags"}
+	}
+	try checkStarts(c.UnionVarHiddenStarts, nVar, c.UnionVarHiddenNames.Len(), "check.variantHiddenStarts")
+	try checkSymsInRange(c.UnionVarHiddenNames, symCount, false, "check.variantHiddenNames")
 	if c.UnionVarFieldNames.Len() != c.UnionVarFieldTypes.Len() || c.UnionVarFieldNames.Len() != c.UnionVarFieldFlags.Len() {
 		return OutOfBounds{Section: "check.variantFields"}
 	}
@@ -789,6 +820,12 @@ func validateCheckTypes(c CheckSection, symCount int, typeCount int, tokCount in
 	}
 	try checkStarts(c.TyTParamStarts, nTy, c.TyTPNames.Len(), "check.tyTParamStarts")
 	try checkStarts(c.TyFieldStarts, nTy, c.FieldNames.Len(), "check.tyFieldStarts")
+	try checkStarts(c.TyHiddenStarts, nTy, c.TyHiddenNames.Len(), "check.tyHiddenStarts")
+	try checkSymsInRange(c.TyHiddenNames, symCount, false, "check.tyHiddenNames")
+	if c.TyDeriveStarts.Len() != nTy || c.TyDeriveEnds.Len() != nTy {
+		return OutOfBounds{Section: "check.tyDerive"}
+	}
+	try checkSpanPairs(c.TyDeriveStarts, c.TyDeriveEnds, tokCount, "check.tyDerive")
 	try checkStarts(c.TyVarStarts, nTy, nVar, "check.tyVarStarts")
 	try checkStarts(c.TyClaimStarts, nTy, nClaims, "check.tyClaimStarts")
 	try checkStarts(c.TyMachineStart, nTy, nMach, "check.tyMachineStart")
@@ -843,6 +880,11 @@ func validateCheckExtras(c CheckSection, symCount int, typeCount int, tokCount i
 	let nCtx = c.CtxNames.Len()
 	try checkStarts(c.CtxFailStarts, nCtx, c.CtxFailTypes.Len(), "check.ctxFailStarts")
 	try checkStarts(c.CtxNeedStarts, nCtx, c.CtxNeedTypes.Len(), "check.ctxNeedStarts")
+	if c.CtxFlags.Len() != nCtx {
+		return OutOfBounds{Section: "check.ctxFlags"}
+	}
+	try checkStarts(c.CtxBindStarts, nCtx, c.CtxBindTypes.Len(), "check.ctxBindStarts")
+	try checkTypesInRange(c.CtxBindTypes, typeCount, false, "check.ctxBindTypes")
 	let nLaw = c.LawNames.Len()
 	if c.LawFlags.Len() != nLaw || c.LawTokStarts.Len() != nLaw || c.LawTokEnds.Len() != nLaw || c.LawTPNames.Len() != c.LawTPCons.Len() || c.LawParamNames.Len() != c.LawParamTypes.Len() {
 		return OutOfBounds{Section: "check.laws"}
@@ -1131,6 +1173,7 @@ func makeSampleSummary(seed int) Summary {
 	c.FnFactStarts = []uint32{uint32(0), uint32(0)}
 	c.FnBodyTokStarts = []uint32{uint32(0)}
 	c.FnBodyTokEnds = []uint32{uint32(0)}
+	c.FnTargets = []uint32{if sSeed%2 == 0 { NoIdx } else { InternSym(&c.Syms, "example.com/host.Build") }}
 	c.FnParamNames = []uint32{fnParam}
 	c.FnParamTypes = []uint32{intT}
 	c.FnParamModes = []uint8{ParamTakes}
@@ -1149,6 +1192,10 @@ func makeSampleSummary(seed int) Summary {
 	c.TyRoleIdx = []uint32{NoIdx}
 	c.TyClaimStarts = []uint32{uint32(0), uint32(0)}
 	c.TyMachineStart = []uint32{uint32(0), uint32(0)}
+	c.TyHiddenStarts = []uint32{uint32(0), uint32(1)}
+	c.TyHiddenNames = []uint32{InternSym(&c.Syms, "hidden")}
+	c.TyDeriveStarts = []uint32{uint32(0)}
+	c.TyDeriveEnds = []uint32{uint32(0)}
 	c.FieldNames = []uint32{fnParam}
 	c.FieldTypes = []uint32{intT}
 	c.FieldFlags = []uint32{uint32(0)}

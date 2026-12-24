@@ -15,8 +15,6 @@ import (
 // scissors order on n mod 3); Twisted puts a value after itself; Lawful,
 // built with cmp.Then, is an order and holds all three. A failing seed
 // prints the source and the replay command.
-// Mutant it alone catches (testdata/mutants.json): c3-transitive-true
-// (Order.Transitive weakened to true), c3-reflexive-true.
 func TestOrderLawsRefuteBrokenOrders(t *testing.T) {
 	const src = `import cmp
 

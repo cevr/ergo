@@ -1,0 +1,75 @@
+// Go's encoding/hex answers, recorded once while Go lived
+// (testdata/go-answers.txt; its first line names the Go version) by the
+// scratch program of unit STD-HEX-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS
+// r1, whose text is in that unit's round request. The inputs are an
+// authored list: every byte alone, every byte at each half of a pair,
+// patterned texts, odd lengths and bad digits.
+
+import strings
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+// recordedNibble reads one lower-case digit of the file. It is not Digit,
+// so a broken Digit cannot misread the file to match itself.
+func recordedNibble(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	int(c-'a') + 10
+}
+
+// recordedText is the bytes a field of the file writes; "-" is empty.
+func recordedText(field string) string {
+	if field == "-" {
+		return ""
+	}
+	let mut b = MakeSlice[byte](field.Len() / 2)
+	for i in 0..field.Len()/2 {
+		b = b.Append(byte(recordedNibble(field[2*i])*16 + recordedNibble(field[2*i+1])))
+	}
+	b.Text()
+}
+
+// recordedDecodeOutcome is Go's recorded result in outcome's form.
+func recordedDecodeOutcome(kind string, field string) string {
+	if kind == "ok" { "ok " + recordedText(field) } else { "malformed at " + field }
+}
+
+func recordedLineHolds(f []string) bool {
+	let input = recordedText(f[1])
+	if f[0] == "e" {
+		let want = recordedText(f[2])
+		return Encode(input) == want && encode(input) == want
+	}
+	if f[0] == "d" {
+		let want = recordedDecodeOutcome(f[2], f[3])
+		let public = outcome(func() string fails Malformed { try Decode(input) })
+		let body = outcome(func() string fails Malformed { try decode(input) })
+		return public == want && body == want
+	}
+	false
+}
+
+// AgreesWithRecordedGo: Encode and Decode, and the bodies the native
+// route gives them, answer as Go's encoding/hex did on every recorded
+// input: the same text, the same bytes, or a failure at the same offset.
+law AgreesWithRecordedGo() {
+	let mut encodes = 0
+	let mut decodes = 0
+	for line in strings.Split(recordedAnswers, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		let f = strings.Split(line, "\t")
+		assert recordedLineHolds(f)
+		if f[0] == "e" {
+			encodes = encodes + 1
+		} else {
+			decodes = decodes + 1
+		}
+	}
+	assert encodes > 0 && decodes > 0
+	true
+}

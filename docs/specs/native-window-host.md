@@ -2,7 +2,7 @@
 
 Status: **specified** (contracts and laws committed; providers come with the units listed under Order). Decided by the owner's GUI-NATIVE answers (q403 "Our own renderer", q404 "Linux first, with the Mac backend units in parallel as places free.", q405 "Our own", 2026-12-01) and the 2026-12-14 direction in [decisions](../decisions.md) ("Go UI hosts leave main at tag `go-hosts-final`"). The stdlib text is `docs/spec/stdlib.md`, "UI window host" 1 to 4; this file is its design and its law list. It carries the 2026-12-04 unit spec UI-WAYLAND-WINDOW forward to the tree of 2026-12-14.
 
-Go is the floor: `hosts/mygo` (MyGo over `purego`, Pango and GL) is the oracle the native host must match in pixels and beat in cost, and it leaves `main` once the native host replaces it.
+Go is the floor: the MyGo host (MyGo over `purego`, Pango and GL) is the oracle the native host must match in pixels and beat in cost. It left `main` on 2026-12-22 at the tag `go-hosts-final` by the owner's decision of 2026-12-11; a comparison with it builds it from that tag.
 
 ## 1. Goal
 
@@ -21,7 +21,7 @@ The wire and protocol rules of UI-WAYLAND-WINDOW all hold. Five things changed:
 2. **No handle-kind edit.** The native backend lowers every Ergo-bodied extern type as a handle, so `FD`, `UnixConn` and `Shm` need no compiler change.
 3. **Writable shared memory is `fs.Shm`.** `memfd_create` + `ftruncate` + `mmap(MAP_SHARED)`, an owned resource (`..Closer`) with a fused `WriteBGRA` that swizzles only the damaged rectangles of a `raster.Frame` into the mapping (stdlib.md, fs).
 4. **Typed failures and owned resources (2026-12-14 yardstick).** `Transport.Recv` returned `(Packet, closed bool)`; the peer's end is now the failure `TransportClosed` in `fails TransportClosed | TransportFailed`. `Transport`, `ShmBuffer` and the window include `..core.Closer`.
-5. **The desktop driver leaves `hosts/mygo`.** `hosts/mygo/desktop` holds the whole driver (kept layout, damage paint, hit test, focus, virtual rows, canvas) and the laws `CountIsLines` and `FitIsBroken`. It moves to pure-Ergo `modules/desktop` over `driver.Screen`, so the Wayland window, the AppKit window and an in-memory screen share one driver. Native `std/ui` execution waits on W1214D/UI-GROUP-ARGS and STD-ACTOR-IS-A-NATIVE-HANDLE-WITH-START-SEND-STOP, not on the retired UI-ON-NATIVE.
+5. **The desktop driver left the MyGo host.** The MyGo host's `desktop` package held the whole driver (kept layout, damage paint, hit test, focus, virtual rows, canvas) and the laws `CountIsLines` and `FitIsBroken`. It moved to pure-Ergo `modules/desktop` over `driver.Screen`, so the Wayland window, the AppKit window and an in-memory screen share one driver. Native `std/ui` execution waits on W1214D/UI-GROUP-ARGS and STD-ACTOR-IS-A-NATIVE-HANDLE-WITH-START-SEND-STOP, not on the retired UI-ON-NATIVE.
 
 ## 3. Packages
 
@@ -105,7 +105,7 @@ Neither XML file is installed on the workbox; each provider unit checks its cons
 
 ## 8. Order
 
-STD-UI-FONT-TRUETYPE-AND-ATLAS, then UI-RASTER-MYGO-ORACLE-AND-FONT-ASSET (pixel agreement with `hosts/mygo` while it is still on main), then DESKTOP-DRIVER-PURE-ERGO-OVER-SCREEN. In parallel: WAYLAND-WIRE-CODEC-AND-OBJECT-IDS, WAYLAND-PROTO-MACHINES-XDG-SHM-SEAT, WAYLAND-FAKE-COMPOSITOR-AND-MEMORY-TRANSPORT. Then WAYLAND-CLIENT-SOCKET-TRANSPORT-AND-SCREEN (needs the std host externs: `SendMsg`/`RecvMsg`, `fs.Shm`), the live GUI examples, and BENCH-WINDOW-HOST-AGAINST-MYGO-FLOOR (the Go floor, measured). MAC-APPKIT-WINDOW-SCREEN-PROVIDER follows the Mach-O and direct `extern c` units.
+STD-UI-FONT-TRUETYPE-AND-ATLAS, then UI-RASTER-MYGO-ORACLE-AND-FONT-ASSET (pixel agreement with the MyGo host, from the tag `go-hosts-final`), then DESKTOP-DRIVER-PURE-ERGO-OVER-SCREEN. In parallel: WAYLAND-WIRE-CODEC-AND-OBJECT-IDS, WAYLAND-PROTO-MACHINES-XDG-SHM-SEAT, WAYLAND-FAKE-COMPOSITOR-AND-MEMORY-TRANSPORT. Then WAYLAND-CLIENT-SOCKET-TRANSPORT-AND-SCREEN (needs the std host externs: `SendMsg`/`RecvMsg`, `fs.Shm`), the live GUI examples, and BENCH-WINDOW-HOST-AGAINST-MYGO-FLOOR (the Go floor, measured). MAC-APPKIT-WINDOW-SCREEN-PROVIDER follows the Mach-O and direct `extern c` units.
 
 ## 9. Out of scope
 

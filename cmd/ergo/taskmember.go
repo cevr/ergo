@@ -26,8 +26,9 @@ type memberGen struct {
 
 // genKinds are the kinds `ergo gen` writes, in the order a member's run
 // writes them: the hub (api) first, since every transport is generated
-// over the hub as it is now.
-var genKinds = []string{"api", "schema", "rpc", "cli", "mcp", "llm", "fleet"}
+// over the hub as it is now. The command line (cli) is bin/ergo-self's:
+// its `task gen` writes those folders.
+var genKinds = []string{"api", "schema", "rpc", "mcp", "llm", "fleet"}
 
 // readGenMarker reads the marker `ergo gen` leaves in each folder it
 // writes (genmark): its kind and the PATH.NAME of the operation type, or

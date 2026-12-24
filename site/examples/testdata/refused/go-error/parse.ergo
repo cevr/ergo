@@ -2,5 +2,5 @@ import go strconv
 
 // Parse reads s as a decimal integer.
 func Parse(s string) int {
-	try strconv.Atoi(s) // want S101 "{go.Error} escapes function Parse"
+	try strconv.Atoi(s) // want S101 "{go.Error} escapes function Parse, whose error row {} does not list it; write: func Parse(s string) int fails go.Error"
 }

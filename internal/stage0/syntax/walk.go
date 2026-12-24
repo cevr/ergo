@@ -73,6 +73,13 @@ func Inspect(n Node, f func(Node) bool) {
 		if n.Reach != nil {
 			Inspect(n.Reach, f)
 		}
+		// The over clause's table and source and the pin cases, after
+		// the law's own parts: a pin's names resolve in the package, not
+		// among the law's parameters.
+		walk(n.Table, n.Source)
+		for _, p := range n.Pins {
+			Inspect(p, f)
+		}
 	case *LawReach:
 		idents(n.Targets)
 		if n.Pred != nil {

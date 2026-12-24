@@ -5,5 +5,5 @@
 unit run
 sizes 100000 1100000
 args bench timed {n}
-control benchmarks/process/testdata/control
+control benchmarks/rivals/go/process/control
 binary processbench

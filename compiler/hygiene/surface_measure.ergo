@@ -1,9 +1,10 @@
-// This file is the Ergo twin of scripts/surface/main.go: it measures the
-// language's surface from compiler/syntax, docs/spec/grammar.md,
-// docs/spec/diagnostics.md and docs/spec/*.md, and counts each form's
-// tokens in Ergo code (GO-DELETE-SCRIPTS-REST). The parser reads
-// contextual words by spelling through isWord calls; a word the syntax
-// tree keeps as a name is counted under Names, not as a use.
+// This file measures the language's surface from compiler/syntax,
+// docs/spec/grammar.md, docs/spec/diagnostics.md and docs/spec/*.md, and
+// counts each form's tokens in Ergo code (the owner's PROBATION rule,
+// q228). `ergo verify hygiene` compares the count with the block of
+// docs/spec/README.md, and its --write refreshes the block. The parser
+// reads contextual words by spelling through isWord calls; a word the
+// syntax tree keeps as a name is counted under Names, not as a use.
 
 import compiler/syntax
 import maps
@@ -310,8 +311,26 @@ func CountFormUses(ergoFiles [](string, string), keywords []string, words []stri
 				ids[lit] = maps.GetOr(ids, lit, 0) + 1
 			}
 		}
-		for n in 0..syntax.NumNodes(p.Tree) {
+		// The file is the last row and each child comes before its parent,
+		// so one pass from the end meets the rows the file reaches. A row
+		// it does not reach is a name the parser read again as a form
+		// (the own of `[T own]`), so it is no name.
+		let rows = syntax.NumNodes(p.Tree)
+		let mut reached = slices.Repeat([]bool{false}, rows)
+		if rows > 0 {
+			reached[rows-1] = true
+		}
+		let mut kids = []uint32{}
+		for back in 0..rows {
+			let n = rows - 1 - back
+			if !reached[n] {
+				continue
+			}
 			let id = syntax.NodeAt(p.Tree, n)
+			kids = syntax.Children(p.Tree, id, kids[0:0])
+			for kid in kids {
+				reached[int(kid)] = true
+			}
 			if syntax.KindOf(p.Tree, id) != syntax.KIdent {
 				continue
 			}
@@ -329,6 +348,101 @@ func CountFormUses(ergoFiles [](string, string), keywords []string, words []stri
 	(uses, names, files, skipped)
 }
 
+// SurfaceSources is the text a surface count reads: the parser's non-test
+// files, the grammar, the diagnostics, every docs/spec text, and the Ergo
+// code whose form uses are counted (none for a check, which compares no
+// use).
+type SurfaceSources {
+	Parser      [](string, string),
+	Grammar     string,
+	Diagnostics string,
+	Spec        []string,
+	Code        [](string, string),
+}
+
+// surfaceMeasureSpellings is the spelling of each token kind from first
+// to last, less the kinds no text spells.
+func surfaceMeasureSpellings(first uint8, last uint8) []string {
+	let mut out = []string{}
+	for k in int(first)..int(last)+1 {
+		let name = syntax.TokenName(uint8(k))
+		if surfaceMeasureIsWord(name) {
+			out = out.Append(name)
+		}
+	}
+	out
+}
+
+// surfaceMeasureClauseNodes is the clause kinds of the syntax tree: each
+// `let KXClause` row of the parser's files, other than a case, as the
+// word x.
+func surfaceMeasureClauseNodes(parser [](string, string)) []string {
+	let mut out = []string{}
+	for i in 0..parser.Len() {
+		let (_, src) = parser[i]
+		for line in strings.Split(src, "\n") {
+			let fields = strings.Fields(line)
+			if !strings.HasPrefix(line, "let K") || fields.Len() < 2 {
+				continue
+			}
+			let name = fields[1]
+			if strings.HasSuffix(name, "Clause") && name != "KCaseClause" {
+				out = out.Append(strings.ToLower(strings.TrimSuffix(name[1:], "Clause")))
+			}
+		}
+	}
+	out
+}
+
+// MeasureSurface counts the surface. old is the README's block: its
+// planned rows that name no grammar word are the forms the spec describes
+// in prose, kept as written.
+func MeasureSurface(src SurfaceSources, old SurfaceBlock) SurfaceCount fails SurfaceBlockError {
+	let words = try ParserWords(src.Parser)
+	let (prods, terminals, grammarClauses) = GrammarFacts(src.Grammar)
+	let clauses = surfaceMeasureSortedUnique(grammarClauses.Concat(surfaceMeasureClauseNodes(src.Parser)))
+	let keywords = surfaceMeasureSpellings(syntax.Break, syntax.As)
+	let reserved = surfaceMeasureSpellings(syntax.Chan, syntax.Var)
+	let mut planned = []string{}
+	for t in terminals {
+		if !surfaceMeasureIsKeywordWord(t) && !slices.Contains(words, t) && !maps.GetOr(surfaceMeasurePredeclared, t, false) {
+			planned = planned.Append(t)
+		}
+	}
+	for f in old.Forms {
+		if f.Kind == "planned" && !slices.Contains(words, f.Name) && !surfaceMeasureIsKeywordWord(f.Name) {
+			planned = planned.Append(f.Name)
+		}
+	}
+	planned = surfaceMeasureSortedUnique(planned)
+	let (uses, names, files, skipped) = CountFormUses(src.Code, keywords, words.Concat(planned))
+	let mut forms = []SurfaceForm{}
+	for k in keywords {
+		forms = forms.Append(SurfaceForm{Name: k, Kind: "keyword", Uses: maps.GetOr(uses, k, 0), Names: 0})
+	}
+	for w in words {
+		forms = forms.Append(SurfaceForm{Name: w, Kind: "word", Uses: maps.GetOr(uses, w, 0), Names: maps.GetOr(names, w, 0)})
+	}
+	for w in planned {
+		forms = forms.Append(SurfaceForm{Name: w, Kind: "planned", Uses: maps.GetOr(uses, w, 0), Names: 0})
+	}
+	SurfaceCount{
+		Measures: []SurfaceMeasure{
+			SurfaceMeasure{Name: "Keywords", Count: keywords.Len(), Names: keywords, Loose: false},
+			SurfaceMeasure{Name: "Reserved Go keywords", Count: reserved.Len(), Names: reserved, Loose: false},
+			SurfaceMeasure{Name: "Contextual words (the parser reads them by spelling)", Count: words.Len(), Names: words, Loose: false},
+			SurfaceMeasure{Name: "Planned words (specified, not built)", Count: planned.Len(), Names: planned, Loose: false},
+			SurfaceMeasure{Name: "Productions (grammar.md)", Count: prods, Names: []string{}, Loose: false},
+			SurfaceMeasure{Name: "Signature clause kinds", Count: clauses.Len(), Names: clauses, Loose: false},
+			SurfaceMeasure{Name: "Diagnostic rule bullets (diagnostics.md)", Count: DiagnosticRuleBullets(src.Diagnostics), Names: []string{}, Loose: false},
+			SurfaceMeasure{Name: "Spec words (docs/spec)", Count: CountSpecWords(src.Spec), Names: []string{}, Loose: true},
+		},
+		Forms:   forms,
+		Files:   files,
+		Skipped: skipped,
+	}
+}
+
 // SurfaceMeasureLaw: ParserWords reads only lowercase non-keyword
 // non-predeclared isWord literals, sorted once; GrammarFacts counts
 // every upper-case production and its quoted terminals of length over one
@@ -340,9 +454,10 @@ func CountFormUses(ergoFiles [](string, string), keywords []string, words []stri
 // as a use, ignoring comments and strings and skipping unparseable files.
 // The drawn blocks and snippets hold the same facts at every seed.
 // Mutants: hygiene-surface-measure-lexical-terminal-counted (a lexical
-// production's terminal is added) and
+// production's terminal is added),
 // hygiene-surface-measure-ident-counted-as-use (a KIdent name is left as
-// a use).
+// a use) and hygiene-surface-measure-unreached-ident-counted-as-name (the
+// own of `[T own]`, a row the tree does not hold, counts as a name).
 law SurfaceMeasureLaw(seed uint64) {
 	let parserSrc = "func f(x int, y int) bool {\n" +
 		"\treturn isWord(x, \"own\") && isWord(x, \"when\") && isWord(x, \"own\") && isWord(x, \"error\") && isWord(x, \"let\") && isWord(x, \"Map\")\n" +
@@ -392,6 +507,9 @@ law SurfaceMeasureLaw(seed uint64) {
 		maps.GetOr(names, "skip", -1) == 2 &&
 		maps.GetOr(names, "let", -1) == -1
 
+	let (modeUses, modeNames, _, _) = CountFormUses([](string, string){("mode.ergo", "func g[T own](x T) {\n}\n")}, []string{}, []string{"own"})
+	let modeOK = maps.GetOr(modeUses, "own", -1) == 1 && maps.GetOr(modeNames, "own", -1) == -1
+
 	let r = rand.Seeded(seed)
 	let a = r.IntN(3)
 	let b = r.IntN(3)
@@ -436,5 +554,5 @@ law SurfaceMeasureLaw(seed uint64) {
 		maps.GetOr(sNames, "own", -1) == 2+a &&
 		maps.GetOr(sNames, "skip", -1) == 2
 
-	pwOK && pwFailOK && pwBadOK && grammarOK && bulletsOK && specOK && usesOK && sGrammarOK && sUsesOK
+	pwOK && pwFailOK && pwBadOK && grammarOK && bulletsOK && specOK && usesOK && modeOK && sGrammarOK && sUsesOK
 }

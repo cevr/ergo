@@ -1,0 +1,7 @@
+// An operation type has no literal: its value is an implementation. The
+// smallest repro of the self-hosted checker admitting R{} where the Go
+// checker refuses it (compiler/check/expr typerRefusesLiteral).
+
+type R { ..Closer }
+
+func f() R { R{} } // want S108 "cannot write a composite literal of R"

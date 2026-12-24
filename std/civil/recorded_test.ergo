@@ -1,0 +1,98 @@
+// Go's answers for civil's buffer and for the calendar texts written into
+// it, recorded once while Go lived (testdata/go-answers.txt; its first line
+// names the Go version) by the scratch program of unit
+// STD-CIVIL-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1, whose text is in
+// that unit's round request. The inputs are an authored list: buffer sizes
+// 0 to 65536, and the year's ends and leap edge of years -1, 0, 9999,
+// 10000, every century and the years beside the leap rule's turns.
+
+import strings
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+func recordedInt(s string) int64 {
+	let neg = s.Len() > 0 && s[0] == '-'
+	let mut v = int64(0)
+	for i in (if neg { 1 } else { 0 })..s.Len() {
+		v = v*10 + int64(s[i]-'0')
+	}
+	if neg { -v } else { v }
+}
+
+func recordedText(s string) string { if s == "-" { "" } else { s } }
+
+// recordedBufferHolds: civilBuffer(n) reads as Go's buffer of that size,
+// empty and once a byte is appended.
+func recordedBufferHolds(n int, size int, text string, appended string) bool {
+	let b = civilBuffer(n)
+	b.Len() == size && b.Text() == text && b.Append(byte('A')).Text() == appended
+}
+
+// recordedDayHolds: the text Go wrote for the day reads back from
+// civilBuffer, and is the text render writes into it for a day of the
+// calendar. A day past the calendar's ends is its first or last Date, and
+// its text is no date of civil's.
+func recordedDayHolds(day int64, text string, f DateTimeFormat) bool {
+	let mut b = civilBuffer(32)
+	for c in strings.Bytes(text) {
+		b = b.Append(c)
+	}
+	if b.Text() != text {
+		return false
+	}
+	let d = FromUnixDays(day)
+	if day < minDay() || day > maxDay() {
+		return d == (if day < minDay() { MinDate() } else { MaxDate() }) && recordedRefused(strings.Split(text, " ")[0])
+	}
+	UnixDays(d) == day && render(civilBuffer(32), d, TimeOfDay{ns: 0}, noZone(), f.fields, f.names).Text() == text
+}
+
+func recordedRefused(text string) bool {
+	let _ = ParseISODate(text) catch {
+	case ParseError:
+		return true
+	}
+	false
+}
+
+// recordedParseHolds: ParseISODate names the day Go's time.Parse names and
+// refuses what it refuses, and year 0 too, which Go has and civil has not.
+func recordedParseHolds(text string, day string) bool {
+	let d = ParseISODate(text) catch {
+	case ParseError:
+		return day == "-" || recordedInt(day) < minDay()
+	}
+	day != "-" && UnixDays(d) == recordedInt(day)
+}
+
+func recordedLineHolds(f []string, format DateTimeFormat) bool {
+	if f[0] == "b" {
+		return recordedBufferHolds(int(recordedInt(f[1])), int(recordedInt(f[2])), recordedText(f[3]), recordedText(f[4]))
+	}
+	if f[0] == "d" {
+		return recordedDayHolds(recordedInt(f[1]), f[2], format)
+	}
+	f[0] == "p" && recordedParseHolds(f[1], f[2])
+}
+
+// AgreesWithRecordedGo: civilBuffer, the calendar texts rendered into it
+// and ParseISODate answer as Go did on every recorded input. It calls
+// civilBuffer, never the binding buffer.
+law AgreesWithRecordedGo() {
+	let format = FromLayout("2006-01-02 Mon January 002") catch {
+	case BadPattern:
+		return false
+	}
+	let mut seen = 0
+	for line in strings.Split(recordedAnswers, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		assert recordedLineHolds(strings.Split(line, "\t"), format)
+		seen = seen + 1
+	}
+	assert seen > 0
+	true
+}

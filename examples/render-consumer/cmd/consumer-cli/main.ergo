@@ -1,0 +1,17 @@
+// consumer-cli is this project's own command line of modules/render's Api:
+// the module's generated apicli over the reference renderer. It is not
+// render's own binary (examples/render/cmd/render).
+
+import ergoapi api
+import github.com/cevr/ergo/modules/render/api
+import github.com/cevr/ergo/modules/render/api/apicli
+import github.com/cevr/ergo/modules/render/raster
+import io
+import os
+
+func main() fails os.Exit needs io.Console | os.Ambient {
+	let engine = with context { raster.Renderer: raster.CpuRef } { api.New() }
+	with context { api.Api: engine } {
+		try ergoapi.ExitAs("consumer-cli", apicli.Run(os.NewHost().Args(), apicli.Defaults()))
+	}
+}

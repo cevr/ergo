@@ -1,0 +1,146 @@
+/* ergo_exec_detach_darwin.c: ergo_exec_detach.c's DetachedRun (a detached
+   process's identity, its buffered bytes and its three live descriptors)
+   on macOS. The slots, the one-shot handoff and Close are that file's;
+   read it for the why. The one system call, close(2), is
+   ergo_exec_darwin.c's ergo_exec_fd_close: not tried again after EINTR
+   (the descriptor is gone and its number may be another thread's), and a
+   PTY master's held slave goes with it. Nothing here forks or makes a
+   descriptor, so the fork lock is not taken. On any other target this
+   file is empty. */
+#if defined(__APPLE__)
+#include "ergo_rt.h"
+
+int64_t ergo_exec_fd_close(int64_t fd); /* ergo_exec_darwin.c's */
+ErgoStr ergo_host_text(const uint8_t *p, int64_t n);
+
+/* The durable identity of the detached process (std exec's Detached:
+   Pid, Start, Name). */
+typedef struct {
+    int64_t pid, start;
+    ErgoStr name;
+} ErgoExecDetachedInfo;
+
+/* A DetachedRun: the detached identity, the buffered streams, and the
+   three live fd slots (-1 once taken or closed). */
+typedef struct ErgoDetachedRun {
+    int64_t pid;
+    int64_t start;
+    ErgoStr name;
+    ErgoStr buffered_stdout;
+    ErgoStr buffered_stderr;
+    int32_t stdin_fd;
+    int32_t stdout_fd;
+    int32_t stderr_fd;
+} ErgoDetachedRun;
+
+static ErgoStr copy_text(ErgoStr s) {
+    if (s.len <= 0) {
+        ErgoStr empty = {NULL, 0};
+        return empty;
+    }
+    return ergo_host_text(s.ptr, s.len);
+}
+
+static void sys_close_fd(int32_t fd) {
+    if (fd >= 0) {
+        (void)ergo_exec_fd_close(fd);
+    }
+}
+
+/* A new DetachedRun for pid/start/name with the given buffered bytes and
+   live fds (any may be -1 for absent). The texts are copied; the fds are
+   adopted. */
+ErgoDetachedRun *ergo_exec_detached_new(int64_t pid, int64_t start, ErgoStr name, ErgoStr buffered_stdout, ErgoStr buffered_stderr, int32_t stdin_fd, int32_t stdout_fd, int32_t stderr_fd) {
+    ErgoDetachedRun *d = (ErgoDetachedRun *)ergo_alloc(sizeof(ErgoDetachedRun));
+    d->pid = pid;
+    d->start = start;
+    d->name = copy_text(name);
+    d->buffered_stdout = copy_text(buffered_stdout);
+    d->buffered_stderr = copy_text(buffered_stderr);
+    d->stdin_fd = stdin_fd;
+    d->stdout_fd = stdout_fd;
+    d->stderr_fd = stderr_fd;
+    return d;
+}
+
+/* The durable Detached handle. */
+ErgoExecDetachedInfo ergo_exec_detached_info(const ErgoDetachedRun *d) {
+    ErgoExecDetachedInfo info = {0, 0, {NULL, 0}};
+    if (d == NULL) {
+        return info;
+    }
+    info.pid = d->pid;
+    info.start = d->start;
+    info.name = d->name;
+    return info;
+}
+
+/* Stdout bytes buffered before Detach ran. */
+ErgoStr ergo_exec_detached_buffered_stdout(const ErgoDetachedRun *d) {
+    ErgoStr empty = {NULL, 0};
+    return d == NULL ? empty : d->buffered_stdout;
+}
+
+/* Stderr bytes buffered before Detach ran. */
+ErgoStr ergo_exec_detached_buffered_stderr(const ErgoDetachedRun *d) {
+    ErgoStr empty = {NULL, 0};
+    return d == NULL ? empty : d->buffered_stderr;
+}
+
+/* The child's stdin descriptor, handed out at most once and only while
+   untaken: the exchange makes the first caller its owner, later callers
+   (and any take after Close or IntoDetached) get -1. */
+int32_t ergo_exec_detached_take_stdin(ErgoDetachedRun *d) {
+    if (d == NULL) {
+        return -1;
+    }
+    return __atomic_exchange_n(&d->stdin_fd, -1, __ATOMIC_ACQ_REL);
+}
+
+/* The child's stdout descriptor, handed out at most once, as take_stdin. */
+int32_t ergo_exec_detached_take_stdout(ErgoDetachedRun *d) {
+    if (d == NULL) {
+        return -1;
+    }
+    return __atomic_exchange_n(&d->stdout_fd, -1, __ATOMIC_ACQ_REL);
+}
+
+/* The child's stderr descriptor, handed out at most once, as take_stdin. */
+int32_t ergo_exec_detached_take_stderr(ErgoDetachedRun *d) {
+    if (d == NULL) {
+        return -1;
+    }
+    return __atomic_exchange_n(&d->stderr_fd, -1, __ATOMIC_ACQ_REL);
+}
+
+/* Close every fd nobody took (each slot exchanged to -1 first, so a
+   racing take either wins the descriptor or gets -1, never a closed
+   one the caller then uses) and touch nothing else: taken descriptors
+   stay open in their caller's hands, and pid is never signalled. */
+static void close_untaken(ErgoDetachedRun *d) {
+    int32_t stdin_fd = __atomic_exchange_n(&d->stdin_fd, -1, __ATOMIC_ACQ_REL);
+    int32_t stdout_fd = __atomic_exchange_n(&d->stdout_fd, -1, __ATOMIC_ACQ_REL);
+    int32_t stderr_fd = __atomic_exchange_n(&d->stderr_fd, -1, __ATOMIC_ACQ_REL);
+    sys_close_fd(stdin_fd);
+    sys_close_fd(stdout_fd);
+    sys_close_fd(stderr_fd);
+}
+
+/* Close any untaken descriptor; the detached process is unaffected.
+   Idempotent. */
+void ergo_exec_detached_close(ErgoDetachedRun *d) {
+    if (d == NULL) {
+        return;
+    }
+    close_untaken(d);
+}
+
+/* Close any untaken descriptor and give back the plain identity. */
+ErgoExecDetachedInfo ergo_exec_detached_into_detached(ErgoDetachedRun *d) {
+    ErgoExecDetachedInfo info = ergo_exec_detached_info(d);
+    if (d != NULL) {
+        close_untaken(d);
+    }
+    return info;
+}
+#endif

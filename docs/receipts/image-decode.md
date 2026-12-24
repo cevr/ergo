@@ -11,12 +11,12 @@ read. Load average was about 20 (1 / 5 / 15 minutes: 20.29 / 19.69 /
 The input is a 1000x1000 RGBA 8-bit PNG (one megapixel, 1,245,440 bytes)
 of gradients and seeded noise, written by Go's `png.Encode` at its default
 level: `pngdecode -write rx.png`. The control, `pngdecode rx.png`, decodes
-it with Go's `image/png` (`modules/image/testdata/control/main.go`). The
+it with Go's `image/png` (`benchmarks/rivals/go/image/control/main.go`). The
 Ergo side is `thumbnail info rx.png` (`examples/thumbnail`), which reads the
 file and decodes it with `modules/image/png`.
 
 ```
-cd modules/image/testdata/control && go build -o /tmp/opencode/thumb/godecode .
+cd benchmarks/rivals/go/image/control && go build -o /tmp/opencode/thumb/godecode .
 cd /tmp/opencode/thumb && ./godecode -write rx.png
 cd examples/thumbnail && ergo build -o /tmp/opencode/thumb/thumb ./cmd/thumbnail
 perf stat -x, -e instructions:u -- ./godecode rx.png

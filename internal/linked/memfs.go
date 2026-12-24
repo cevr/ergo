@@ -46,8 +46,8 @@ func checkModule(files map[string]string, exports string) (stage0front.Analysis,
 }
 
 // readModule is the files of the module at dir on the host, by path in
-// the module, without the folders in skip (the generated ones).
-func readModule(dir string, skip map[string]bool) (map[string]string, error) {
+// the module.
+func readModule(dir string) (map[string]string, error) {
 	out := map[string]string{}
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -59,9 +59,6 @@ func readModule(dir string, skip map[string]bool) (map[string]string, error) {
 		}
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			if skip[rel] {
-				return filepath.SkipDir
-			}
 			return nil
 		}
 		if path.Ext(rel) != ".ergo" && path.Base(rel) != "ergo.mod" && !embeddable(rel) {

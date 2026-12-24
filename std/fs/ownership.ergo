@@ -26,14 +26,16 @@ func ownershipOf(path string, alloc int, shared int, measured bool, e int) rawOw
 
 extern go github.com/cevr/ergo/runtime/v1.FSHostOwnership func rawOwnership4(path string) (int, int, bool, int)
 
-// OwnershipAgreesWithGo: ownershipHost over rawOwnership4 answers what
-// hostOwnership (FSReadOwnership) answers, for a file of k%5000 bytes, an
-// empty file, a directory, a symlink to the file and a missing name.
-law OwnershipAgreesWithGo(k int) {
-	let (id, e) = rawReadFile("/proc/sys/kernel/random/uuid")
-	if e == 0 {
-		let base = "/tmp/ergo-fs-own-" + strings.TrimSpace(id)
-		let _ = rawMkdir(base, 448)
+// ownershipBodies is the test's folder the laws of the ownership reader
+// run in, over the raw primitives themselves.
+type ownershipBodies {
+	ownershipFolder() string,
+
+	// OwnershipAgreesWithGo: ownershipHost over rawOwnership4 answers what
+	// hostOwnership (FSReadOwnership) answers, for a file of k%5000 bytes, an
+	// empty file, a directory, a symlink to the file and a missing name.
+	law OwnershipAgreesWithGo(k int) {
+		let base = ownershipFolder()
 		let size = ((k % 5000) + 5000) % 5000
 		let _ = rawWriteFile(base+"/f", strings.Repeat("x", size), 420, 0)
 		let _ = rawWriteFile(base+"/empty", "", 420, 0)
@@ -56,13 +58,20 @@ law OwnershipAgreesWithGo(k int) {
 			})
 			assert viaGo == viaBody
 		}
-		for n in []string{"l", "d", "empty", "f"} {
-			let _ = rawRemove(base + "/" + n)
-		}
-		let _ = rawRemove(base)
-	}
-	true
+		true
+	},
 }
+
+type ownershipCase { folder string } implements ownershipBodies
+
+func ownershipFolder(c ownershipCase) string { c.folder }
+
+// ownershipCaseOf is the test's folder as a ownershipBodies. It is the one way to
+// make a ownershipCase, so no law case draws a folder that is not one.
+func ownershipCaseOf() ownershipCase needs TestAmbient { ownershipCase{folder: TestFolder()} }
+
+// ownershipOnCase is the context the laws of ownershipBodies run under.
+let ownershipOnCase = context needs TestAmbient { ownershipBodies: ownershipCaseOf() }
 
 func ownText(o rawOwnership) string {
 	"\(o.Allocated) \(o.Shared) \(o.Measured)"

@@ -11,13 +11,6 @@ package residue
 var stdPrivilegesBaseline = []string{
 	`cmd/ergo/test.go:printSteps runtime "rt.TraceStep"`,
 	`cmd/ergo/test.go:runTestBinaryIO runtime "v1.TraceEnv"`,
-	`internal/cligen/cligen.go:Generate table "json"`,
-	`internal/cligen/cligen.go:Generate table "prompt"`,
-	`internal/cligen/cligen.go:Generate table "rpc"`,
-	`internal/cligen/cligen.go:Generate table "term"`,
-	`internal/cligen/cligen.go:gen.importOf mark "stdlib.PreludePath"`,
-	`internal/cligen/cligen.go:optionOf mark "stdlib.PreludePath"`,
-	`internal/cligen/cligen.go:optionOf name "Option"`,
 	`internal/experimental/irspike/census.go:StdFuncs mark "stdlib.Packages"`,
 	`internal/experimental/irspike/gen_f7_select.go:GenerateSelect table "lib.East"`,
 	`internal/experimental/irspike/gen_f7_select.go:GenerateSelect table "lib.North"`,
@@ -486,11 +479,6 @@ var stdPrivilegesBaseline = []string{
 // goBoundaryKeys are the go-boundary keys: each a fact about a declaration
 // of Go's standard library, admitted here.
 var goBoundaryKeys = []string{
-	`internal/cligen/cligen.go:Generate table "flag"`,
-	`internal/cligen/cligen.go:Generate table "io"`,
-	`internal/cligen/cligen.go:Generate table "slices"`,
-	`internal/cligen/cligen.go:Generate table "strconv"`,
-	`internal/cligen/cligen.go:Generate table "strings"`,
 	`internal/gobind/binding.go:closer.decls name "io.Closer"`,
 	`internal/gobind/map.go:ValueResults table "os.File.ReadDir"`,
 	`internal/gobind/map.go:ValueResults table "os.File.Readdir"`,

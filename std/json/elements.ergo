@@ -23,7 +23,13 @@ import option
 import sync
 
 // Elements is the values of r as T, read one at a time.
-type Elements[T wire] { r Stream, seq bool, at sync.Ref[int] }
+type Elements[T wire] {
+	r Stream,
+	// w holds r boxed once as a stdcodec.Reader; Stream is { st sync.Ref[scan] }, so e.w and e.r share the scan through the Ref.
+	w   stdcodec.Reader,
+	seq bool,
+	at  sync.Ref[int],
+}
 
 // The places of an Elements: before the first value, among the values,
 // past the end.
@@ -33,7 +39,7 @@ let eDone = 2
 
 // NewElements reads r's values as T: the elements of the array r's text
 // holds, or each value of a sequence stream.
-func NewElements[T wire](r Stream) Elements[T] { Elements[T]{r: r, seq: sequence(r), at: sync.NewRef[int](eStart)} }
+func NewElements[T wire](r Stream) Elements[T] { Elements[T]{r: r, w: r, seq: sequence(r), at: sync.NewRef[int](eStart)} }
 
 // Next is the next element, or None after the last, once the rest of
 // the text is settled.
@@ -56,7 +62,7 @@ func Next[T wire](e Elements[T]) option.Option[T] fails Malformed | io.ReadFaile
 	if !another(r, e.seq) {
 		return try e.finish(!e.seq)
 	}
-	let v = stdcodec.Decode[T](r) catch {
+	let v = stdcodec.Decode[T](e.w) catch {
 	case err:
 		try Settle(r)
 		return err

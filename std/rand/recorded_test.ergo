@@ -1,0 +1,165 @@
+// Go's math/rand/v2 answers, recorded once while Go lived
+// (testdata/go-answers.txt; its first line names the Go version) by the
+// scratch program of unit STD-RAND-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS
+// r1, whose text is in that unit's round request. The inputs are an
+// authored list of seeds, bounds and lengths. The laws beside the code
+// (StreamAgreesWithGo, ShuffleDrawsAsGo and the others) call the binding,
+// which on the native route is the Ergo body itself; this law does not.
+
+import math
+import option
+import strconv
+import strings
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+// recordedNumber is s, decimal digits, as a uint64.
+func recordedNumber(s string) uint64 {
+	let mut v = uint64(0)
+	for i in 0..s.Len() {
+		v = v*uint64(10) + uint64(s[i]-'0')
+	}
+	v
+}
+
+// recordedInts is xs in decimal, or "-" when xs is empty.
+func recordedInts(xs []int) string {
+	if xs.Len() == 0 {
+		return "-"
+	}
+	let mut out = []string{}
+	for x in xs {
+		out = out.Append(strconv.Itoa(x))
+	}
+	strings.Join(out, " ")
+}
+
+// recordedBytes is s as its byte values, in decimal.
+func recordedBytes(s string) string {
+	let mut out = []int{}
+	for i in 0..s.Len() {
+		out = out.Append(int(s[i]))
+	}
+	recordedInts(out)
+}
+
+// recordedValues is the n values 1, 4, 7, ... that the recorded Shuffle and
+// Choice were given.
+func recordedValues(n int) []int {
+	let mut out = []int{}
+	for i in 0..n {
+		out = out.Append(3*i + 1)
+	}
+	out
+}
+
+// recordedDraws is the answer to a line of kind u, i, f or t over one
+// stream's draws.
+func recordedDraws(kind string, n int, word func() uint64, below func(n int) int defects, unit func() float64) string defects {
+	let mut out = []string{}
+	let count = if kind == "i" { 12 } else { n }
+	for _ in 0..count {
+		out = out.Append(match kind {
+		case "u":
+			strconv.FormatUint(word(), 10)
+		case "i":
+			strconv.Itoa(below(n))
+		case "f":
+			strconv.FormatUint(math.Float64bits(unit()), 10)
+		case _:
+			"\(unit() > 0.5)"
+		})
+	}
+	strings.Join(out, " ")
+}
+
+// recordedStream is the answer of the Ergo body, called with no binding;
+// its IntN and Bytes declare defects.
+func recordedStream(kind string, seed uint64, n int) string defects {
+	let mut st = newStreamBody(seed)
+	if kind == "y" {
+		let first = st.Bytes(n)
+		return recordedBytes(first + st.Bytes(n))
+	}
+	recordedDraws(kind, n, func() uint64 { st.Uint64() }, func(k int) int defects { st.IntN(k) }, func() float64 { st.Float64() })
+}
+
+// recordedSeeded is the answer of the public providers of seed.
+func recordedSeeded(kind string, seed uint64, n int) string defects {
+	if kind == "y" {
+		let secure = NewSeededSecure(seed)
+		let first = secure.Bytes(n)
+		return recordedBytes(first + secure.Bytes(n))
+	}
+	let src = Seeded(seed)
+	recordedDraws(kind, n, func() uint64 { src.Uint64() }, func(k int) int { src.IntN(k) }, func() float64 { src.Float64() })
+}
+
+// recordedOrder is the answer to a line of kind s, p, c or m: Shuffle, Perm
+// and Choice under Random, one after the other on one stream for m.
+func recordedOrder(kind string, n int) string needs Random {
+	match kind {
+	case "s":
+		recordedInts(Shuffle(recordedValues(n)))
+	case "p":
+		recordedInts(Perm(n))
+	case "c":
+		let mut out = []int{}
+		for _ in 0..12 {
+			out = out.Append(recordedPick(n))
+		}
+		recordedInts(out)
+	case _:
+		let shuffled = recordedInts(Shuffle(recordedValues(n)))
+		let perm = recordedInts(Perm(n))
+		let picked = strconv.Itoa(recordedPick(n))
+		strings.Join([]string{shuffled, perm, picked, strconv.FormatUint(Random.Uint64(), 10)}, " ")
+	}
+}
+
+// recordedPick is Choice of recordedValues(n), or -1 for None.
+func recordedPick(n int) int needs Random {
+	match Choice(recordedValues(n)) {
+	case option.Some[int] as v:
+		v.Value
+	case option.None:
+		-1
+	}
+}
+
+func recordedLineHolds(line string) bool defects {
+	let f = strings.Split(line, "\t")
+	let kind = f[0]
+	let seed = recordedNumber(f[1])
+	let n = int(recordedNumber(f[2]))
+	match kind {
+	case "u", "i", "f", "t", "y":
+		recordedStream(kind, seed, n) == f[3] && recordedSeeded(kind, seed, n) == f[3]
+	case "s", "p", "c", "m":
+		let got = with context { Random: Seeded(seed) } { recordedOrder(kind, n) }
+		got == f[3]
+	case _:
+		false
+	}
+}
+
+// AgreesWithRecordedGo: the Ergo stream body, Seeded and SeededSecure draw
+// Go's recorded words, bounded ints, floats, booleans and bytes, and
+// Shuffle, Perm and Choice give Go's recorded orders and picks. Each line
+// runs on a task (streamRun), and no recorded line ends in a defect.
+law AgreesWithRecordedGo() {
+	let mut seen = 0
+	for line in strings.Split(recordedAnswers, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		let end = streamRun(func() bool defects { recordedLineHolds(line) })
+		assert end.Defect == ""
+		assert end.Value
+		seen = seen + 1
+	}
+	assert seen > 0
+	true
+}

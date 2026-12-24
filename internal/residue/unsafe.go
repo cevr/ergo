@@ -16,7 +16,8 @@ import (
 // listed, every listed function still names it, and every line states its
 // invariant and its review. A use outside a function is named by its file
 // and "-". The files are those the go command builds: a directory named
-// testdata, or one whose name starts with "_" or ".", holds no package.
+// testdata, or one whose name starts with "_" or ".", holds no package,
+// and benchmarks/rivals/ is another module, linked by nothing in the tree.
 //
 // Mutants it alone catches (testdata/mutants.md): an unsafe body added
 // unlisted, in runtime/v1 or in any other package; a listing left after its
@@ -29,7 +30,7 @@ func UnsafeBodiesListed(t TB) {
 	repo := strings.TrimSpace(string(root))
 	var files []string
 	for _, name := range worktreeFiles(t, repo, "*.go") {
-		if name != "" && !strings.HasSuffix(name, "_test.go") && goPackageFile(name) && !slices.Contains(files, name) {
+		if name != "" && !strings.HasSuffix(name, "_test.go") && goPackageFile(name) && !strings.HasPrefix(name, "benchmarks/rivals/") && !slices.Contains(files, name) {
 			files = append(files, name)
 		}
 	}

@@ -1,0 +1,37 @@
+# go1.27.4
+# Go's answers for std/actor's Go bindings (runtime/v1/actor.go), recorded once while Go lived, written by the scratch program of unit STD-ACTOR-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1. Fields are tab separated; a trace is space separated events, a tag and its number.
+# n NANOSECONDS: ActorNoTimer.
+# k PREV NEXT SIG saves|fails END ARGUMENTS: ActorKeep over a save of that transition: END is done, or the defect's text up to the ": " before the failure's own text (normalised: the native body does not write that text; the law drops the "die at FILE:LINE:COLUMN: " Ergo puts before its own); ARGUMENTS is what the save saw, p PREV, n NEXT, e SIG.
+# h HOLDS REFUSE TRACE: HOLDS nested ActorHeld bodies that pin one reply each, where the body at depth REFUSE fails (0: none). d is ActorHoldDepth in the body, m the pin's mark, p1 a pin taken, r a release and x a refuse with the depth it reads, z the depth after the last hold.
+# s EVENTS TRACE: a counting actor (MachineSupervise) sent EVENTS: s is its state at the start and after each event, h its state after ActorHalt, then stopped when a Send after the halt fails Stopped.
+n	-9223372036854775808
+k	0	0	0	saves	done	p0 n0 e0
+k	1	2	3	saves	done	p1 n2 e3
+k	-1	7	-300	saves	done	p-1 n7 e-300
+k	9223372036854775807	-9223372036854775807	65536	saves	done	p9223372036854775807 n-9223372036854775807 e65536
+k	0	0	0	fails	actor.StartDurable: the save of a committed transition failed	p0 n0 e0
+k	1	2	3	fails	actor.StartDurable: the save of a committed transition failed	p1 n2 e3
+k	-1	7	-300	fails	actor.StartDurable: the save of a committed transition failed	p-1 n7 e-300
+k	9223372036854775807	-9223372036854775807	65536	fails	actor.StartDurable: the save of a committed transition failed	p9223372036854775807 n-9223372036854775807 e65536
+h	1	0	d1 m1 p1 r0 z0
+h	1	1	d1 m1 p1 x0 z0
+h	2	0	d1 m1 p1 d2 m2 p1 r1 r0 z0
+h	2	1	d1 m1 p1 d2 m2 p1 r1 x0 z0
+h	2	2	d1 m1 p1 d2 m2 p1 x1 r0 z0
+h	3	0	d1 m1 p1 d2 m2 p1 d3 m3 p1 r2 r1 r0 z0
+h	3	1	d1 m1 p1 d2 m2 p1 d3 m3 p1 r2 r1 x0 z0
+h	3	2	d1 m1 p1 d2 m2 p1 d3 m3 p1 r2 x1 r0 z0
+h	3	3	d1 m1 p1 d2 m2 p1 d3 m3 p1 x2 r1 r0 z0
+h	4	0	d1 m1 p1 d2 m2 p1 d3 m3 p1 d4 m4 p1 r3 r2 r1 r0 z0
+h	4	1	d1 m1 p1 d2 m2 p1 d3 m3 p1 d4 m4 p1 r3 r2 r1 x0 z0
+h	4	2	d1 m1 p1 d2 m2 p1 d3 m3 p1 d4 m4 p1 r3 r2 x1 r0 z0
+h	4	3	d1 m1 p1 d2 m2 p1 d3 m3 p1 d4 m4 p1 r3 x2 r1 r0 z0
+h	4	4	d1 m1 p1 d2 m2 p1 d3 m3 p1 d4 m4 p1 x3 r2 r1 r0 z0
+s		s0 h0 stopped
+s	0	s0 s0 h0 stopped
+s	255	s0 s255 h255 stopped
+s	1 2 3	s0 s1 s3 s6 h6 stopped
+s	0 0 7	s0 s0 s0 s7 h7 stopped
+s	255 255 1	s0 s255 s510 s511 h511 stopped
+s	-5 5 -1	s0 s-5 s0 s-1 h-1 stopped
+s	1 2 4 8 16 32 64 128 3 9 27 81	s0 s1 s3 s7 s15 s31 s63 s127 s255 s258 s267 s294 s375 h375 stopped

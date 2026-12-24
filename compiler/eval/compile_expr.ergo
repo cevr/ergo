@@ -2412,7 +2412,7 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			return
 		}
 		let recvT = ResolveExprType(prog, ctx, fb, se.X, TypeVoid)
-		let fi = FieldIndexByName(prog.Types, recvT, selName)
+		let fi = FieldIndexByName(prog.Types, borrowedRecord(prog.Types, recvT), selName)
 		if fi >= 0 {
 			CompileExprNode(prog, ctx, fb, se.X, recvT, false)
 			EmitOp(prog, OpGetField, uint8(0), uint32(fi), uint32(0), uint32(0), fb.File, fun)
@@ -2436,6 +2436,10 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			}
 			let tn = compileExprTrailing(prog, ctx, fb, id, TypeVoid)
 			EmitOp(prog, OpCallNative, uint8(0), natMethod, uint32(argN+1)+tn, targRun, fb.File, id)
+			return
+		}
+		if compileExprNativeBuilder(*prog, *ctx, recvT) {
+			compileExprHandleRefused(prog, *fb, selName, id)
 			return
 		}
 		let boundRecvT = compileExprReceiverType(prog, ctx, fb, se.X, recvT)
@@ -2500,6 +2504,33 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	let trailWant = compileExprParamOf(*prog, trailFnT, argN)
 	let tn = compileExprTrailing(prog, ctx, fb, id, trailWant)
 	EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(argN)+tn, targRun, fb.File, id)
+}
+
+// ACallOfAFieldRunsTheFieldsFunction: r.Load(k) calls the function the
+// field Load of r's record holds, and a function Load whose first
+// parameter is r's type when the record has no such field, whatever
+// another type declares under that name, for r a local, a value parameter,
+// a mut parameter and a field of a mut parameter's field, generic or not.
+// The field wins over a function of its name on r's own type (both), as
+// the checker resolves it and the Go route runs it. Before the fix a call
+// on a mut parameter looked for the field on the borrow's own type, found
+// none and looked for a method (wf10: compiler/check/diag's
+// imported.Load(k, path) was "unknown method Load"). Mutants:
+// eval-field-call-through-a-borrow-is-a-method-call,
+// eval-method-call-takes-another-types-field.
+law ACallOfAFieldRunsTheFieldsFunction(field bool, both bool, place uint8, generic bool, n int8, k int8) {
+	let (tp, ta) = if generic { ("[T]", "[int]") } else { ("", "") }
+	let hidden = if both { "func Load" + tp + "(h Holder" + tp + ", k int) int { h.N * 7 + k + 1000 }\n\n" } else { "" }
+	let holder = "type Holder" + tp + " { N int, Load func(k int) int }\n\n" + hidden
+	let plain = "type Plain" + tp + " { N int }\n\nfunc Load" + tp + "(p Plain" + tp + ", k int) int { p.N * 3 + k }\n\n"
+	let t = if field { "Holder" + ta } else { "Plain" + ta }
+	let made = if field { t + "{N: \(int(n)), Load: func(k int) int { k * 5 - 1 }}" } else { t + "{N: \(int(n))}" }
+	let boxes = "type Inner { R " + t + " }\n\ntype Outer { In Inner }\n\n"
+	let vias = "func byValue(r " + t + ", k int) int { r.Load(k) }\n\nfunc byMut(r mut " + t + ", k int) int { r.Load(k) }\n\nfunc byField(o mut Outer, k int) int { o.In.R.Load(k) }\n\n"
+	let calls = []string{"r.Load(\(int(k)))", "byValue(r, \(int(k)))", "byMut(&r, \(int(k)))", "byField(&o, \(int(k)))"}
+	let want = if field { int(k)*5 - 1 } else { int(n)*3 + int(k) }
+	let body = "\tlet mut r = " + made + "\n\tlet mut o = Outer{In: Inner{R: r}}\n\tr.N = r.N + 0\n\to.In.R.N = r.N\n\tassert " + calls[int(place)%calls.Len()] + " == \(want)\n"
+	verdictLinesOf(holder+plain+boxes+vias+"test Calls {\n"+body+"}\n") == []string{"ok Calls"}
 }
 
 func isTypeSyntaxArgList(prog Program, ctx CompileUnitCtx, fb FnBuilder, list syntax.List) bool {
@@ -2907,13 +2938,42 @@ func emitPkgOrNativeCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		compileNativeArgsAndCall(prog, ctx, fb, nat, argsList, targRun, callNode)
 		return true
 	}
+	// An import go name is of Go's package, which has no package number (its
+	// pkgNum is 0): it never names a function of the Ergo package at 0, nor
+	// the caller's own.
+	if pkgNum == uint32(0) && externrowsGoImport(parsedAt(ctx, fb.File), callNode) {
+		match externrowsCallee(*prog, pkgPath+"."+symName, uint32(syntax.Len(argsList))) {
+		case option.Some as c:
+			emitDirectFnCall(prog, ctx, fb, c.Value, argsList, targRun, callNode)
+		case option.None:
+			externrowsRefuse(prog, fb.File, pkgPath+"."+symName, callNode)
+		}
+		return true
+	}
 	match prog.FnByKey.Get("\(pkgNum):\(symName)") {
 	case option.Some{Value: fnIdx}:
+		let fnMeta = prog.Fns[int(fnIdx)]
+		if fnMeta.ParamCount > uint32(0) && compileExprNativeBuilder(*prog, *ctx, prog.ParamTypes[int(fnMeta.ParamStart)]) {
+			compileExprHandleRefused(prog, *fb, symName, callNode)
+			return true
+		}
 		emitDirectFnCall(prog, ctx, fb, fnIdx, argsList, targRun, callNode)
 		return true
 	case option.None:
 	}
 	false
+}
+
+// compileExprHandleRefused ends the run refused by name at a call of
+// method on std strings' Builder that has no native: the evaluator holds
+// the Builder as a native handle (compileExprNativeBuilder), so the
+// method's source body, which reads the record's fields, never runs over
+// it.
+func compileExprHandleRefused(prog mut Program, fb FnBuilder, method string, at dense.ID[syntax.Node]) {
+	let why = "strings.Builder.\(method): the evaluator holds Builder as a native handle and has no native for \(method)"
+	let cIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, why))
+	EmitOp(prog, OpSkip, uint8(0), cIdx, uint32(0), uint32(0), fb.File, at)
+	EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, at)
 }
 
 func compileNativeArgsAndCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, nat uint32, argsList syntax.List, targRun uint32, callNode dense.ID[syntax.Node]) {
@@ -3019,6 +3079,24 @@ law StdStringsBuilderIsNativeOnlyOutsideIt(twice bool) {
 	compileExprVerdictsAt("strings", compileExprBuilderDecl, native) == []string{"ok Own"}
 }
 
+// ABuilderMethodWithNoNativeIsRefusedByName: a function of std strings
+// whose receiver is its Builder and that has no native (one drawn beside
+// std's own), called from outside std strings in the method form or the
+// package form, ends its test refused with the method's name: the
+// evaluator holds the Builder as a native handle and never steps the
+// function's source body over it. Before the fix the body read the
+// record's field out of the handle and the host panicked (std markdown's
+// WriteHTML through WriteBytes: index out of range [0] with length 0;
+// wf10 ERGO-SELF-TEST-GIVES-A-VERDICT-WHERE-IT-PANICS-INDEX-OUT-OF-RANGE-IN-MACHINES-MARKDOWN-WORKFLOW-AND-GALLERY).
+law ABuilderMethodWithNoNativeIsRefusedByName(pick uint8, pkgForm bool) {
+	let extra = []string{"WriteTwice", "WriteLoud", "WriteTagged"}[int(pick)%3]
+	let lib = builtinsStdBuilder + "\nfunc " + extra + "(b mut Builder, s string) { b.buf = b.buf.AppendString(s) }\n"
+	let call = if pkgForm { "\tstrings." + extra + "(&b, \"x\")\n" } else { "\tb." + extra + "(\"x\")\n" }
+	let src = "import strings\n\ntest Calls {\n\tlet mut b = strings.NewBuilder()\n" + call + "\tassert b.Len() == 1\n}\n"
+	let got = compileExprVerdictsAt("strings", lib, src)
+	got.Len() == 1 && strings.Contains(got[0], "strings.Builder."+extra+": the evaluator holds Builder as a native handle and has no native for "+extra)
+}
+
 // compileExprVerdictsAt is the verdict lines of the package at libPath
 // holding libSrc when mainSrc is "", else of a main package holding
 // mainSrc that imports it.
@@ -3043,7 +3121,8 @@ func compileExprVerdictsAt(libPath string, libSrc string, mainSrc string) []stri
 	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
 	let mut out = []string{}
 	for v in vs {
-		out = out.Append(v.VerdictLine)
+		// A run with no verdict line (a skipped one) is its status and reason.
+		out = out.Append(if v.VerdictLine != "" { v.VerdictLine } else { StatusName(v.Status) + ": " + v.Reason })
 	}
 	out
 }

@@ -5,5 +5,5 @@
 unit get
 sizes 200000 1200000
 args bench get {n}
-control benchmarks/kv/testdata/control
-floor benchmarks/kv/testdata/floor
+control benchmarks/rivals/go/kv/control
+floor benchmarks/rivals/go/kv/floor

@@ -1,0 +1,155 @@
+// Go's terminal answers, recorded once on a pty while Go lived
+// (testdata/go-answers.txt; its first line names the Go version) by the
+// scratch program of unit STD-TERM-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS
+// r1, whose text is in that unit's round request. The inputs are an
+// authored list: six start states of the terminal, each mode entered from
+// each state a mode can leave it in, four scopes, and the size with
+// standard output and standard input each on one of three terminals or on
+// none.
+//
+// A law's process has no terminal on its standard input, so the law plays
+// one: its primitive (rawEnter's shape) moves the state as the recorded
+// single steps do, and the bodies over it must answer as Go's bindings did.
+// ergo_term_test.c drives the C primitives themselves on a pty.
+
+import io
+import strings
+import sync
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+// recordedLines is the fields of each line of kind.
+func recordedLines(kind string) [][]string {
+	let mut out = [][]string{}
+	for line in strings.Split(recordedAnswers, "\n") {
+		let f = strings.Split(line, "\t")
+		if f[0] == kind {
+			out = out.Append(f)
+		}
+	}
+	out
+}
+
+// recordedTTY is a Terminal over the played terminal: SetMode is
+// enterVia, the native body, over the played primitive. steps are the
+// recorded single steps; state is the terminal's state now, "-" for
+// standard input on no terminal; saved are the states Restore goes back to.
+type recordedTTY { steps [][]string, state sync.Ref[string], saved sync.Ref[[]string] } implements Terminal
+
+func recordedNewTTY(steps [][]string, start string) recordedTTY {
+	recordedTTY{steps: steps, state: sync.NewRef[string](start), saved: sync.NewRef[[]string]([]string{})}
+}
+
+// recordedEnter is the primitive on the played terminal: mode 0 is raw, 1
+// is no echo, as rawEnter takes them.
+func recordedEnter(t recordedTTY, mode int) bool {
+	let name = if mode == 0 { "raw" } else { "noecho" }
+	let now = t.state.Get()
+	for f in t.steps {
+		if f[1] == now && f[2] == name {
+			t.saved.Update(func(s []string) []string { s.Append(now) })
+			t.state.Set(f[3])
+			return true
+		}
+	}
+	false
+}
+
+func SetMode(t recordedTTY, m Mode) fails NotTerminal {
+	let mode = match m {
+	case RawMode:
+		0
+	case NoEchoMode:
+		1
+	}
+	try enterVia(mode, func(n int) bool { t.recordedEnter(n) })
+}
+
+func Restore(t recordedTTY) {
+	let saved = t.saved.Get()
+	if saved.Len() > 0 {
+		t.state.Set(saved[saved.Len()-1])
+		t.saved.Set(saved[0 : saved.Len()-1])
+	}
+}
+
+func ReadKey(_ recordedTTY) Key fails io.ReadFailed { EndOfInput }
+
+func Size(_ recordedTTY) Window fails NotTerminal { fail NotTerminal }
+
+// recordedWalk enters modes from at on, each inside the one before, and
+// calls see after each enter and after each scope's end.
+func recordedWalk(modes []string, at int, see func()) fails NotTerminal needs Terminal {
+	if at == modes.Len() {
+		return
+	}
+	if modes[at] == "raw" {
+		try Raw() {
+			see()
+			try recordedWalk(modes, at+1, see)
+		}
+	} else {
+		try NoEcho() {
+			see()
+			try recordedWalk(modes, at+1, see)
+		}
+	}
+	see()
+}
+
+// recordedScopes is the states of a terminal at start through the scopes
+// modes, or NotTerminal, as the file writes them.
+func recordedScopes(steps [][]string, start string, modes string) string {
+	let t = recordedNewTTY(steps, start)
+	let mut states = []string{}
+	with context { Terminal: t } {
+		recordedWalk(strings.Split(modes, "+"), 0, func() { states = states.Append(t.state.Get()) }) catch {
+		case NotTerminal:
+			states = states.Append("NotTerminal")
+		}
+	}
+	strings.Join(states, " ")
+}
+
+// recordedWindow is a file's COLSxROWS as the size primitive gives it; "-"
+// is no terminal.
+func recordedWindow(s string) (int, int, bool) {
+	let f = strings.Split(s, "x")
+	if f.Len() != 2 {
+		return (0, 0, false)
+	}
+	(recordedInt(f[0]), recordedInt(f[1]), true)
+}
+
+func recordedInt(s string) int {
+	let mut v = 0
+	for i in 0..s.Len() {
+		v = v*10 + int(s[i]-'0')
+	}
+	v
+}
+
+// AgreesWithRecordedGo: over a terminal that steps as the recorded one
+// did, a Raw or NoEcho scope through enterVia leaves the mode bits Go's
+// bindings left, inside it and after it, and fails NotTerminal where Go's
+// did; and sizeVia answers the terminal Go's TermGetSize answered.
+law AgreesWithRecordedGo() {
+	let steps = recordedLines("p")
+	let scopes = recordedLines("s")
+	let sizes = recordedLines("z")
+	assert steps.Len() > 0 && scopes.Len() > 0 && sizes.Len() > 0
+	for f in scopes {
+		assert recordedScopes(steps, f[1], f[2]) == f[3]
+	}
+	for f in sizes {
+		let got = sizeText(func() Window fails NotTerminal {
+			try sizeVia(func(fd int) (int, int, bool) {
+				recordedWindow(if fd == 1 { f[1] } else if fd == 0 { f[2] } else { "-" })
+			})
+		})
+		assert got == f[3]
+	}
+	true
+}

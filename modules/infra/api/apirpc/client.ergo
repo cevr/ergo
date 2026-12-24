@@ -1,0 +1,197 @@
+import rpc
+import github.com/cevr/ergo/modules/infra
+import github.com/cevr/ergo/modules/infra/api
+import github.com/cevr/ergo/modules/infra/api/apiapi
+
+// Client is api.Api over the wire: each operation is one call to the
+// server its Conn names. <Op>Checked fails the wire's failures as typed
+// failures: rpc.Unrepresentable for an int the wire cannot carry (an
+// operation that carries one), rpc.Transport for a lost server, a refused
+// call or an answer that is not the contract's. <Op> provides the
+// operation type, whose row cannot name them, so there they are defects.
+type Client { conn rpc.Conn } implements api.Api
+
+// NewClient is the api.Api that conn serves.
+func NewClient(conn rpc.Conn) Client { Client{conn: conn} }
+
+// PlanChecked calls api.Api's Plan on the server; the wire's failures are
+// typed failures.
+func PlanChecked(client Client, stage string) []infra.Step fails infra.Failed | rpc.Transport {
+	let p = apiapi.PlanRequest{Stage: stage}
+	let text = try rpc.Call(client.conn, "Plan", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "Failed":
+			let e = try rpc.Decode[infra.Failed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Plan failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "Plan: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[[]infra.Step]("value", text)
+	v
+}
+
+// Plan calls api.Api's Plan on the server, as PlanChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Plan(client Client, stage string) []infra.Step fails infra.Failed {
+	try PlanChecked(client, stage) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[[]infra.Step](t)
+	}
+}
+
+// RefreshChecked calls api.Api's Refresh on the server; the wire's failures are
+// typed failures.
+func RefreshChecked(client Client, stage string) []infra.Step fails infra.Failed | rpc.Transport {
+	let p = apiapi.RefreshRequest{Stage: stage}
+	let text = try rpc.Call(client.conn, "Refresh", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "Failed":
+			let e = try rpc.Decode[infra.Failed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Refresh failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "Refresh: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[[]infra.Step]("value", text)
+	v
+}
+
+// Refresh calls api.Api's Refresh on the server, as RefreshChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Refresh(client Client, stage string) []infra.Step fails infra.Failed {
+	try RefreshChecked(client, stage) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[[]infra.Step](t)
+	}
+}
+
+// ApplyChecked calls api.Api's Apply on the server; the wire's failures are
+// typed failures.
+func ApplyChecked(client Client, stage string, holder string) infra.Applied fails infra.Failed | infra.Held | infra.Unwritten | rpc.Transport {
+	let p = apiapi.ApplyRequest{Stage: stage, Holder: holder}
+	let text = try rpc.Call(client.conn, "Apply", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "Failed":
+			let e = try rpc.Decode[infra.Failed]("failure", f.Text)
+			return e
+		case "Held":
+			let e = try rpc.Decode[infra.Held]("failure", f.Text)
+			return e
+		case "Unwritten":
+			let e = try rpc.Decode[infra.Unwritten]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Apply failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "Apply: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[infra.Applied]("value", text)
+	v
+}
+
+// Apply calls api.Api's Apply on the server, as ApplyChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Apply(client Client, stage string, holder string) infra.Applied fails infra.Failed | infra.Held | infra.Unwritten {
+	try ApplyChecked(client, stage, holder) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[infra.Applied](t)
+	}
+}
+
+// DestroyChecked calls api.Api's Destroy on the server; the wire's failures are
+// typed failures.
+func DestroyChecked(client Client, stage string, holder string) []infra.Step fails infra.Failed | infra.Held | infra.Unremoved | rpc.Transport {
+	let p = apiapi.DestroyRequest{Stage: stage, Holder: holder}
+	let text = try rpc.Call(client.conn, "Destroy", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "Failed":
+			let e = try rpc.Decode[infra.Failed]("failure", f.Text)
+			return e
+		case "Held":
+			let e = try rpc.Decode[infra.Held]("failure", f.Text)
+			return e
+		case "Unremoved":
+			let e = try rpc.Decode[infra.Unremoved]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Destroy failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "Destroy: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[[]infra.Step]("value", text)
+	v
+}
+
+// Destroy calls api.Api's Destroy on the server, as DestroyChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Destroy(client Client, stage string, holder string) []infra.Step fails infra.Failed | infra.Held | infra.Unremoved {
+	try DestroyChecked(client, stage, holder) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[[]infra.Step](t)
+	}
+}
+
+// StateChecked calls api.Api's State on the server; the wire's failures are
+// typed failures.
+func StateChecked(client Client, stage string) infra.Recorded fails rpc.Unrepresentable | rpc.Transport {
+	let p = apiapi.StateRequest{Stage: stage}
+	let text = try rpc.Call(client.conn, "State", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		return rpc.Transport{Reason: "State failed with a failure the contract does not name: \(f.Text)"}
+	}
+	let v = try rpc.Decode[infra.Recorded]("value", text)
+	try exactInfraRecorded(v)
+	v
+}
+
+// State calls api.Api's State on the server, as StateChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func State(client Client, stage string) infra.Recorded {
+	StateChecked(client, stage) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[infra.Recorded](u)
+	case rpc.Transport as t:
+		return rpc.Lost[infra.Recorded](t)
+	}
+}
+
+// UnlockChecked calls api.Api's Unlock on the server; the wire's failures are
+// typed failures.
+func UnlockChecked(client Client, stage string, holder string) fails infra.Held | infra.Unheld | rpc.Transport {
+	let p = apiapi.UnlockRequest{Stage: stage, Holder: holder}
+	let _ = try rpc.Call(client.conn, "Unlock", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "Held":
+			let e = try rpc.Decode[infra.Held]("failure", f.Text)
+			return e
+		case "Unheld":
+			let e = try rpc.Decode[infra.Unheld]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Unlock failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "Unlock: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+}
+
+// Unlock calls api.Api's Unlock on the server, as UnlockChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Unlock(client Client, stage string, holder string) fails infra.Held | infra.Unheld {
+	try UnlockChecked(client, stage, holder) catch {
+	case rpc.Transport as t:
+		rpc.Lost[string](t)
+	}
+}

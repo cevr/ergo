@@ -1,0 +1,111 @@
+// stopinblock: a stop that ends a wait inside a provider's operation the
+// task's own block calls (an interface call) drops what the block holds:
+// the counted build ends with no live block. The waits are a latch, a
+// queue's Pop, a virtual clock's Sleep and a held Script call; the
+// arguments none, a string and a record with counted fields.
+import queue
+import sync
+import task
+import testing
+import time
+
+type note { Name string, Tags []string }
+
+type probe {
+	Nop(),
+	Get(k string) int,
+	Save(v note) int,
+}
+
+type gated { Gate sync.Latch, Items queue.Queue[int] } implements probe
+
+func Nop(g gated) { sync.Await(g.Gate) }
+
+func Get(g gated, k string) int {
+	let got = g.Items.Pop() catch { case queue.Closed: 0 }
+	got + k.Len()
+}
+
+func Save(g gated, v note) int {
+	sync.Await(g.Gate)
+	v.Name.Len()
+}
+
+func newGated() gated { gated{Gate: sync.NewLatch(), Items: queue.New[int](0)} }
+
+func after(log sync.Ref[string], what string) { log.Update(func(l string) string { l + "AFTER \(what)\n" }) }
+
+func nop(log sync.Ref[string]) {
+	let ready = sync.NewLatch()
+	with context { probe: newGated() } {
+		let t = task.Go() {
+			sync.Open(ready)
+			probe.Nop()
+			after(log, "nop")
+		}
+		sync.Await(ready)
+		t.Stop()
+	}
+}
+
+func get(log sync.Ref[string], n int) {
+	let ready = sync.NewLatch()
+	with context { probe: newGated() } {
+		let t = task.Go() {
+			sync.Open(ready)
+			let got = probe.Get("key\(n)")
+			after(log, "get \(got)")
+		}
+		sync.Await(ready)
+		t.Stop()
+	}
+}
+
+// save binds the context inside the task's block.
+func save(log sync.Ref[string], n int) {
+	let ready = sync.NewLatch()
+	let g = newGated()
+	let t = task.Go() {
+		with context { probe: g } {
+			sync.Open(ready)
+			let got = probe.Save(note{Name: "n\(n)", Tags: []string{"t\(n)"}})
+			after(log, "save \(got)")
+		}
+	}
+	sync.Await(ready)
+	t.Stop()
+}
+
+func sleep(log sync.Ref[string]) {
+	with context { time.Scheduler: testing.NewVirtualClock(0) } {
+		let t = task.Go() {
+			time.Scheduler.Sleep(1h)
+			after(log, "sleep")
+		}
+		time.Scheduler.Sleep(1ns)
+		t.Stop()
+	}
+}
+
+func held(log sync.Ref[string], n int) {
+	let s = testing.Script[probe]{}
+	s.Get.Hold()
+	with context { probe: s, time.Scheduler: testing.NewVirtualClock(0) } {
+		let t = task.Go() {
+			let got = probe.Get("key\(n)")
+			after(log, "held \(got)")
+		}
+		time.Scheduler.Sleep(1ns)
+		t.Stop()
+	}
+}
+
+func Main(argc int) string {
+	let log = sync.NewRef[string]("")
+	nop(log)
+	get(log, argc)
+	save(log, argc)
+	sleep(log)
+	held(log, argc)
+	"\(log.Get())stopped \(argc)\n"
+}

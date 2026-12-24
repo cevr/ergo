@@ -28,36 +28,37 @@ func apply(f func(int) int fails Worse, n int) int fails Worse { try f(n) }
 func quiet(f func()) { f() }
 
 func viaMethod(b Box) int {
-	let m = try b.Open() //want: rows
+	let m = try b.Open() //want: rows // want S101
 	m
 }
 
 func viaMethodNeeds(b Box) {
-	b.Shout() //want: rows
+	b.Shout() //want: rows // want S102
 }
 
 func written(n int) int {
 	let f = func(m int) int fails Worse {
-		let r = try fail(m) //want: rows
+		let r = try fail(m) //want: rows // want S101
 		r
 	}
+	let _ = f
 	n
 }
 
 func expected(n int) int fails Worse {
 	try apply(func(m int) int {
-		let r = try fail(m) //want: rows
+		let r = try fail(m) //want: rows // want S101
 		r
 	}, n)
 }
 
 func expectedNeeds() {
 	quiet(func() {
-		Console.Println("x") //want: rows
+		Console.Println("x") //want: rows // want S102
 	})
 }
 
 func inner(n int) int {
-	let f = func(m int) int fails Bad { try fail(m) }
+	let f = func(m int) int fails Bad { try fail(m) } // want S110
 	n
 }

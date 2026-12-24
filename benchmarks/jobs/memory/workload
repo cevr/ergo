@@ -6,5 +6,5 @@
 unit job
 sizes 200000 1200000
 args bench memory {n}
-control benchmarks/jobs/testdata/control
-floor benchmarks/jobs/testdata/floor
+control benchmarks/rivals/go/jobs/control
+floor benchmarks/rivals/go/jobs/floor

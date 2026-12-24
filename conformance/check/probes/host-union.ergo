@@ -1,3 +1,2 @@
-// want S108
 type Choice = LiveScheduler
-func main() needs Console | Ambient { Console.Println("\(NewLiveScheduler())") }
+func main() needs Console | Ambient { Console.Println("\(NewLiveScheduler())") } // want S109

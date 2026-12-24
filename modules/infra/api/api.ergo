@@ -1,0 +1,129 @@
+// Package api is a stack's Api: what an operator or an agent asks of a
+// deployed stack, declared once. Every surface is generated from it
+// (apiapi, the hub; apicli, the command line; apimcp, the MCP tools;
+// apirpc, Effect RPC over HTTP), so each answers the same call with the
+// same outcome. Stack is its provider over any infra.Deployment.
+
+import github.com/cevr/ergo/modules/infra
+import json
+import option
+
+// Api is a deployed stack, by stage.
+type Api {
+	// Plan is the changes an Apply of the stage would make, in order. It
+	// changes nothing and reads only the recorded rows.
+	Plan(stage string) []infra.Step fails infra.Failed,
+	// Refresh is the stage's plan and, read from the host, each live object
+	// that has drifted or is gone, as a step with that change. It changes
+	// nothing, and an Apply does not repair drift.
+	Refresh(stage string) []infra.Step fails infra.Failed,
+	// Apply makes the changes of the stage's plan as holder, then writes
+	// the outputs. It fails Held while another holds the lock; an Apply
+	// that fails Failed keeps the lock, and applying again as the same
+	// holder resumes it.
+	Apply(stage string, holder string) infra.Applied fails infra.Held | infra.Failed | infra.Unwritten,
+	// Destroy deletes every object of the stage as holder, newest first,
+	// then the outputs file, and answers the deletes. It fails Held while
+	// another holds the lock; one that fails Failed keeps the lock, and
+	// destroying again as the same holder resumes it.
+	Destroy(stage string, holder string) []infra.Step fails infra.Held | infra.Failed | infra.Unremoved,
+	// State is the stage's recorded rows and who holds its lock. It reads
+	// the state stores, never the objects.
+	State(stage string) infra.Recorded,
+	// Unlock breaks the lock that holder holds on the stage, for a run
+	// that crashed. It fails Held, naming the holder, when another holds
+	// the lock, and Unheld when it is free.
+	Unlock(stage string, holder string) fails infra.Held | infra.Unheld,
+
+	// PlanIsTheApply: a plan changes no row, an apply makes the plan's
+	// changes, and then a plan has none and the lock is free.
+	law PlanIsTheApply(stage string, holder string) {
+		let before = State(stage)
+		let plan = Plan(stage) catch {
+		case infra.Failed:
+			return false
+		}
+		if State(stage) != before {
+			return false
+		}
+		let applied = Apply(stage, holder) catch {
+		case infra.Held, infra.Failed, infra.Unwritten:
+			return false
+		}
+		let again = Plan(stage) catch {
+		case infra.Failed:
+			return false
+		}
+		sometimes plan.Len() > 0
+		applied.Steps == plan && again.Len() == 0 && State(stage).Holder == option.None
+	},
+	// DestroyTakesEveryRow: a destroy deletes each recorded object once
+	// and leaves no row and a free lock.
+	law DestroyTakesEveryRow(stage string, holder string) {
+		let _ = Apply(stage, holder) catch {
+		case infra.Held, infra.Failed, infra.Unwritten:
+			return false
+		}
+		let rows = State(stage).Rows
+		let steps = Destroy(stage, holder) catch {
+		case infra.Held, infra.Failed, infra.Unremoved:
+			return false
+		}
+		for s in steps {
+			if s.Change != infra.Delete {
+				return false
+			}
+		}
+		rows.Len() > 0 && steps.Len() == rows.Len() && State(stage) == infra.Recorded{Holder: option.None, Rows: []infra.Listed{}}
+	},
+	// UnlockOfAFreeLock: an unlock of a stage no run holds fails Unheld,
+	// naming the stage.
+	law UnlockOfAFreeLock(stage string, holder string) {
+		Unlock(stage, holder) catch {
+		case infra.Unheld as u:
+			return u.Stage == stage
+		case infra.Held:
+			return false
+		}
+		false
+	},
+}
+
+// Stack is the Api over one infra.Deployment, whose outputs are JSON
+// values: a Stack's type does not name the outputs' type.
+type Stack { deployment infra.Deployment[json.Value] } implements Api
+
+// New is the Stack over d, text being the JSON of its outputs, which an
+// apply writes. The caller gives text because only it knows O: a value
+// cannot keep the codec of a type parameter.
+func New[O wire](d infra.Deployment[O], text own func(o O) string) Stack {
+	Stack{deployment: infra.Deployment[json.Value]{
+		Name:   d.Name,
+		Holder: d.Holder,
+		Lock:   d.Lock,
+		Bind:   func(stage string, pass infra.Pass) infra.Bound[json.Value] {
+			let b = d.Bind(stage, pass)
+			infra.Bound[json.Value]{Engines: b.Engines, Stack: func() json.Value fails infra.Failed { json.Literal(text(try b.Stack())) }}
+		},
+		Writes:  d.Writes,
+		Outputs: d.Outputs,
+	}}
+}
+
+// Plan implements Api.Plan on Stack.
+func Plan(s Stack, stage string) []infra.Step fails infra.Failed { try infra.PlanStage(s.deployment, stage) }
+
+// Refresh implements Api.Refresh on Stack.
+func Refresh(s Stack, stage string) []infra.Step fails infra.Failed { try infra.RefreshStage(s.deployment, stage) }
+
+// Apply implements Api.Apply on Stack.
+func Apply(s Stack, stage string, holder string) infra.Applied fails infra.Held | infra.Failed | infra.Unwritten { try infra.ApplyStage(s.deployment, stage, holder) }
+
+// Destroy implements Api.Destroy on Stack.
+func Destroy(s Stack, stage string, holder string) []infra.Step fails infra.Held | infra.Failed | infra.Unremoved { try infra.DestroyStage(s.deployment, stage, holder) }
+
+// State implements Api.State on Stack.
+func State(s Stack, stage string) infra.Recorded { infra.StageState(s.deployment, stage) }
+
+// Unlock implements Api.Unlock on Stack.
+func Unlock(s Stack, stage string, holder string) fails infra.Held | infra.Unheld { try infra.UnlockStage(s.deployment, stage, holder) }

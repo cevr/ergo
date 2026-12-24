@@ -202,6 +202,8 @@ type Pipeline {
 
 Projections are generators over the checked operation type: no reflection at run time and no checker special case. They lower to plain Go calls: a static `flag` tree, a `switch` on the request's tag.
 
+**Every surface is a projection of the one Api.** A module declares one Api per bounded context in its domain package, and another project imports that package and calls it as code. Every other way in (a command line, MCP tools, HTTP) is generated over the Api's hub, and a binary's package holds only the transport policy and the choice of providers. So a module with a hub has its `cli`, `mcp` and `rpc` projections, and a module with a binary has a hub. A library, whose exported functions are its API, needs neither; which libraries get an Api is decided one by one ([decisions](decisions.md#owner-direction-2026-12-21), 2026-12-21). `ergo verify hygiene` checks this for `modules/` (`ModuleSurfacesAreProjections`).
+
 **An external system is an operation type with laws**, chosen in `cmd/<name>/main.ergo` and scripted in a test:
 
 <!-- quote examples/pipeline/pipeline/runner.ergo Runner -->

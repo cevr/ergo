@@ -3,9 +3,10 @@
 // keeps the connection's memory until its own Close).
 type Conn { raw cDb } implements Closer
 
-// Rows is what a query gives: its columns' names and its rows' values, one
-// slice per row, in column order.
-type Rows { Columns []string, Values [][]Value }
+// Rows is what a query gives: its columns' names, their declared types
+// (sqlite3_column_decltype; "" for a column that is not a table's), and its
+// rows' values, one slice per row, in column order.
+type Rows { Columns []string, Types []string, Values [][]Value }
 
 // connFlags is SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_URI.
 let connFlags int32 = 70
@@ -13,6 +14,11 @@ let connFlags int32 = 70
 // Open opens the database at path (":memory:" for a private database in
 // memory), creating it when it does not exist.
 func Open(path string) Conn fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	Conn{try connOpen(path)}
+}
+
+// connOpen opens the database at path and is its handle.
+func connOpen(path string) cDb fails Busy | Constraint | Misuse | Other needs c.Foreign {
 	let mut db Option[cDb] = None
 	let rc = cOpenV2(c.CString(path), &db, connFlags, int64(0)) catch {
 	case c.InteriorNul:
@@ -27,7 +33,7 @@ func Open(path string) Conn fails Busy | Constraint | Misuse | Other needs c.For
 			let _ = cCloseV2(err)
 			try failureOf(if code == 0 { int(rc) } else { code }, message)
 		}
-		Conn{h.Value}
+		h.Value
 	case None:
 		fail Other{Code: 7, Message: "out of memory"}
 	}
@@ -56,14 +62,19 @@ func LastInsertRowid(conn Conn) int64 needs c.Foreign { cLastInsertRowid(conn.ra
 
 // Prepare compiles the first statement of sql.
 func Prepare(conn Conn, sql string) Stmt fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	try connPrepare(conn.raw, sql)
+}
+
+// connPrepare compiles the first statement of sql on db.
+func connPrepare(db cDb, sql string) Stmt fails Busy | Constraint | Misuse | Other needs c.Foreign {
 	let mut st Option[cStmt] = None
-	let rc = cPrepareV2(conn.raw, sql, &st, int64(0))
+	let rc = cPrepareV2(db, sql, &st, int64(0))
 	if rc != int32(0) {
-		try failureOfDb(conn.raw, rc)
+		try failureOfDb(db, rc)
 	}
 	match st {
 	case Some as h:
-		Stmt{raw: h.Value, db: conn.raw}
+		Stmt{raw: h.Value, db: db}
 	case None:
 		fail Misuse{Code: 21, Message: "no statement in the SQL text"}
 	}
@@ -72,23 +83,35 @@ func Prepare(conn Conn, sql string) Stmt fails Busy | Constraint | Misuse | Othe
 // Exec runs sql with args bound to its parameters, to its end, and is the
 // number of rows it changed.
 func Exec(conn Conn, sql string, args []Value) int64 fails Busy | Constraint | Misuse | Other needs c.Foreign {
-	let s = try conn.Prepare(sql)
+	try connExec(conn.raw, sql, args)
+}
+
+// connExec runs sql on db as Exec does.
+func connExec(db cDb, sql string, args []Value) int64 fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	let s = try connPrepare(db, sql)
 	try s.connBindAll(args)
 	for try s.Step() {
 	}
-	conn.Changes()
+	int64(cChanges(db))
 }
 
 // Query runs sql with args bound to its parameters and is every row it
 // gives.
 func Query(conn Conn, sql string, args []Value) Rows fails Busy | Constraint | Misuse | Other needs c.Foreign {
-	let s = try conn.Prepare(sql)
+	try connQuery(conn.raw, sql, args)
+}
+
+// connQuery runs sql on db as Query does.
+func connQuery(db cDb, sql string, args []Value) Rows fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	let s = try connPrepare(db, sql)
 	try s.connBindAll(args)
 	let n = s.ColumnCount()
 	let mut cols = []string{}
+	let mut types = []string{}
 	let mut i = 0
 	for i < n {
 		cols = cols.Append(s.ColumnName(i))
+		types = types.Append(s.DeclType(i))
 		i = i + 1
 	}
 	let mut rows = [][]Value{}
@@ -101,7 +124,7 @@ func Query(conn Conn, sql string, args []Value) Rows fails Busy | Constraint | M
 		}
 		rows = rows.Append(row)
 	}
-	Rows{Columns: cols, Values: rows}
+	Rows{Columns: cols, Types: types, Values: rows}
 }
 
 // connBindAll binds args to s's parameters 1 to len(args).

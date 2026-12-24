@@ -1,8 +1,8 @@
 #!/bin/sh
 # self_test.sh: the tests of the host's budget wrappers — light.sh, heavy.sh
 # and the scratch.sh both source — in POSIX sh, so the wrappers are tested
-# without Go. main_test.go's TestSelfTests runs this file, and every row of
-# testdata/mutants.json names that test as its killer.
+# without Go. The verify runner's step budget-self-test runs this file, and
+# every row of testdata/mutants.json names it as its killer, command:self-test.
 #
 # A fake ergo records the arguments it is given and runs the command after
 # them, so no budget is taken. Each run works in a temporary host of its

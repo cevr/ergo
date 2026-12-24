@@ -196,9 +196,20 @@ typedef struct ErgoIoOp {
     _Atomic uint32_t woken;
     uint32_t heap_index;
     struct ErgoIoOp *next;
-    /* ERGO_OP_TIMER_FN only. */
+    /* ERGO_OP_TIMER_FN only. timer_state (testdata/tla/TimerDisarm): it
+       leaves armed once, claimed by the fire or by one disarm. */
     void (*fire)(struct ErgoIoOp *op, bool fired);
+    _Atomic uint32_t timer_state;
 } ErgoIoOp;
+
+/* ErgoIoOp.timer_state: never armed; in its worker's heap; claimed by its
+   fire (or ended with the scheduler); claimed by a disarm. */
+enum {
+    ERGO_TIMER_NONE = 0,
+    ERGO_TIMER_ARMED = 1,
+    ERGO_TIMER_FIRED = 2,
+    ERGO_TIMER_DISARMED = 3
+};
 
 /* A reactor: the kernel half of a worker's waits, behind one interface
    (io_linux_uring.c, io_darwin_kqueue.c, io_fake.c for the deterministic

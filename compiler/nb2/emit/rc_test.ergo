@@ -1,8 +1,11 @@
+import bits
 import compiler/nativert
 import compiler/nb2/mir
 import compiler/objfmt
+import compiler/objfmt/amd64model
 import exec
 import fs
+import option
 import os
 
 func rcLocalOff(c Ctx, v int) int {
@@ -16,6 +19,251 @@ func rcEmitAllocStrLocal(c mut Ctx, a mut objfmt.Amd64Asm, v int, text string) {
 func rcEmitAssertBoolLocal(c Ctx, a mut objfmt.Amd64Asm, v int, want int, frame uint32, failCode uint64) {
 	loadTo(c, a, c.regs.tmps[0], v, 0, 1, false)
 	tdEmitAssertEqImm(a, c.regs, c.regs.tmps[0], want, frame, failCode)
+}
+
+// The addresses of ALeakIsNamedByItsType's model: the frame register, the
+// thread block, the listed chunk, the one chunk of the current segment, and
+// the symbols, rcLeakSymStep bytes apart.
+let rcLeakFrame uint64 = 0x7fff0000
+
+let rcLeakThread uint64 = 0x10000000
+
+let rcLeakListed uint64 = 0x18000000
+
+let rcLeakSegment uint64 = 0x20000000
+
+let rcLeakSyms uint64 = 0x100000000
+
+let rcLeakSymStep uint64 = 0x100000
+
+// rcLeakClobbered, with the register's number in its low byte, is what a
+// call leaves in a register it need not keep.
+let rcLeakClobbered uint64 = 0xc1c1c1c1c1c1c100
+
+// rcLeakSim is the run's state: the registers, the bytes of memory that are
+// mapped, the last compare's operands, what the report wrote to standard
+// error, and why the run left what it models ("" while it has not).
+type rcLeakSim { r []uint64, mem Map[uint64, byte], cl uint64, cr uint64, out []byte, bad string }
+
+func rcLeakPut(m mut rcLeakSim, at uint64, w int, v uint64) {
+	for k in 0..w {
+		m.mem[at+uint64(k)] = byte((v >> uint64(8*k)) & uint64(0xff))
+	}
+}
+
+func rcLeakGet(m mut rcLeakSim, at uint64, w int) uint64 {
+	let mut v = uint64(0)
+	for k in 0..w {
+		match m.mem.Get(at + uint64(k)) {
+		case option.Some as b:
+			v = v | (uint64(b.Value) << uint64(8*k))
+		case option.None:
+			m.bad = "a read of an unmapped byte"
+		}
+	}
+	v
+}
+
+// rcLeakChunk maps a chunk's header: the next chunk of its list, its free
+// and remote lists, its size class and how many blocks were carved.
+func rcLeakChunk(m mut rcLeakSim, at uint64, free uint64, remote uint64, cls int, carved int) {
+	m.rcLeakPut(at, 8, uint64(0))
+	m.rcLeakPut(at+uint64(16), 8, free)
+	m.rcLeakPut(at+uint64(32), 8, remote)
+	m.rcLeakPut(at+uint64(48), 4, uint64(cls))
+	m.rcLeakPut(at+uint64(56), 2, uint64(carved))
+}
+
+// rcLeakCell maps a counted cell of size payload bytes at at, all 0.
+func rcLeakCell(m mut rcLeakSim, at uint64, size int, count int) {
+	m.rcLeakPut(at, 4, uint64(count))
+	m.rcLeakPut(at+uint64(4), 4, uint64(size*64))
+	m.rcLeakPut(at+uint64(8), 8, uint64(size))
+	for k in 0..size {
+		m.rcLeakPut(at+uint64(16+k), 1, uint64(0))
+	}
+}
+
+// rcLeakStep runs one decoded amd64 instruction of the forms the report
+// encodes to and is the offset of the next; any other form is bad.
+func rcLeakStep(m mut rcLeakSim, i amd64model.Amd64Inst, pc int) int {
+	let next = pc + i.Len
+	let op = i.Op
+	let w = if op == 0x88 || op == 0x0FB6 { 1 } else if op == 0x0FB7 || i.Pfx == 0x66 { 2 } else if i.W { 8 } else { 4 }
+	let rm = int(i.Rm)
+	let rg = int(i.Reg)
+	let keep = if i.W { ^uint64(0) } else { uint64(0xffffffff) }
+	let mut ea = m.r[rm] + bits.Unsigned64(int64(i.Disp))
+	if i.Index < uint8(16) {
+		ea = ea + m.r[int(i.Index)]*i.Scale
+	}
+	if op == 0x8D && !i.Direct {
+		m.r[rg] = ea
+	} else if (op == 0x88 || op == 0x89) && !i.Direct {
+		if ea < rcLeakFrame-uint64(96) || ea+uint64(w) > rcLeakFrame {
+			m.bad = "a store outside the entry's frame"
+		}
+		m.rcLeakPut(ea, w, m.r[rg])
+	} else if op == 0x8B || op == 0x0FB6 || op == 0x0FB7 {
+		m.r[rg] = (if i.Direct { m.r[rm] } else { m.rcLeakGet(ea, w) }) & keep
+	} else if op >= 0xB8 && op <= 0xBF {
+		m.r[rg] = i.Imm & keep
+	} else if op == 0xE9 {
+		return next + int(bits.Signed64(i.Imm))
+	} else if op >= 0x0F80 && op <= 0x0F8F {
+		let c = op & 15
+		if c < 2 || c > 7 {
+			m.bad = "a condition the report does not use"
+		}
+		let holds = if c < 4 { m.cl < m.cr } else if c < 6 { m.cl == m.cr } else { m.cl <= m.cr }
+		if holds == (c%2 == 0) {
+			return next + int(bits.Signed64(i.Imm))
+		}
+	} else if !i.Direct {
+		m.bad = "a memory form the report does not use"
+	} else if op == 0xC7 && rg == 0 {
+		m.r[rm] = i.Imm & keep
+	} else if op == 0x89 {
+		m.r[rm] = m.r[rg] & keep
+	} else if op == 0x01 {
+		m.r[rm] = (m.r[rm] + m.r[rg]) & keep
+	} else if op == 0x29 {
+		m.r[rm] = (m.r[rm] - m.r[rg]) & keep
+	} else if op == 0x21 {
+		m.r[rm] = m.r[rm] & m.r[rg] & keep
+	} else if op == 0x31 {
+		m.r[rm] = (m.r[rm] ^ m.r[rg]) & keep
+	} else if op == 0x0FAF {
+		m.r[rg] = (m.r[rg] * m.r[rm]) & keep
+	} else if op == 0x39 {
+		m.cl = m.r[rm]
+		m.cr = m.r[rg]
+	} else if (op == 0x81 || op == 0x83) && rg == 7 {
+		m.cl = m.r[rm]
+		m.cr = i.Imm
+	} else if (op == 0x81 || op == 0x83) && (rg == 0 || rg == 5) {
+		m.r[rm] = (if rg == 0 { m.r[rm] + i.Imm } else { m.r[rm] - i.Imm }) & keep
+	} else if op == 0xC1 && rg == 5 {
+		m.r[rm] = (m.r[rm] & keep) >> i.Imm
+	} else if op == 0xF7 && rg == 6 && m.r[rm] != uint64(0) {
+		let x = m.r[int(objfmt.X64Rax)]
+		m.r[int(objfmt.X64Rax)] = x / m.r[rm]
+		m.r[int(objfmt.X64Rdx)] = x % m.r[rm]
+	} else {
+		m.bad = "opcode \(op) at \(pc)"
+	}
+	next
+}
+
+// rcLeakRun runs code, the exit check of the object obj, over m until it
+// ends the program, answering its calls as the runtime does, and is what
+// the program wrote; a run that leaves the model is why, in brackets.
+func rcLeakRun(m mut rcLeakSim, obj objfmt.Object, code []byte, rels []objfmt.AsmReloc, live int) string {
+	let mut pc = 0
+	let mut steps = 0
+	for pc < code.Len() && m.bad == "" {
+		steps = steps + 1
+		if steps > 20000 {
+			return "[no end]"
+		}
+		let lea = code[pc]&byte(0xFB) == byte(0x48) && code[pc+1] == byte(0x8D) && code[pc+2]&byte(0xC7) == byte(0x05)
+		if code[pc] != byte(0xE8) && !lea {
+			let i = amd64model.DecodeAmd64(code, pc) catch {
+			case amd64model.Undecodable:
+				return "[undecodable at \(pc)]"
+			}
+			pc = m.rcLeakStep(i, pc)
+			continue
+		}
+		let at = pc + if lea { 3 } else { 1 }
+		let mut sym = -1
+		for rel in rels {
+			if rel.Off == uint32(at) {
+				sym = int(rel.Sym)
+			}
+		}
+		if sym < 0 {
+			return "[no relocation at \(at)]"
+		}
+		pc = at + 4
+		if lea {
+			let dst = ((int(code[pc-7]) & 4) << 1) | ((int(code[pc-5]) >> 3) & 7)
+			m.r[dst] = rcLeakSyms + uint64(sym)*rcLeakSymStep
+			continue
+		}
+		let callee = objfmt.SymName(obj, uint32(sym))
+		let (a0, a1, a2) = (m.r[int(objfmt.X64Rdi)], m.r[int(objfmt.X64Rsi)], m.r[int(objfmt.X64Rdx)])
+		for reg in []uint8{objfmt.X64Rax, objfmt.X64Rcx, objfmt.X64Rdx, objfmt.X64Rsi, objfmt.X64Rdi, objfmt.X64R8, objfmt.X64R9, objfmt.X64R10, objfmt.X64R11} {
+			m.r[int(reg)] = rcLeakClobbered | uint64(reg)
+		}
+		if callee == "ergo_alloc_stats" {
+			m.rcLeakPut(a0, 8, uint64(live))
+		} else if callee == "ergo_tb_all" {
+			m.r[int(objfmt.X64Rax)] = rcLeakThread
+		} else if callee == "write" && a0 == uint64(2) {
+			for k in 0..int(a2) {
+				let b = byte(m.rcLeakGet(a1+uint64(k), 1))
+				m.out = m.out.Append(b)
+			}
+		} else if callee == "nb2.defect" {
+			for k in 0..int(a1) {
+				let b = byte(m.rcLeakGet(a0+uint64(k), 1))
+				m.out = m.out.Append(b)
+			}
+			return m.out.Text()
+		} else {
+			return "[a call of \(callee)]"
+		}
+	}
+	"[\(m.bad)]"
+}
+
+// ALeakIsNamedByItsType: the exit check of a program that ends with three
+// live blocks writes their number and a line for each, in address order:
+// its size, its count, its size class and the type whose descriptor it
+// holds. The blocks on the chunk's free list and remote list have no line.
+// The report's amd64 bytes run in process over a model of the allocator's
+// heap: a listed chunk with one closure cell that captures a string, and
+// the current segment's first chunk with two strings.
+// Mutant emit-leak-check-names-no-block.
+test ALeakIsNamedByItsType {
+	let main = mir.Func{..mir.NewFunc("Main", 0, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{mkIns(mir.ORet, -1, 0, -1, -1)}, 0), MutArgs: []bool{}}
+	let mut c = newCtx(mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	c.arch = objfmt.ArchX86_64
+	c.regs = archRegs(objfmt.ArchX86_64)
+	c.defectAt = c.Obj.EnsureUndefSym("nb2.defect")
+	let captures = capDesc(&c, []int{mir.TString})
+	assert captures != uint32(0)
+	let mut a = objfmt.NewAmd64Asm()
+	try rcEmitExitGlobalsAndLeakCheck(&c, &a, true)
+	let (code, rels) = try a.Finish()
+	let mut m = rcLeakSim{r: []uint64{uint64(0x5afe5afe5afe5a00)}.Repeat(16), mem: Map[uint64, byte]{}, cl: uint64(0), cr: uint64(0), out: []byte{}, bad: ""}
+	m.r[int(objfmt.X64Rbp)] = rcLeakFrame
+	for s in 0..int(c.Obj.SymCount()) {
+		if c.Obj.SymSec[s] == objfmt.SecRodata {
+			for k in 0..int(c.Obj.SymSize[s]) {
+				m.rcLeakPut(rcLeakSyms+uint64(s)*rcLeakSymStep+uint64(k), 1, uint64(c.Obj.Rodata[int(c.Obj.SymValue[s])+k]))
+			}
+		}
+	}
+	for at in 0..47 {
+		m.rcLeakPut(rcLeakThread+uint64(8*at), 8, uint64(0))
+	}
+	m.rcLeakPut(rcLeakThread+uint64(64+8*3), 8, rcLeakListed)
+	m.rcLeakPut(rcLeakThread+uint64(360), 8, rcLeakSegment+uint64(65536))
+	m.rcLeakPut(rcLeakThread+uint64(368), 8, rcLeakSegment+uint64(4194304))
+	m.rcLeakChunk(rcLeakListed, uint64(0), uint64(0), 3, 1)
+	m.rcLeakCell(rcLeakListed+uint64(64), 40, 1)
+	m.rcLeakPut(rcLeakListed+uint64(64+16+16), 8, rcLeakSyms+uint64(captures)*rcLeakSymStep)
+	let first = rcLeakSegment + uint64(64)
+	m.rcLeakChunk(rcLeakSegment, first, first+uint64(96), 1, 4)
+	m.rcLeakCell(first+uint64(32), 5, 1)
+	m.rcLeakCell(first+uint64(64), 6, 2)
+	for freed in []uint64{first, first + uint64(96)} {
+		m.rcLeakCell(freed, 7, 1)
+		m.rcLeakPut(freed, 8, uint64(0))
+	}
+	assert m.rcLeakRun(c.Obj, code, rels, 3) == "fatal error: rc: live blocks at exit: 3\n  40 bytes, count 1, class 64, holds (string)\n  5 bytes, count 1, class 32\n  6 bytes, count 2, class 32\n"
 }
 
 test EmitRcOpsLifecycleAndLeakZero {

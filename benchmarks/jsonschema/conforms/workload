@@ -8,5 +8,5 @@
 unit check
 sizes 100000 600000
 args bench conforms {n}
-control benchmarks/jsonschema/testdata/control
-floor benchmarks/jsonschema/testdata/floor
+control benchmarks/rivals/go/jsonschema/control
+floor benchmarks/rivals/go/jsonschema/floor

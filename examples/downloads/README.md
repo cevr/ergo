@@ -57,11 +57,11 @@ The first 9 mutants were measured by `MB2/downloads/mutants.ts`, and the live on
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/downloads/cmd/downloads < examples/downloads/cases/files/stdin
 ./bin/ergo test examples/downloads/fetch
 ./bin/ergo test examples/downloads/memory
-go run ./scripts/examples downloads
+./bin/ergo test ./examples/downloads/cmd/downloads --cases examples/downloads/cases
 ```
 
 ## Cases

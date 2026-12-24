@@ -73,31 +73,31 @@ func retryStream[E](p Retry, r Request, ask func(onDelta func(d Delta) fails E) 
 		}) catch {
 		case RateLimited as x:
 			failed = option.Some[Failure]{Value: x}
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case Overloaded as x:
 			failed = option.Some[Failure]{Value: x}
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case Unauthorized as x:
 			failed = option.Some[Failure]{Value: x}
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case Refused as x:
 			failed = option.Some[Failure]{Value: x}
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case Truncated as x:
 			failed = option.Some[Failure]{Value: x}
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case Transport as x:
 			failed = option.Some[Failure]{Value: x}
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case InvalidRequest as x:
 			failed = option.Some[Failure]{Value: x}
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case InvalidResponse as x:
 			failed = option.Some[Failure]{Value: x}
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case UnsupportedSchema as x:
 			failed = option.Some[Failure]{Value: x}
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case e:
 			return e
 		}
@@ -198,39 +198,39 @@ func fallbackStream[E](p Fallback, r Request, ask func(m Model, onDelta func(d D
 		case RateLimited as x:
 			last = x
 			modelFailed = true
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case Overloaded as x:
 			last = x
 			modelFailed = true
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case Unauthorized as x:
 			last = x
 			modelFailed = true
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case Refused as x:
 			last = x
 			modelFailed = true
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case Truncated as x:
 			last = x
 			modelFailed = true
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case Transport as x:
 			last = x
 			modelFailed = true
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case InvalidRequest as x:
 			last = x
 			modelFailed = true
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case InvalidResponse as x:
 			last = x
 			modelFailed = true
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case UnsupportedSchema as x:
 			last = x
 			modelFailed = true
-			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			Turn{Text: "", Calls: []Call{}, Stop: Ended, Usage: Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: NoReasoning}
 		case e:
 			return e
 		}
@@ -291,7 +291,7 @@ func Generate(s policyMeterStub, _ Request) Turn fails RateLimited | Overloaded 
 	if s.failCall {
 		return Overloaded
 	}
-	Turn{Text: "ok", Calls: []Call{}, Stop: Ended, Usage: s.usage.Get()}
+	Turn{Text: "ok", Calls: []Call{}, Stop: Ended, Usage: s.usage.Get(), Reasoning: NoReasoning}
 }
 
 func Stream(s policyMeterStub, r Request, put func(d Delta) fails SinkFailed) Turn fails RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema | SinkFailed {

@@ -720,10 +720,12 @@ type Lamp machine[Light, Press] {
 
 // conformCmdStdExplore is the law's explore: Conform rejects the first
 // Jam line and takes every other, as std's does for the lamp, and the
-// verdicts are std's types under its names.
+// verdicts are std's types under its names. Taken takes the machine as
+// std's does, as a Machine: a declaration's value is one only where a
+// Machine is wanted, and the evaluator refuses it anywhere else.
 let conformCmdStdExplore = `type Graph[E] { Signals []E }
 
-func Taken[M, E](m M, signals []E) Graph[E] { Graph[E]{Signals: signals} }
+func Taken[S, E, O](m Machine[S, E, O], signals []E) Graph[E] { Graph[E]{Signals: signals} }
 
 type Obs { Line int, Text string }
 

@@ -5,4 +5,4 @@
 unit element
 sizes 409600 2457600
 args bench fold {n}
-control benchmarks/collect/testdata/control
+control benchmarks/rivals/go/collect/control

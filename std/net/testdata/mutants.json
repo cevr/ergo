@@ -10,6 +10,7 @@
       "to": "\t\tif false {",
       "rule": "A port is a 16-bit value: 65536 and above are not an address.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:LoopbackAddressAgreesWithGo"
       ]
     },
@@ -22,6 +23,7 @@
       "to": "\t\tlet (h, p) = strings.CutOrAll(addr.Slice(1, addr.Len()), \":\")",
       "rule": "A bracketed host ends at ']:', not at ':' when the bracket was never closed.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:LoopbackAddressAgreesWithGo"
       ]
     },
@@ -34,6 +36,7 @@
       "to": "\tif false {",
       "rule": "An empty port is not a port.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:LoopbackAddressAgreesWithGo"
       ]
     },
@@ -46,6 +49,7 @@
       "to": "\tconnOf(l.fd, o)",
       "rule": "Accept gives the accepted connection's socket, not the listener's.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -58,6 +62,7 @@
       "to": "\tlet wild = false",
       "rule": "An unspecified address is Go's dual-stack [::], not an IPv4 socket on 0.0.0.0.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -70,6 +75,7 @@
       "to": "\t\tif false {",
       "rule": "An unbracketed host with a colon is Go's 'too many colons in address'.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -82,6 +88,7 @@
       "to": "\tif port < 0 {",
       "rule": "A port past 65535 is Go's 'invalid port', never bound.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -94,6 +101,7 @@
       "to": "\t\t\tfirst = step + \" \" + os.ErrnoText(errno)",
       "rule": "A failed dial's reason is the system call, ': ' and the errno's text, as Go's os.SyscallError: 'connect: connection refused'.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -106,6 +114,7 @@
       "to": "\t\tif false {",
       "rule": "An IPv6 address prints its longest zero run as '::' (RFC 5952, Go's netip): [::], not [0:0:0:0:0:0:0:0].",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -118,6 +127,7 @@
       "to": "\t\tlet fd = o.adopt(c.fd) catch {",
       "rule": "A descriptor received is the one the message carried, not the socket it came over.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:unixCase.UnixBodiesCarryBytesAndDescriptorsAsGo"
       ]
     },
@@ -130,6 +140,7 @@
       "to": "\tif false && unlink && local != \"\" && !strings.HasPrefix(local, \"@\") {",
       "rule": "A listener NetListenUnix made unlinks its path at its first Close, as Go's does.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:unixCase.UnixBodiesCarryBytesAndDescriptorsAsGo"
       ]
     },
@@ -154,6 +165,7 @@
       "to": "\tif false && (strings.HasPrefix(path, \"@\") || strings.IndexByte(path, 0) >= 0) {",
       "rule": "NetConfineUnix refuses a Unix socket path in the abstract namespace, written with a leading @.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:confineUnixCase.ConfineUnixAgreesWithGo"
       ]
     },
@@ -261,6 +273,30 @@
       "rule": "IntoListener on a memory FD converts only an FD of a TCP listener, as Go's does; another kind fails and is released.",
       "killers": [
         "std/net:law:MemoryFDsLeaveNoHandleOpenWithTheirClose"
+      ]
+    },
+    {
+      "name": "net-shm-handoff-keeps-the-raw-duplicate",
+      "origin": "wf10 STD-NET-A-SHM-DESCRIPTOR-IS-HANDED-ON-AS-A-NET-FD-AND-CLOSED-ONCE-WHERE-DUPFD-LEAKS-ONE-PER-POOL r1",
+      "file": "std/net/shmfd.ergo",
+      "decl": "shmfdTake",
+      "from": "\tlet _ = rawClose(raw)\n\tf\n",
+      "to": "\tf\n",
+      "rule": "shmfdTake (AdoptShm's step) closes the Shm's raw duplicate once hostAdoptFD has made the FD's own: the FD is the one descriptor the handoff leaves open.",
+      "killers": [
+        "std/net:law:shmfdCase.ShmHandoffLeavesNoDescriptorOpen"
+      ]
+    },
+    {
+      "name": "net-shm-handoff-takes-the-shms-own-number",
+      "origin": "wf10 STD-NET-A-SHM-DESCRIPTOR-IS-HANDED-ON-AS-A-NET-FD-AND-CLOSED-ONCE-WHERE-DUPFD-LEAKS-ONE-PER-POOL r1",
+      "file": "std/net/shmfd.ergo",
+      "decl": "AdoptShm",
+      "from": "\tlet raw = try shm.DupFD()\n",
+      "to": "\tlet dup = try shm.DupFD()\n\tlet _ = rawClose(dup)\n\tlet raw = dup - 1\n",
+      "rule": "AdoptShm hands on a duplicate, never the Shm's own number (the one below the duplicate's in the law's case): the Shm's Close after the handoff would close whatever descriptor has that number by then.",
+      "killers": [
+        "std/net:law:shmfdCase.AShmHandedOnIsClosedOnce"
       ]
     }
   ]

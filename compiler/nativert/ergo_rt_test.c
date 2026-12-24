@@ -568,15 +568,46 @@ static void test_alloc(void) {
     CHECK(s2.live_blocks == s0.live_blocks && s2.live_bytes == s0.live_bytes);
     CHECK(s2.frees == s0.frees + (uint64_t)N);
 
-    /* A freed block is the next one of its class (LIFO), and a large block's mapping goes back to the kernel */
+    /* A freed block is the next one of its class (LIFO); cached large blocks
+       (<= 2 MiB) are reused without growing mapped_bytes (and zeroed on RC
+       reuse), while blocks above the per-block cap go straight back to the kernel */
     void *p = ergo_alloc(48u);
     ergo_free(p);
     CHECK(ergo_alloc(40u) == p);
     ergo_free(p);
     uint64_t mapped = ergo_alloc_stats().mapped_bytes;
-    void *big = ergo_alloc(1u << 20);
+    void *cached = ergo_alloc(1u << 20);
+    CHECK(cached != NULL);
+    CHECK(ergo_alloc_stats().mapped_bytes == mapped);
+    ergo_free(cached);
+    CHECK(ergo_alloc_stats().mapped_bytes <= mapped + ((uint64_t)16u << 20));
+    uint8_t *rc1 = (uint8_t *)ergo_rc_alloc(1u << 20, TAG_LARGE, 0u);
+    CHECK(rc1 != NULL);
+    __builtin_memset(rc1, 0x5Au, 1u << 20);
+    ergo_rc_drop(rc1, NULL);
+    uint64_t mapped_rc = ergo_alloc_stats().mapped_bytes;
+    uint8_t *rc2 = (uint8_t *)ergo_rc_alloc(1u << 20, TAG_LARGE, 0u);
+    CHECK(rc2 == rc1);
+    CHECK(ergo_alloc_stats().mapped_bytes == mapped_rc);
+    {
+        size_t nz = 0u;
+        for (size_t i = 0u; i < (1u << 20); i++) {
+            if (rc2[i] != 0u) {
+                nz++;
+            }
+        }
+        CHECK(nz == 0u);
+    }
+    ergo_rc_drop(rc2, NULL);
+    ergo_alloc_give_back();
+    mapped = ergo_alloc_stats().mapped_bytes;
+    void *just_over = ergo_alloc(((size_t)2u << 20) + 65536u);
     CHECK(ergo_alloc_stats().mapped_bytes > mapped);
-    ergo_free(big);
+    ergo_free(just_over);
+    CHECK(ergo_alloc_stats().mapped_bytes == mapped);
+    void *big16 = ergo_alloc((size_t)16u << 20);
+    CHECK(ergo_alloc_stats().mapped_bytes > mapped);
+    ergo_free(big16);
     CHECK(ergo_alloc_stats().mapped_bytes == mapped);
 
     /* Many blocks span chunks; freeing them all leaves nothing live, and a second round maps nothing new */
@@ -1032,6 +1063,19 @@ typedef struct StaticTestClo {
     TestClo clo;
 } StaticTestClo;
 
+typedef struct TaggedTestClo {
+    TestClo clo;
+    int64_t tag;
+} TaggedTestClo;
+
+typedef struct StaticTaggedClo {
+    _Alignas(max_align_t) ErgoRCHeader hdr;
+    TaggedTestClo body;
+} StaticTaggedClo;
+
+_Static_assert(offsetof(StaticTaggedClo, body) == sizeof(ErgoRCHeader),
+               "StaticTaggedClo header precedes body");
+
 static size_t test_cstr_len(const char *s) {
     size_t n = 0;
     while (s[n] != '\0') {
@@ -1183,6 +1227,74 @@ static int64_t test_exit_second_defect_fn(void *clo, const void *arg, void *out)
     ergo_exit_defect((const uint8_t *)"second\n", 7);
 }
 
+static int64_t g_exit_log[32];
+static int64_t g_exit_log_len = 0;
+
+static int64_t test_exit_log_fn(void *clo, const void *arg, void *out) {
+    (void)arg;
+    (void)out;
+    const TaggedTestClo *tc = (const TaggedTestClo *)clo;
+    if (g_exit_log_len < 32) {
+        g_exit_log[g_exit_log_len++] = tc->tag;
+    }
+    return 0;
+}
+
+static int64_t test_exit_aux_byte_fn(void *clo, const void *arg, void *out) {
+    (void)arg;
+    (void)out;
+    const TaggedTestClo *tc = (const TaggedTestClo *)clo;
+    uint8_t b = (uint8_t)tc->tag;
+    (void)ergo_sys_write(g_test_aux_fd, &b, 1u);
+    return 0;
+}
+
+static int64_t test_exit_reenter_spill_fn(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    static StaticTaggedClo inner[10] = {
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 100}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 101}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 102}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 103}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 104}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 105}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 106}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 107}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 108}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 109}},
+    };
+    ergo_exit_enter();
+    for (int i = 0; i < 10; i++) {
+        ergo_on_exit(&inner[i].body.clo);
+    }
+    ergo_exit_leave();
+    return 0;
+}
+
+static void child_exit_defect_spilled(void *arg, int32_t aux_fd) {
+    (void)arg;
+    static StaticTaggedClo acts[10] = {
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_aux_byte_fn, NULL}, '0'}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_aux_byte_fn, NULL}, '1'}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_aux_byte_fn, NULL}, '2'}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_aux_byte_fn, NULL}, '3'}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_aux_byte_fn, NULL}, '4'}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_aux_byte_fn, NULL}, '5'}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_aux_byte_fn, NULL}, '6'}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_aux_byte_fn, NULL}, '7'}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_aux_byte_fn, NULL}, '8'}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_aux_byte_fn, NULL}, '9'}},
+    };
+    g_test_aux_fd = aux_fd;
+    ergo_exit_enter();
+    for (int i = 0; i < 10; i++) {
+        ergo_on_exit(&acts[i].body.clo);
+    }
+    ergo_exit_defect((const uint8_t *)"spill\n", 6);
+}
+
 static void child_transform_neg_limit(void *arg, int32_t aux_fd) {
     (void)arg;
     (void)aux_fd;
@@ -1302,6 +1414,89 @@ static void test_task_and_exit(void) {
     CHECK(g_test_exit_ran == 1);
     CHECK(ergo_alloc_stats().live_blocks == before.live_blocks);
 
+    /* 4b. Inline exit stack: zero heap allocations within ERGO_EXITS_INLINE,
+       clean spill past 8 -> 16 -> 32, re-entrant spill inside leave, and
+       settle back to inline with zero leaks. */
+    static StaticTaggedClo tagged[18] = {
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 0}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 1}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 2}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 3}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 4}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 5}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 6}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 7}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 8}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 9}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 10}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 11}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 12}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 13}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 14}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 15}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 16}},
+        {ERGO_RC_STATIC_HEADER(sizeof(TaggedTestClo), 0u), {{NULL, test_exit_log_fn, NULL}, 17}},
+    };
+    ErgoAllocStats inl_before = ergo_alloc_stats();
+    g_exit_log_len = 0;
+    for (int i = 0; i < 64; i++) {
+        ergo_exit_enter();
+        ergo_on_exit(&tagged[0].body.clo);
+        ergo_exit_leave();
+    }
+    CHECK(g_exit_log_len == 32);
+    /* Fill all ERGO_EXITS_INLINE (8) slots via 4 nested frames: 0 allocs and LIFO. */
+    g_exit_log_len = 0;
+    for (int i = 0; i < 4; i++) {
+        ergo_exit_enter();
+        ergo_on_exit(&tagged[i].body.clo);
+    }
+    for (int i = 0; i < 4; i++) {
+        ergo_exit_leave();
+    }
+    ErgoAllocStats inl_after = ergo_alloc_stats();
+    CHECK(inl_after.allocs == inl_before.allocs);
+    CHECK(inl_after.live_blocks == inl_before.live_blocks);
+    CHECK(g_exit_log_len == 4 && g_exit_log[0] == 3 && g_exit_log[1] == 2 &&
+          g_exit_log[2] == 1 && g_exit_log[3] == 0);
+
+    /* Spill across 8 -> 16 -> 32: 18 actions in one frame (19 slots). */
+    g_exit_log_len = 0;
+    ergo_exit_enter();
+    for (int i = 0; i < 18; i++) {
+        ergo_on_exit(&tagged[i].body.clo);
+    }
+    ergo_exit_leave();
+    CHECK(g_exit_log_len == 18);
+    for (int i = 0; i < 18; i++) {
+        CHECK(g_exit_log[i] == 17 - i);
+    }
+    ErgoAllocStats after_spill = ergo_alloc_stats();
+    CHECK(after_spill.live_blocks == before.live_blocks);
+
+    /* After settling, shallow enter/on_exit/leave allocates 0 blocks again. */
+    g_exit_log_len = 0;
+    ergo_exit_enter();
+    ergo_on_exit(&tagged[1].body.clo);
+    ergo_exit_leave();
+    CHECK(ergo_alloc_stats().allocs == after_spill.allocs);
+    CHECK(g_exit_log_len == 1 && g_exit_log[0] == 1);
+
+    /* Re-entrant spill during ergo_exit_leave: outer frame starts on inline_buf,
+       inner action spills to heap, outer leave pops remaining action cleanly. */
+    static StaticTestClo s_reenter = {ERGO_RC_STATIC_HEADER(sizeof(TestClo), 0u), {NULL, test_exit_reenter_spill_fn, NULL}};
+    g_exit_log_len = 0;
+    ergo_exit_enter();
+    ergo_on_exit(&tagged[5].body.clo);
+    ergo_on_exit(&s_reenter.clo);
+    ergo_exit_leave();
+    CHECK(g_exit_log_len == 11);
+    for (int i = 0; i < 10; i++) {
+        CHECK(g_exit_log[i] == 109 - i);
+    }
+    CHECK(g_exit_log[10] == 5);
+    CHECK(ergo_alloc_stats().live_blocks == before.live_blocks);
+
     /* 5. Child-process checks for _Noreturn defect/assert paths */
     int st = 0;
     uint8_t eb[256];
@@ -1319,6 +1514,9 @@ static void test_task_and_exit(void) {
 
     CHECK(test_run_child(child_exit_defect_in_action, NULL, &st, eb, sizeof(eb), &el, ab, sizeof(ab), &al));
     CHECK(st == 2 && test_buf_eq(eb, el, "second (in an exit action)\n"));
+
+    CHECK(test_run_child(child_exit_defect_spilled, NULL, &st, eb, sizeof(eb), &el, ab, sizeof(ab), &al));
+    CHECK(st == 2 && test_buf_eq(eb, el, "spill\n") && test_buf_eq(ab, al, "9876543210"));
 
     CHECK(test_run_child(child_assert_panic_head, NULL, &st, eb, sizeof(eb), &el, ab, sizeof(ab), &al));
     CHECK(st == 2 && test_buf_eq(eb, el, "panic: assert failed\n"));

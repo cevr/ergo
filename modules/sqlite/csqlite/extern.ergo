@@ -91,6 +91,9 @@ extern c sqlite3.sqlite3_column_count func cColumnCount(stmt cStmt) int32 needs 
 // SQLITE_API const char *sqlite3_column_name(sqlite3_stmt*, int N);
 extern c sqlite3.sqlite3_column_name func cColumnName(stmt cStmt, n int32) c.Chars needs c.Foreign
 
+// SQLITE_API const char *sqlite3_column_decltype(sqlite3_stmt*,int);
+extern c sqlite3.sqlite3_column_decltype func cColumnDecltype(stmt cStmt, iCol int32) Option[cBytes] needs c.Foreign
+
 // SQLITE_API int sqlite3_column_type(sqlite3_stmt*, int iCol);
 extern c sqlite3.sqlite3_column_type func cColumnType(stmt cStmt, iCol int32) int32 needs c.Foreign
 
@@ -109,6 +112,15 @@ extern c sqlite3.sqlite3_column_blob func cColumnBlob(stmt cStmt, iCol int32) Op
 // SQLITE_API int sqlite3_column_bytes(sqlite3_stmt*, int iCol);
 extern c sqlite3.sqlite3_column_bytes func cColumnBytes(stmt cStmt, iCol int32) int32 needs c.Foreign
 
+// SQLITE_API int sqlite3_exec(
+//   sqlite3*,                                  /* An open database */
+//   const char *sql,                           /* SQL to be evaluated */
+//   int (*callback)(void*,int,char**,char**),  /* Callback function */
+//   void *,                                    /* 1st argument to callback */
+//   char **errmsg                              /* Error msg written here */
+// );
+extern c sqlite3.sqlite3_exec func cExec(db cDb, sql c.CString, callback int64, arg int64, errmsg int64) int32 fails c.InteriorNul needs c.Foreign
+
 // SQLITE_API int sqlite3_finalize(sqlite3_stmt *pStmt);
 extern c sqlite3.sqlite3_finalize func cFinalize(stmt cStmt) int32 needs c.Foreign
 
@@ -122,3 +134,9 @@ extern c sqlite3.sqlite3_reset func cReset(stmt cStmt) int32 needs c.Foreign
 // NUL, so a text or blob with a zero byte is read through this.
 // ergo:wait none (vouched: bcopy copies memory and touches nothing else)
 extern c libc.bcopy func cCopy(src cBytes, dst mut []byte) needs c.Foreign
+
+// cStrlen is the length of the NUL-terminated text at p: the C library's
+// size_t strlen(const char *s). It reads a declared type's name, which
+// SQLite gives as a C string with no count.
+// ergo:wait none (vouched: strlen reads memory and touches nothing else)
+extern c libc.strlen func cStrlen(p cBytes) int64 needs c.Foreign

@@ -1,0 +1,413 @@
+// The evidence that a provider's operation whose row holds c.Foreign runs
+// when it is called through its operation type and inside a task, with
+// the answer the direct call gives (docs/spec/rows.md, Foreign
+// authorities): Probe's providers call the C library's getpid, and each
+// holds another shape (no field, a sync.Ref, a queue, a sync.Ref and an
+// int). A foreign authority is a token passed as nothing, so the
+// provider's function in Probe's table takes the words a call through
+// the table passes, and a task's block that needs c.Foreign lowers. Each
+// cell's answer is compared with the concrete call's, and a provider
+// that holds a sync.Ref writes it through every path, which the case
+// reads back.
+
+import queue
+import sync
+import task
+
+// ergo:wait none (vouched: getpid reads the process id and nothing else)
+extern c libc.getpid func cdispatchPid() int32 needs c.Foreign
+
+// Probe is an operation type whose providers call C: an operation of no
+// result, of a word, and of a record of a word and a string.
+type Probe {
+	Touch(),
+	Pid() int32,
+	Tagged() ProbeRec,
+}
+
+// ProbeRec is the record Tagged answers.
+type ProbeRec { Pid int32, Tag string }
+
+// Dispatch runs the cells: Cell calls Probe's operation res on the
+// provider of shape shape along path path; Task does it inside task.Go.
+type Dispatch {
+	Cell(shape int, path int, res int) bool,
+	Task(shape int, path int, res int) bool,
+
+	// AForeignOperationRunsThroughItsOperationType: the operation res
+	// (Touch, Pid, Tagged) of each provider shape answers through Probe
+	// converted in place, converted at a helper's parameter, bound in a
+	// context and held in a field of operation type, what the direct call
+	// on the concrete provider answers; a provider holding a sync.Ref has
+	// written it.
+	law AForeignOperationRunsThroughItsOperationType(shape int where 0 <= shape && shape <= 3, path int where 0 <= path && path <= 4, res int where 0 <= res && res <= 2) {
+		Cell(shape, path, res)
+	},
+
+	// AForeignOperationRunsInATask: the same operation called in task.Go,
+	// on the concrete provider, through a Probe the block captures, and
+	// through a context binding, answers what the direct call answers.
+	law AForeignOperationRunsInATask(shape int where 0 <= shape && shape <= 3, path int where 0 <= path && path <= 2, res int where 0 <= res && res <= 2) {
+		Task(shape, path, res)
+	},
+}
+
+// CDispatch is Dispatch's one provider.
+type CDispatch {} implements Dispatch
+
+// Cell is the cell (shape, path, res) called outside a task.
+func Cell(_ CDispatch, shape int, path int, res int) bool needs c.Foreign { cdispatchShape(false, shape, path, res) }
+
+// Task is the cell (shape, path, res) called inside task.Go.
+func Task(_ CDispatch, shape int, path int, res int) bool needs c.Foreign { cdispatchShape(true, shape, path, res) }
+
+// cdispatchShape is the cell of the provider of shape shape.
+func cdispatchShape(inTask bool, shape int, path int, res int) bool needs c.Foreign {
+	if shape == 0 {
+		return cdispatchPHost(inTask, path, res)
+	}
+	if shape == 1 {
+		return cdispatchPRef(inTask, path, res)
+	}
+	if shape == 2 {
+		return cdispatchPQueue(inTask, path, res)
+	}
+	cdispatchPRef2(inTask, path, res)
+}
+
+// cdispatchWant is the answer of operation res as C gives it: 1 for
+// Touch, the process id for Pid, ten times it and the tag's length for
+// Tagged.
+func cdispatchWant(res int) int needs c.Foreign {
+	if res == 0 {
+		return 1
+	}
+	if res == 1 {
+		return int(cdispatchPid())
+	}
+	int(cdispatchPid())*10 + 1
+}
+
+// cdispatchAnswer is the answer of operation res called on d, a Probe.
+func cdispatchAnswer(d Probe, res int) int {
+	if res == 0 {
+		d.Touch()
+		return 1
+	}
+	if res == 1 {
+		return int(d.Pid())
+	}
+	let r = d.Tagged()
+	int(r.Pid)*10 + r.Tag.Len()
+}
+
+// cdispatchCtx is the answer of operation res called on the context's
+// Probe.
+func cdispatchCtx(res int) int needs Probe {
+	if res == 0 {
+		Probe.Touch()
+		return 1
+	}
+	if res == 1 {
+		return int(Probe.Pid())
+	}
+	let r = Probe.Tagged()
+	int(r.Pid)*10 + r.Tag.Len()
+}
+
+// cdispatchHolder holds a Probe in a field of operation type.
+type cdispatchHolder { o Probe }
+
+// cdispatchField is the answer of operation res called through w's
+// field.
+func cdispatchField(w cdispatchHolder, res int) int {
+	if res == 0 {
+		w.o.Touch()
+		return 1
+	}
+	if res == 1 {
+		return int(w.o.Pid())
+	}
+	let r = w.o.Tagged()
+	int(r.Pid)*10 + r.Tag.Len()
+}
+
+// PHost provides Probe over libc, holding nothing.
+type PHost {} implements Probe
+
+// Touch calls getpid.
+func Touch(_ PHost) needs c.Foreign {
+	let _ = cdispatchPid()
+}
+
+// Pid is getpid's answer.
+func Pid(_ PHost) int32 needs c.Foreign {
+	cdispatchPid()
+}
+
+// Tagged is getpid's answer and a tag.
+func Tagged(_ PHost) ProbeRec needs c.Foreign { ProbeRec{Pid: cdispatchPid(), Tag: "p"} }
+
+// cdispatchPHost is the cell of a PHost: path 0 the concrete call, else
+// (outside a task) 1 converted in place, 2 converted at a helper's
+// parameter, 3 a context binding, 4 a field of operation type; (in a
+// task) 1 a Probe the block captures, 2 a context binding.
+func cdispatchPHost(inTask bool, path int, res int) bool needs c.Foreign {
+	let h = PHost
+	let want = cdispatchWant(res)
+	let got = if inTask {
+		if path == 0 {
+			task.Go() {
+				if res == 0 {
+					h.Touch()
+					1
+				} else if res == 1 {
+					int(h.Pid())
+				} else {
+					let r = h.Tagged()
+					int(r.Pid)*10 + r.Tag.Len()
+				}
+			}.Wait()
+		} else if path == 1 {
+			let d Probe = h
+			task.Go() { cdispatchAnswer(d, res) }.Wait()
+		} else {
+			with context { Probe: h } {
+				task.Go() { cdispatchCtx(res) }.Wait()
+			}
+		}
+	} else if path == 0 {
+		if res == 0 {
+			h.Touch()
+			1
+		} else if res == 1 {
+			int(h.Pid())
+		} else {
+			let r = h.Tagged()
+			int(r.Pid)*10 + r.Tag.Len()
+		}
+	} else if path == 1 {
+		let d Probe = h
+		cdispatchAnswer(d, res)
+	} else if path == 2 {
+		cdispatchAnswer(h, res)
+	} else if path == 3 {
+		with context { Probe: h } {
+			cdispatchCtx(res)
+		}
+	} else {
+		cdispatchField(cdispatchHolder{o: h}, res)
+	}
+	got == want
+}
+
+// PRef provides Probe over libc, holding r sync.Ref[int].
+type PRef { r sync.Ref[int] } implements Probe
+
+// Touch calls getpid and writes the provider's Ref.
+func Touch(h PRef) needs c.Foreign {
+	h.r.Set(h.r.Get() + 1)
+	let _ = cdispatchPid()
+}
+
+// Pid is getpid's answer, after writing the provider's Ref.
+func Pid(h PRef) int32 needs c.Foreign {
+	h.r.Set(h.r.Get() + 1)
+	cdispatchPid()
+}
+
+// Tagged is getpid's answer and a tag.
+func Tagged(_ PRef) ProbeRec needs c.Foreign { ProbeRec{Pid: cdispatchPid(), Tag: "p"} }
+
+// cdispatchPRef is the cell of a PRef: path 0 the concrete call, else
+// (outside a task) 1 converted in place, 2 converted at a helper's
+// parameter, 3 a context binding, 4 a field of operation type; (in a
+// task) 1 a Probe the block captures, 2 a context binding.
+func cdispatchPRef(inTask bool, path int, res int) bool needs c.Foreign {
+	let h = PRef{r: sync.NewRef[int](0)}
+	let want = cdispatchWant(res)
+	let got = if inTask {
+		if path == 0 {
+			task.Go() {
+				if res == 0 {
+					h.Touch()
+					1
+				} else if res == 1 {
+					int(h.Pid())
+				} else {
+					let r = h.Tagged()
+					int(r.Pid)*10 + r.Tag.Len()
+				}
+			}.Wait()
+		} else if path == 1 {
+			let d Probe = h
+			task.Go() { cdispatchAnswer(d, res) }.Wait()
+		} else {
+			with context { Probe: h } {
+				task.Go() { cdispatchCtx(res) }.Wait()
+			}
+		}
+	} else if path == 0 {
+		if res == 0 {
+			h.Touch()
+			1
+		} else if res == 1 {
+			int(h.Pid())
+		} else {
+			let r = h.Tagged()
+			int(r.Pid)*10 + r.Tag.Len()
+		}
+	} else if path == 1 {
+		let d Probe = h
+		cdispatchAnswer(d, res)
+	} else if path == 2 {
+		cdispatchAnswer(h, res)
+	} else if path == 3 {
+		with context { Probe: h } {
+			cdispatchCtx(res)
+		}
+	} else {
+		cdispatchField(cdispatchHolder{o: h}, res)
+	}
+	got == want && (res == 2 || h.r.Get() >= 1)
+}
+
+// PQueue provides Probe over libc, holding q queue.OpenQueue[bool].
+type PQueue { q queue.OpenQueue[bool] } implements Probe
+
+// Touch calls getpid.
+func Touch(_ PQueue) needs c.Foreign {
+	let _ = cdispatchPid()
+}
+
+// Pid is getpid's answer.
+func Pid(_ PQueue) int32 needs c.Foreign {
+	cdispatchPid()
+}
+
+// Tagged is getpid's answer and a tag.
+func Tagged(_ PQueue) ProbeRec needs c.Foreign { ProbeRec{Pid: cdispatchPid(), Tag: "p"} }
+
+// cdispatchPQueue is the cell of a PQueue: path 0 the concrete call, else
+// (outside a task) 1 converted in place, 2 converted at a helper's
+// parameter, 3 a context binding, 4 a field of operation type; (in a
+// task) 1 a Probe the block captures, 2 a context binding.
+func cdispatchPQueue(inTask bool, path int, res int) bool needs c.Foreign {
+	let h = PQueue{q: queue.NewOpen[bool](1)}
+	let want = cdispatchWant(res)
+	let got = if inTask {
+		if path == 0 {
+			task.Go() {
+				if res == 0 {
+					h.Touch()
+					1
+				} else if res == 1 {
+					int(h.Pid())
+				} else {
+					let r = h.Tagged()
+					int(r.Pid)*10 + r.Tag.Len()
+				}
+			}.Wait()
+		} else if path == 1 {
+			let d Probe = h
+			task.Go() { cdispatchAnswer(d, res) }.Wait()
+		} else {
+			with context { Probe: h } {
+				task.Go() { cdispatchCtx(res) }.Wait()
+			}
+		}
+	} else if path == 0 {
+		if res == 0 {
+			h.Touch()
+			1
+		} else if res == 1 {
+			int(h.Pid())
+		} else {
+			let r = h.Tagged()
+			int(r.Pid)*10 + r.Tag.Len()
+		}
+	} else if path == 1 {
+		let d Probe = h
+		cdispatchAnswer(d, res)
+	} else if path == 2 {
+		cdispatchAnswer(h, res)
+	} else if path == 3 {
+		with context { Probe: h } {
+			cdispatchCtx(res)
+		}
+	} else {
+		cdispatchField(cdispatchHolder{o: h}, res)
+	}
+	got == want
+}
+
+// PRef2 provides Probe over libc, holding r sync.Ref[int], n int.
+type PRef2 { r sync.Ref[int], n int } implements Probe
+
+// Touch calls getpid and writes the provider's Ref.
+func Touch(h PRef2) needs c.Foreign {
+	h.r.Set(h.n)
+	let _ = cdispatchPid()
+}
+
+// Pid is getpid's answer, after writing the provider's Ref.
+func Pid(h PRef2) int32 needs c.Foreign {
+	h.r.Set(h.n)
+	cdispatchPid()
+}
+
+// Tagged is getpid's answer and a tag.
+func Tagged(_ PRef2) ProbeRec needs c.Foreign { ProbeRec{Pid: cdispatchPid(), Tag: "p"} }
+
+// cdispatchPRef2 is the cell of a PRef2: path 0 the concrete call, else
+// (outside a task) 1 converted in place, 2 converted at a helper's
+// parameter, 3 a context binding, 4 a field of operation type; (in a
+// task) 1 a Probe the block captures, 2 a context binding.
+func cdispatchPRef2(inTask bool, path int, res int) bool needs c.Foreign {
+	let h = PRef2{r: sync.NewRef[int](0), n: 5}
+	let want = cdispatchWant(res)
+	let got = if inTask {
+		if path == 0 {
+			task.Go() {
+				if res == 0 {
+					h.Touch()
+					1
+				} else if res == 1 {
+					int(h.Pid())
+				} else {
+					let r = h.Tagged()
+					int(r.Pid)*10 + r.Tag.Len()
+				}
+			}.Wait()
+		} else if path == 1 {
+			let d Probe = h
+			task.Go() { cdispatchAnswer(d, res) }.Wait()
+		} else {
+			with context { Probe: h } {
+				task.Go() { cdispatchCtx(res) }.Wait()
+			}
+		}
+	} else if path == 0 {
+		if res == 0 {
+			h.Touch()
+			1
+		} else if res == 1 {
+			int(h.Pid())
+		} else {
+			let r = h.Tagged()
+			int(r.Pid)*10 + r.Tag.Len()
+		}
+	} else if path == 1 {
+		let d Probe = h
+		cdispatchAnswer(d, res)
+	} else if path == 2 {
+		cdispatchAnswer(h, res)
+	} else if path == 3 {
+		with context { Probe: h } {
+			cdispatchCtx(res)
+		}
+	} else {
+		cdispatchField(cdispatchHolder{o: h}, res)
+	}
+	got == want && (res == 2 || h.r.Get() == 5)
+}

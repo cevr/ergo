@@ -1,0 +1,71 @@
+// Go's answers for config's flag and variable names, recorded once while Go
+// lived (testdata/go-answers.txt; its first line names the Go version) by
+// the scratch program of unit
+// STD-CONFIG-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1, whose text is in
+// that unit's round request. The inputs are an authored list: camel case,
+// digits, underscores, dashes and dots at each edge, letters whose case
+// mapping is special or changes their length, and invalid UTF-8.
+
+import strings
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+func recordedHexDigit(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	int(c-'a') + 10
+}
+
+// recordedHexText is the text whose bytes are the hex digits s; "-" is the
+// empty text.
+func recordedHexText(s string) string {
+	if s == "-" {
+		return ""
+	}
+	let mut b = MakeSlice[byte](0)
+	for i in 0..s.Len()/2 {
+		b = b.Append(byte(recordedHexDigit(s[2*i])*16 + recordedHexDigit(s[2*i+1])))
+	}
+	b.Text()
+}
+
+// recordedLineHolds: the native body and the public function of the
+// line's kind give Go's recorded answer, the line's last field.
+func recordedLineHolds(f []string) bool {
+	let want = recordedHexText(f[f.Len()-1])
+	let input = recordedHexText(f[1])
+	match f[0] {
+	case "n":
+		flagNameBody(input) == want && FlagName(input) == want
+	case "e":
+		let key = recordedHexText(f[2])
+		envNameBody(input, key) == want && EnvName(input, key) == want
+	case "k":
+		flagKeyBody(input) == want && FlagKey(input) == want
+	case "v":
+		envKeyBody(input) == want && EnvKey("P", "P_"+input) == want
+	case _:
+		false
+	}
+}
+
+// AgreesWithRecordedGo: FlagName, EnvName, FlagKey, EnvKey and their native
+// bodies answer as runtime/v1's Go functions did on every recorded input.
+law AgreesWithRecordedGo() {
+	let mut kinds = ""
+	for line in strings.Split(recordedAnswers, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		let f = strings.Split(line, "\t")
+		assert recordedLineHolds(f)
+		if !strings.Contains(kinds, f[0]) {
+			kinds = kinds + f[0]
+		}
+	}
+	assert kinds == "nekv"
+	true
+}

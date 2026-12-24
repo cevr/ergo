@@ -98,6 +98,28 @@
           "std/cmp:law:ThenWithZeroIsFirst"
         ]
       }
+    },
+    {
+      "name": "c3-transitive-true",
+      "origin": "wf10 CONSTRAINTS C3",
+      "file": "std/cmp/cmp.ergo",
+      "from": "\t\tif Compare(a, b) <= 0 && Compare(b, c) <= 0 {\n\t\t\treturn Compare(a, c) <= 0\n\t\t}\n\t\ttrue\n\t},",
+      "to": "\t\ttrue\n\t},",
+      "rule": "cmp.Order.Transitive refutes an order that is not transitive.",
+      "killers": [
+        "refute:conformance/laws/refute/std/cmp-order:cmp.Order.Transitive"
+      ]
+    },
+    {
+      "name": "c3-reflexive-true",
+      "origin": "wf10 CONSTRAINTS C3",
+      "file": "std/cmp/cmp.ergo",
+      "from": "\tlaw Reflexive(a T) { Compare(a, a) == 0 },",
+      "to": "\tlaw Reflexive(a T) { true },",
+      "rule": "cmp.Order.Reflexive refutes an order that puts a value after itself.",
+      "killers": [
+        "refute:conformance/laws/refute/std/cmp-order:cmp.Order.Reflexive"
+      ]
     }
   ]
 }

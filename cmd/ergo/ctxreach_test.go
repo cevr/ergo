@@ -7,6 +7,9 @@ import (
 	"testing"
 )
 
+// readmeSmokeProgram is the folder of the program the README's "Try it" runs.
+const readmeSmokeProgram = "examples/lookup"
+
 // TestErgoRunContextOnlyPackage (196b U4 round 1 B1, the verifier's CLI
 // repros): a program that names a provider package only through one of
 // its contexts checks, and then builds and runs; before the fix `ergo run`

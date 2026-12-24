@@ -1,0 +1,228 @@
+// Package api is modules/image's Api: what a command line or an agent asks
+// of an image file, declared once. Every surface is generated from it
+// (apiapi, the hub; apicli, the command line; apimcp, the MCP tools; apirpc,
+// Effect RPC over HTTP), so each answers the same call with the same outcome.
+// Engine is its provider over the files in force. Paths are the ones of the
+// machine the provider runs on; a program that holds an image in memory calls
+// png, resize and raster itself.
+
+import fs
+import github.com/cevr/ergo/modules/image/png
+import github.com/cevr/ergo/modules/image/raster
+import github.com/cevr/ergo/modules/image/resize
+import scope
+
+// Unreadable is a file that cannot be read.
+type Unreadable { Path string }
+
+// Unwritable is a file that cannot be written.
+type Unwritable { Path string }
+
+// Scaling is the size to scale to, and how.
+type Scaling {
+	// Width is the new width in pixels, at least 1.
+	Width int,
+	// Height is the new height in pixels, at least 1.
+	Height int,
+	// Filter is how source pixels are weighed: CatmullRom is the sharpest, Bilinear is softer, Nearest keeps hard pixels.
+	Filter resize.Filter,
+}
+
+// Turning is which way to turn.
+type Turning {
+	// Turn is a quarter turn clockwise (Right), a half turn (Half) or a quarter turn anticlockwise (Left).
+	Turn raster.Turn,
+}
+
+// Api is the image tool: it reads PNG files and writes PNG files. An
+// operation that fails writes nothing.
+type Api {
+	// Facts is what the header of the PNG in file declares: its size, layout, depth and interlacing. No pixel is read.
+	Facts(file string) png.Info fails Unreadable | png.NotPNG | png.BadHeader | png.BadChunk | png.BadCRC,
+	// Scale writes the PNG in source, scaled to a width and a height, to the file target, and answers the facts of what it wrote.
+	Scale(source string, target string, scaling Scaling) png.Info fails Unreadable | Unwritable | png.NotPNG | png.BadHeader | png.BadChunk | png.BadCRC | png.MissingChunk | png.BadPalette | png.BadFilter | png.BadData | png.Short | raster.TooLarge | raster.BadBuffer | resize.BadSize,
+	// Turn writes the PNG in source, turned by a multiple of a quarter turn, to the file target, and answers the facts of what it wrote.
+	Turn(source string, target string, turning Turning) png.Info fails Unreadable | Unwritable | png.NotPNG | png.BadHeader | png.BadChunk | png.BadCRC | png.MissingChunk | png.BadPalette | png.BadFilter | png.BadData | png.Short | raster.TooLarge | raster.BadBuffer,
+	// Crop writes a rectangle of the PNG in source, its top left pixel at x and y, to the file target, and answers the facts of what it wrote.
+	Crop(source string, target string, rect raster.Rect) png.Info fails Unreadable | Unwritable | png.NotPNG | png.BadHeader | png.BadChunk | png.BadCRC | png.MissingChunk | png.BadPalette | png.BadFilter | png.BadData | png.Short | raster.TooLarge | raster.BadBuffer | raster.OutOfBounds | resize.BadSize,
+
+	// AnswerIsTheFactsOfTheFile: Scale, Turn and Crop answer what Facts
+	// says of the target afterwards, and it has the size asked for; the
+	// target may be the source itself. The law's images are scaled from
+	// in.png, and a provider without that file is not asked.
+	law AnswerIsTheFactsOfTheFile(w int, h int, op int, x int, y int, rw int, rh int, same bool) {
+		let width = small(w, 9) + 1
+		let height = small(h, 7) + 1
+		let _ = Facts("in.png") catch {
+		case Unreadable, png.NotPNG, png.BadHeader, png.BadChunk, png.BadCRC:
+			return true
+		}
+		let made = Scale("in.png", "src.png", Scaling{Width: width, Height: height, Filter: resize.Nearest}) catch {
+		case Unreadable, Unwritable, png.NotPNG, png.BadHeader, png.BadChunk, png.BadCRC, png.MissingChunk, png.BadPalette, png.BadFilter, png.BadData, png.Short, raster.TooLarge, raster.BadBuffer, resize.BadSize:
+			return false
+		}
+		let scaled = made.Width == width && made.Height == height && isFacts(made, "src.png")
+		let target = if same { "src.png" } else { "out.png" }
+		let left = small(x, width)
+		let top = small(y, height)
+		let rect = raster.Rect{X: left, Y: top, Width: small(rw, width-left) + 1, Height: small(rh, height-top) + 1}
+		sometimes same
+		sometimes rect.Width != rect.Height
+		let turn = []raster.Turn{raster.Right, raster.Half, raster.Left}[small(op, 3)]
+		let got = if small(op, 4) == 3 {
+			Crop("src.png", target, rect) catch {
+			case Unreadable, Unwritable, png.NotPNG, png.BadHeader, png.BadChunk, png.BadCRC, png.MissingChunk, png.BadPalette, png.BadFilter, png.BadData, png.Short, raster.TooLarge, raster.BadBuffer, raster.OutOfBounds, resize.BadSize:
+				return false
+			}
+		} else {
+			Turn("src.png", target, Turning{Turn: turn}) catch {
+			case Unreadable, Unwritable, png.NotPNG, png.BadHeader, png.BadChunk, png.BadCRC, png.MissingChunk, png.BadPalette, png.BadFilter, png.BadData, png.Short, raster.TooLarge, raster.BadBuffer:
+				return false
+			}
+		}
+		let (wantW, wantH) = if small(op, 4) == 3 {
+			(rect.Width, rect.Height)
+		} else {
+			match turn {
+			case raster.Half:
+				(width, height)
+			case raster.Right, raster.Left:
+				(height, width)
+			}
+		}
+		scaled && got.Width == wantW && got.Height == wantH && isFacts(got, target)
+	},
+
+	// RefusedWritesNothing: a side below 1 fails BadSize, a rectangle that
+	// reaches outside the image OutOfBounds and a file that holds no image
+	// (bad.png, a header with nothing after it) MissingChunk or BadChunk;
+	// after each the target is the file it was, or still no file.
+	law RefusedWritesNothing(side int, over int, wide bool, there bool) {
+		let _ = Facts("in.png") catch {
+		case Unreadable, png.NotPNG, png.BadHeader, png.BadChunk, png.BadCRC:
+			return true
+		}
+		let target = if there { "kept.png" } else { "none.png" }
+		if there {
+			let _ = Scale("in.png", target, Scaling{Width: 11, Height: 13, Filter: resize.Nearest}) catch {
+			case Unreadable, Unwritable, png.NotPNG, png.BadHeader, png.BadChunk, png.BadCRC, png.MissingChunk, png.BadPalette, png.BadFilter, png.BadData, png.Short, raster.TooLarge, raster.BadBuffer, resize.BadSize:
+				return false
+			}
+		}
+		let short = -small(side, 3)
+		let (w, h) = if wide { (2, short) } else { (short, 2) }
+		let mut refused = 0
+		let _ = Scale("in.png", target, Scaling{Width: w, Height: h, Filter: resize.Bilinear}) catch {
+		case resize.BadSize as e:
+			refused = refused + (if e.Width == w && e.Height == h { 1 } else { 0 })
+			blank
+		case Unreadable, Unwritable, png.NotPNG, png.BadHeader, png.BadChunk, png.BadCRC, png.MissingChunk, png.BadPalette, png.BadFilter, png.BadData, png.Short, raster.TooLarge, raster.BadBuffer:
+			blank
+		}
+		let _ = Crop("in.png", target, raster.Rect{X: 0, Y: 0, Width: w, Height: h}) catch {
+		case resize.BadSize:
+			refused = refused + 1
+			blank
+		case Unreadable, Unwritable, png.NotPNG, png.BadHeader, png.BadChunk, png.BadCRC, png.MissingChunk, png.BadPalette, png.BadFilter, png.BadData, png.Short, raster.TooLarge, raster.BadBuffer, raster.OutOfBounds:
+			blank
+		}
+		let _ = Crop("in.png", target, raster.Rect{X: 1000 + small(over, 9), Y: 0, Width: 1, Height: 1}) catch {
+		case raster.OutOfBounds:
+			refused = refused + 1
+			blank
+		case Unreadable, Unwritable, png.NotPNG, png.BadHeader, png.BadChunk, png.BadCRC, png.MissingChunk, png.BadPalette, png.BadFilter, png.BadData, png.Short, raster.TooLarge, raster.BadBuffer, resize.BadSize:
+			blank
+		}
+		let _ = Turn("bad.png", target, Turning{Turn: raster.Half}) catch {
+		case png.MissingChunk, png.BadChunk:
+			refused = refused + 1
+			blank
+		case Unreadable, Unwritable, png.NotPNG, png.BadHeader, png.BadCRC, png.BadPalette, png.BadFilter, png.BadData, png.Short, raster.TooLarge, raster.BadBuffer:
+			blank
+		}
+		sometimes there
+		let untouched = Facts(target) catch {
+		case Unreadable:
+			return !there && refused == 4
+		case png.NotPNG, png.BadHeader, png.BadChunk, png.BadCRC:
+			return false
+		}
+		there && refused == 4 && untouched.Width == 11 && untouched.Height == 13
+	},
+}
+
+// blank stands for the facts of a call a law expects to be refused.
+let blank = png.Info{Width: 0, Height: 0, Layout: raster.Gray, Depth: raster.Bits8, ColorType: 0, BitDepth: 0, Interlaced: false}
+
+// isFacts reports whether i is what Facts says of the file path.
+func isFacts(i png.Info, path string) bool needs Api {
+	let f = Api.Facts(path) catch {
+	case Unreadable, png.NotPNG, png.BadHeader, png.BadChunk, png.BadCRC:
+		return false
+	}
+	f == i
+}
+
+func small(v int, n int) int { ((v % n) + n) % n }
+
+// Engine is the Api over the files in force where New ran.
+type Engine { files Context[fs.Files | fs.Writes] } implements Api
+
+// New is the Engine over the files in force.
+func New() Engine needs fs.Files | fs.Writes { Engine{files: scope.InForce[fs.Files | fs.Writes]()} }
+
+func read(path string) []byte fails Unreadable needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return Unreadable{Path: path}
+	}
+	text.Bytes()
+}
+
+// save writes img to path as a PNG and is the facts of the file.
+func save(path string, img raster.Image) png.Info fails Unwritable | raster.BadBuffer | png.NotPNG | png.BadHeader | png.BadChunk | png.BadCRC needs fs.Writes {
+	let data = try png.Write(img, png.DefaultOptions())
+	let info = try png.ReadInfo(data)
+	fs.Writes.WriteFile(path, data.Text()) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return Unwritable{Path: path}
+	}
+	info
+}
+
+// Facts implements Api.Facts on Engine: png.ReadInfo of the file.
+func Facts(e Engine, file string) png.Info fails Unreadable | png.NotPNG | png.BadHeader | png.BadChunk | png.BadCRC {
+	with e.files { try png.ReadInfo(try read(file)) }
+}
+
+// Scale implements Api.Scale on Engine: resize.Resize. A side below 1 is
+// refused, since no PNG holds it.
+func Scale(e Engine, source string, target string, scaling Scaling) png.Info fails Unreadable | Unwritable | png.NotPNG | png.BadHeader | png.BadChunk | png.BadCRC | png.MissingChunk | png.BadPalette | png.BadFilter | png.BadData | png.Short | raster.TooLarge | raster.BadBuffer | resize.BadSize {
+	if scaling.Width < 1 || scaling.Height < 1 {
+		return resize.BadSize{Width: scaling.Width, Height: scaling.Height}
+	}
+	with e.files {
+		let img = try png.Read(try read(source), raster.DefaultLimits())
+		try save(target, try resize.Resize(img, scaling.Width, scaling.Height, scaling.Filter))
+	}
+}
+
+// Turn implements Api.Turn on Engine: raster.RotateTurn.
+func Turn(e Engine, source string, target string, turning Turning) png.Info fails Unreadable | Unwritable | png.NotPNG | png.BadHeader | png.BadChunk | png.BadCRC | png.MissingChunk | png.BadPalette | png.BadFilter | png.BadData | png.Short | raster.TooLarge | raster.BadBuffer {
+	with e.files {
+		let img = try png.Read(try read(source), raster.DefaultLimits())
+		try save(target, raster.RotateTurn(img, turning.Turn))
+	}
+}
+
+// Crop implements Api.Crop on Engine: raster.CropRect. A side below 1 is
+// refused, since no PNG holds it.
+func Crop(e Engine, source string, target string, rect raster.Rect) png.Info fails Unreadable | Unwritable | png.NotPNG | png.BadHeader | png.BadChunk | png.BadCRC | png.MissingChunk | png.BadPalette | png.BadFilter | png.BadData | png.Short | raster.TooLarge | raster.BadBuffer | raster.OutOfBounds | resize.BadSize {
+	if rect.Width < 1 || rect.Height < 1 {
+		return resize.BadSize{Width: rect.Width, Height: rect.Height}
+	}
+	with e.files {
+		let img = try png.Read(try read(source), raster.DefaultLimits())
+		try save(target, try raster.CropRect(img, rect))
+	}
+}

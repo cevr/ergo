@@ -86,8 +86,13 @@ test PlaceholderLendsItsMutArguments {
 			}
 		}
 		let mut pb = NewPb(p, false)
+		let mut pushFn = -1
 		for i, f in p.Loaded[at].K.Fns {
-			if syntax.NameText(p.Loaded[at].K.Parsed[f.File], f.Name) == "Main" {
+			let fnName = syntax.NameText(p.Loaded[at].K.Parsed[f.File], f.Name)
+			if fnName == "push" {
+				pushFn = i
+			}
+			if fnName == "Main" {
 				let lowered = Func(&pb, at, i, []int{}) catch {
 				case Refused as r:
 					assert r.Why == ""
@@ -95,6 +100,16 @@ test PlaceholderLendsItsMutArguments {
 				}
 				assert lowered.Code.Len() > 0
 			}
+		}
+		// A direct call leaves only the by-place twin placeholder (no dead copy-out placeholder).
+		for f in Snapshot(&pb).Funcs {
+			assert f.Code.Len() > 0 || isPlaceTwin(f.Name)
+		}
+		assert pushFn >= 0
+		let _ = funcRef(&pb, at, pushFn, []int{}) catch {
+		case Refused as r:
+			assert r.Why == ""
+			return
 		}
 		let mut found = false
 		for f in Snapshot(&pb).Funcs {

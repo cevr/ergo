@@ -201,7 +201,7 @@ law ScriptedModelReplaysInExactOrder(first string, second string, injectFault bo
 		let _ = m1.Generate(req) catch {
 		case llm.RateLimited as rl:
 			gFault = rl.After == option.Some[int]{Value: 250}
-			llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: u}
+			llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: u, Reasoning: llm.NoReasoning}
 		case llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 			return false
 		}
@@ -209,7 +209,7 @@ law ScriptedModelReplaysInExactOrder(first string, second string, injectFault bo
 		let _ = m2.StreamEach(req, func(d llm.Delta) {}) catch {
 		case llm.RateLimited as rl:
 			sFault = rl.After == option.Some[int]{Value: 250}
-			llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: u}
+			llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: u, Reasoning: llm.NoReasoning}
 		case llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 			return false
 		}
@@ -297,7 +297,7 @@ law ScriptedModelExhaustedFailsClosed(countRaw int) {
 	let _ = m.Generate(req) catch {
 	case llm.InvalidResponse:
 		genFailed = true
-		llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: u}
+		llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: u, Reasoning: llm.NoReasoning}
 	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.UnsupportedSchema:
 		return false
 	}
@@ -305,7 +305,7 @@ law ScriptedModelExhaustedFailsClosed(countRaw int) {
 	let _ = m.StreamEach(req, func(d llm.Delta) {}) catch {
 	case llm.InvalidResponse:
 		streamFailed = true
-		llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: u}
+		llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: u, Reasoning: llm.NoReasoning}
 	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.UnsupportedSchema:
 		return false
 	}

@@ -3,4 +3,4 @@ type Fault {}
 
 type Waiter { Wait() int fails Fault }
 
-func f(t Task[int, Fault]) []Waiter { []Waiter{t} }
+func f(t Task[int, Fault]) []Waiter { []Waiter{t} } // want S108 S108

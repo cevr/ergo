@@ -6,5 +6,5 @@
 unit delta
 sizes 409600 2457600
 args bench fold {n}
-control benchmarks/llm/testdata/control
-floor benchmarks/llm/testdata/floor
+control benchmarks/rivals/go/llm/control
+floor benchmarks/rivals/go/llm/floor

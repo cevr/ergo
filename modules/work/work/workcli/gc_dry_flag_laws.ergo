@@ -3,11 +3,11 @@ import github.com/cevr/ergo/modules/work/work/workapi
 
 // gcDry is the Dry flag Parse builds for a gc command line.
 func gcDry(args []string) bool {
-	let r = Parse(args) catch {
+	let line = Parse(args, Defaults()) catch {
 	case flag.Failure:
 		return false
 	}
-	match r {
+	match line.Request {
 	case workapi.GcRequest as g:
 		g.O.Dry
 	case _:

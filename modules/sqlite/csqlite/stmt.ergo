@@ -63,6 +63,22 @@ func ColumnCount(s Stmt) int needs c.Foreign { int(cColumnCount(s.raw)) }
 // ColumnName is the name of column i, counted from 0.
 func ColumnName(s Stmt, i int) string needs c.Foreign { c.Text(cColumnName(s.raw, int32(i))) }
 
+// DeclType is the declared type of column i, counted from 0, as its
+// table's CREATE TABLE writes it, and "" for a column that is not a table
+// column (an expression) or has no declared type.
+func DeclType(s Stmt, i int) string needs c.Foreign {
+	match cColumnDecltype(s.raw, int32(i)) {
+	case Some as p:
+		let mut out = []byte{byte(0)}.Repeat(int(cStrlen(p.Value)))
+		if out.Len() > 0 {
+			cCopy(p.Value, &out)
+		}
+		strings.FromBytes(out)
+	case None:
+		""
+	}
+}
+
 // Column is the value of column i, counted from 0, of the row s's last
 // Step made ready, by the column's storage class.
 func Column(s Stmt, i int) Value needs c.Foreign {

@@ -1,0 +1,22 @@
+// stoplive: StopAfter's alarm on the LiveScheduler stops a sleeping task.
+import io
+import task
+import time
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost() } {
+		let t = task.Go() {
+			time.Scheduler.Sleep(2s)
+			0
+		}
+		let alarm = task.StopAfter(t, 200ms)
+		let r = match task.ExitOf(t) {
+		case task.Stopped:
+			"stopped"
+		case _:
+			"not stopped"
+		}
+		let _ = alarm.Cancel()
+		io.Stdout.Print("exit " + r + "\n")
+	}
+}

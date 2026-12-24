@@ -6,4 +6,4 @@ sizes 1000000 11000000
 input go cmd/ergo/testdata/station-stats/gen {n} 7
 args {input} 1
 control cmd/ergo/testdata/station-stats/control
-floor examples/station-stats/testdata/floor
+floor benchmarks/rivals/go/station-stats/floor

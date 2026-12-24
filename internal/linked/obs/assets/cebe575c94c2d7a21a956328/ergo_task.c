@@ -64,6 +64,10 @@ typedef struct ErgoSet {
     int64_t running;
     void *waiters;
     void *members;
+    /* 1 when the last join of the Set parked (ergo_set_join writes it at
+       its end, so each Wait reads its own join's): only a Wait that parked
+       is ended by its fiber's stop. */
+    uint32_t waited;
 } ErgoSet;
 
 #define SET_FAIL ((sizeof(ErgoSet) + 15u) & ~(size_t)15u)
@@ -216,6 +220,7 @@ static void *set_make(const ErgoTypeDesc *fail, int64_t kind, int64_t poff, void
     s->running = 0;
     s->waiters = NULL;
     s->members = NULL;
+    s->waited = 0u;
     return s;
 }
 
@@ -299,6 +304,9 @@ void **ergo_set_waiters_word(void *h) { return &((ErgoSet *)h)->waiters; }
 
 void **ergo_set_members_word(void *h) { return &((ErgoSet *)h)->members; }
 
+uint32_t *ergo_set_waited_word(void *h);
+uint32_t *ergo_set_waited_word(void *h) { return &((ErgoSet *)h)->waited; }
+
 void ergo_set_wait(void *out, void *h, uint64_t e_off) {
     ErgoSet *s = (ErgoSet *)h;
     uint8_t *o = (uint8_t *)out;
@@ -311,6 +319,11 @@ void ergo_set_wait(void *out, void *h, uint64_t e_off) {
             d->cause_count += 1;
         }
         ergo_raise_recorded_defect(d);
+    }
+    if (s->waited != 0u) {
+        /* The waiter was stopped while it waited (Go's Set.Wait checks its
+           stop after each park, and only then). */
+        ergo_unwind_stop();
     }
     if (s->failed == 0u) {
         if (s->fail != NULL) {
@@ -500,17 +513,35 @@ static void task_exit_pair(void *out, void *h, uint64_t e_off) {
     *(int64_t *)o = 1;
 }
 
+_Noreturn static void exit_raise(ErgoDefectCell *c);
+static int exit_stop_pending(void);
+
 void ergo_task_exit(void *out, void *h, uint64_t e_off) {
     ErgoTask *k = (ErgoTask *)h;
     if (k->defect != NULL) {
         k->observed = 1u;
         ergo_raise_recorded_defect(ergo_defect_cell_dup(k->defect));
     }
+    /* A stop that ended the task and was not the waiter's (an alarm's, one
+       of the task's starter) is raised in the waiter as its own (runtime/v1
+       task.go, Wait). Outside every task the pair says so. */
+    if (k->tag == -3 && !exit_stop_pending() && exits_now()->boundary != NULL) {
+        exit_raise(NULL);
+    }
+    /* A stopped waiter takes no result, even of a task that ended first
+       (runtime/rt's WaitBy): the task's defect, else the interruption. */
+    ergo_unwind_stop();
     task_exit_pair(out, h, e_off);
 }
 
+static int exit_stop_pending(void);
+
 void ergo_task_exit_contained(void *out, void *h, uint64_t e_off) {
     ErgoTask *k = (ErgoTask *)h;
+    if (exit_stop_pending() && exits_now()->boundary != NULL) {
+        /* ExitOf of a stopped waiter ends as Wait does. */
+        ergo_task_exit(out, h, e_off);
+    }
     if (k->defect != NULL) {
         k->observed = 1u;
     }
@@ -918,20 +949,26 @@ int64_t ergo_set_member_run(void *h, void *body, uint64_t tags, int64_t id) {
     }
 }
 
+static void **exit_slots(ErgoExits *x) {
+    return x->stack != NULL ? x->stack : x->inline_buf;
+}
+
 static void exit_push(ErgoExits *x, void *p) {
-    if (x->len == x->cap) {
-        uint64_t cap = x->cap == 0u ? 8u : x->cap * 2u;
-        void **next = (void **)ergo_alloc((size_t)(cap * sizeof(void *)));
+    uint64_t cap = x->stack != NULL ? x->cap : (uint64_t)ERGO_EXITS_INLINE;
+    if (x->len == cap) {
+        uint64_t next_cap = cap * 2u;
+        void **src = exit_slots(x);
+        void **next = (void **)ergo_alloc((size_t)(next_cap * sizeof(void *)));
         for (uint64_t i = 0; i < x->len; i++) {
-            next[i] = x->stack[i];
+            next[i] = src[i];
         }
         if (x->stack != NULL) {
             ergo_free(x->stack);
         }
         x->stack = next;
-        x->cap = cap;
+        x->cap = next_cap;
     }
-    x->stack[x->len++] = p;
+    exit_slots(x)[x->len++] = p;
 }
 
 static void exit_settle(ErgoExits *x) {
@@ -951,16 +988,19 @@ static void exit_call_action(void *a) {
    the running fiber, masked (I2: a stop waits until the action ends) and
    under a boundary of its own, so a defect inside it ends only it: the
    owned defect is answered, the caller joins it and runs the remaining
-   actions. */
-static ErgoDefectCell *exit_run_one(void *a) {
+   actions. A stop raised inside it (a Wait on a task a stop ended) ends
+   only it too, and sets *stopped; an action no stop ended leaves *stopped
+   as it was, so one word folds a whole segment's answers. */
+static ErgoDefectCell *exit_run_action(void *a, int64_t *stopped) {
     ErgoExits *x = exits_now();
     ErgoFiber *f = exit_fiber_now();
     if (f != NULL) {
         atomic_fetch_add_explicit(&f->mask, 1u, memory_order_seq_cst);
     }
     x->in_action++;
-    int64_t stopped = 0;
-    ErgoDefectCell *d = exit_contain(x, exit_call_action, a, &stopped);
+    int64_t raised = 0;
+    ErgoDefectCell *d = exit_contain(x, exit_call_action, a, &raised);
+    *stopped |= raised;
     x->in_action--;
     ergo_closure_drop(a);
     if (f != NULL) {
@@ -969,13 +1009,21 @@ static ErgoDefectCell *exit_run_one(void *a) {
     return d;
 }
 
+/* exit_run_one is one action of a fiber that unwinds: a stop it raised
+   changes nothing, for the fiber unwinds for a stop already, or for a
+   defect, which is the end before a stop. */
+static ErgoDefectCell *exit_run_one(void *a) {
+    int64_t stopped = 0;
+    return exit_run_action(a, &stopped);
+}
+
 /* exit_unwind_down runs x's actions above depth base, innermost first,
    each by exit_run_one, joining each one's defect into *first (the first
    one stays the defect, a later one counts in it) and never stopping at
    one. */
 static void exit_unwind_down(ErgoExits *x, uint64_t base, ErgoDefectCell **first) {
     while (x->len > base) {
-        void *a = x->stack[--x->len];
+        void *a = exit_slots(x)[--x->len];
         if (a == NULL) {
             continue;
         }
@@ -1003,19 +1051,23 @@ void ergo_on_exit(void *body) { exit_push(exits_now(), ergo_rc_dup(body)); }
 _Noreturn static void exit_raise(ErgoDefectCell *c);
 
 /* Leave runs the segment's actions; a defect one raised is raised after
-   the segment's other actions ran (Go's panic in a deferred call). */
+   the segment's other actions ran (Go's panic in a deferred call), and
+   with no defect so is a stop one raised (runtime/v1 exits.go, end): the
+   frame's task ends stopped. Outside every boundary (Main's top) there is
+   no task to end, and the stop is dropped. */
 void ergo_exit_leave(void) {
     ErgoExits *x = exits_now();
     ErgoDefectCell *first = NULL;
+    int64_t stopped = 0;
     while (x->len > 0u) {
-        void *a = x->stack[--x->len];
+        void *a = exit_slots(x)[--x->len];
         if (a == NULL) {
             break;
         }
-        ergo_defect_cell_record(&first, exit_run_one(a));
+        ergo_defect_cell_record(&first, exit_run_action(a, &stopped));
     }
     exit_settle(x);
-    if (first != NULL) {
+    if (first != NULL || (stopped != 0 && x->boundary != NULL)) {
         exit_raise(first);
     }
 }

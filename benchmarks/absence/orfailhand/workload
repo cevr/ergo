@@ -4,4 +4,4 @@
 unit read
 sizes 409600 2457600
 args bench orfailhand {n}
-control benchmarks/absence/testdata/control
+control benchmarks/rivals/go/absence/control

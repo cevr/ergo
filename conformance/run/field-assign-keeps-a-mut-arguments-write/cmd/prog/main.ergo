@@ -1,0 +1,436 @@
+import io
+
+// A field assignment keeps the write its right side makes through a mut
+// argument to a sibling field: x.A = x.A.Append(f(&x.B)) writes A alone,
+// whatever the depth of the place, whether x is a local or a mut
+// parameter, and whether or not the right side reads the old value. Each
+// row prints the record after its assignments, on both routes.
+
+type Pool { Offs []int, Sum int }
+
+type Cnt { V int }
+
+func Plus(c Cnt, n int) Cnt { Cnt{V: c.V*10 + n} }
+
+type Elem { P Pool, A int }
+
+type Sec { Syms Pool, Names []int, C Cnt, N int, M Map[string, int], Es []Elem }
+
+type State { Sec Sec, Syms Pool, Names []int, C Cnt, N int }
+
+type Deep { St State, Tag string }
+
+// intern appends x to p and is p's new length.
+func intern(p mut Pool, x int) int {
+	p.Sum = p.Sum*3 + x
+	p.Offs = p.Offs.Append(x)
+	p.Offs.Len()
+}
+
+// stamp writes two fields of the parent record.
+func stamp(s mut Sec, x int) int {
+	s.N = s.N + x
+	intern(&s.Syms, x)
+}
+
+func newPool() Pool { Pool{Offs: []int{}, Sum: 0} }
+
+func newSec() Sec { Sec{Syms: newPool(), Names: []int{0, 0}, C: Cnt{V: 0}, N: 0, M: Map[string, int]{"k": 0}, Es: []Elem{Elem{P: newPool(), A: 0}}} }
+
+func newState() State { State{Sec: newSec(), Syms: newPool(), Names: []int{0, 0}, C: Cnt{V: 0}, N: 0} }
+
+func showInts(xs []int) string {
+	let mut out = ""
+	for i, x in xs {
+		out = out + (if i > 0 { "," } else { "" }) + "\(x)"
+	}
+	out
+}
+
+func sumValues(m Map[string, int]) int {
+	let mut n = 0
+	for _, v in m {
+		n = n + v
+	}
+	n
+}
+
+func showSec(s Sec) string { "[\(showInts(s.Syms.Offs)) \(s.Syms.Sum) \(showInts(s.Names)) \(s.C.V) \(s.N) \(sumValues(s.M)) \(s.Es[0].P.Sum) \(s.Es[0].A)]" }
+
+func showState(s State) string { "\(showSec(s.Sec)) [\(showInts(s.Syms.Offs)) \(s.Syms.Sum) \(showInts(s.Names)) \(s.C.V) \(s.N)]" }
+
+// The repro the unit started from: 4 4 11 4.
+
+type bytePool { Bytes []uint8, Offs []uint32 }
+
+type byteSec { Syms bytePool, Names []uint32, Other []uint32 }
+
+type byteState { Sec byteSec, Tag string }
+
+func internBytes(p mut bytePool, s string) uint32 {
+	let id = uint32(p.Offs.Len())
+	p.Bytes = p.Bytes.AppendString(s)
+	p.Offs = p.Offs.Append(uint32(p.Bytes.Len()))
+	id
+}
+
+func putAll(st mut byteState, xs []string) {
+	for x in xs {
+		st.Sec.Names = st.Sec.Names.Append(internBytes(&st.Sec.Syms, x))
+	}
+}
+
+func putFirst(st mut byteState, xs []string) uint32 {
+	st.Sec.Names = st.Sec.Names.Append(internBytes(&st.Sec.Syms, "first"))
+	putAll(st, xs)
+	uint32(st.Sec.Names.Len())
+}
+
+func repro() string {
+	let mut st = byteState{Sec: byteSec{Syms: bytePool{Bytes: []uint8{}, Offs: []uint32{}}, Names: []uint32{}, Other: []uint32{}}, Tag: "t"}
+	let n = putFirst(&st, []string{"a", "bb", "ccc"})
+	"\(n) \(st.Sec.Syms.Offs.Len()) \(st.Sec.Syms.Bytes.Len()) \(st.Sec.Names.Len())"
+}
+
+func paramAppend1(st mut State) {
+	st.Names = st.Names.Append(intern(&st.Syms, 5))
+}
+
+func viaAppend1() string {
+	let mut st = newState()
+	paramAppend1(&st)
+	showState(st)
+}
+
+func localAppend1() string {
+	let mut st = newState()
+	st.Names = st.Names.Append(intern(&st.Syms, 5))
+	showState(st)
+}
+
+func paramAppend2(st mut State) {
+	st.Sec.Names = st.Sec.Names.Append(intern(&st.Sec.Syms, 5))
+}
+
+func viaAppend2() string {
+	let mut st = newState()
+	paramAppend2(&st)
+	showState(st)
+}
+
+func localAppend2() string {
+	let mut st = newState()
+	st.Sec.Names = st.Sec.Names.Append(intern(&st.Sec.Syms, 5))
+	showState(st)
+}
+
+func paramMethod1(st mut State) {
+	st.C = st.C.Plus(intern(&st.Syms, 5))
+}
+
+func viaMethod1() string {
+	let mut st = newState()
+	paramMethod1(&st)
+	showState(st)
+}
+
+func localMethod1() string {
+	let mut st = newState()
+	st.C = st.C.Plus(intern(&st.Syms, 5))
+	showState(st)
+}
+
+func paramMethod2(st mut State) {
+	st.Sec.C = st.Sec.C.Plus(intern(&st.Sec.Syms, 5))
+}
+
+func viaMethod2() string {
+	let mut st = newState()
+	paramMethod2(&st)
+	showState(st)
+}
+
+func localMethod2() string {
+	let mut st = newState()
+	st.Sec.C = st.Sec.C.Plus(intern(&st.Sec.Syms, 5))
+	showState(st)
+}
+
+func paramLoop2(st mut State) {
+	for i in 0..3 {
+		st.Sec.Names = st.Sec.Names.Append(intern(&st.Sec.Syms, i))
+	}
+}
+
+func viaLoop2() string {
+	let mut st = newState()
+	paramLoop2(&st)
+	showState(st)
+}
+
+func localLoop2() string {
+	let mut st = newState()
+	for i in 0..3 {
+		st.Sec.Names = st.Sec.Names.Append(intern(&st.Sec.Syms, i))
+	}
+	showState(st)
+}
+
+func paramPlain1(st mut State) {
+	st.N = intern(&st.Syms, 5)
+}
+
+func viaPlain1() string {
+	let mut st = newState()
+	paramPlain1(&st)
+	showState(st)
+}
+
+func localPlain1() string {
+	let mut st = newState()
+	st.N = intern(&st.Syms, 5)
+	showState(st)
+}
+
+func paramPlain2(st mut State) {
+	st.Sec.N = intern(&st.Sec.Syms, 5)
+}
+
+func viaPlain2() string {
+	let mut st = newState()
+	paramPlain2(&st)
+	showState(st)
+}
+
+func localPlain2() string {
+	let mut st = newState()
+	st.Sec.N = intern(&st.Sec.Syms, 5)
+	showState(st)
+}
+
+func paramOp1(st mut State) {
+	st.N += intern(&st.Syms, 5)
+}
+
+func viaOp1() string {
+	let mut st = newState()
+	paramOp1(&st)
+	showState(st)
+}
+
+func localOp1() string {
+	let mut st = newState()
+	st.N += intern(&st.Syms, 5)
+	showState(st)
+}
+
+func paramOp2(st mut State) {
+	st.Sec.N += intern(&st.Sec.Syms, 5)
+}
+
+func viaOp2() string {
+	let mut st = newState()
+	paramOp2(&st)
+	showState(st)
+}
+
+func localOp2() string {
+	let mut st = newState()
+	st.Sec.N += intern(&st.Sec.Syms, 5)
+	showState(st)
+}
+
+func paramIndex1(st mut State) {
+	st.Names[1] = intern(&st.Syms, 5)
+}
+
+func viaIndex1() string {
+	let mut st = newState()
+	paramIndex1(&st)
+	showState(st)
+}
+
+func localIndex1() string {
+	let mut st = newState()
+	st.Names[1] = intern(&st.Syms, 5)
+	showState(st)
+}
+
+func paramIndex2(st mut State) {
+	st.Sec.Names[1] = intern(&st.Sec.Syms, 5)
+}
+
+func viaIndex2() string {
+	let mut st = newState()
+	paramIndex2(&st)
+	showState(st)
+}
+
+func localIndex2() string {
+	let mut st = newState()
+	st.Sec.Names[1] = intern(&st.Sec.Syms, 5)
+	showState(st)
+}
+
+func paramCousin2(st mut State) {
+	st.Sec.Names = st.Sec.Names.Append(intern(&st.Syms, 5))
+}
+
+func viaCousin2() string {
+	let mut st = newState()
+	paramCousin2(&st)
+	showState(st)
+}
+
+func localCousin2() string {
+	let mut st = newState()
+	st.Sec.Names = st.Sec.Names.Append(intern(&st.Syms, 5))
+	showState(st)
+}
+
+func paramParent2(st mut State) {
+	st.Sec.Names = st.Sec.Names.Append(stamp(&st.Sec, 5))
+}
+
+func viaParent2() string {
+	let mut st = newState()
+	paramParent2(&st)
+	showState(st)
+}
+
+func localParent2() string {
+	let mut st = newState()
+	st.Sec.Names = st.Sec.Names.Append(stamp(&st.Sec, 5))
+	showState(st)
+}
+
+func paramMap2(st mut State) {
+	st.Sec.M["k"] = intern(&st.Sec.Syms, 5)
+}
+
+func viaMap2() string {
+	let mut st = newState()
+	paramMap2(&st)
+	showState(st)
+}
+
+func localMap2() string {
+	let mut st = newState()
+	st.Sec.M["k"] = intern(&st.Sec.Syms, 5)
+	showState(st)
+}
+
+func paramElem2(st mut State) {
+	st.Sec.Es[0].A = intern(&st.Sec.Es[0].P, 5)
+}
+
+func viaElem2() string {
+	let mut st = newState()
+	paramElem2(&st)
+	showState(st)
+}
+
+func localElem2() string {
+	let mut st = newState()
+	st.Sec.Es[0].A = intern(&st.Sec.Es[0].P, 5)
+	showState(st)
+}
+
+func paramBlock2(st mut State) {
+	st.Sec.N = if st.Sec.N == 0 {
+		st.Sec.Syms.Sum = 9
+		1
+	} else {
+		2
+	}
+}
+
+func viaBlock2() string {
+	let mut st = newState()
+	paramBlock2(&st)
+	showState(st)
+}
+
+func localBlock2() string {
+	let mut st = newState()
+	st.Sec.N = if st.Sec.N == 0 {
+		st.Sec.Syms.Sum = 9
+		1
+	} else {
+		2
+	}
+	showState(st)
+}
+
+func paramClosure2(st mut State) {
+	let f = func() { st.Sec.Names = st.Sec.Names.Append(intern(&st.Sec.Syms, 5)) }
+	f()
+}
+
+func viaClosure2() string {
+	let mut st = newState()
+	paramClosure2(&st)
+	showState(st)
+}
+
+func localClosure2() string {
+	let mut st = newState()
+	let f = func() { st.Sec.Names = st.Sec.Names.Append(intern(&st.Sec.Syms, 5)) }
+	f()
+	showState(st)
+}
+
+func other2() string {
+	let mut st = newState()
+	let mut p = newPool()
+	st.Sec.Names = st.Sec.Names.Append(intern(&p, 5))
+	"\(showState(st)) \(showInts(p.Offs))"
+}
+
+func param3(d mut Deep) { d.St.Sec.Names = d.St.Sec.Names.Append(intern(&d.St.Sec.Syms, 5)) }
+
+func via3() string {
+	let mut d = Deep{St: newState(), Tag: "t"}
+	param3(&d)
+	showState(d.St)
+}
+
+func main() needs io.Console {
+	io.Console.Println(repro())
+	io.Console.Println("Append1 param \(viaAppend1())")
+	io.Console.Println("Append1 local \(localAppend1())")
+	io.Console.Println("Append2 param \(viaAppend2())")
+	io.Console.Println("Append2 local \(localAppend2())")
+	io.Console.Println("Method1 param \(viaMethod1())")
+	io.Console.Println("Method1 local \(localMethod1())")
+	io.Console.Println("Method2 param \(viaMethod2())")
+	io.Console.Println("Method2 local \(localMethod2())")
+	io.Console.Println("Loop2 param \(viaLoop2())")
+	io.Console.Println("Loop2 local \(localLoop2())")
+	io.Console.Println("Plain1 param \(viaPlain1())")
+	io.Console.Println("Plain1 local \(localPlain1())")
+	io.Console.Println("Plain2 param \(viaPlain2())")
+	io.Console.Println("Plain2 local \(localPlain2())")
+	io.Console.Println("Op1 param \(viaOp1())")
+	io.Console.Println("Op1 local \(localOp1())")
+	io.Console.Println("Op2 param \(viaOp2())")
+	io.Console.Println("Op2 local \(localOp2())")
+	io.Console.Println("Index1 param \(viaIndex1())")
+	io.Console.Println("Index1 local \(localIndex1())")
+	io.Console.Println("Index2 param \(viaIndex2())")
+	io.Console.Println("Index2 local \(localIndex2())")
+	io.Console.Println("Cousin2 param \(viaCousin2())")
+	io.Console.Println("Cousin2 local \(localCousin2())")
+	io.Console.Println("Parent2 param \(viaParent2())")
+	io.Console.Println("Parent2 local \(localParent2())")
+	io.Console.Println("Map2 param \(viaMap2())")
+	io.Console.Println("Map2 local \(localMap2())")
+	io.Console.Println("Elem2 param \(viaElem2())")
+	io.Console.Println("Elem2 local \(localElem2())")
+	io.Console.Println("Block2 param \(viaBlock2())")
+	io.Console.Println("Block2 local \(localBlock2())")
+	io.Console.Println("Closure2 param \(viaClosure2())")
+	io.Console.Println("Closure2 local \(localClosure2())")
+	io.Console.Println("Other2 local \(other2())")
+	io.Console.Println("Append3 param \(via3())")
+}

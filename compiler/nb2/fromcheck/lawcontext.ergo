@@ -6,6 +6,7 @@
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
+import compiler/driver
 import compiler/nativert
 import compiler/nb2/interp
 import compiler/nb2/mir
@@ -15,6 +16,7 @@ import fs
 import fstest
 import option
 import slices
+import strings
 
 // ContextLawFunc is the law runner's entry to the with-lowering: the
 // function of one case of the member law lawFn of package lawPkg under
@@ -24,7 +26,9 @@ import slices
 // built in the case's own frame as a with of it builds them (provideAll),
 // so a Ref or a manual clock an entry makes has its cell in the Machine
 // that runs the case, and the law reads its owner from the context in
-// force (bindOwnerCap's parameter). lawFails is the lowered law's fails
+// force (bindOwnerCap's parameter). A law of a generic operation type runs
+// at the arguments of the instance the context binds (ContextLawTargs),
+// its inputs and its owner with it. lawFails is the lowered law's fails
 // row, which the case passes on; a failure of the build (a context with
 // a fails header) is the case's failure too, never a refusal. The law's
 // own function is queued (funcRef) for the caller's DrainPending.
@@ -41,13 +45,14 @@ func ContextLawFunc(pb mut Pb, pkg int, name string, lawPkg int, lawFn int, lawF
 	case option.None:
 		return refuse("law: a law under context \(name) has no owner")
 	}
+	let targs = try ContextLawTargs(pb, pkg, name, lawPkg, lawFn)
 	let n = ops.Len() - 3
 	let mut fb = try newFb(pb, pkg, 0, []int{}, n)
 	let (file, cd) = try namedContext(pb, &fb, name)
 	fb.file = file
 	let mut args = []int{}
 	for i in 0..n {
-		args = args.Append(newLocal(&fb, try typeIn(pb, lawPkg, ops[i], []int{})))
+		args = args.Append(newLocal(&fb, try typeIn(pb, lawPkg, ops[i], targs)))
 	}
 	// A context whose header needs TestAmbient builds its providers from
 	// the runner's: the case takes it as one more parameter, last, bound to
@@ -55,11 +60,11 @@ func ContextLawFunc(pb mut Pb, pkg int, name string, lawPkg int, lawFn int, lawF
 	if try contextNeedsTestAmbient(pb, &fb, file, cd) {
 		try bindTestAmbient(pb, &fb)
 	}
-	fb.result = try typeIn(pb, lawPkg, ops[n], []int{})
+	fb.result = try typeIn(pb, lawPkg, ops[n], targs)
 	fb.failset = lawFails
 	fb.open = true
 	try provideAll(pb, &fb, cd.Body, true)
-	let c = try capOf(pb, lawPkg, role)
+	let c = try capOfIn(pb, lawPkg, role, targs)
 	if try lawTakesItsOwner(pb, lawPkg, lawFn, f, c) {
 		match fb.caps.Get(c.key) {
 		case option.Some as l:
@@ -68,7 +73,7 @@ func ContextLawFunc(pb mut Pb, pkg int, name string, lawPkg int, lawFn int, lawF
 			return refuse("with: context \(name) binds no \(c.key)")
 		}
 	}
-	let r = try funcRef(pb, lawPkg, lawFn, []int{})
+	let r = try funcRef(pb, lawPkg, lawFn, targs)
 	let d = newLocal(&fb, fb.result)
 	let call = mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}
 	if lawFails.Len() == 0 {
@@ -80,6 +85,85 @@ func ContextLawFunc(pb mut Pb, pkg int, name string, lawPkg int, lawFn int, lawF
 	}
 	emit(&fb, ins(mir.ORet, -1, d, -1, -1))
 	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+name+"$law", fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: slices.Repeat([]bool{false}, fb.params), Pos: fb.pos, CodePos: fb.codePos}
+}
+
+// ContextLawTargs is the type arguments the member law lawFn of package
+// lawPkg runs at under the named context name of package pkg: those of
+// the instance of its owner the context binds, itself or by a context it
+// includes, and none for an owner that is not generic. A run is of one
+// instance, so a context that binds the owner at several is refused by
+// name (the Go route runs the law once at each: lawContextCaps,
+// internal/stage0/check/lawcontexts.go), never run at the first.
+func ContextLawTargs(pb mut Pb, pkg int, name string, lawPkg int, lawFn int) []int fails Refused {
+	let ld = try typedAt(pb, lawPkg)
+	let role = match dense.Unpack(ld.K.Fns[lawFn].SelfRole) {
+	case option.Some as sr:
+		sr.Value
+	case option.None:
+		return []int{}
+	}
+	let k = store.KindOfType(ld.S, role)
+	if k != store.KInstance && k != store.KForeign {
+		return []int{}
+	}
+	let (path, owner, params) = instanceOf(pb, lawPkg, ld, role)
+	if params.Len() == 0 {
+		return []int{}
+	}
+	let mut fb = try newFb(pb, pkg, 0, []int{}, 0)
+	let bound = try lawcontextInstances(pb, &fb, name, path+"."+owner+"[", []string{})
+	if bound.Len() == 0 {
+		return refuse("with: context \(name) binds no \(path).\(owner)")
+	}
+	if bound.Len() > 1 {
+		return refuse("with: context \(name) binds \(owner) at \(bound.Len()) instances, and a run is of one")
+	}
+	bound[0].args
+}
+
+// lawcontextInstances is each instance, once, that the named context name
+// binds of the generic operation type whose instances' keys begin with
+// head: its own entries' and those of the contexts it includes (seen holds
+// the ones being read). It builds no provider.
+func lawcontextInstances(pb mut Pb, fb mut Fb, name string, head string, seen []string) []capRef fails Refused {
+	if slices.Contains(seen, name) {
+		return refuse("with: context inclusion cycle at \(name)")
+	}
+	let (file, cd) = try namedContext(pb, fb, name)
+	fb.file = file
+	let tr = (try parsedOf(pb, fb)).Tree
+	let entries = match syntax.ViewOf(tr, cd.Body) {
+	case syntax.ContextBody as b:
+		b.Entries
+	case _:
+		return refuse("with: a context body of kind \(try kindName(pb, fb, cd.Body))")
+	}
+	let mut out = []capRef{}
+	for i in 0..syntax.Len(entries) {
+		let e = match syntax.ViewOf(tr, syntax.Item(tr, entries, i)) {
+		case syntax.ContextEntry as x:
+			x
+		case _:
+			return refuse("with: an entry of kind \(try kindName(pb, fb, syntax.Item(tr, entries, i)))")
+		}
+		let mut found = []capRef{}
+		if dense.Unpack(e.Value) != option.None {
+			for t in try providesAt(pb, fb, e.Key) {
+				found = found.Append(try capOfIn(pb, fb.pkg, t, []int{}))
+			}
+		} else if syntax.KindOf(tr, e.Key) == syntax.KIdent {
+			found = try lawcontextInstances(pb, fb, try text(pb, fb, e.Key), head, seen.Append(name))
+			fb.file = file
+		} else {
+			return refuse("with: an entry of no value")
+		}
+		for c in found {
+			if strings.HasPrefix(c.key, head) && !slices.Any(out, func(o capRef) bool { o.key == c.key }) {
+				out = out.Append(c)
+			}
+		}
+	}
+	out
 }
 
 // LawUnderANamedContextBuildsItsProvider: a member law's case under a
@@ -113,14 +197,91 @@ law LawUnderANamedContextBuildsItsProvider(k int) {
 
 // lawcontextRun runs law Above of package m under its context name on k.
 func lawcontextRun(p load.Program, name string, k int) interp.Result fails Refused {
+	try lawcontextRunLaw(p, name, "m", "Above", []interp.V{interp.IntV(k)})
+}
+
+// lawcontextRunLaw runs the member law of package lawPath under package
+// m's context name on vals, as the law runner does
+// (selflawsContextProgram): the law lowered at ContextLawTargs, then its
+// case.
+func lawcontextRunLaw(p load.Program, name string, lawPath string, member string, vals []interp.V) interp.Result fails Refused {
 	let mut pb = NewPb(p, true)
 	SetRows(&pb, []nativert.Row{})
 	let at = try pkgIndex(&pb, "m")
-	let lawFn = try selfLawFn(&pb, at, "Above")
-	let lf = try Func(&pb, at, lawFn, []int{})
-	let cf = try ContextLawFunc(&pb, at, name, at, lawFn, lf.Fails)
+	let lawAt = try pkgIndex(&pb, lawPath)
+	let lawFn = try selfLawFn(&pb, lawAt, member)
+	let lf = try Func(&pb, lawAt, lawFn, try ContextLawTargs(&pb, at, name, lawAt, lawFn))
+	let cf = try ContextLawFunc(&pb, at, name, lawAt, lawFn, lf.Fails)
 	let mut a = try Assemble(&pb)
 	let entry = a.Append(cf)
 	let mut m = interp.New(a.Finish(entry), 100000)
-	interp.Call(&m, entry, []interp.V{interp.IntV(k)})
+	interp.Call(&m, entry, vals)
+}
+
+// GenericOwnersLawRunsAtTheInstanceItsContextBinds: a member law of a
+// generic operation type of another package runs under a named context at
+// the arguments of the instance the context binds (itself or by an
+// include), drawn among a type of the owner's package whose name package m
+// declares too, that local type, a slice and a string: the law
+// Size(Get()) + Size(Get()) == want holds for want = 2d and is false for
+// 2d + 1. A law that calls an operation of its constrained parameter reads
+// the bound type's: pea weighs d and rock d + 1, each under its own
+// context. A context that binds a second instance, one of the two by an
+// include, is refused by name: the Go route runs the law once at each, and
+// a run at the first would hide the other's verdict.
+//
+// Kills mutants 'fromcheck-law-context-two-instances-run-at-the-first',
+// 'fromcheck-law-context-owner-read-at-its-parameters',
+// 'fromcheck-law-context-instance-argument-by-local-name',
+// 'fromcheck-law-context-witness-of-the-first-binding' and
+// 'fromcheck-law-context-bare-call-owner-at-its-parameters'.
+law GenericOwnersLawRunsAtTheInstanceItsContextBinds(shape uint8, d int8) {
+	let (arg, value, size) = match shape % 4 {
+	case 0:
+		("q.Word", "q.Word{Pad: 7, N: \(d)}", "v.N")
+	case 1:
+		("Word", "Word{N: \(d), Pad: 7}", "v.N")
+	case 2:
+		("[]int", "[]int{7, \(d)}", "v[1]")
+	case _:
+		("string", "\"ab\"", "if v == \"ab\" { \(d) } else { 0 }")
+	}
+	let q = "type Word { Pad int, N int }\n\ntype Aux[V] {\n\tKeep() V,\n}\n\ntype Cell[V] {\n\tGet() V,\n\tSize(v V) int,\n\n\tlaw Sized(want int) {\n\t\tlet v = Get()\n\t\tSize(v) + Size(Get()) == want\n\t},\n}\n\ntype Weigher {\n\tWeight() int,\n}\n\ntype Held[V Weigher] {\n\tTake() V,\n\n\tlaw Heavy(want int) { Take().Weight() == want },\n}\n"
+	let src = "import m/q\n\ntype Word { N int, Pad int }\n\ntype aux { w Word } implements q.Aux[Word]\n\nfunc Keep(a aux) Word { a.w }\n\ntype box { v \(arg) } implements q.Cell[\(arg)]\n\nfunc Get(b box) \(arg) { b.v }\n\nfunc Size(b box, v \(arg)) int { \(size) }\n\ntype num { n int } implements q.Cell[int]\n\nfunc Get(b num) int { b.n }\n\nfunc Size(b num, v int) int { v }\n\nlet onBox = context { q.Aux[Word]: aux{w: Word{N: 1, Pad: 2}}, q.Cell[\(arg)]: box{v: \(value)} }\n\nlet onOuter = context { onBox }\n\nlet onBoth = context { q.Cell[int]: num{n: \(d)}, onBox }\n\ntype pea { n int } implements q.Weigher\n\nfunc Weight(p pea) int { p.n }\n\ntype rock { n int } implements q.Weigher\n\nfunc Weight(r rock) int { r.n + 1 }\n\ntype bag { p pea } implements q.Held[pea]\n\nfunc Take(b bag) pea { b.p }\n\ntype cart { r rock } implements q.Held[rock]\n\nfunc Take(c cart) rock { c.r }\n\nlet onBag = context { q.Held[pea]: bag{p: pea{n: \(d)}} }\n\nlet onCart = context { q.Held[rock]: cart{r: rock{n: \(d)}} }\n\nfunc Main(argc int) int { argc }\n"
+	let twice = 2 * int(d)
+	for name in []string{"onBox", "onOuter"} {
+		assert lawcontextJudged(q, src, name, "Sized", twice) == "true"
+		assert lawcontextJudged(q, src, name, "Sized", twice+1) == "false"
+	}
+	for i, name in []string{"onBag", "onCart"} {
+		assert lawcontextJudged(q, src, name, "Heavy", int(d)+i) == "true"
+		assert lawcontextJudged(q, src, name, "Heavy", int(d)+1-i) == "false"
+	}
+	lawcontextJudged(q, src, "onBoth", "Sized", twice) == "with: context onBoth binds Cell at 2 instances, and a run is of one"
+}
+
+// lawcontextJudged runs law member of package m/q (source q) on want under
+// the context name of package m (source src): "true", "false", or why it
+// gave neither.
+func lawcontextJudged(q string, src string, name string, member string, want int) string {
+	let mem = fstest.NewMemory()
+	for dir in []string{"/m/q", "/std"} {
+		mem.MkdirAll(dir) catch { case fs.Denied | fs.Failed: return "mount" }
+	}
+	let texts = []string{"", "", "module m\n", q, src}
+	for i, path in []string{"/std/builtin.ergo", "/std/prelude.ergo", "/m/ergo.mod", "/m/q/q.ergo", "/m/p.ergo"} {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "mount" }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{".", "./q"}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: \(r.Diagnostics[0].Message)"
+		}
+		let got = lawcontextRunLaw(p, name, "m/q", member, []interp.V{interp.IntV(want)}) catch { case Refused as rf: return rf.Why }
+		if got.Kind != interp.RValue {
+			return "kind \(got.Kind)"
+		}
+		if got.V.N != 0 { "true" } else { "false" }
+	}
 }

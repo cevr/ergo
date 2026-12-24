@@ -1,0 +1,356 @@
+// Go's net answers, recorded once while Go lived
+// (testdata/go-answers.txt; its first line names the Go version) by the
+// scratch program of unit STD-NET-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS
+// r1, whose text is in that unit's round request: this file's scenarios
+// run over Go's own bindings. The law runs them over the Ergo bodies.
+//
+// What a run chooses is normalised, in the file and here: the case's
+// folder is FOLDER, a listener's port L and a dialer's port D.
+
+import fs
+import os
+import strings
+import sync
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+// recordedOps are the answers a line asks for: the law's are the Ergo
+// bodies'.
+type recordedOps {
+	loopback   func(string) bool,
+	confine    func(string, string) string,
+	listen     func(string) string,
+	listenAny  func(string) string,
+	dial       func(string) string,
+	dialAny    func(string) string,
+	unixListen func(string) string,
+	unixDial   func(string) string,
+	tcp        func(string, string) string,
+	unix       func(string) string,
+}
+
+// recordedCase is what AgreesWithRecordedGo needs of its case that a law
+// cannot make, as it holds no Ambient: the case's folder and std fs's host
+// confined to it.
+type recordedCase {
+	recordedFolder() string,
+	recordedFiles() fs.Host,
+
+	// AgreesWithRecordedGo: on every recorded input the bodies answer as
+	// Go's net did: which addresses are loopback, where a path leads
+	// inside a root, what a listen and a dial give or fail with, and what
+	// two ends exchange over a TCP and a Unix socket, descriptors included.
+	law AgreesWithRecordedGo() {
+		let folder = recordedCase.recordedFolder()
+		let files = recordedCase.recordedFiles()
+		if !confineUnixTree(files, folder+"/r", folder+"/out") {
+			return false
+		}
+		let o = unixCaseSockOps(files)
+		let ops = recordedOps{
+			loopback: func(a string) bool { loopbackAddressBody(a) },
+			confine:  func(root string, path string) string {
+				confineUnixOutcome(func() string fails Denied { try confineUnixVia(root, path, files, folder) })
+			},
+			listen:     func(a string) string { bodyListen(a, o) },
+			listenAny:  func(a string) string { bodyListen(a, o.recordedStandIn()) },
+			dial:       func(a string) string { bodyDial(a, o) },
+			dialAny:    func(a string) string { bodyDial(a, o.recordedStandIn()) },
+			unixListen: func(p string) string { bodyListenUnix(p, o) },
+			unixDial:   func(p string) string { bodyDialUnix(p, o) },
+			tcp:        func(data string, reply string) string { recordedTCP(data, reply, o) },
+			unix:       func(data string) string { recordedUnix(folder, data, o) },
+		}
+		let mut seen = 0
+		for line in strings.Split(recordedAnswers, "\n") {
+			if line == "" || line[0] == '#' {
+				continue
+			}
+			let cut = strings.LastIndex(line, "\t")
+			assert cut > 0
+			let ask = line.Slice(0, cut)
+			seen = seen + 1
+			if darwin() && strings.HasSuffix(ask.Slice(0, strings.Index(ask, "\t")), "-linux") {
+				continue
+			}
+			assert ask+"\t"+ops.recordedAnswer(folder, ask) == line
+		}
+		assert seen > 0
+		true
+	},
+}
+
+type recordedHost { folder string, files fs.Host } implements recordedCase
+
+func recordedFolder(c recordedHost) string { c.folder }
+
+func recordedFiles(c recordedHost) fs.Host { c.files }
+
+// recordedOnCase is the context AgreesWithRecordedGo runs under, under the
+// test runner's ambient.
+let recordedOnCase = context needs os.TestAmbient { recordedCase: recordedHost{folder: os.TestFolder(), files: fs.NewTestHost()} }
+
+// recordedAnswer is ops' answer, normalised, to ask: a line's kind and its
+// inputs. A kind ending in -linux is an answer that is Linux's own.
+func recordedAnswer(ops recordedOps, folder string, ask string) string {
+	let f = strings.Split(ask, "\t")
+	let a = recordedText(f[1], folder)
+	let b = if f.Len() > 2 { recordedText(f[2], folder) } else { "" }
+	let kind = strings.TrimSuffix(f[0], "-linux")
+	let got = if kind == "loopback" {
+		if ops.loopback(a) { "yes" } else { "no" }
+	} else if kind == "confine" {
+		ops.confine(a, b)
+	} else if kind == "listen" {
+		ops.listen(a)
+	} else if kind == "listen-any" {
+		ops.listenAny(a)
+	} else if kind == "dial-any" {
+		ops.dialAny(a)
+	} else if kind == "dial" {
+		ops.dial(a)
+	} else if kind == "unix-listen" {
+		ops.unixListen(a)
+	} else if kind == "unix-dial" {
+		ops.unixDial(a)
+	} else if kind == "tcp" {
+		ops.tcp(recordedBytes(f[1]), recordedBytes(f[2]))
+	} else if kind == "unix" {
+		ops.unix(recordedBytes(f[1]))
+	} else {
+		"no such kind"
+	}
+	if got == "ok " {
+		return "ok -"
+	}
+	strings.ReplaceAll(strings.ReplaceAll(got, folder, "FOLDER"), "\x00", "\\0")
+}
+
+// recordedText is the input a field writes: "-" is empty, FOLDER the
+// case's folder and \0 a NUL.
+func recordedText(field string, folder string) string {
+	if field == "-" {
+		return ""
+	}
+	strings.ReplaceAll(strings.ReplaceAll(field, "FOLDER", folder), "\\0", "\x00")
+}
+
+// recordedStandIn is o for an address that is every address of the host,
+// which a test may not use: its bind binds nothing, the socket's name being
+// the address the body asked for, and its connect to such an address at
+// port 0 goes to the loopback of its family, as the kernel takes it.
+func recordedStandIn(o sockOps) sockOps {
+	let asked = sync.NewRef("")
+	sockOps{
+		..o,
+		setsockopt: func(_ int, _ int, _ int, _ int) int { 0 },
+		bind:       func(_ int, sa string) int {
+			asked.Set(sa)
+			0
+		},
+		listen:  func(_ int, _ int) int { 0 },
+		connect: func(fd int, sa string) int {
+			let mut lo = zeros(16)
+			lo[15] = 1
+			let any4 = endpoint{ip: zeros(4), zone: 0}.sockaddr(0)
+			let any6 = endpoint{ip: zeros(16), zone: 0}.sockaddr(0)
+			let to = if sa == any4 {
+				endpoint{ip: []int{127, 0, 0, 1}, zone: 0}.sockaddr(0)
+			} else if sa == any6 {
+				endpoint{ip: lo, zone: 0}.sockaddr(0)
+			} else {
+				sa
+			}
+			o.connect(fd, to)
+		},
+		sockname: func(_ int) (string, int) { (asked.Get(), 0) },
+	}
+}
+
+func recordedHexDigit(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	int(c-'a') + 10
+}
+
+// recordedBytes is the data a field writes as runs, "61*3,0a" for "aaa\n";
+// "-" is empty.
+func recordedBytes(field string) string {
+	if field == "-" {
+		return ""
+	}
+	let mut out = ""
+	for run in strings.Split(field, ",") {
+		let mut count = 0
+		for i in 3..run.Len() {
+			count = count*10 + int(run[i]-'0')
+		}
+		let one = []byte{byte(recordedHexDigit(run[0])*16 + recordedHexDigit(run[1]))}
+		out = out + strings.Repeat(one.Text(), if run.Len() == 2 { 1 } else { count })
+	}
+	out
+}
+
+// recordedRuns writes data as recordedBytes reads it.
+func recordedRuns(data string) string {
+	if data == "" {
+		return "-"
+	}
+	let digits = "0123456789abcdef"
+	let mut out = []string{}
+	let mut i = 0
+	for i < data.Len() {
+		let mut j = i + 1
+		for j < data.Len() && data[j] == data[i] {
+			j = j + 1
+		}
+		let hex = []byte{digits[int(data[i])/16], digits[int(data[i])%16]}.Text()
+		out = out.Append(if j-i == 1 { hex } else { "\(hex)*\(j - i)" })
+		i = j
+	}
+	strings.Join(out, ",")
+}
+
+// recordedTCP is what a body dialer and a body listener on 127.0.0.1 do:
+// their ends' names, data read at one end and reply at the other, the
+// read after the peer's close, a listen on the taken address and a dial
+// to the closed one.
+func recordedTCP(data string, reply string, o sockOps) string {
+	let mut l = listenVia("127.0.0.1:0", o) catch {
+	case ListenFailed as f:
+		return "no listener: " + f.Reason
+	}
+	let addr = l.local
+	let mut c = dialVia(addr, o) catch {
+	case DialFailed as f:
+		return "no dialer: " + f.Reason
+	}
+	let mut s = l.acceptVia(o) catch {
+	case Failed as f:
+		return "not accepted: " + f.Reason
+	}
+	let dialer = c.local
+	let names = "listener \(addr) dialer \(c.local) to \(c.remote) accepted \(s.local) to \(s.remote)"
+	c.writeVia(data, o) catch {
+	case Failed as f:
+		return "data not written: " + f.Reason
+	}
+	let there = s.bodyRead(data.Len(), o)
+	s.writeVia(reply, o) catch {
+	case Failed as f:
+		return "reply not written: " + f.Reason
+	}
+	let back = c.bodyRead(reply.Len(), o)
+	c.fd = closeFD(c.fd, o)
+	let end = s.bodyRead(1, o)
+	s.fd = closeFD(s.fd, o)
+	let taken = bodyListen(addr, o)
+	l.fd = closeFD(l.fd, o)
+	let gone = bodyDial(addr, o)
+	let text = "\(names); data \(recordedRuns(there)); reply \(recordedRuns(back)); closed \(recordedRuns(end)); taken \(taken); gone \(gone)"
+	strings.ReplaceAll(strings.ReplaceAll(text, addr, "127.0.0.1:L"), dialer, "127.0.0.1:D")
+}
+
+// recordedUnix is what a body dialer and a body listener do on a path in
+// folder: their ends' names, data read at each end, a listener's
+// descriptor sent and served, two descriptors received by an end with room
+// for one, the frame's data left in the stream, the read and the receive
+// after the peer's close, a listen on the taken path and a dial to the
+// path the closed listener unlinked.
+func recordedUnix(folder string, data string, o sockOps) string {
+	let p = folder + "/recorded.sock"
+	let q = folder + "/recorded-fd.sock"
+	let l = listenUnixVia(p, o) catch {
+	case ListenFailed as f:
+		return "no listener: " + f.Reason
+	}
+	let mut c = dialUnixVia(p, o) catch {
+	case DialFailed as f:
+		return "no dialer: " + f.Reason
+	}
+	let mut s = l.acceptUnixVia(o) catch {
+	case Failed as f:
+		return "not accepted: " + f.Reason
+	}
+	let names = "listener \(l.local) dialer \(c.local) to \(c.remote) accepted \(s.local) to \(s.remote)"
+	c.writeUnixVia(data, o) catch {
+	case Failed as f:
+		return "data not written: " + f.Reason
+	}
+	let there = s.unixBodyRead(data.Len(), o)
+	s.writeUnixVia(data, o) catch {
+	case Failed as f:
+		return "reply not written: " + f.Reason
+	}
+	let back = c.unixBodyRead(data.Len(), o)
+	let ql = listenUnixVia(q, o) catch {
+	case ListenFailed as f:
+		return "no second listener: " + f.Reason
+	}
+	let mut one = ql.dupFD() catch {
+	case Failed, Unsupported:
+		return "no descriptor"
+	}
+	let _ = closeUnixListener(ql.fd, q, false, o)
+	c.sendFDsVia(data, []fdBody{one}, o) catch {
+	case Failed as f:
+		return "descriptor not sent: " + f.Reason
+	}
+	one.close()
+	let r = s.recvFDsVia(4, o) catch {
+	case Failed as f:
+		return "descriptor not received: " + f.Reason
+	case Unsupported as f:
+		return "descriptor not received: " + f.Reason
+	}
+	let passed = r.recordedServes(q, o)
+	o.remove(q)
+	let mut a = l.dupFD() catch {
+	case Failed, Unsupported:
+		return "no descriptor"
+	}
+	let mut b = l.dupFD() catch {
+	case Failed, Unsupported:
+		return "no descriptor"
+	}
+	c.sendFDsVia("two", []fdBody{a, b}, o) catch {
+	case Failed as f:
+		return "descriptors not sent: " + f.Reason
+	}
+	a.close()
+	b.close()
+	let over = s.bodyRecv(1, o)
+	let left = s.unixBodyRead(3, o)
+	c.fd = closeUnixFD(c.fd, o)
+	let end = s.unixBodyRead(1, o)
+	let ended = s.bodyRecv(1, o)
+	s.fd = closeUnixFD(s.fd, o)
+	let taken = bodyListenUnix(p, o)
+	let _ = closeUnixListener(l.fd, l.local, l.unlink, o)
+	let gone = bodyDialUnix(p, o)
+	"\(names); data \(recordedRuns(there)); reply \(recordedRuns(back)); passed \(passed); over \(over) leaves \(left); closed \(recordedRuns(end)) and \(ended); taken \(taken); gone \(gone)"
+}
+
+// recordedServes is r's data and count of descriptors, and what a dial to
+// path carries to the body listener its one descriptor becomes. An FD has
+// no maker but the binding's, so the body adopts its number.
+func recordedServes(r own ReceivedFDs, path string, o sockOps) string {
+	match r {
+	case ReceivedFDs{Data: d, FDs: fds}:
+		let got = "\(recordedRuns(d)) with \(fds.Len())"
+		if fds.Len() != 1 {
+			CloseAll(fds)
+			return got
+		}
+		let fd = adoptVia(fds[0].Fd(), o) catch {
+		case Failed as f:
+			CloseAll(fds)
+			return "\(got) not adopted: \(f.Reason)"
+		}
+		CloseAll(fds)
+		"\(got) serves \(fd.bodyServes(true, path, "served", o))"
+	}
+}

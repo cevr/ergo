@@ -2,9 +2,7 @@ import actor
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/memory
 import option
-import scope
 import slices
-import sync
 import testing
 import time
 
@@ -142,26 +140,17 @@ func runWorkUnder(run WorkRun, sup DaemonSupervisor, step WorkStep) bool fails S
 	true
 }
 
-// RunDurableWork boots one daemon incarnation (BootReconcile, then the supervision tree), starts or resumes the durable job, finishes it once Proceed allows, and shuts the tree down cleanly.
+// RunDurableWork boots one daemon incarnation (BootReconcile, then the supervision tree through WithDaemonTree), starts or resumes the durable job, finishes it once Proceed allows, and shuts the tree down cleanly.
 func RunDurableWork(run WorkRun) WorkOutcome fails ServeError needs time.Scheduler | time.Clock {
 	let boot = try BootReconcileDaemon(run.Store, run.Config, run.NowMs(), "boot:\(run.Config.Epoch)")
 	run.Report("boot epoch=\(run.Config.Epoch) reattached=\(boot.ReattachedDurableIDs.Len()) lost=\(boot.LostCallIDs.Len())")
-	let sup = try StartDaemonSupervisor(run.Store, run.Config, boot, func(_ HoldSweepEmitted) {})
-	let stopped = sync.NewRef(false)
-	scope.OnExit() {
-		if !stopped.Get() {
-			ShutdownDaemonSupervisor(sup) catch {
-			case ServeError:
-			}
-		}
-	}
-	let snap = try SnapshotStore(run.Store, "work_step")
-	let step = DecideWorkStep(snap.Registry, run.Work.JobID, run.Config.LiveForeignOwners)
-	run.Report("\(WorkStepName(step)) \(string(run.Work.JobID))")
-	let finished = try runWorkUnder(run, sup, step)
-	stopped.Set(true)
-	try ShutdownDaemonSupervisor(sup)
-	WorkOutcome{Step: step, Finished: finished, Epoch: run.Config.Epoch, Reattached: boot.ReattachedDurableIDs.Len()}
+	try WithDaemonTree(run.Store, run.Config, boot, func(_ string) {}, run.Work, func(_ DurableWork) {}, func(tree DaemonTree, _ DurableWork) WorkOutcome fails ServeError {
+		let snap = try SnapshotStore(run.Store, "work_step")
+		let step = DecideWorkStep(snap.Registry, run.Work.JobID, run.Config.LiveForeignOwners)
+		run.Report("\(WorkStepName(step)) \(string(run.Work.JobID))")
+		let finished = try runWorkUnder(run, tree.Sup, step)
+		WorkOutcome{Step: step, Finished: finished, Epoch: run.Config.Epoch, Reattached: boot.ReattachedDurableIDs.Len()}
+	})
 }
 
 func bootAndRun(store memory.Store, work DurableWork, proceed bool, atMs int64) WorkOutcome fails ServeError needs time.Scheduler | time.Clock {

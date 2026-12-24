@@ -1,0 +1,2 @@
+exit 2 fatal error: all goroutines are asleep - deadlock!|waits
+alarm stopped

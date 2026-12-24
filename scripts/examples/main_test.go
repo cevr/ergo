@@ -1007,3 +1007,46 @@ func ownTicker() string {
 		` )); while [ "$(date +%s)" -lt "$end" ]; do echo tick >> "$TICKS"; sleep 0.05; done' &` + "\n" +
 		`until [ -s "$TICKS" ]; do sleep 0.01; done` + "\n"
 }
+
+// A program whose main package imports a package that declares extern c
+// is loaded without a check of either, reads as a clean layout
+// with its C header, and runs what the Go route can: the test leg of its
+// plain package. Each package left out is one line, its case is named
+// native only, and nothing builds or tests a left package. The runner is
+// Go, so no Ergo test reaches it. It kills
+// examples-folders-check-native-only (stage 0's S109 becomes a layout
+// error) and examples-native-only-case-built.
+func TestNativeOnlyPackagesAreLeftOutOfTheRun(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	dir := "examples/walker"
+	f.write(dir+"/ergo.mod", "module walker\n")
+	f.write(dir+"/README.md", "# walker\n")
+	f.write(dir+"/tags", "default\n")
+	f.write(dir+"/cmd/walker/main.ergo", "import walker/db\n\nfunc open(d db.Db) db.Db { d }\n\nfunc main() {}\n")
+	f.write(dir+"/db/db.ergo", "extern c sqlite3 type Db\n")
+	f.write(dir+"/db/sqlite3.h", "typedef struct sqlite3 sqlite3;\n")
+	f.write(dir+"/walk/walk.ergo", "func f() {}\n")
+	f.write(dir+"/cases/basic/expected.out", "hi\n")
+	code, out := f.run()
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	for _, want := range []string{
+		"native only: walker/db (extern c at db/db.ergo:1)\n", "native only: walker/cmd/walker (imports walker/db)\n",
+		"native only: walker/basic (imports walker/db)\n", "ok walker: test walk (",
+	} {
+		if strings.Count(out, want) != 1 {
+			t.Errorf("%d times %q, want one\n%s", strings.Count(out, want), want, out)
+		}
+	}
+	if strings.Contains(out, "ok walker/basic") {
+		t.Errorf("a native-only case counted ok\n%s", out)
+	}
+	root := filepath.Join(f.root, dir)
+	for _, call := range readCalls(t, f) {
+		if !strings.HasPrefix(call, "fmt ") && (strings.Contains(call, filepath.Join(root, "db")) || strings.Contains(call, filepath.Join(root, "cmd"))) {
+			t.Errorf("the run asks the compiler for a package left out: %q", call)
+		}
+	}
+}
