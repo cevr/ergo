@@ -1,0 +1,78 @@
+// Package stopafterwait holds a StopAfter whose deadline comes while its
+// task waits: the stop ends the wait at the deadline, between the events
+// before it and the events after it, on the native route as on the Go route
+// (rt.Virtual moves the time to the earliest timer, an alarm's too).
+
+import queue
+import scope
+import strings
+import sync
+import task
+import testing
+import time
+
+// waits parks the running task past every deadline of the laws: in its own
+// sleep (0), in the Wait of a task that sleeps (1), or in a Pop of a queue
+// nothing is pushed to (2), which no timer of the clock wakes.
+func waits(kind uint8, q queue.Queue[int]) needs time.Scheduler {
+	if kind == 0 {
+		time.Scheduler.Sleep(100ns)
+	} else if kind == 1 {
+		let t = task.Go() { time.Scheduler.Sleep(100ns) }
+		t.Wait()
+	} else {
+		let _ = q.Pop() catch {
+		case queue.Closed:
+			0
+		}
+	}
+}
+
+// order is the events of one run, in their order: a "t" for each of the
+// ticks sleeps of 2 ns another task makes, and an "x" when the task that
+// waits, stopped after stop ns, runs its exit action.
+func order(kind uint8, ticks int, stop int64) string {
+	let clock = testing.NewVirtualClock(0)
+	with context { time.Scheduler: clock } {
+		let seen = sync.NewRef[string]("")
+		let q = queue.New[int](1)
+		let ticker = task.Go() {
+			for _ in 0..ticks {
+				time.Scheduler.Sleep(2ns)
+				seen.Update(func(s string) string { s + "t" })
+			}
+		}
+		let t = task.Go() {
+			scope.OnExit() { seen.Update(func(s string) string { s + "x" }) }
+			waits(kind, q)
+			0
+		}
+		let alarm = task.StopAfter(t, duration(stop))
+		let end = match task.ExitOf(t) {
+		case task.Stopped:
+			"stopped"
+		case _:
+			"not stopped"
+		}
+		let _ = alarm.Cancel()
+		ticker.Wait()
+		"\(end) \(seen.Get())"
+	}
+}
+
+// AStopAfterEndsAWaitBetweenTheSleepsAroundIt: the stop comes after the
+// sleeps that end before its deadline and before the ones that end after it.
+law AStopAfterEndsAWaitBetweenTheSleepsAroundIt(k uint8, before uint8, after uint8) {
+	let b = int(before % 4)
+	let a = 1 + int(after%4)
+	let got = order(k%3, a+b, 1+2*int64(b))
+	assert got == "stopped \(strings.Repeat("t", b))x\(strings.Repeat("t", a))"
+	true
+}
+
+// AStopAfterEndsAWaitNoSleepIsAround: the alarm is the clock's one timer.
+law AStopAfterEndsAWaitNoSleepIsAround(d uint8) {
+	let got = order(2, 0, 1+int64(d))
+	assert got == "stopped x"
+	true
+}
