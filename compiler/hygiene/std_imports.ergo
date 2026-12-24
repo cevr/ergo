@@ -109,7 +109,8 @@ law ACoreThatImportsCollectionsIsFound(direct bool, inTestdata bool) {
 		("/repo/std/core", "types.ergo", if direct { edge } else { "" }),
 		("/repo/std/core/testdata", "case.ergo", if inTestdata { edge } else { "" }),
 	}
-	for (dir, name, text) in files {
+	for file in files {
+		let (dir, name, text) = file
 		m.MkdirAll(dir) catch { case fs.Denied | fs.Failed: return false }
 		m.WriteFile(filepath.Join([]string{dir, name}), text) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	}
