@@ -991,7 +991,7 @@ static void exit_call_action(void *a) {
    actions. A stop raised inside it (a Wait on a task a stop ended) ends
    only it too, and sets *stopped; an action no stop ended leaves *stopped
    as it was, so one word folds a whole segment's answers. */
-static ErgoDefectCell *exit_run_one(void *a, int64_t *stopped) {
+static ErgoDefectCell *exit_run_action(void *a, int64_t *stopped) {
     ErgoExits *x = exits_now();
     ErgoFiber *f = exit_fiber_now();
     if (f != NULL) {
@@ -1009,19 +1009,25 @@ static ErgoDefectCell *exit_run_one(void *a, int64_t *stopped) {
     return d;
 }
 
+/* exit_run_one is one action of a fiber that unwinds: a stop it raised
+   changes nothing, for the fiber unwinds for a stop already, or for a
+   defect, which is the end before a stop. */
+static ErgoDefectCell *exit_run_one(void *a) {
+    int64_t stopped = 0;
+    return exit_run_action(a, &stopped);
+}
+
 /* exit_unwind_down runs x's actions above depth base, innermost first,
    each by exit_run_one, joining each one's defect into *first (the first
    one stays the defect, a later one counts in it) and never stopping at
-   one. A stop an action raised changes nothing: the fiber unwinds for a
-   stop already, or for a defect, which is the end before a stop. */
+   one. */
 static void exit_unwind_down(ErgoExits *x, uint64_t base, ErgoDefectCell **first) {
-    int64_t stopped = 0;
     while (x->len > base) {
         void *a = exit_slots(x)[--x->len];
         if (a == NULL) {
             continue;
         }
-        ErgoDefectCell *d = exit_run_one(a, &stopped);
+        ErgoDefectCell *d = exit_run_one(a);
         ergo_defect_cell_record(first, d);
     }
     exit_settle(x);
@@ -1058,7 +1064,7 @@ void ergo_exit_leave(void) {
         if (a == NULL) {
             break;
         }
-        ergo_defect_cell_record(&first, exit_run_one(a, &stopped));
+        ergo_defect_cell_record(&first, exit_run_action(a, &stopped));
     }
     exit_settle(x);
     if (first != NULL || (stopped != 0 && x->boundary != NULL)) {
