@@ -8,15 +8,17 @@ import sync
 
 // Store is a transactional SQLite provider of memory.Store executing Decide -> Commit -> Act in one BEGIN IMMEDIATE transaction.
 type Store {
-	db  option.Option[sqlite.DB],
-	err string,
+	db       option.Option[sqlite.DB],
+	err      string,
+	recorded memory.Recorded,
 } implements memory.Store
 
 // WALStore is a file-backed WAL SQLite provider of memory.Store used to run contract laws over real WAL files.
 type WALStore {
-	db  option.Option[sqlite.DB],
-	err string,
-	dir string,
+	db       option.Option[sqlite.DB],
+	err      string,
+	dir      string,
+	recorded memory.Recorded,
 } implements memory.Store
 
 func mapSQLOpenErr(prefix string, err sql.Failure) memory.StoreFailed {
@@ -51,7 +53,7 @@ func OpenMemory() Store fails memory.StoreFailed needs go.Foreign {
 func NewStore() Store needs go.Foreign {
 	OpenMemory() catch {
 	case memory.StoreFailed as e:
-		Store{db: option.None, err: e.Reason}
+		Store{db: option.None, err: e.Reason, recorded: memory.NewRecorded()}
 	}
 }
 
@@ -59,14 +61,14 @@ func NewStore() Store needs go.Foreign {
 func NewWALStore() WALStore needs go.Foreign {
 	let dir = sqlite.TempDir("atlas-sqlite-wal-*") catch {
 	case sql.Other as e:
-		return WALStore{db: option.None, err: "mkdirtemp: " + e.Message, dir: ""}
+		return WALStore{db: option.None, err: "mkdirtemp: " + e.Message, dir: "", recorded: memory.NewRecorded()}
 	}
 	let st = Open(dir + "/law.db") catch {
 	case memory.StoreFailed as e:
 		removeWALDir(dir)
-		return WALStore{db: option.None, err: e.Reason, dir: ""}
+		return WALStore{db: option.None, err: e.Reason, dir: "", recorded: memory.NewRecorded()}
 	}
-	WALStore{db: st.db, err: st.err, dir: dir}
+	WALStore{db: st.db, err: st.err, dir: dir, recorded: st.recorded}
 }
 
 // Close closes the underlying SQLite connection pool of Store.
@@ -198,7 +200,7 @@ func initStore(db sqlite.DB) Store fails memory.StoreFailed needs go.Foreign {
 		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	}
-	Store{db: option.Some[sqlite.DB]{Value: db}, err: ""}
+	Store{db: option.Some[sqlite.DB]{Value: db}, err: "", recorded: memory.NewRecorded()}
 }
 
 func decideForTx(state memory.State, env memory.Envelope) []memory.Event fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr {
@@ -347,13 +349,27 @@ func readOn[T](opt option.Option[sqlite.DB], err string, body func() T fails mem
 
 // Execute validates and commits one Envelope atomically on Store inside BEGIN IMMEDIATE.
 func Execute(s Store, env memory.Envelope) memory.ExecuteResult fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed needs go.Foreign {
-	try executeOn(s.db, s.err, env)
+	let done = try executeOn(s.db, s.err, env)
+	if !done.Duplicate {
+		s.recorded.Ring()
+	}
+	done
 }
 
 // Execute validates and commits one Envelope atomically on WALStore inside BEGIN IMMEDIATE.
 func Execute(w WALStore, env memory.Envelope) memory.ExecuteResult fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed needs go.Foreign {
-	try executeOn(w.db, w.err, env)
+	let done = try executeOn(w.db, w.err, env)
+	if !done.Duplicate {
+		w.recorded.Ring()
+	}
+	done
 }
+
+// Recorded is s's bell: every copy of s rings it, a store another process opened on the same file does not.
+func Recorded(s Store) memory.Recorded { s.recorded }
+
+// Recorded is w's bell.
+func Recorded(w WALStore) memory.Recorded { w.recorded }
 
 // Snapshot reads the complete projected State from Store in one deferred read transaction.
 func Snapshot(s Store) memory.State fails memory.StoreFailed needs go.Foreign {

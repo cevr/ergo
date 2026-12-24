@@ -1,0 +1,21 @@
+// waitforlive: exec.WaitFor of a program that goes on past its deadline.
+import exec
+import io
+import time
+import timeout
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost() } {
+		let run = exec.NewHost()
+		let p = run.Start(exec.New("/bin/sleep", []string{"3"}), exec.Streams{Stdout: exec.Discard, Stderr: exec.Discard}) catch {
+		case exec.NotFound, exec.Denied, exec.Failed:
+			io.Stdout.Print("no start\n")
+			return
+		}
+		let r = exec.WaitFor(p, 200ms) catch {
+		case timeout.Expired:
+			-1
+		}
+		io.Stdout.Print("waitfor \(r)\nstop \(p.Stop())\n")
+	}
+}

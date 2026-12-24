@@ -4644,6 +4644,74 @@
       ]
     },
     {
+      "name": "atlas-dock-three-marks-plan-gets-fourth-mark",
+      "origin": "V-ATLAS-DOCK-THREE-MARKS",
+      "file": "modules/atlas/termstatus/dock.ergo",
+      "decl": "trackOf",
+      "from": "\t\t\t(\"◆──○──○\", \"plan\")",
+      "to": "\t\t\t(\"◆──○──○──○\", \"plan\")",
+      "rule": "The dock draws three stage marks, never a fourth landing mark: plan is ◆──○──○.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+      ]
+    },
+    {
+      "name": "atlas-dock-three-marks-landed-never-hidden",
+      "origin": "V-ATLAS-DOCK-THREE-MARKS",
+      "file": "modules/atlas/termstatus/dock.ergo",
+      "decl": "isLanded",
+      "from": "\tcase UnitLanded:\n\t\ttrue\n",
+      "to": "\tcase UnitLanded:\n\t\tfalse\n",
+      "rule": "A landed unit's row is hidden unless showLanded (ctrl+o) is on.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:LandedTrackHiddenUntilToggled"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:LandedTrackHiddenUntilToggled"
+      ]
+    },
+    {
+      "name": "atlas-dock-three-marks-implementor-plans-anyway",
+      "origin": "V-ATLAS-DOCK-THREE-MARKS",
+      "file": "modules/atlas/termstatus/dock.ergo",
+      "decl": "trackOf",
+      "from": "\t\tif u.FirstAgentImplementor {",
+      "to": "\t\tif false {",
+      "rule": "A unit whose first agent is an implementor never planned, so it shows plan as done and stands at implement.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+      ]
+    },
+    {
+      "name": "atlas-dock-three-marks-done-marks-verify",
+      "origin": "V-ATLAS-DOCK-THREE-MARKS",
+      "file": "modules/atlas/termstatus/dock.ergo",
+      "decl": "trackOf",
+      "from": "\t\t(\"●──●──○\", \"done\")",
+      "to": "\t\t(\"●──●──◆\", \"done\")",
+      "rule": "A finished worker with no lane is ●──●──○ done; the current mark stays on implement and verify is not reached.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+      ]
+    },
+    {
       "name": "atlas-onelog-decoder-drops-turn-event",
       "origin": "V-ATLAS-ONE-LOG",
       "file": "modules/atlas/sqlite/tables.ergo",
@@ -8880,6 +8948,676 @@
       "rule": "A clean unit name over the workspace cap is refused as too long, not as having bad characters.",
       "killers": [
         "modules/atlas/unitrun:law:ARefusedUnitNameSaysWhy"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-any-variable-is-admitted",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/rules_workspace.ergo",
+      "decl": "rulesWorkspaceMadeDir",
+      "from": "made.Name == name && (rules",
+      "to": "(made.Name == name || made.Name != \"\") && (rules",
+      "rule": "Only the variable the mktemp -d assigned is admitted.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-template-root-unchecked",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/rules_workspace.ergo",
+      "decl": "rulesWorkspaceMadeDir",
+      "from": " && (rulesWorkspaceStrictlyUnder(dir, \"/tmp\") || rulesWorkspaceStrictlyUnder(dir, root))",
+      "to": "",
+      "rule": "A template outside /tmp and the context's temp root is refused.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-unproved-mktemp-hides-the-bare-tail",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/rules_workspace.ergo",
+      "decl": "rulesWorkspaceMadeDir",
+      "from": "if made.Made || tail == \"\" {",
+      "to": "if true {",
+      "rule": "Where mktemp may have failed, $v/tail may be /tail, and that path is checked too.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-dotdot-after-the-variable",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePlainPath",
+      "from": "if seg == \"\" || seg == \".\" || seg == \"..\" {",
+      "to": "if seg == \"\" || seg == \".\" {",
+      "rule": "A .. segment after the variable or in the template is refused.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-assignment-position-unchecked",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePlace",
+      "from": "\t\t\tcurDir = \"\"\n\t\t}\n\t}\n\tshellLinePlaced{Here: here, Late: late}\n",
+      "to": "\t\t\tcurDir = \"\"\n\t\t}\n\t}\n\tif body.Depth > 0 {\n\t\treturn shellLinePlaced{Here: here, Late: late}\n\t}\n\tlet mut dirs = []TempDir{}\n\tfor h in track.Held {\n\t\tdirs = dirs.Append(h.Dir)\n\t}\n\tlet mut all = []PlacedCommand{}\n\tfor c in here {\n\t\tall = all.Append(PlacedCommand{..c, TempDirs: dirs})\n\t}\n\tshellLinePlaced{Here: all, Late: late}\n",
+      "rule": "The assignment must come before the rm.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-reassignment-unseen",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineForget",
+      "from": "if !(name == v || strings",
+      "to": "if !(strings",
+      "rule": "A variable assigned again between the two is refused.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-subshell-assignment-kept",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineJoin",
+      "from": "\tif op == \"(\" {\n\t\treturn shellLineTrack{..t, Nest: t.Nest + 1}\n\t}\n\tif op == \")\" {\n\t\tif t.Nest == 0 {\n\t\t\treturn t.shellLineGiveUp()\n\t\t}\n\t\treturn shellLineTrack{..t, Nest: t.Nest - 1}\n\t}\n",
+      "to": "\tif op == \"(\" || op == \")\" {\n\t\treturn t\n\t}\n",
+      "rule": "An assignment inside ( ) does not reach the rm after it.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-pipeline-assignment-kept",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineEnter",
+      "from": "t.Piped || st.Op == \"|\" || ",
+      "to": "",
+      "rule": "An assignment inside a pipeline does not reach the rm after it.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-skipped-assignment-kept",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineEndList",
+      "from": "} else if !h.Skippable {",
+      "to": "} else {",
+      "rule": "An assignment that && could have skipped is refused once its list has ended.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-loop-body-shown",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineVisible",
+      "from": "if t.Nest > 0 || strings",
+      "to": "if strings",
+      "rule": "A rm inside a loop can run after a reassignment that is written below it.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-dock-frame-row-one-past-the-width",
+      "origin": "ATLAS-ONE-PROGRAM-DRAWS-THE-TUIS-DOCK-AND-STATUS-FROM-A-SERVED-DAEMON-AS-ITS-MODEL-SAYS-AT-40-80-AND-120-COLUMNS",
+      "file": "modules/atlas/termstatus/frame.ergo",
+      "decl": "frameRowLine",
+      "from": "if text.Cells(line) <= cols {",
+      "to": "if text.Cells(line) <= cols+1 {",
+      "rule": "A drawn row never passes the terminal's width: it drops age, model version and update, then is cut.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDrawnDockIsTheModelsViewAtEveryWidth"
+      ]
+    },
+    {
+      "name": "atlas-dock-frame-order-of-insertion",
+      "origin": "ATLAS-ONE-PROGRAM-DRAWS-THE-TUIS-DOCK-AND-STATUS-FROM-A-SERVED-DAEMON-AS-ITS-MODEL-SAYS-AT-40-80-AND-120-COLUMNS",
+      "file": "modules/atlas/termstatus/frame.ergo",
+      "decl": "ViewAt",
+      "from": "if row.Waits == \"\" {",
+      "to": "if row.Waits != \"none\" {",
+      "rule": "Working rows come before waiting and held ones, whatever order their runs began in.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDrawnDockIsTheModelsViewAtEveryWidth"
+      ]
+    },
+    {
+      "name": "atlas-dock-frame-state-change-not-redrawn",
+      "origin": "ATLAS-ONE-PROGRAM-DRAWS-THE-TUIS-DOCK-AND-STATUS-FROM-A-SERVED-DAEMON-AS-ITS-MODEL-SAYS-AT-40-80-AND-120-COLUMNS",
+      "file": "modules/atlas/termstatus/frame.ergo",
+      "decl": "frameRun",
+      "from": "\t\tif signals.Len() > 0 || resized {",
+      "to": "\t\tif resized {",
+      "rule": "News that changes the dock redraws it.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDrawnDockIsTheModelsViewAtEveryWidth"
+      ]
+    },
+    {
+      "name": "atlas-dock-frame-idle-read-redraws",
+      "origin": "ATLAS-ONE-PROGRAM-DRAWS-THE-TUIS-DOCK-AND-STATUS-FROM-A-SERVED-DAEMON-AS-ITS-MODEL-SAYS-AT-40-80-AND-120-COLUMNS",
+      "file": "modules/atlas/termstatus/frame.ergo",
+      "decl": "frameRun",
+      "from": "\t\tif signals.Len() > 0 || resized {",
+      "to": "\t\tif signals.Len() >= 0 || resized {",
+      "rule": "A read that brings no new event, or fails, draws nothing.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDrawnDockIsTheModelsViewAtEveryWidth"
+      ]
+    },
+    {
+      "name": "atlas-dock-frame-compact-rest-draws-rows",
+      "origin": "ATLAS-ONE-PROGRAM-DRAWS-THE-TUIS-DOCK-AND-STATUS-FROM-A-SERVED-DAEMON-AS-ITS-MODEL-SAYS-AT-40-80-AND-120-COLUMNS",
+      "file": "modules/atlas/termstatus/frame.ergo",
+      "decl": "ViewAt",
+      "from": "if FrameCompact(w) && !d.Opened {",
+      "to": "if FrameCompact(w) && !d.Opened && w.Cols < 0 {",
+      "rule": "The compact dock at rest is its count line alone.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDrawnDockIsTheModelsViewAtEveryWidth"
+      ]
+    },
+    {
+      "name": "atlas-dock-frame-compact-opened-drops-a-row",
+      "origin": "ATLAS-ONE-PROGRAM-DRAWS-THE-TUIS-DOCK-AND-STATUS-FROM-A-SERVED-DAEMON-AS-ITS-MODEL-SAYS-AT-40-80-AND-120-COLUMNS",
+      "file": "modules/atlas/termstatus/frame.ergo",
+      "decl": "ViewAt",
+      "from": "let room = cmp.Max(0, w.Rows-2)",
+      "to": "let room = if FrameCompact(w) { 5 } else { cmp.Max(0, w.Rows-2) }",
+      "rule": "The opened compact dock shows the rows of the wide one, under the same cap of six.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDrawnDockIsTheModelsViewAtEveryWidth"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-exit-dropped",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "VerifyPrompt",
+      "from": ", exit \\(r.Check.Exit), at head",
+      "to": ", at head",
+      "rule": "The verifier is told each check's exit.",
+      "killers": [
+        "modules/atlas/unitrun:law:VerifyPromptCarriesEachCheckAsItRan"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-head-dropped",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "VerifyPrompt",
+      "from": ", at head \\(r.Head), \\(output)",
+      "to": ", \\(output)",
+      "rule": "The verifier is told the head each check ran at.",
+      "killers": [
+        "modules/atlas/unitrun:law:VerifyPromptCarriesEachCheckAsItRan"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-unrun-listed",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "VerifyPrompt",
+      "from": "\tlet ran = if lines.Len() == 0 {",
+      "to": "\tfor _, c in b.Checks.Slice(lines.Len(), b.Checks.Len()) {\n\t\tlines = lines.Append(\"- \\(c.Name): command \\(stepsCommand(b, c.Name)), exit 0, at head \\(now), output not kept\\n\")\n\t}\n\tlet ran = if lines.Len() == 0 {",
+      "rule": "A check that did not run is not listed to the verifier.",
+      "killers": [
+        "modules/atlas/unitrun:law:VerifyPromptCarriesEachCheckAsItRan"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-earlier-round-listed",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "stepsRan",
+      "from": "\t\t\t\tout = []StepRan{}\n",
+      "to": "\t\t\t\tout = out.Slice(0, out.Len())\n",
+      "rule": "A check of an earlier round, on another change, is not listed to the verifier.",
+      "killers": [
+        "modules/atlas/unitrun:law:VerifyPromptCarriesEachCheckAsItRan"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-no-file-not-said",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "VerifyPrompt",
+      "from": "if r.Check.SpillPath == \"\" { \"output not kept\" }",
+      "to": "if r.Check.SpillPath == \"-\" { \"output not kept\" }",
+      "rule": "A check recorded with no output file is told as output not kept.",
+      "killers": [
+        "modules/atlas/unitrun:law:VerifyPromptCarriesEachCheckAsItRan"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-passed-output-not-spilled",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "perform",
+      "from": "let spill = try runSpill(dir, b.Unit, check.Name, c.Round, if out.Exit == 0 { runPassedText(out.Output) } else { out.Output })",
+      "to": "let spill = if out.Exit == 0 { \"\" } else { try runSpill(dir, b.Unit, check.Name, c.Round, out.Output) }",
+      "rule": "A passed check's output is kept in the file the verifier is told.",
+      "killers": [
+        "modules/atlas/unitrun:law:APassedChecksOutputIsWhereTheVerifierIsTold"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-cut-not-told",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "perform",
+      "from": "VerifyPrompt(b, steps, runCuts(steps))",
+      "to": "VerifyPrompt(b, steps, Map[string, string]{})",
+      "rule": "The verifier is told when a check's file holds only the end of its output.",
+      "killers": [
+        "modules/atlas/unitrun:law:APassedChecksOutputIsWhereTheVerifierIsTold"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-passed-output-kept-whole",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "runPassedText",
+      "from": "if n <= runPassedMax {",
+      "to": "if n >= 0 {",
+      "rule": "A passed check's output is kept within its bound.",
+      "killers": [
+        "modules/atlas/unitrun:law:APassedChecksOutputKeepsItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-left-out-count-is-the-kept",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "runPassedText",
+      "from": "the first \\(from) are left out",
+      "to": "the first \\(n - from) are left out",
+      "rule": "The line of a cut output gives the bytes left out.",
+      "killers": [
+        "modules/atlas/unitrun:law:APassedChecksOutputKeepsItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-cut-splits-a-character",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "runPassedText",
+      "from": "for i < head.Len() && ",
+      "to": "for i < 0 && ",
+      "rule": "A cut output never starts inside a character.",
+      "killers": [
+        "modules/atlas/unitrun:law:APassedChecksOutputKeepsItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-answers-with-nothing",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/termstatus/news.ergo",
+      "decl": "NewsAfter",
+      "from": "\t\twait(latch)",
+      "to": "\t\tif !latch.IsOpen() {\n\t\t\treturn DockNews{Seq: seq, Signals: []FrameSignal{}}\n\t\t}",
+      "rule": "With nothing after seq the call waits; it never answers with nothing.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDocksNewsIsWhatWasRecordedAfterSeqAndWaitsForNews"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-reads-without-a-wake",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/termstatus/news.ergo",
+      "decl": "NewsAfter",
+      "from": "\t\twait(latch)",
+      "to": "\t\tlet _ = latch",
+      "rule": "The store is read once, and once more for each wake.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDocksNewsIsWhatWasRecordedAfterSeqAndWaitsForNews"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-drops-the-last-seq",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/termstatus/news.ergo",
+      "decl": "NewsAfter",
+      "from": "Seq: events[events.Len()-1].Seq",
+      "to": "Seq: seq",
+      "rule": "The answer carries the last event's Seq.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDocksNewsIsWhatWasRecordedAfterSeqAndWaitsForNews"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-reads-then-looks",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/termstatus/news.ergo",
+      "decl": "NewsAfter",
+      "from": "\t\tlet latch = look()\n\t\tlet events = try read(seq)",
+      "to": "\t\tlet events = try read(seq)\n\t\tlet latch = look()",
+      "rule": "An event recorded between the read and the wait is told.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDocksNewsIsWhatWasRecordedAfterSeqAndWaitsForNews"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-failed-ask-ignored",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/termstatus/news.ergo",
+      "decl": "Next",
+      "from": "\t\t\treturn answer.Value",
+      "to": "\t\t\treturn match answer.Value {\n\t\t\tcase DockUnread:\n\t\t\t\tDockNews{Seq: seq, Signals: []FrameSignal{}}\n\t\t\tcase DockNews, DockPressed:\n\t\t\t\tanswer.Value\n\t\t\t}",
+      "rule": "A failed call is DockUnread with its reason.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheNewsSourceTellsAFailedAskAndEndsAnAskAtAKey"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-failed-ask-asked-for-ever",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/termstatus/news.ergo",
+      "decl": "Next",
+      "from": "s.missed.Update(func(n int) int { n + 1 })",
+      "to": "s.missed.Set(0)",
+      "rule": "After two failures in a row only a key asks again.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheNewsSourceTellsAFailedAskAndEndsAnAskAtAKey"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-ring-opens-nothing",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/memory/recorded.ergo",
+      "decl": "Ring",
+      "from": "let _ = rung.Open()",
+      "to": "let _ = rung",
+      "rule": "A ring wakes every waiter that took its latch before it.",
+      "killers": [
+        "modules/atlas/memory:law:ARingWakesEveryWaiterThatLookedBeforeIt"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-memory-does-not-ring",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/memory/store.ergo",
+      "decl": "Execute",
+      "from": "\t\t\ts.recorded.Ring()",
+      "to": "\t\t\tlet _ = s.recorded",
+      "rule": "A store rings after an Execute that recorded.",
+      "killers": [
+        "modules/atlas/memory:law:Store.StoreRingsWhenItRecords"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-memory-rings-a-duplicate",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/memory/store.ergo",
+      "decl": "Execute",
+      "from": "if !ok.Res.Duplicate {",
+      "to": "if ok.Res.Seq >= 0 {",
+      "rule": "A Duplicate rings nothing.",
+      "killers": [
+        "modules/atlas/memory:law:Store.StoreRingsWhenItRecords"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-sqlite-does-not-ring",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/sqlite/store.ergo",
+      "from": "\t\ts.recorded.Ring()",
+      "to": "\t\tlet _ = s.recorded",
+      "rule": "A store rings after an Execute that recorded.",
+      "killers": [
+        "modules/atlas/sqlite:law:memory.Store.StoreRingsWhenItRecords"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-sqlite-wal-does-not-ring",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/sqlite/store.ergo",
+      "from": "\t\tw.recorded.Ring()",
+      "to": "\t\tlet _ = w.recorded",
+      "rule": "A store rings after an Execute that recorded.",
+      "killers": [
+        "modules/atlas/sqlite:law:memory.Store.StoreRingsWhenItRecords"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-assignment-substitution-skipped",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePrefixRuns",
+      "from": "for run in w.Runs {",
+      "to": "for run in w.Runs[0:0] {",
+      "rule": "A command substituted in an assignment word is placed.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-argument-substitution-skipped",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineArgumentRuns",
+      "from": "\tlet texts = extractInlineSubshellStrings(words)\n\tfor text in texts {\n\t\tlet inner = try shellLineBody{..from, Text: text}.shellLinePlace()\n\t\tout = shellLinePlaced{Here: out.Here.Concat(inner.Here), Late: out.Late.Concat(inner.Late)}\n\t}\n\tfor w in words {\n\t\tfor run in w.Runs {",
+      "to": "\tlet texts = extractShellHeadCommands(words)\n\tfor text in texts {\n\t\tlet inner = try shellLineBody{..from, Text: text}.shellLinePlace()\n\t\tout = shellLinePlaced{Here: out.Here.Concat(inner.Here), Late: out.Late.Concat(inner.Late)}\n\t}\n\tfor w in words {\n\t\tfor run in w.Runs[0:0] {",
+      "rule": "A command substituted in an argument is placed.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-argument-substitution-past-a-quoted-paren-skipped",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineArgumentRuns",
+      "from": "for run in w.Runs {",
+      "to": "for run in w.Runs[0:0] {",
+      "rule": "A substitution the unquoted text cannot delimit is placed as the tokenizer read it.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-bare-backticks-skipped",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "readShellWord",
+      "from": "runs = runs.Append(body)",
+      "to": "if body == \"\" {\n\t\t\t\truns = runs.Append(body)\n\t\t\t}",
+      "rule": "A backtick pair outside quotes holds a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-quoted-backticks-skipped",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "readDoubleQuoted",
+      "from": "runs = runs.Append(body)",
+      "to": "if body == \"\" {\n\t\t\t\t\truns = runs.Append(body)\n\t\t\t\t}",
+      "rule": "A backtick pair inside double quotes holds a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-nested-backticks-keep-their-escapes",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBacktickBody",
+      "from": "\t\t\ti = i + 1\n\t\t}\n\t\tbody",
+      "to": "\t\t}\n\t\tbody",
+      "rule": "A backtick pair nested in another is read without its backslashes.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-depth-two-skipped",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePlace",
+      "from": "for run in st.Runs {\n",
+      "to": "if body.Depth > 1 {\n\t\t\tcontinue\n\t\t}\n\t\tfor run in st.Runs {\n",
+      "rule": "A command nested in two substitutions is placed.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-here-string-skipped",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePlace",
+      "from": "for run in st.Runs {",
+      "to": "for run in st.Runs[0:0] {",
+      "rule": "A command substituted in a here-string's word is placed.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-here-string-hides-the-next-line",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "SplitStatements",
+      "from": "bs[i+2] == b {",
+      "to": "bs[i+2] == b && false {",
+      "rule": "A here-string has no body, so the line after it is read.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-after-if-unseen",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBeforeCommand",
+      "from": "t == \"if\"",
+      "to": "t == \"if?\"",
+      "rule": "The word after if starts a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-after-while-unseen",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBeforeCommand",
+      "from": "t == \"while\"",
+      "to": "t == \"while?\"",
+      "rule": "The word after while starts a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-after-until-unseen",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBeforeCommand",
+      "from": "t == \"until\"",
+      "to": "t == \"until?\"",
+      "rule": "The word after until starts a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-after-then-unseen",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBeforeCommand",
+      "from": "t == \"then\"",
+      "to": "t == \"then?\"",
+      "rule": "The word after then starts a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-after-elif-unseen",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBeforeCommand",
+      "from": "t == \"elif\"",
+      "to": "t == \"elif?\"",
+      "rule": "The word after elif starts a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-after-else-unseen",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBeforeCommand",
+      "from": "t == \"else\"",
+      "to": "t == \"else?\"",
+      "rule": "The word after else starts a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-after-do-unseen",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBeforeCommand",
+      "from": "t == \"do\"",
+      "to": "t == \"do?\"",
+      "rule": "The word after do starts a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-inner-refusal-lost-under-an-admitted-command",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineAll",
+      "from": "p.Here.Concat(p.Late)",
+      "to": "if p.Here.Len() > 0 { p.Here } else { p.Late }",
+      "rule": "A refused command inside an admitted one refuses the line.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-late-assignments-seen",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePrefixRuns",
+      "from": "Text: run, Env: env,",
+      "to": "Text: run,",
+      "rule": "A substitution in an assignment word sees the assignments to its left.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-own-list-facts-lost",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePrefixRuns",
+      "from": "OwnList: true",
+      "to": "OwnList: false",
+      "rule": "A list inside an assignment's substitution removes the directory it made itself.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
       ]
     }
   ]

@@ -20,13 +20,13 @@ func Get(f Free) int { f.n }
 
 func open(n int) Res { Res{id: n} }
 
-func keep(c own Context[Store]) {}
+func keep[T](c own T) {}
 
 func blockValue() Context[Store] {
 	let m = open(1)
 	let v = with context { Store: m } {
 		let _ = Store.Get()
-		InForce[Store]() //want: flow
+		InForce[Store]() //want: flow // want S108
 	}
 	v
 }
@@ -35,7 +35,7 @@ func returned(seed Context[Store]) Context[Store] {
 	with context { Store: open(2) } {
 		let h = InForce[Store]()
 		let _ = Store.Get()
-		return h //want: flow
+		return h //want: flow // want S108
 	}
 	seed
 }
@@ -46,7 +46,7 @@ func assigned(seed Context[Store]) Context[Store] {
 	with context { Store: m } {
 		let h = Hold{c: InForce[Store]()}.c
 		let _ = Store.Get()
-		out = h //want: flow
+		out = h //want: flow // want S108
 	}
 	out
 }
@@ -56,7 +56,7 @@ func taken() {
 	with context { Store: m } {
 		let h = InForce[Store]()
 		let _ = Store.Get()
-		keep(h) //want: flow
+		keep(h) //want: flow // want S108
 	}
 }
 
@@ -65,7 +65,7 @@ func captured() int {
 	let f = with context { Store: m } {
 		let h = InForce[Store]()
 		let _ = Store.Get()
-		func() int { with h { Store.Get() } } //want: flow
+		func() int { with h { Store.Get() } } //want: flow // want S108
 	}
 	f()
 }

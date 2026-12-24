@@ -1,0 +1,27 @@
+// try covers the whole expression to its right: under try with, a fallible
+// call in the block needs no try of its own, and its failure escapes to the
+// enclosing function (docs/spec/rows.md, Error rows 3 and With 6).
+
+type E {}
+
+type Svc { Use() int }
+
+type Impl { id int } implements Svc
+
+func Use(i Impl) int { i.id }
+
+let fixed = context { Svc: Impl{id: 1} }
+
+func f(n int) int fails E {
+	if n > 5 {
+		return E
+	}
+	n
+}
+
+func G(r mut int) fails E {
+	try with fixed {
+		f(0)
+		*r = 3
+	}
+}
