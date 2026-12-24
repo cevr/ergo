@@ -1,0 +1,122 @@
+// taskreassign: an assignment to a let mut Task stops and joins the task the
+// local held, then holds the new one, which its block's end releases. A held
+// task says its name as it ends; each line is what one owner's tasks said.
+import scope
+import sync
+import task
+
+type Odd { N int }
+
+func say(log sync.Ref[string], s string) { log.Update(func(v string) string { v + s }) }
+
+// held starts a task that waits until it is stopped.
+func held(log sync.Ref[string], name string) task.Task[int] {
+	let gate = sync.NewLatch()
+	let ready = sync.NewLatch()
+	let t = task.Go() {
+		scope.OnExit() { say(log, name) }
+		sync.Open(ready)
+		sync.Await(gate)
+		0
+	}
+	sync.Await(ready)
+	t
+}
+
+func take(t own task.Task[int], log sync.Ref[string]) { say(log, "T") }
+
+func pass(t own task.Task[int], log sync.Ref[string]) task.Task[int] {
+	say(log, "P")
+	t
+}
+
+func odd(log sync.Ref[string]) task.Task[int] fails Odd {
+	say(log, "O")
+	fail Odd{N: 1}
+}
+
+func plain(log sync.Ref[string]) {
+	let mut t = held(log, "a")
+	say(log, "1")
+	t = held(log, "b")
+	say(log, "2")
+}
+
+// nested assigns in a loop's block, which owns a Task of its own.
+func nested(log sync.Ref[string]) {
+	let mut t = held(log, "a")
+	for i in 0..2 {
+		let _u = held(log, "u")
+		t = held(log, "\(i)")
+		say(log, "|")
+	}
+	say(log, "2")
+}
+
+// acted is a loop's block that registers an exit action of the function.
+func acted(log sync.Ref[string]) {
+	for i in 0..2 {
+		let mut t = held(log, "a")
+		scope.OnExit() { say(log, "x") }
+		t = held(log, "\(i)")
+		say(log, "|")
+	}
+	say(log, "2")
+}
+
+// given hands the first task on when give is true.
+func given(log sync.Ref[string], give bool) {
+	let mut t = held(log, "a")
+	if give {
+		take(t, log)
+	}
+	say(log, "1")
+	t = held(log, "b")
+	say(log, "2")
+}
+
+func itself(log sync.Ref[string]) {
+	let mut t = held(log, "a")
+	t = pass(t, log)
+	say(log, "2")
+}
+
+func kept(log sync.Ref[string]) fails Odd {
+	let mut t = held(log, "a")
+	t = try odd(log)
+	say(log, "2")
+}
+
+func early(log sync.Ref[string], n int) int {
+	let mut t = held(log, "a")
+	if n > 0 {
+		t = held(log, "b")
+		say(log, "1")
+		return n
+	}
+	say(log, "2")
+	0
+}
+
+func Main(argc int) string {
+	let log = sync.NewRef[string]("")
+	plain(log)
+	say(log, "\n")
+	nested(log)
+	say(log, "\n")
+	acted(log)
+	say(log, "\n")
+	given(log, false)
+	say(log, "\n")
+	given(log, true)
+	say(log, "\n")
+	itself(log)
+	say(log, "\n")
+	kept(log) catch {
+	case Odd:
+		say(log, "!")
+	}
+	say(log, "\n")
+	let _ = early(log, argc-argc+1)
+	"\(log.Get())\n"
+}
