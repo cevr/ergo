@@ -304,6 +304,26 @@ func InjectUnknownField(objJSON string, key string, val string) string {
 	"{" + inner + "," + field + "}"
 }
 
+// InjectUnknownFieldAddsMemberKeepingEveryMember: InjectUnknownField adds
+// the unknown member beside every member the object already has, so a
+// decoder that skips the unknown member reads back the same declared fields.
+law InjectUnknownFieldAddsMemberKeepingEveryMember(seed int) {
+	let k = ((seed % 50) + 50) % 50
+	let codec = json.Codec[apiExploreReq]{MaxBytes: 0, MaxDepth: 0}
+	let req apiExploreReq = if k%2 == 0 {
+		ApiAddReq{Delta: k - 25, Tag: "t\(k)"}
+	} else {
+		ApiReadReq
+	}
+	let text = json.Encode(codec, req)
+	let withExtra = InjectUnknownField(text, "__unknown_future", "e\(k)")
+	let decoded = json.Decode(codec, withExtra) catch {
+	case _:
+		return false
+	}
+	strings.Contains(withExtra, "\"__unknown_future\":\"e\(k)\"") && json.Encode(codec, decoded) == text
+}
+
 // WireIgnoresUnknownField reports whether decoding v's JSON object with an
 // extra unknown member succeeds and preserves all declared fields of v.
 func WireIgnoresUnknownField[T wire](v T, key string, val string) bool needs wired[T] {
