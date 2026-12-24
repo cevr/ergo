@@ -5792,7 +5792,7 @@ func isErrorTypeElem(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 // checkErrorTypeElem is whether rt, written at at in an error row, is an
 // error type, with stage 0's diagnostic when it is not (decl.go rowElem
 // with KindErrors). Never is no error type: a function that never fails
-// writes no fails (types.md, Never 4).
+// writes no fails (types.md, Never).
 func checkErrorTypeElem(s mut store.Store, k Pkg, t mut Typer, pnames []string, at dense.ID[syntax.Node], rt dense.ID[store.TKey]) bool {
 	if isNeverType(*s, k, rt) {
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: at, Code: "S108", Message: "Never is no error row: a function that never fails writes no fails (types.md, Never)"})
@@ -5822,11 +5822,11 @@ func assignErrorRowArgs(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, 
 			continue
 		}
 		for leaf in assignOrLeaves(p, syntax.Item(p.Tree, ix.Indices, j)) {
-			let lt = types.Resolve(s, env, leaf)
-			if isWiredNode(p, leaf) || hasInvalidT(*s, lt, 0) {
+			let elem = types.Resolve(s, env, leaf)
+			if isWiredNode(p, leaf) || hasInvalidT(*s, elem, 0) {
 				continue
 			}
-			if !checkErrorTypeElem(s, k, t, pnames, leaf, lt) {
+			if !checkErrorTypeElem(s, k, t, pnames, leaf, elem) {
 				markBadNode(k, t, x, uint8(1))
 				return
 			}
@@ -5838,7 +5838,7 @@ func assignErrorRowArgs(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, 
 // at the Never, wherever the row is written: a declaration, a function
 // type, a call's type argument or a field's, alone or beside an error
 // type. An error type at the same place is no diagnostic, a package's own
-// type named Never too (types.md, Never 4 and 5).
+// type named Never too (types.md, Never).
 law NeverIsNoErrorRow(place uint8, beside bool) {
 	let never = if beside { "Bad | Never" } else { "Never" }
 	let worse = if beside { "Bad | Worse" } else { "Worse" }
