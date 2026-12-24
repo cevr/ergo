@@ -2394,8 +2394,8 @@ law DeclaredFunctionTypeIsComparedByItsMarks(drawn uint8) {
 	let form = n % 4
 	let wants = (n/8)%2 == 1
 	let holds = (n/16)%2 == 1
-	let site = (n / 32) % 5
-	let gives = if site == 4 { wants } else { (n/4)%2 == 1 }
+	let site = (n / 32) % 4
+	let gives = (n/4)%2 == 1
 	let ty = if holds { "*int" } else { "int" }
 	let mark = func(own bool) string { if own { "own " } else { "" } }
 	let written = "func(r \(mark(wants))\(ty))"
@@ -2406,14 +2406,16 @@ law DeclaredFunctionTypeIsComparedByItsMarks(drawn uint8) {
 		"func f(v \(name)) { let g func(r \(mark(gives))\(ty)) = v }\n"
 	} else if converts && site == 3 {
 		"func f() { let g = \(name)(func(r \(mark(gives))\(ty)) {}) }\n"
-	} else if site == 4 {
-		"func v(r \(mark(gives))\(ty)) {}\n\nfunc f(b bool) { let g \(name) = if b { v } else { v } }\n"
 	} else if converts {
 		"func v(r \(mark(gives))\(ty)) {}\n\nfunc f() { let g = \(name)(v) }\n"
 	} else {
 		"func v(r \(mark(gives))\(ty)) {}\n\nfunc f() { let g \(name) = v }\n"
 	}
 	let got = assignDeclaredSetDiags("m/lib", "type R \(written)\n", head+body)
+	let branch = "func v(r \(mark(wants))\(ty)) {}\n\nfunc f(b bool) { let g \(name) = if b { v } else { v } }\n"
+	if assignDeclaredSetDiags("m/lib", "type R \(written)\n", head+branch).Len() != 0 {
+		return false
+	}
 	let clause = func(own bool) string { if own { "(takes r)" } else { "(takes nothing)" } }
 	let why = if converts {
 		"cannot convert func(\(mark(gives))mut int) to \(name): "
