@@ -16,6 +16,8 @@ import strings
 //   - a record, a union or a variant, a tuple, a slice, an array or a Map
 //     is data whose text form is not derived yet: S109 "has no text form
 //     yet" (textFormData);
+//   - a union written in place (A | B), or a failure row's value, is data
+//     as a declared union is (textFormData);
 //   - a type parameter has none in v1, whatever its constraint: S109 with
 //     its own text (textFormParam);
 //   - any other type (a function, an operation type, a machine, a
@@ -51,6 +53,12 @@ func textFormNone(s store.Store, k Pkg, ty dense.ID[store.TKey], depth int) text
 	let u = infer.Unmarked(s, ty)
 	let kd = store.KindOfType(s, u)
 	if kd == store.KSlice || kd == store.KMap || kd == store.KTuple || kd == store.KArray {
+		return textFormData
+	}
+	if kd == store.KRow || kd == store.KRowValue {
+		// A union written in place, or the value of a failure row: its
+		// members are error types, each a record, so it is data whether
+		// it holds one or several (handlers.go rowValue).
 		return textFormData
 	}
 	if kd == store.KParam {
@@ -204,10 +212,33 @@ law AnInterpolatedOperationTypeOrTypeParameterGetsStageZerosLine(pick uint8, imp
 	got == want
 }
 
-// textFormLineRow is a row of the law above: the declarations a part's
-// type needs, the type as the package writes it, and the Go checker's
-// code and text after "a value of type T ", both empty where it gives
-// none.
+// AUnionWrittenInPlaceHasNoTextFormAsADeclaredOne: a union written in
+// place, A | B, gets the one S109 at the part that a declared union of the
+// same members gets, held in a field or given to a function literal's
+// parameter by a failure row, its members of the package or of an import
+// alike (the Go checker's textForm reads each as a union;
+// internal/stage0/check/handlers.go rowValue). A row names its members, so
+// a parameter it gives prints them for the declared union too. The rows
+// are the ones measured on both checkers.
+law AUnionWrittenInPlaceHasNoTextFormAsADeclaredOne(inPlace bool, given bool, imported bool) {
+	let written = if inPlace { "A | B" } else { "U" }
+	let decl = "type A { V int }\ntype B { W int }\ntype U = A | B\nfunc Run() string fails \(written) { return A{V: 1} }\n"
+	let q = if imported { "lib." } else { "" }
+	let members = "\(q)A | \(q)B"
+	let typ = if inPlace { members } else { "\(q)U" }
+	let head = if imported { "import lib\n" } else { decl }
+	let body = if given { "func attempt[T, F](run func() T fails F, on func(f F) T) T {\n\trun() catch {\n\tcase err:\n\t\ton(err)\n\t}\n}\nfunc f() string { attempt(\(q)Run, func(x) { \"\\(x)\" }) }\n" } else { "type Box[T] { V T }\nfunc f(b Box[\(typ)]) string { \"\\(b.V)\" }\n" }
+	let src = head + body
+	let shown = if given { members } else { typ }
+	let got = textFormFindings(textFormDiags(if imported { decl } else { "" }, src))
+	got == "\(strings.Index(src, "\"\\(") + 3) S109 a value of type \(shown) has no text form yet; interpolate one of its fields, or wait for derived text forms"
+}
+
+// textFormLineRow is a row of the law
+// AnInterpolatedOperationTypeOrTypeParameterGetsStageZerosLine: the
+// declarations a part's type needs, the type as the package writes it, and
+// the Go checker's code and text after "a value of type T ", both empty
+// where it gives none.
 type textFormLineRow { decl string, typ string, code string, text string }
 
 // textFormFindings is the lines of the diagnostics text d whose code is
