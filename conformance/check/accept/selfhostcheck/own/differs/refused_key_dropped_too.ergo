@@ -1,0 +1,4 @@
+// bin/ergo-self at dd265d9b90 gives S108 twice here: for the key, as stage 0, and for m dropped at the end of its scope.
+func keyed[T own]() {
+	let m = Map[T, int]{} // want S108
+}
