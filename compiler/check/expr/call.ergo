@@ -963,6 +963,20 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 					args(s, k, t, c, params)
 					return resultOf(*s, r)
 				}
+				callOfNoFunction(s, k, t, c.Fun, ft.Value)
+			case option.None:
+			}
+		}
+		if c.Trailing != dense.NoID[syntax.Node]() && !indexed && !isSome(callee) && namesValue(s, k, t, fun) {
+			// callTrailingValue left it: the callee is no function value. It
+			// was typed there, so it is typed on a copy of the typer here.
+			let mut probe = *t
+			match expr(s, k, &probe, c.Fun, Free) {
+			case option.Some{Value: ft}:
+				if callOfNoFunction(s, k, t, c.Fun, ft) {
+					args(s, k, t, c, []dense.ID[store.TKey]{})
+					return option.None
+				}
 			case option.None:
 			}
 		}
@@ -1812,6 +1826,7 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 			args(s, k, t, c, params)
 			return resultOf(*s, r)
 		}
+		callOfNoFunction(s, k, t, c.Fun, ft.Value)
 		args(s, k, t, c, []dense.ID[store.TKey]{})
 		return option.None
 	case option.None:
@@ -1845,6 +1860,63 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 			option.None
 		}
 	}
+}
+
+// callOfNoFunction reports a call of the value fun, of type ft, when ft is
+// no function type: S108 at the callee, as stage 0's callOf. A type that
+// is invalid was reported where it was written. It is whether it reported.
+func callOfNoFunction(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[syntax.Node], ft dense.ID[store.TKey]) bool {
+	if hasInvalidT(*s, ft, 0) {
+		return false
+	}
+	// underType may add a type to the store, so the store is read after it.
+	let under = underType(s, k, k.facts, ft)
+	if store.KindOfType(*s, under) == store.KSig {
+		return false
+	}
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: fun, Code: "S108", Message: "cannot call \(goExprText(k.Parsed[t.file], fun)), a value of type \(typeText(*s, k, *t, ft))"})
+	true
+}
+
+// ACalledValueIsAFunction: a call of a value is S108 at the callee, naming
+// the callee and its type, exactly when the type is no function type,
+// whether the callee is a parameter, a local that hides a function, a
+// field or an element, with a block or without (types.md, Function
+// values). The seed draws the order of the types and the callee's form.
+law ACalledValueIsAFunction(n int) {
+	let types = []string{"int", "string", "Rec", "Num", "T", "[]int", "(int, int)", "Two[string]", "func() int", "Fn"}
+	let mut src = "type Rec { X int }\ntype Num int\ntype Two[T] (T, bool)\ntype Fn func() int\ntype Box[T] { V T }\nfunc hidden() int { 1 }\n"
+	let mut want = []string{}
+	let from = (n%types.Len() + types.Len()) % types.Len()
+	for i in 0..types.Len() {
+		let of = types[(from+i)%types.Len()]
+		let isFunc = of == "func() int" || of == "Fn"
+		for form in 0..6 {
+			let (param, before, callee, name, after) = match form {
+			case 0:
+				(of, "", "p", "p", "()")
+			case 1:
+				(of, "let hidden = p\n", "hidden", "hidden", "()")
+			case 2:
+				("Box[\(of)]", "", "p.V", "p.V", "()")
+			case 3:
+				("[]\(of)", "", "p[0]", "this expression", "()")
+			case 4:
+				(of, "", "p", "p", "() { 1 }")
+			case _:
+				("Box[\(of)]", "", "p.V", "p.V", "() { 1 }")
+			}
+			if isFunc && form >= 4 {
+				continue
+			}
+			let head = "func f\(i)x\(form)[T](x T, p \(param)) int {\n\(before)"
+			if !isFunc {
+				want = want.Append("\(src.Len() + head.Len()) S108 cannot call \(name), a value of type \(of)")
+			}
+			src = src + head + callee + after + "\n}\n"
+		}
+	}
+	typerDiags(src) == strings.Join(want, "\n")
 }
 
 // operationThroughPointer is whether the selector fun calls the operation
