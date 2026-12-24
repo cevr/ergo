@@ -65,7 +65,7 @@ static void read_all(char *buf, size_t cap) {
 }
 
 static void law_echo(void) {
-    static const char *const argv[] = {"sh", "-c", "test -t 0 && test -t 1 && echo held > /dev/tty && read x && echo ok:$x", NULL};
+    static const char *const argv[] = {"sh", "-c", "test -t 0 && test -t 1 && read x && echo ok:$x", NULL};
     char out[4096];
     int64_t pid = 0, start = 0, err = 0, st = -1, sig = -1;
     LAW("EchoSpawn", spawn("/bin/sh", argv, &pid, &start, &err) == 0 && pid > 0);
@@ -77,10 +77,24 @@ static void law_echo(void) {
     LAW("StartIsAlivesToken", start > 0 && ergo_exec_alive(pid, start) == 1);
     LAW("EchoWrite", write((int)master, "hello\n", 6) == 6);
     read_all(out, sizeof out);
-    LAW("ControllingTerminal", strstr(out, "held") != NULL);
     LAW("Echo", strstr(out, "ok:hello") != NULL);
     LAW("EchoReap", ergo_exec_pty_reap(pid, &st, &sig, &err) == 0 && st == 0 && sig == 0);
     LAW("ReapTwice", ergo_exec_pty_reap(pid, &st, &sig, &err) == -1 && err == ECHILD);
+}
+
+/* /dev/tty opens in the child. dd asks, not sh: macOS's sh opens its
+   standard input's terminal by name when /dev/tty does not open, and a
+   session leader takes a terminal it opens so. */
+static void law_controlling_terminal(void) {
+    static const char *const argv[] = {"dd", "if=/dev/null", "of=/dev/tty", NULL};
+    char out[4096];
+    int64_t pid = 0, start = 0, err = 0, st = -1, sig = -1;
+    LAW("TerminalSpawn", spawn("/bin/dd", argv, &pid, &start, &err) == 0 && pid > 0);
+    if (pid <= 0) {
+        return;
+    }
+    read_all(out, sizeof out);
+    LAW("ControllingTerminal", ergo_exec_pty_reap(pid, &st, &sig, &err) == 0 && st == 0 && sig == 0);
 }
 
 static void law_missing_program(void) {
@@ -116,6 +130,7 @@ int main(void) {
     (void)close(0);
     (void)close(1);
     law_echo();
+    law_controlling_terminal();
     law_missing_program();
     law_no_signal_blocked();
     (void)close((int)master);
