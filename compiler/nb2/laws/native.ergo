@@ -920,14 +920,7 @@ func nativeDefectEnd(end int, i int) (exec.Result, string) {
 // image that runs out of memory under no memory limit dies by its own defect.
 law AnImageThatDiesByItsOwnDefectRefutesItsLaw(end int where 0 <= end && end <= 10, n int where 1 <= n && n <= 4, at int where 0 <= at && at < 4) {
 	let bad = at % n
-	let body = mir.Func{
-		..mir.NewFunc("p.L", 1, []int{mir.TInt, mir.TBool}, mir.TBool, []int{}, []mir.Ins{
-			wbIns(mir.OBin, 1, 0, 0, mir.BEq),
-			wbIns(mir.ORet, -1, 1, -1, -1),
-		}, 0),
-		MutArgs: []bool{false},
-	}
-	let prog = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{body}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let prog = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let mut cases = [][]interp.V{}
 	for i in 0..n {
 		cases = cases.Append([]interp.V{interp.IntV(i)})
@@ -943,10 +936,10 @@ law AnImageThatDiesByItsOwnDefectRefutesItsLaw(end int where 0 <= end && end <= 
 	let cand = candidate{pkg: "p", pkgIdx: 0, fnIdx: 0, name: "L", label: "law L", pnames: []string{"x"}, paramRefs: []ParamRef{}, hasParamWhere: false, member: option.None, sometimesSites: []SometimesSite{}, pure: false, generic: false}
 	let base = LawResult{Pkg: "p", Name: "L", Label: "law L", Exhaustive: false, CasesRun: 0, InterpStatus: VRefused, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VRefused, NativeWhy: "", NativeLane: "", NativeInput: "", RCStatus: VRefused, RCWhy: "", RCLane: "", RCInput: "", Cached: false, HandOn: option.None}
 	let handed = lawsHandOnResult(base, plan, 0, "spent", HandOnStepBudget)
-	let hosted = backend.HostedPlan{Hosted: false, Shared: []string{}, Static: []string{}, Unlinked: []string{}}
-	let r = with context { fs.Writes: fstest.NewMemory(), exec.Runner: exec.Script{Results: results} } {
-		lawsBudgetNative(handed, judgedProgram{prog: prog, plan: plan, paramTypes: []int{mir.TInt}}, cand, DefaultOptions("/law"), hosted, "bin")
+	let (nr, _) = with context { exec.Runner: exec.Script{Results: results} } {
+		nativeDefaultBound.judgeNodes("/law/bin", n, []SometimesSite{}, false, func() string { "" })
 	}
+	let r = handed.lawsBudgetVerdict(nr, judgedProgram{prog: prog, plan: plan, paramTypes: []int{mir.TInt}}, cand)
 	let free = nativeBound{..nativeDefaultBound, Data: 0}
 	let oom = free.classifyNode(free.nativeSeconds(1), exec.Result{Status: 2, Stdout: "", Stderr: "fatal error: runtime: out of memory\n"}, 1, false).Res
 	if oom.Status != NativeDisagree || oom.Why != "native defect: fatal error: runtime: out of memory" {
