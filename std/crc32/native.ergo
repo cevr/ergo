@@ -1,16 +1,22 @@
 // The native bodies of crc32's Checksum and Update
-// (docs/specs/native-backend/std-externs.md): the IEEE CRC-32 by a
-// 256-entry table, built once. The law holds them equal to the bit-by-bit
-// IEEE 802.3 reference and its test vectors.
+// (docs/specs/native-backend/std-externs.md): the IEEE CRC-32 by
+// slicing-by-8 (eight 256-entry tables built once), with a 1-byte tail
+// loop over table 0. The laws hold them equal to the bit-by-bit IEEE
+// 802.3 reference, its standard vectors and Go's recorded answers.
 
 // ieeeTableRef stands for Go's crc32.Table on the native route: updateBody
 // never reads the table, and nb2's type table has no form for Go's own
 // type, so native.externs's hash/crc32.Table row binds it to this record.
 type ieeeTableRef {}
 
-// ieeeTable is the reflected CRC-32 table of the IEEE polynomial
-// 0xEDB88320.
+// ieeeTable is table 0 of the reflected IEEE CRC-32 (polynomial
+// 0xEDB88320), built once and shared by the slicing-by-8 tables and the
+// byte tail.
 let ieeeTable = makeIEEETable()
+
+// nativeSlicing8 holds the eight 256-entry slicing-by-8 tables laid out
+// flat (table k at offset k*256), built once from ieeeTable.
+let nativeSlicing8 = nativeMakeSlicing8()
 
 func makeIEEETable() []uint32 {
 	let mut t = MakeSlice[uint32](256)
@@ -28,10 +34,87 @@ func makeIEEETable() []uint32 {
 	t
 }
 
+func nativeMakeSlicing8() []uint32 {
+	let t0 = ieeeTable
+	let mut t = MakeSlice[uint32](2048)
+	for i in 0..256 {
+		t = t.Append(t0[i])
+	}
+	for k in 1..8 {
+		let prev = (k - 1) * 256
+		for i in 0..256 {
+			let c = t[prev+i]
+			t = t.Append(t0[int(c&uint32(0xff))] ^ (c >> uint32(8)))
+		}
+	}
+	t
+}
+
 func updateIEEE(crc uint32, p []byte) uint32 {
 	let mut c = ^crc
-	for b in p {
+	let mut i = 0
+	if p.Len() >= 8 {
+		let tab = nativeSlicing8
+		if tab.Len() >= 2048 {
+			let limit32 = p.Len() - 32
+			for i <= limit32 {
+				c = c ^ (uint32(p[i]) | (uint32(p[i+1]) << uint32(8)) | (uint32(p[i+2]) << uint32(16)) | (uint32(p[i+3]) << uint32(24)))
+				c = tab[1792+int(c&uint32(0xff))] ^
+					tab[1536+int((c>>uint32(8))&uint32(0xff))] ^
+					tab[1280+int((c>>uint32(16))&uint32(0xff))] ^
+					tab[1024+int(c>>uint32(24))] ^
+					tab[768+int(p[i+4])] ^
+					tab[512+int(p[i+5])] ^
+					tab[256+int(p[i+6])] ^
+					tab[int(p[i+7])]
+				c = c ^ (uint32(p[i+8]) | (uint32(p[i+9]) << uint32(8)) | (uint32(p[i+10]) << uint32(16)) | (uint32(p[i+11]) << uint32(24)))
+				c = tab[1792+int(c&uint32(0xff))] ^
+					tab[1536+int((c>>uint32(8))&uint32(0xff))] ^
+					tab[1280+int((c>>uint32(16))&uint32(0xff))] ^
+					tab[1024+int(c>>uint32(24))] ^
+					tab[768+int(p[i+12])] ^
+					tab[512+int(p[i+13])] ^
+					tab[256+int(p[i+14])] ^
+					tab[int(p[i+15])]
+				c = c ^ (uint32(p[i+16]) | (uint32(p[i+17]) << uint32(8)) | (uint32(p[i+18]) << uint32(16)) | (uint32(p[i+19]) << uint32(24)))
+				c = tab[1792+int(c&uint32(0xff))] ^
+					tab[1536+int((c>>uint32(8))&uint32(0xff))] ^
+					tab[1280+int((c>>uint32(16))&uint32(0xff))] ^
+					tab[1024+int(c>>uint32(24))] ^
+					tab[768+int(p[i+20])] ^
+					tab[512+int(p[i+21])] ^
+					tab[256+int(p[i+22])] ^
+					tab[int(p[i+23])]
+				c = c ^ (uint32(p[i+24]) | (uint32(p[i+25]) << uint32(8)) | (uint32(p[i+26]) << uint32(16)) | (uint32(p[i+27]) << uint32(24)))
+				c = tab[1792+int(c&uint32(0xff))] ^
+					tab[1536+int((c>>uint32(8))&uint32(0xff))] ^
+					tab[1280+int((c>>uint32(16))&uint32(0xff))] ^
+					tab[1024+int(c>>uint32(24))] ^
+					tab[768+int(p[i+28])] ^
+					tab[512+int(p[i+29])] ^
+					tab[256+int(p[i+30])] ^
+					tab[int(p[i+31])]
+				i = i + 32
+			}
+			let limit8 = p.Len() - 8
+			for i <= limit8 {
+				c = c ^ (uint32(p[i]) | (uint32(p[i+1]) << uint32(8)) | (uint32(p[i+2]) << uint32(16)) | (uint32(p[i+3]) << uint32(24)))
+				c = tab[1792+int(c&uint32(0xff))] ^
+					tab[1536+int((c>>uint32(8))&uint32(0xff))] ^
+					tab[1280+int((c>>uint32(16))&uint32(0xff))] ^
+					tab[1024+int(c>>uint32(24))] ^
+					tab[768+int(p[i+4])] ^
+					tab[512+int(p[i+5])] ^
+					tab[256+int(p[i+6])] ^
+					tab[int(p[i+7])]
+				i = i + 8
+			}
+		}
+	}
+	for i < p.Len() {
+		let b = p[i]
 		c = ieeeTable[int(byte(c&0xff)^b)] ^ (c >> uint32(8))
+		i = i + 1
 	}
 	^c
 }

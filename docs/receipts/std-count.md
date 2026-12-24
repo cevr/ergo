@@ -155,3 +155,7 @@ The text each measured package's "Lowering against hand Go" cell of `docs/spec/s
 - `time`: Calendar 1.14x of Go's instructions, 0 against 0 allocations; Format (RFC 3339) 1.05x of Go's instructions, 1 against 1 allocations
 - `rand`: IntN (seeded PCG) 1.73x of Go's instructions, 0 against 0 allocations
 - `io`: Println (to a file) 0.77x of Go's instructions, 0.23 against 1 allocations (hand Go 0.11x instructions, 0 allocations)
+
+## Native `std/json` Stream allocations
+
+- `json`: cause 4: allocations per event before 7.019, after 3.019 (Go 1.004; 1,000-event slope 7,019 against 1,004 before, 3,019 against 1,004 after; Cause 4 `ergo_str_sub` 4,009 -> 9 via token spans and 64-slot per-Stream key cache in `std/json/stream.ergo`, 0 C; Cause 4 isolated slope `StreamDecodesNumbersAndKeysWithoutSlicing` 6,042 -> 40 against Go 10; remaining 3,019 waits on Cause 5 `OBytesText` 1,000 and Cause 6 `OIfaceMake` 1,000 for projected 1.019 against 1.004)
