@@ -48,3 +48,10 @@
 - **What we measured:** 264 trial checks (23.5 box-hours, at most 7 at once), no row workers, since those moved to ten slots on the host. Ready in 78 s at the median and 175 s at p90 (57 and 108 the day before). Memory 4.36 GB median, 8.06 GB at most; CPU 22% median; all boxes 8 vCPU / 16 GB.
 - **What failed:** 7 box faults against 51, four of them still "setup exit 4" with no reason kept. Workers waited 1 to 4 hours for a host slot, and restarts cancelled the shells that were waiting.
 - **Still open:** 4 vCPU / 8 GB for check lines whose recorded peak stays under 6.5 GB; heads waiting and chunk time are not recorded.
+
+## Dec 24: runs moved into one box per lane
+
+- **What we measured:** merges into the Ergo repository rose from 98 to 243 in a day, and the box bill by $99.54 (runtime $91.98, storage $7.55). That is about 1,350 box-hours at $0.068 for 8 vCPU and 16 GB (inferred from the bill). At the end 156 lane boxes existed, 86 running. 521 check boxes took 34.7 box-hours, median 12% CPU and 2.2 GB memory (p90 6.5 GB), ready in 62 s median.
+- **What failed:** the boxes were made with no idle pause and hit the plan's limit of 200 running: 193 ran, 108 of them idle, and 19 heads got no box. A loop that pauses a box under its lane's lock after 15 idle minutes fixed it: 210 pauses, and later 79 busy against 7 idle. A paused box woke in 10 s.
+- **Still open:** no lane box is in the per-box record, so the largest cost has no size, CPU or memory figures.
+- **For Atlas:** a pool of machines needs its idle rule, its limit and its cost record before the first machine is made.

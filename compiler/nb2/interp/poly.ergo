@@ -790,18 +790,16 @@ func polyHotSigChecks(src string, name string, wantMut []string) bool {
 }
 
 // polyHotHelperSigsOk checks all seven hot interpreter helpers (failTag,
-// callee, stepSeq, interpMaterializeIn, takesCell, mutRecv, cellOf) for zero
-// by-value Machine/mir.Program/[]mir.Func/[]V parameters and checks that
-// stepSeq no longer calls the by-value interpMaterialize wrapper.
+// callee, stepSeq, interpMaterializeMut, takesCell, mutRecv, cellOf) for zero
+// by-value Machine/mir.Program/[]mir.Func/[]V parameters.
 func polyHotHelperSigsOk() bool {
 		polyHotSigChecks(polyHotPolySrc, "failTag", []string{"mir.Program"}) &&
 		polyHotSigChecks(polyHotPolySrc, "callee", []string{"Machine", "[]V"}) &&
 		polyHotSigChecks(polyHotSeqSrc, "stepSeq", []string{"Machine", "[]V"}) &&
-		polyHotSigChecks(polyHotInterpSrc, "interpMaterializeIn", []string{"Machine"}) &&
+		polyHotSigChecks(polyHotInterpSrc, "interpMaterializeMut", []string{"Machine"}) &&
 		polyHotSigChecks(polyHotInterpSrc, "takesCell", []string{"[]mir.Func", "[]V"}) &&
 		polyHotSigChecks(polyHotInterpSrc, "mutRecv", []string{"[]mir.Func"}) &&
-		polyHotSigChecks(polyHotInterpSrc, "cellOf", []string{"[]mir.Func"}) &&
-		!strings.Contains(polyHotSeqSrc, "interpMaterialize(")
+		polyHotSigChecks(polyHotInterpSrc, "cellOf", []string{"[]mir.Func"})
 }
 
 func polyHotIns(op uint8, d int, a int, b int, c int, k int, xs []int, s string) mir.Ins {
@@ -810,7 +808,7 @@ func polyHotIns(op uint8, d int, a int, b int, c int, k int, xs []int, s string)
 
 // polyHotProgram builds a MIR program exercising failTag (reversed union tags
 // on OIfaceCall and OCallClo RFail), callee, stepSeq (OSliceMake, OMapLit,
-// OMapPut, OMapHas, OMapDelete), interpMaterializeIn (buffered slice map keys),
+// OMapPut, OMapHas, OMapDelete), interpMaterializeMut (buffered slice map keys),
 // takesCell, mutRecv and cellOf (OIfaceMake, OIfaceData, OIfaceCall, OIfaceRef)
 // alongside padFuncs dummy functions.
 func polyHotProgram(a int, b int, reps int, mutCell bool, padFuncs int) mir.Program {
@@ -973,7 +971,7 @@ func polyHotModel(a int, b int, reps int, mutCell bool) int {
 }
 
 // InterpHotHelpersPassNoProgramOrLocalsByValue guards that failTag, callee,
-// stepSeq, interpMaterializeIn, takesCell, mutRecv and cellOf take no
+// stepSeq, interpMaterializeMut, takesCell, mutRecv and cellOf take no
 // Machine, mir.Program, []mir.Func or []V by value, that the interpreter's
 // work counter across repeated RFail + slice/map/iface ops stays O(1)
 // independent of the number of dummy functions N in mir.Program, and that

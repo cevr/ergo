@@ -7,6 +7,7 @@ import rpc
 import strings
 import domain-search/domains
 import domain-search/domains/domainsrpc
+import domain-search/sample
 
 // Mount is the path of the RPC endpoint.
 func Mount() string { "/rpc" }
@@ -14,6 +15,20 @@ func Mount() string { "/rpc" }
 // MaxBodyBytes is the largest request body the server reads: a body of
 // 1,024 bytes is answered and one of 1,025 is 413.
 func MaxBodyBytes() int { 1024 }
+
+// MaxBodyBytesIsTheOrigins: the recorded origin answers 413 to exactly the
+// requests whose body is over MaxBodyBytes.
+law MaxBodyBytesIsTheOrigins() {
+	let ix = rpc.Decode[index]("index", read("recorded/index.json")) catch {
+	case rpc.Transport:
+		return false
+	}
+	let mut agrees = ix.Cases.Len() > 0
+	for c in ix.Cases {
+		agrees = agrees && (c.Status == 413) == (c.RequestBytes > MaxBodyBytes())
+	}
+	agrees
+}
 
 // Limits are the listener's limits; http.Serve refuses a body over
 // MaxBodyBytes before Answer sees it (http.BodyTooLarge).
@@ -58,5 +73,41 @@ func Answer(r http.Request) http.Response fails http.Started needs domains.Regis
 	case http.Buffered:
 	}
 	let a = try rpc.Answer(r, Mount(), handle)
+	answered(a)
+}
+
+// ARefusalIsInOrderAndNotStored: at the endpoint a content type that is not
+// JSON is 415 whatever the body, then a body over the bound is 413 and one
+// that could not be read 400. No refusal may be stored.
+law ARefusalIsInOrderAndNotStored(isJSON bool, pick uint8, text string) {
+	let kind = if isJSON { pick % 2 } else { pick % 3 }
+	let body http.Body = if kind == 0 {
+		http.BodyTooLarge{Limit: MaxBodyBytes()}
+	} else if kind == 1 {
+		http.BodyReadFailed{Reason: text}
+	} else {
+		http.Buffered{Text: text}
+	}
+	let sent = http.Field{Name: "Content-Type", Value: if isJSON { "application/json" } else { "text/plain" }}
+	let r = http.Request{Method: "POST", Path: Mount(), RawPath: Mount(), Query: []http.Field{}, Header: []http.Field{sent}, Body: body}
+	let a = with context { domains.Registry: sample.Sample, http.Streaming: http.NewRecorder() } { Answer(r) } catch {
+	case http.Started:
+		return false
+	}
+	let want = if !isJSON { 415 } else if kind == 0 { 413 } else { 400 }
+	a.Status == want && isNotStored(a)
+}
+
+// answered is a, rpc.Answer's response, not to be stored.
+func answered(a http.Response) http.Response {
 	http.Response{Status: a.Status, Header: a.Header.Append(noStore()), Body: a.Body}
 }
+
+// AnAnswerIsNotStored: the endpoint's answer is rpc.Answer's, status and
+// body, and may not be stored.
+law AnAnswerIsNotStored(status int, body string) {
+	let a = answered(http.Response{Status: status, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: body})
+	a.Status == status && a.Body == body && a.Header.Len() == 2 && isNotStored(a)
+}
+
+func isNotStored(a http.Response) bool { headerText(a.Header, "Cache-Control") == "no-store" }
