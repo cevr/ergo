@@ -310,6 +310,82 @@ func checkRootRemoveCases() removeVerdict fails NotFound | Denied | Failed | Esc
 	removeVerdict{got: got, want: "\n" + strings.Join(want, "\n")}
 }
 
+// rootsReadCases is RootReadCases' verdict: what openRootOf and HostRoot's
+// bodies answered below the case folder, and what Go's os.Root answers
+// there, as text. In a native binary HostRoot's operations are these same
+// bodies, so RootAgreesWithGo compares a body with itself there; these
+// answers are written out, so a wrong body differs from them on any route.
+type rootsReadCases {
+	ReadTexts() ([]string, []string),
+	// RootReadCases: on a root r with a file f, a folder d and a link l to
+	// f, beside a file outside it: opening nothing is NotFound at the
+	// folder given; a read, a Stat, a Remove and a RemoveAll by ".." are
+	// Escapes at the path given; Stat names the last element of the path
+	// given and follows a link; Lstat describes the link itself; RemoveAll
+	// removes a folder with what is in it. The answers are compared line by line:
+	// the native runner refuses a failed assert of a multi-line string.
+	law RootReadCases() {
+		let (got, want) = rootsReadCases.ReadTexts()
+		assert got.Len() == want.Len()
+		for i, line in want {
+			assert got[i] == line
+		}
+		true
+	},
+}
+
+type rootsReadVerdict { got []string, want []string } implements rootsReadCases
+
+func ReadTexts(v rootsReadVerdict) ([]string, []string) { (v.got, v.want) }
+
+let onRootsReadCases = context fails NotFound | Denied | Failed | Escapes | Exists needs TestAmbient {
+	rootsReadCases: try checkRootsReadCases(),
+}
+
+// checkRootsReadCases builds the tree below the case folder and reads it
+// through the bodies.
+func checkRootsReadCases() rootsReadVerdict fails NotFound | Denied | Failed | Escapes | Exists needs TestAmbient {
+	let h = NewTestHost()
+	try Mkdir(h, "r", PrivateDir())
+	try Mkdir(h, "r/d", PrivateDir())
+	try WriteFile(h, "r/f", "inside")
+	try WriteFile(h, "r/d/g", "deep")
+	try WriteFile(h, "outside", "secret")
+	try Symlink(h, "f", "r/l")
+	let base = try OpenTestRoot(TestRootFolder(), ".")
+	let (none, e, reason) = rawRootOpenRoot(base, "nope")
+	let mut got = []string{"open nope: " + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes {
+		let g = try openRootOf("nope", none, e, reason)
+		"open \(g.Name())"
+	})}
+	let root = try OpenTestRoot(TestRootFolder(), "r")
+	for p in []string{"f", "../outside"} {
+		got = got.Append("read " + p + ": " + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { try rootReadFile(root, p) }))
+	}
+	for p in []string{"d/../f", "l", "d", "../outside"} {
+		got = got.Append("stat " + p + ": " + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes {
+			let i = try rootStat(root, p)
+			"\(i.Name) \(i.Dir)"
+		}))
+	}
+	got = got.Append("lstat l: " + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes {
+		let i = try rootLstat(root, "l")
+		"\(i.Name) \(i.Size) \(i.Dir)"
+	}))
+	got = got.Append("remove ../outside: " + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes {
+		try rootRemove(root, "../outside")
+		"removed"
+	}))
+	for p in []string{"../outside", "d"} {
+		got = got.Append("removeall " + p + ": " + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes {
+			try rootRemoveAll(root, p)
+			"removed"
+		}))
+	}
+	let want = []string{"open nope: NotFound nope", "read f: inside", "read ../outside: Escapes ../outside", "stat d/../f: f false", "stat l: l false", "stat d: d true", "stat ../outside: Escapes ../outside", "lstat l: l 1 false", "remove ../outside: Escapes ../outside", "removeall ../outside: Escapes ../outside", "removeall d: removed"}
+	rootsReadVerdict{got: got, want: want}
+}
+
 // rootOutcome is f's text, or its failure's.
 func rootOutcome(f func() string fails NotFound | Denied | Failed | Escapes) string {
 	let t = f() catch {

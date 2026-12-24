@@ -3,12 +3,28 @@
 // Registry with its laws. Nothing here knows the wire or a host.
 
 import core
+import strings
 
 // Label is the name a search offers under each TLD: 1 to 63 bytes of
 // a to z, 0 to 9 and inner hyphens (types.md, Refinements 11). The where derives ParseLabel, so a Label on
 // the wire is decoded through it and an upper-case or dotted label fails
 // to decode.
 type Label string where matches(it, `[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?`)
+
+// AnUpperCaseLabelIsRefused: a Label holding a letter is no Label in upper
+// case.
+law AnUpperCaseLabelIsRefused(l Label) {
+	let upper = strings.ToUpper(string(l))
+	upper == string(l) || !isLabel(upper)
+}
+
+func isLabel(text string) bool {
+	let _ = ParseLabel(text) catch {
+	case core.Unsatisfied:
+		return false
+	}
+	true
+}
 
 // Offset is the index of a search's first listing: 0 to the catalog's
 // last index.
@@ -47,11 +63,11 @@ func NameOf(l Listing) string {
 }
 
 // BoundsAreTheCatalog: an Offset reaches the catalog's last index and no
-// further, and a Limit reaches its size and no further, so a request the
-// types admit is one the catalog can answer.
+// further, and a Limit starts at 1 and reaches its size and no further, so
+// a request the types admit is one the catalog can answer.
 law BoundsAreTheCatalog() {
 	let n = Catalog.Len()
-	isOffset(n-1) && !isOffset(n) && isLimit(n) && !isLimit(n+1)
+	isOffset(n-1) && !isOffset(n) && isLimit(1) && !isLimit(0) && isLimit(n) && !isLimit(n+1)
 }
 
 func isOffset(n int) bool {

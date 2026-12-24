@@ -1,0 +1,8 @@
+func pick[A, F](a A, g func() int fails F) int fails F { try g() }
+func id[A](a A) A { a }
+func outer[S, E](s S, g func() int fails E) int fails E {
+	_ = try pick[Self, E](s, g) // want S104 "unknown type Self; Self names the claiming type, inside an operation t"
+	_ = id[Self](s)             // want S104 "unknown type Self; Self names the claiming type, inside an operation t"
+	try pick[S, E](s, g)
+}
+func main() {}

@@ -280,8 +280,44 @@ func wireFields(tp TypePool, r uint32) []uint32 {
 	tp.FieldType[start : start+int(tp.Count[int(u)])]
 }
 
-// wireVariants is the variant types of the union under r.
+// wireVariants is the variant types of the union under r: a union it lists
+// stands for its own variants, in its order, and a variant two of them list
+// is one variant (types.md, Unions 1; stage 0's check.listedUnion).
 func wireVariants(tp TypePool, r uint32) []uint32 {
+	let vs = wireListed(tp, r)
+	for v in vs {
+		if UnderlyingKind(tp, v) == KindUnion {
+			let mut out = []uint32{}
+			let mut seen = Map[uint32, bool]{}
+			seen[UnwrapType(tp, r)] = true
+			wireLeaves(tp, vs, &seen, &out)
+			return out
+		}
+	}
+	vs
+}
+
+// wireLeaves appends to out the variants the entries vs stand for, each
+// once. seen holds the unions and variants met, so a listing cycle ends.
+func wireLeaves(tp TypePool, vs []uint32, seen mut Map[uint32, bool], out mut []uint32) {
+	for v in vs {
+		let union = UnderlyingKind(tp, v) == KindUnion
+		let id = if union { UnwrapType(tp, v) } else { v }
+		if (*seen).Get(id) != option.None {
+			continue
+		}
+		(*seen)[id] = true
+		if union {
+			wireLeaves(tp, wireListed(tp, v), seen, out)
+		} else {
+			*out = (*out).Append(v)
+		}
+	}
+}
+
+// wireListed is the entries of the union under r as its declaration lists
+// them: a variant, or a union that stands for its variants.
+func wireListed(tp TypePool, r uint32) []uint32 {
 	let u = UnwrapType(tp, r)
 	if int(u) >= tp.Kind.Len() || tp.Kind[int(u)] != KindUnion {
 		return []uint32{}
@@ -658,7 +694,7 @@ func wireProperTypeNamed(tp TypePool, pkg uint32, name string, skip uint32) uint
 // in place of the name-less template substitution, so a decoded value has
 // the same runtime type as one the program constructed.
 func wireInstantiatedType(tp TypePool, nt uint32, args []uint32) []uint32 {
-	let vs = wireVariants(tp, nt)
+	let vs = wireListed(tp, nt)
 	if args.Len() == 0 {
 		return vs
 	}
@@ -1517,4 +1553,52 @@ law EvalWireEncodesAnAbsentField() {
 	let newVal = MakeRecordVal(&prog.Arena, recT, []Val{presVal})
 	let okPresent = wireEncode(&prog, &vm, recT, wr, newVal, uint32(0), uint32(0)) && vm.Ctl == CtlNone
 	good && okAbsent && okSpread && okPresent
+}
+
+type wireNestShared { N int }
+
+type wireNestX {}
+
+type wireNestY {}
+
+type wireNestLeft = wireNestShared | wireNestX
+
+type wireNestRight = wireNestShared | wireNestY
+
+type wireNestDiamond = wireNestLeft | wireNestRight
+
+// wireNestedProgram is wireLawProgram's Writer and Reader over unions that
+// list unions: two levels, three, one leaf by two paths, and a bare form.
+let wireNestedProgram = "\ntype LeafA { N int }\ntype LeafB { S string }\ntype LeafC {}\ntype LeafD {}\ntype Inner = LeafA | LeafB\ntype Outer = Inner | LeafC\ntype L3 = LeafA | LeafB\ntype L2 = L3 | LeafC\ntype L1 = L2 | LeafD\ntype SharedLeaf { N int }\ntype OnlyX {}\ntype OnlyY {}\ntype Left = SharedLeaf | OnlyX\ntype Right = SharedLeaf | OnlyY\ntype Diamond = Left | Right\ntype BareStr { S string }\ntype BareNum { N int }\ntype BareNull {}\ntype BareInner = BareStr | BareNum\ntype BareOuter = BareInner | BareNull\n\nfunc WireForm(x BareOuter) WireBare { WireBare }\n\nfunc again[T wire](toks []string) string needs wired[T] {\n\tlet v = dec[T](toks) catch {\n\tcase _:\n\t\treturn \"refused\"\n\t}\n\tspell(v)\n}\n\ntest Nested {\n\tlet a Outer = LeafA{N: 1}\n\tassert spell(a) == \"{1;TLeafA;Kn;I1;};\"\n\tassert again[Outer]([]string{\"{1\", \"TLeafA\", \"Kn\", \"I1\", \"}\"}) == spell(a)\n\tlet c Outer = LeafC\n\tassert again[Outer]([]string{\"{0\", \"TLeafC\", \"}\"}) == spell(c)\n\tassert again[Outer]([]string{\"{0\", \"TInner\", \"}\"}) == \"refused\"\n\tlet b L1 = LeafB{S: \"z\"}\n\tassert spell(b) == \"{1;TLeafB;Ks;Sz;};\"\n\tassert again[L1]([]string{\"{1\", \"TLeafB\", \"Ks\", \"Sz\", \"}\"}) == spell(b)\n\tlet d L1 = LeafD\n\tassert again[L1]([]string{\"{0\", \"TLeafD\", \"}\"}) == spell(d)\n\tlet l Left = SharedLeaf{N: 3}\n\tlet r Right = SharedLeaf{N: 4}\n\tlet vl Diamond = l\n\tlet vr Diamond = r\n\tassert spell(vl) == \"{1;TSharedLeaf;Kn;I3;};\"\n\tassert spell(vr) == \"{1;TSharedLeaf;Kn;I4;};\"\n\tassert again[Diamond]([]string{\"{1\", \"TSharedLeaf\", \"Kn\", \"I3\", \"}\"}) == spell(vl)\n\tassert again[Diamond]([]string{\"{0\", \"TOnlyY\", \"}\"}) == \"{0;TOnlyY;};\"\n\tlet s BareOuter = BareStr{S: \"ok\"}\n\tlet z BareOuter = BareNull\n\tassert spell(s) == \"Sok;\"\n\tassert spell(z) == \"n;\"\n\tassert again[BareOuter]([]string{\"Sok\"}) == \"Sok;\"\n\tassert again[BareOuter]([]string{\"I5\"}) == \"I5;\"\n\tassert again[BareOuter]([]string{\"n\"}) == \"n;\"\n}\n"
+
+// EvalWireFlattensNestedUnions: a union that lists a union has that union's
+// variants (types.md, Unions 1), so the codec writes and reads the leaf's
+// tag, or the leaf's bare value under WireBare, as stage 0 does: through
+// two levels, three, and a leaf two listed unions share, which is one
+// variant. A listing cycle, which the checker refuses, still ends. The
+// smallest repro of modules/work/memory's "deps":{"_tag":"DepsDone"}.
+// Mutants: eval-wire-variants-keep-a-listed-union.
+law EvalWireFlattensNestedUnions() {
+	let c = json.Codec[wireNestDiamond]{MaxBytes: 0, MaxDepth: 0}
+	let l wireNestLeft = wireNestShared{N: 3}
+	let r wireNestRight = wireNestShared{N: 4}
+	let dl wireNestDiamond = l
+	let dr wireNestDiamond = r
+	let good = json.Encode(c, dl) == "{\"_tag\":\"wireNestShared\",\"n\":3}" && json.Encode(c, dr) == "{\"_tag\":\"wireNestShared\",\"n\":4}"
+	let mut tp = NewTypePool()
+	let shared = AllocNamedType(&tp, KindRecord, uint32(1), "SharedLeaf", uint32(0))
+	let onlyX = AllocNamedType(&tp, KindRecord, uint32(1), "OnlyX", uint32(0))
+	let onlyY = AllocNamedType(&tp, KindRecord, uint32(1), "OnlyY", uint32(0))
+	let left = AllocNamedType(&tp, KindUnion, uint32(1), "Left", uint32(0))
+	SetUnionVariants(&tp, left, []uint32{shared, onlyX})
+	let right = AllocNamedType(&tp, KindUnion, uint32(1), "Right", uint32(0))
+	SetUnionVariants(&tp, right, []uint32{shared, onlyY})
+	let diamond = AllocNamedType(&tp, KindUnion, uint32(1), "Diamond", uint32(0))
+	SetUnionVariants(&tp, diamond, []uint32{left, right})
+	let one = AllocNamedType(&tp, KindUnion, uint32(1), "One", uint32(0))
+	let two = AllocNamedType(&tp, KindUnion, uint32(1), "Two", uint32(0))
+	SetUnionVariants(&tp, one, []uint32{two, onlyX})
+	SetUnionVariants(&tp, two, []uint32{one, onlyY})
+	let flat = wireVariants(tp, diamond) == []uint32{shared, onlyX, onlyY} && wireVariants(tp, one) == []uint32{onlyY, onlyX}
+	good && flat && wirePassesWithPrelude(wireLawProgram+wireNestedProgram)
 }

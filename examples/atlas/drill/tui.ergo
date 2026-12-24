@@ -79,7 +79,10 @@ func tuiResize(tty exec.PTY, cols int) fails DrillFailed {
 	}
 }
 
-func tuiStart(sessions exec.Sessions, r UnitRig, url string) (exec.Running, exec.PTY) fails DrillFailed {
+func tuiStart(sessions exec.Sessions, r UnitRig, url string) (exec.Running, exec.PTY) fails DrillFailed { try tuiStartWith(sessions, r, []string{"--store", ":memory:", "tui", "--server", url}) }
+
+// tuiStartWith starts atlas with args on a terminal of 40 rows and 80 columns.
+func tuiStartWith(sessions exec.Sessions, r UnitRig, args []string) (exec.Running, exec.PTY) fails DrillFailed {
 	let tty = sessions.OpenPTY() catch {
 	case exec.Failed as e:
 		return startFailed("tui", "terminal: \(e.Reason)")
@@ -87,7 +90,7 @@ func tuiStart(sessions exec.Sessions, r UnitRig, url string) (exec.Running, exec
 		return startFailed("tui", "terminal refused")
 	}
 	try tuiResize(tty, 80)
-	let running = sessions.StartWithPTY(exec.New(r.Exe, []string{"--store", ":memory:", "tui", "--server", url}), tty) catch {
+	let running = sessions.StartWithPTY(exec.New(r.Exe, args), tty) catch {
 	case exec.NotFound as e:
 		tty.Close()
 		return startFailed("tui", "not found: \(e.Name)")

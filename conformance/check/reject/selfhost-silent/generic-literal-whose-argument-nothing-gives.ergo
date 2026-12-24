@@ -1,0 +1,12 @@
+type S { A int }
+
+type W[T] { V T }
+
+type Two[A, B] { X A, Y B }
+
+func main() {
+	_ = W{V: {A: 1}} // want S108 "cannot infer the type argument T of W: write W[…] (D6)"
+	_ = W{{A: 1}} // want S108 "cannot infer the type argument T of W: write W[…] (D6)"
+	_ = Two{X: 1, Y: {A: 1}} // want S108 "cannot infer the type argument B of Two: write Two[…] (D6)"
+	_ = W{V: S{A: 1}}
+}

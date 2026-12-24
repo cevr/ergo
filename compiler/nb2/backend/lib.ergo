@@ -1,7 +1,7 @@
 // Package backend provides ergo-nb2's Backend contract backed by the
 // direct backend (compiler/nb2/fromcheck + compiler/nb2/emit), plus the
-// shared gap and self-build scoreboard counter. This file builds the ELF64
-// shared object, the static archive and the C header of 'ergo build --lib'.
+// shared gap and self-build scoreboard counter. This file builds the static
+// archive and the C header of 'ergo build --lib'.
 
 import compiler/check/bind
 import compiler/check/expr
@@ -11,144 +11,24 @@ import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/nb2/rc
+import compiler/nativeabi
 import compiler/nativert
 import compiler/objfmt
 import compiler/syntax
 import option
 import strings
 
-// SharedLibrary is the native library a build --lib --shared writes: the
-// ELF64 shared object image and its C header.
-type SharedLibrary {
-	TargetName string,
-	Shared     []byte,
-	Header     string,
-}
-
-func sharedLibraryExported(name string) bool {
+// libExported is whether name is an exported one: it starts with A to Z.
+func libExported(name string) bool {
 	if name.Len() == 0 {
 		return false
 	}
 	name[0] >= byte(65) && name[0] <= byte(90)
 }
 
-func sharedLibraryEntry(d expr.Dep) string {
-	for f in d.K.Fns {
-		let name = syntax.NameText(d.K.Parsed[f.File], f.Name)
-		if sharedLibraryExported(name) {
-			return name
-		}
-	}
-	""
-}
-
-func sharedLibraryName(fn string, exported []string) string {
-	for nm in exported {
-		if fn == nm || strings.HasSuffix(fn, "."+nm) {
-			return nm
-		}
-	}
-	""
-}
-
-// BuildSharedLibrary lowers prog's first exported function and links the
-// counted object with compiler/nativert's prebuilt linux/amd64 runtime into
-// an ELF64 shared object whose DT_INIT calls ergo_rt_init once, exporting
-// the lowered exported functions under their Ergo names. The header
-// declares each exported function with C's unspecified-argument prototype.
-func BuildSharedLibrary(prog load.Program, root string, externs string, targetName string) SharedLibrary fails Refused {
-	let at = loadedIndex(prog, root)
-	if at < 0 {
-		return Refused{FormatRefusal(Refusal{Func: root, Stage: "lower", Node: "package", Lane: "CORE", Why: "package \(root) is not loaded"})}
-	}
-	let d = prog.Loaded[at]
-	let mut exported = []string{}
-	for f in d.K.Fns {
-		let name = syntax.NameText(d.K.Parsed[f.File], f.Name)
-		if sharedLibraryExported(name) {
-			exported = exported.Append(name)
-		}
-	}
-	let entry = sharedLibraryEntry(d)
-	if entry == "" {
-		return Refused{FormatRefusal(Refusal{Func: root, Stage: "lower", Node: "entry", Lane: "CORE", Why: "no exported func in \(root)"})}
-	}
-	let rows = if externs != "" {
-		fromcheck.Rows(externs) catch {
-		case fromcheck.Refused as r:
-			let s = Gap(prog)
-			let top = Refusal{Func: root + "." + entry, Stage: "lower", Node: NodeOfLower(r.Why), Lane: LaneOfLower(r.Why), Why: r.Why}
-			return Refused{FormatRefusalList([]Refusal{top}, s)}
-		}
-	} else {
-		[]nativert.Row{}
-	}
-	let mp = fromcheck.Program(prog, root, entry, rows) catch {
-	case fromcheck.Refused as r:
-		let s = GapWithExterns(prog, externs)
-		let top = Refusal{Func: root + "." + entry, Stage: "lower", Node: NodeOfLower(r.Why), Lane: LaneOfLower(r.Why), Why: r.Why}
-		return Refused{FormatRefusalList([]Refusal{top}, s)}
-	}
-	match layoutRefusal(mp, root+"."+entry) {
-	case option.Some as why:
-		fail Refused{why.Value}
-	case option.None:
-	}
-	let counted = rc.Insert(mp)
-	let progObj = emit.ObjectRC(counted, true) catch {
-	case emit.NotEmitted as n:
-		let refs = collectEmitRefusals(counted, n)
-		let mut lines = []string{}
-		for rf in refs {
-			lines = lines.Append(FormatRefusal(rf))
-		}
-		lines = lines.Append("nb2 refused \(refs.Len()) construct(s)")
-		return Refused{strings.Join(lines, "\n")}
-	}
-	let mut names = []string{}
-	let mut syms = []string{}
-	for fi in 0..counted.Funcs.Len() {
-		let fn = counted.Funcs[fi].Name
-		let cname = sharedLibraryName(fn, exported)
-		if cname != "" {
-			names = names.Append(cname)
-			syms = syms.Append("nb2.\(fi).\(fn)")
-		}
-	}
-	let mut initObj = objfmt.NewObject(objfmt.ArchX86_64)
-	let rtInit = initObj.EnsureUndefSym("ergo_rt_init")
-	let mut initAsm = objfmt.NewAmd64Asm()
-	initAsm.Prologue(uint32(0))
-	initAsm.MovImm64(objfmt.X64Rdi, uint64(0))
-	initAsm.MovImm64(objfmt.X64Rsi, uint64(0))
-	initAsm.MovImm64(objfmt.X64Rdx, uint64(0))
-	initAsm.CallSym(rtInit)
-	initAsm.Epilogue(uint32(0))
-	let _ = objfmt.EmitAmd64Func(&initObj, "ergo_shared_init", objfmt.BindLocal, &initAsm) catch {
-	case objfmt.UndefinedLabel:
-		return Refused{"shared init: an undefined label in the runtime init stub"}
-	}
-	let initRaw = objfmt.WriteELF64(initObj) catch {
-	case objfmt.ObjError as o:
-		return Refused{"shared init: " + o.Reason}
-	}
-	let rt = try prebuiltFor(emit.LinuxAmd64)
-	let objs = [][]byte{initRaw, progObj}.Concat(rt)
-	let linked = objfmt.LinkSharedObject(objfmt.LinkELF64Shared, objs, "ergo_shared_init", "lib"+targetName+".so", names, syms) catch {
-	case objfmt.NotLinked as n:
-		return Refused{n.Op + ": " + n.Reason}
-	}
-	let mut header = "// Code generated by ergo build --lib --shared. DO NOT EDIT.\n#ifndef ERGO_" + strings.ToUpper(targetName) + "_H\n#define ERGO_" + strings.ToUpper(targetName) + "_H\n\n"
-	for nm in names {
-		header = header + "long " + nm + "();\n"
-	}
-	header = header + "\n#endif\n"
-	SharedLibrary{TargetName: targetName, Shared: linked.Image, Header: header}
-}
-
 // Library is the static library Direct.Lib writes: a System V archive
 // (lib<name>.a) of the root package's relocatable ELF64 objects and
-// compiler/nativert's prebuilt linux/amd64 runtime, and its C header.
+// compiler/nativert's prebuilt hosted linux/amd64 runtime, and its C header.
 type Library {
 	Archive []byte,
 	Header  string,
@@ -174,11 +54,14 @@ type libArchive {
 // writes the static library a C program links: one relocatable ELF64
 // object for each exported function whose parameters and result are C
 // scalars (an integer of 8 to 64 bits or a bool), exporting it under its
-// Ergo name; an object exporting ergo_<root>_init, which calls
-// ergo_rt_init; and the prebuilt runtime's objects, with a symbol directory
-// naming every global they define. Header declares the init and each C-ABI
-// function and names, in a comment, each exported function with no C form
-// and why.
+// Ergo name; an object exporting ergo_<root>_init, which starts the runtime
+// (libInitObject); and the prebuilt hosted runtime's objects but its main,
+// with a symbol directory naming every global they define. The program that
+// links it has a libc, whose thread pointer stays its own: the hosted
+// runtime keeps its thread state in thread-local variables of the
+// program, where the freestanding one points %fs at its own block. Header
+// declares the init and each C-ABI function and names, in a comment, each
+// exported function with no C form and why.
 func Lib(d Direct, prog load.Program, root string, externs string) Library fails Refused {
 	let at = loadedIndex(prog, root)
 	if at < 0 {
@@ -201,7 +84,7 @@ func Lib(d Direct, prog load.Program, root string, externs string) Library fails
 	for f in dep.K.Fns {
 		let p = dep.K.Parsed[f.File]
 		let name = syntax.NameText(p, f.Name)
-		if !expr.IsOwn(f) || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl || !sharedLibraryExported(name) {
+		if !expr.IsOwn(f) || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl || !libExported(name) {
 			continue
 		}
 		if libHas(seen, name) {
@@ -223,10 +106,14 @@ func Lib(d Direct, prog load.Program, root string, externs string) Library fails
 	}
 	let initName = "ergo_" + id + "_init"
 	try ar.libAdd(initName+".o", try libInitObject(initName))
-	let rt = try prebuiltFor(emit.LinuxAmd64)
-	let rtNames = nativert.PrebuiltLinuxAmd64Names()
+	try ar.libAdd(nativeabi.HostedLinuxSchedSlotSymbol+".o", try libSchedSlotObject())
+	let rt = nativert.PrebuiltLinuxAmd64Hosted()
+	let rtNames = nativert.PrebuiltLinuxAmd64HostedNames()
 	for i, o in rt {
-		let member = if i < rtNames.Len() { strings.TrimSuffix(rtNames[i], ".c") + ".o" } else { "ergo_rt_\(i).o" }
+		if rtNames[i] == libHostedMain {
+			continue
+		}
+		let member = strings.TrimSuffix(rtNames[i], ".c") + ".o"
 		try ar.libAdd(member, o)
 	}
 	let guard = "ERGO_" + strings.ToUpper(id) + "_H"
@@ -242,7 +129,7 @@ func Lib(d Direct, prog load.Program, root string, externs string) Library fails
 // libAdd adds member name with bytes raw, an ELF64 object, to the archive,
 // and each global symbol it defines to the symbol directory.
 func libAdd(ar mut libArchive, name string, raw []byte) fails Refused {
-	let d = objfmt.DecodeELF64(raw) catch {
+	let d = objfmt.DecodeELF64(libRetype(raw, libGotTpOff, libGotPcRel)) catch {
 	case objfmt.DecodeError as e:
 		return Refused{"lib: member \(name): \(e.Reason)"}
 	}
@@ -323,8 +210,8 @@ func libProto(t mir.Table, f mir.Func, name string) string {
 
 // libLower lowers root's exported function name and what it reaches, under
 // a stub entry (an object's main calls its entry, which takes no
-// parameters), and emits the counted object with name exported and the
-// object's main renamed so archive members never clash.
+// parameters), and emits the counted hosted object with name exported and
+// the object's C entry renamed so archive members never clash.
 func libLower(prog load.Program, root string, name string, externs string, rows []nativert.Row) libLowered fails Refused {
 	let mp = fromcheck.Program(prog, root, name, rows) catch {
 	case fromcheck.Refused as r:
@@ -346,9 +233,10 @@ func libLower(prog load.Program, root string, name string, externs string, rows 
 		mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 	}
 	let stub = mir.NewFunc("ergo.lib.entry", 0, []int{mir.TInt}, mir.TInt, []int{}, code, 0)
-	let counted = rc.Insert(mir.Program{..mp, Funcs: mp.Funcs.Append(stub), Entry: mp.Funcs.Len()})
-	let raw = emit.ObjectRC(counted, true) catch {
+	let whole = mir.Program{..mp, Funcs: mp.Funcs.Append(stub), Entry: mp.Funcs.Len()}
+	let raw = emit.HostedObjectFor(emit.LinuxAmd64, whole) catch {
 	case emit.NotEmitted as n:
+		let counted = rc.Insert(whole)
 		let refs = collectEmitRefusals(counted, n)
 		let mut lines = []string{}
 		for rf in refs {
@@ -357,15 +245,16 @@ func libLower(prog load.Program, root string, name string, externs string, rows 
 		lines = lines.Append("nb2 refused \(refs.Len()) construct(s)")
 		return Refused{strings.Join(lines, "\n")}
 	}
-	let object = try libExport(raw, "nb2.\(mp.Entry).\(counted.Funcs[mp.Entry].Name)", name, "ergo.lib.\(name).main")
+	let object = try libExport(raw, "nb2.\(mp.Entry).\(f.Name)", name, "ergo.lib.\(name).main")
 	libLowered{object: object, proto: libProto(mp.Types, f, name), why: ""}
 }
 
 // libExport is the ELF64 object raw with a global function symbol cname
 // added beside its local symbol sym (same section, value and size) and its
-// global main renamed to mainName: the symbol and string tables are
-// rewritten at the end of the file and their section headers point there,
-// so every relocation's symbol index stays as it was.
+// global C entry (nativeabi.HostedEntrySymbol) renamed to mainName: the
+// symbol and string tables are rewritten at the end of the file and their
+// section headers point there, so every relocation's symbol index stays as
+// it was.
 func libExport(raw []byte, sym string, cname string, mainName string) []byte fails Refused {
 	let d = objfmt.DecodeELF64(raw) catch {
 	case objfmt.DecodeError as e:
@@ -385,7 +274,7 @@ func libExport(raw []byte, sym string, cname string, mainName string) []byte fai
 	strs.CString(mainName)
 	let mut syms = objfmt.NewBufCap(oldSym.Len() + 24)
 	syms.RawBytes(oldSym)
-	let (mi, hasMain) = objfmt.ELFSymbolIndex(d, "main")
+	let (mi, hasMain) = objfmt.ELFSymbolIndex(d, nativeabi.HostedEntrySymbol)
 	if hasMain {
 		syms.Put32(int(mi)*24, uint32(mainAt))
 	}
@@ -410,13 +299,78 @@ func libExport(raw []byte, sym string, cname string, mainName string) []byte fai
 	w.Bytes()
 }
 
-// libInitObject is the object defining the global name, which calls
-// ergo_rt_init once with no arguments.
+// libHostedMain is the hosted runtime unit a library leaves out: the C
+// program that links it has a main, and the library's init does the unit's
+// other work.
+let libHostedMain = "hosted_main.c"
+
+// libGotPcRel and libGotTpOff are R_X86_64_GOTPCREL and R_X86_64_GOTTPOFF:
+// the same field of the same instruction, for a slot that holds a symbol's
+// address or a thread-local variable's offset from the thread pointer.
+let libGotPcRel = byte(9)
+
+let libGotTpOff = byte(22)
+
+// libRetype is the ELF64 relocatable object raw with each relocation of
+// type from made type to. objfmt neither writes nor decodes
+// R_X86_64_GOTTPOFF, so libInitObject makes one of a GOTPCREL, and a reader
+// of the hosted units' symbols and text reads one as a GOTPCREL.
+func libRetype(raw []byte, from byte, to byte) []byte {
+	let mut out = raw.Clone()
+	let table = libU32(raw, 40)
+	for s in 0..(int(raw[60]) | int(raw[61])<<8) {
+		let at = table + 64*s
+		if uint32(libU32(raw, at+4)) != objfmt.ShtRela {
+			continue
+		}
+		let off = libU32(raw, at+24)
+		for k in 0..libU32(raw, at+32)/24 {
+			if libU32(raw, off+24*k+8) == int(from) {
+				out[off+24*k+8] = to
+			}
+		}
+	}
+	out
+}
+
+// libU32 is the little-endian 32-bit word of raw at at.
+func libU32(raw []byte, at int) int {
+	int(raw[at]) | int(raw[at+1])<<8 | int(raw[at+2])<<16 | int(raw[at+3])<<24
+}
+
+// libSchedSlotObject is the object defining the word lowered prologues read
+// the scheduler's thread-pointer offset from. It is a member of its own, so
+// a program linking two Ergo libraries has one word, as it has one runtime.
+func libSchedSlotObject() []byte fails Refused {
+	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
+	let at = o.AppendDataBytes([]byte{byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	let _ = o.AddSym(objfmt.SymSpec{Name: nativeabi.HostedLinuxSchedSlotSymbol, Bind: objfmt.BindGlobal, Kind: objfmt.SymObject, Sec: objfmt.SecData, Value: uint64(at), Size: uint64(8)})
+	objfmt.WriteELF64(o) catch {
+	case objfmt.ObjError as e:
+		return Refused{"lib slot: " + e.Reason}
+	}
+}
+
+// libInitObject is the object defining the global name, a library's part of
+// nativert's hosted main: it stores the scheduler variable's offset from
+// the thread pointer, which the linker or the loader knows, in the word
+// lowered prologues read, and calls ergo_rt_init with no arguments. The
+// thread pointer stays the host's.
 func libInitObject(name string) []byte fails Refused {
 	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
-	let rtInit = o.EnsureUndefSym("ergo_rt_init")
+	let rtInit = o.EnsureUndefSym(nativeabi.ThreadInitSymbol)
+	let sched = o.EnsureUndefSym(nativeabi.HostedLinuxSchedVarSymbol)
+	let slot = o.EnsureUndefSym(nativeabi.HostedLinuxSchedSlotSymbol)
 	let mut a = objfmt.NewAmd64Asm()
 	a.Prologue(uint32(0))
+	// mov rax, [rip + sched@GOTPCREL], which libRetype makes @GOTTPOFF.
+	a.Code.U8(uint32(0x48))
+	a.Code.U8(uint32(0x8b))
+	a.Code.U8(uint32(0x05))
+	a.Relocs = a.Relocs.Append(objfmt.AsmReloc{Off: uint32(a.Code.Size()), Kind: objfmt.RelocGotPCRel, Sym: sched, Addend: uint64(0)})
+	a.Code.U32(uint32(0))
+	a.LeaRipSym(objfmt.X64Rcx, slot, uint64(0))
+	a.StoreMem(objfmt.X64Rax, objfmt.X64Rcx, 0)
 	a.MovImm64(objfmt.X64Rdi, uint64(0))
 	a.MovImm64(objfmt.X64Rsi, uint64(0))
 	a.MovImm64(objfmt.X64Rdx, uint64(0))
@@ -426,10 +380,19 @@ func libInitObject(name string) []byte fails Refused {
 	case objfmt.UndefinedLabel:
 		return Refused{"lib init: an undefined label in the runtime init stub"}
 	}
-	objfmt.WriteELF64(o) catch {
+	let raw = objfmt.WriteELF64(o) catch {
 	case objfmt.ObjError as e:
 		return Refused{"lib init: " + e.Reason}
 	}
+	let d = objfmt.DecodeELF64(raw) catch {
+	case objfmt.DecodeError as e:
+		return Refused{"lib init: " + e.Reason}
+	}
+	let (at, _) = objfmt.ELFSymbolIndex(d, nativeabi.HostedLinuxSchedVarSymbol)
+	let mut out = libRetype(raw, libGotPcRel, libGotTpOff)
+	// st_info: a global of type STT_TLS, as the units defining and reading it have it.
+	out[int(d.SecOffsets[int(d.SymTabSec)])+24*int(at)+4] = byte(0x16)
+	out
 }
 
 // DirectLibArchiveAndHeaderDeclareEveryExport: Direct.Lib of a package of
@@ -473,8 +436,8 @@ law DirectLibArchiveAndHeaderDeclareEveryExport(n uint8) {
 	for m in members {
 		memberNames = memberNames.Append(m.Name)
 	}
-	for rn in nativert.PrebuiltLinuxAmd64Names() {
-		ok = ok && libHas(memberNames, strings.TrimSuffix(rn, ".c")+".o")
+	for rn in nativert.PrebuiltLinuxAmd64HostedNames() {
+		ok = ok && libHas(memberNames, strings.TrimSuffix(rn, ".c")+".o") == (rn != libHostedMain)
 	}
 	ok
 }
@@ -494,4 +457,123 @@ func libDefines(members []objfmt.ArMember, member string, sym string) bool {
 		return found && d.SymBinds[int(i)] == objfmt.BindGlobal && d.SymShndx[int(i)] != uint32(0)
 	}
 	false
+}
+
+// libLawProgram is the program of one package p whose Add adds two ints
+// and whose Fill appends n ints to a slice and sums them, so the library
+// allocates, and its loop counts steps.
+func libLawProgram() load.Program {
+	let src = "func Add(a int, b int) int { a + b }\n\nfunc Fill(n int) int {\n\tlet mut xs = []int{}\n\tfor i in 0..n {\n\t\txs = xs.Append(i)\n\t}\n\tlet mut s = 0\n\tfor x in xs {\n\t\ts = s + x\n\t}\n\ts\n}\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+}
+
+// libThreadPointerWrite is the first place in the executable sections of
+// the amd64 object raw that sets the thread pointer or writes the thread
+// block at a fixed offset, or "": ARCH_SET_FS (0x1002) loaded as a call's
+// second argument (arch_prctl's), a wrfsbase, or a store to %fs:disp32
+// whose disp32 is the text's own. A store to the program's own thread-local
+// variable is none: its offset is a register's or a relocation's.
+func libThreadPointerWrite(raw []byte) string fails objfmt.DecodeError {
+	let d = try objfmt.DecodeELF64(libRetype(raw, libGotTpOff, libGotPcRel))
+	for sec in 0..int(d.ShNum) {
+		if d.SecFlags[sec]&uint64(4) == uint64(0) {
+			continue
+		}
+		let text = objfmt.ELFSectionBytes(raw, d, uint32(sec))
+		for i in 0..text.Len() {
+			if text[i] == byte(0xbe) && i+5 <= text.Len() && libU32(text, i+1) == 0x1002 {
+				return "\(d.SecNames[sec])+\(i): ARCH_SET_FS"
+			}
+			let mut op = i + 1
+			if op < text.Len() && text[op] >= byte(0x40) && text[op] <= byte(0x4f) {
+				op = op + 1
+			}
+			if op+7 > text.Len() {
+				continue
+			}
+			let reg = int(text[op+1]) >> 3 & 7
+			if text[i] == byte(0xf3) && text[op] == byte(0x0f) && text[op+1] == byte(0xae) && int(text[op+2])>>3 == 26 {
+				return "\(d.SecNames[sec])+\(i): wrfsbase"
+			}
+			// modrm mod 0, rm 4 with sib 0x25: an absolute disp32.
+			if text[i] != byte(0x64) || int(text[op+1])&0xc7 != 4 || text[op+2] != byte(0x25) || !libStores(int(text[op]), reg) {
+				continue
+			}
+			let mut own = true
+			for r, at in d.RelocOffs {
+				if d.RelocSecIdx[r] == uint32(sec) && int(at) == op+3 {
+					own = false
+				}
+			}
+			if own {
+				return "\(d.SecNames[sec])+\(i): a store to %fs:\(libU32(text, op+3))"
+			}
+		}
+	}
+	""
+}
+
+// libStores is whether the one-byte amd64 opcode op, with modrm reg field
+// reg, writes its memory operand: mov, the arithmetic forms but cmp, and
+// inc and dec.
+func libStores(op int, reg int) bool {
+	let arith = op < 0x38 && op&7 <= 1
+	let group = op == 0x80 || op == 0x81 || op == 0x83
+	arith || op == 0x88 || op == 0x89 || op == 0xc6 || op == 0xc7 || group && reg != 7 || (op == 0xfe || op == 0xff) && reg <= 1
+}
+
+// ADirectLibraryWritesNoThreadPointer: no member of the archive Direct.Lib
+// writes sets the thread pointer or stores at a fixed offset from it: both
+// belong to the libc of the program that links the library.
+//
+// Kills mutant 'backend-lib-direct-links-the-freestanding-init'.
+law ADirectLibraryWritesNoThreadPointer() {
+	let lib = Direct.Lib(libLawProgram(), "p", "") catch {
+	case Refused as r:
+		assert r.Why == ""
+		return false
+	}
+	let (members, _) = objfmt.ReadArchive(lib.Archive) catch {
+	case objfmt.CorruptArchive:
+		return false
+	}
+	for m in members {
+		let found = libThreadPointerWrite(m.Bytes) catch {
+		case objfmt.DecodeError as e:
+			e.Reason
+		}
+		assert m.Name+": "+found == m.Name+": "
+	}
+	members.Len() > 0
+}
+
+// LibInitPublishesTheSchedOffset: the init a library exports loads the
+// thread-pointer offset of the scheduler's variable, a thread-local symbol,
+// from its GOTTPOFF slot, and stores it in the word lowered prologues read
+// before it calls ergo_rt_init: a word left 0 is libc's own thread block.
+//
+// Kills mutant 'backend-lib-init-leaves-the-sched-offset-unset'.
+law LibInitPublishesTheSchedOffset() {
+	let raw = libInitObject("ergo_p_init") catch {
+	case Refused:
+		return false
+	}
+	let d = objfmt.DecodeELF64(libRetype(raw, libGotTpOff, libGotPcRel)) catch {
+	case objfmt.DecodeError:
+		return false
+	}
+	let (sched, hasSched) = objfmt.ELFSymbolIndex(d, nativeabi.HostedLinuxSchedVarSymbol)
+	let (slot, hasSlot) = objfmt.ELFSymbolIndex(d, nativeabi.HostedLinuxSchedSlotSymbol)
+	if !hasSched || !hasSlot || d.RelocOffs.Len() != 3 {
+		return false
+	}
+	let text = objfmt.ELFSectionBytes(raw, d, d.RelocSecIdx[0])
+	let load = int(d.RelocOffs[0])
+	let addr = int(d.RelocOffs[1])
+	// mov rax, [rip+sched]; lea rcx, [rip+slot]; mov [rcx], rax.
+	let loads = text[load-3:load].Clone() == []byte{byte(0x48), byte(0x8b), byte(0x05)}
+	let stores = text[addr+4] == byte(0x48) && text[addr+5] == byte(0x89) && int(text[addr+6])&0x3f == 1
+	let info = objfmt.ELFSectionBytes(raw, d, d.SymTabSec)[24*int(sched)+4]
+	info == byte(0x16) && d.RelocSyms[0] == sched && d.RelocSyms[1] == slot && loads && stores
 }
