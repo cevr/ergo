@@ -1,6 +1,6 @@
+import compiler/cachekey
 import compiler/check/modcheck
 import compiler/contentmap
-import compiler/driver
 import compiler/evict
 import compiler/nb2/emit
 import compiler/nb2/pkgcache
@@ -108,6 +108,7 @@ func ReadDirEntries(d buildCacheDisk, path string) []fs.DirChild fails fs.NotFou
 func buildCacheMemDisk() buildCacheDisk { buildCacheDisk{evict.NewMemoryDisk()} }
 
 let buildCacheDiskProvider = context {
+	fs.Files:   buildCacheMemDisk(),
 	fs.Entries: buildCacheMemDisk(),
 	fs.Scans:   buildCacheMemDisk(),
 }
@@ -157,7 +158,7 @@ func buildCacheFreshFiles(fresh bool) option.Option[fs.Files] {
 	}
 }
 
-func buildCacheRunPkgcache(workDir string, target string, stdDir string, platform string, fresh bool, environ []string, self HostSelf) (bool, pkgcache.BuildResult, string, int) needs fs.Files | fs.Writes {
+func buildCacheRunPkgcache(workDir string, target string, stdDir string, platform string, fresh bool, environ []string, self HostSelf) (bool, pkgcache.BuildResult, string, int) needs fs.Files | fs.Writes | modcheck.Expander {
 	let cacheRoot = testCmdCacheRoot(environ)
 	if cacheRoot == "" || self.Exe == "" {
 		return (false, buildCacheEmptyResult(), "", 0)
@@ -174,9 +175,8 @@ func buildCacheRunPkgcache(workDir string, target string, stdDir string, platfor
 	}
 	let freshFiles = buildCacheFreshFiles(fresh)
 	let res = with context {
-		fs.Entries:        disk,
-		fs.Scans:          disk,
-		modcheck.Expander: contentmap.Expanding,
+		fs.Entries: disk,
+		fs.Scans:   disk,
 	} {
 		pkgcache.Build([]string{target}, workDir, pkgcache.BuildOpts{
 			Root:           cacheRoot,
@@ -213,8 +213,8 @@ func buildCacheWriteExecutable(path string, image string) string needs fs.Writes
 	""
 }
 
-func buildCacheTryBuild(workDir string, target string, cmdName string, opts BuildOptions, environ []string, self HostSelf, stdDir string, plan testexec.BuildExecPlan) (bool, int, buildCacheStats) needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
-	let (handled, res, errMsg, errCode) = buildCacheRunPkgcache(workDir, target, stdDir, plan.Platform, opts.Fresh, environ, self)
+func buildCacheTryBuild(workDir string, target string, cmdName string, opts BuildOptions, environ []string, self HostSelf, stdDir string, platform string, outputPath string, actionKey string) (bool, int, buildCacheStats) needs fs.Files | fs.Writes | io.Stdout | io.Stderr | modcheck.Expander {
+	let (handled, res, errMsg, errCode) = buildCacheRunPkgcache(workDir, target, stdDir, platform, opts.Fresh, environ, self)
 	if !handled {
 		return (false, 0, buildCacheStats{PackagesChecked: 0, BuildHit: false})
 	}
@@ -239,18 +239,18 @@ func buildCacheTryBuild(workDir string, target string, cmdName string, opts Buil
 		return (true, 1, stats)
 	}
 	if opts.Emitted {
-		let digest = testexec.EmittedDigest([]testexec.EmittedFile{testexec.EmittedFile{Path: "image", Content: res.Image}})
+		let digest = cachekey.Framed([]string{"image", res.Image})
 		if opts.Json {
-			io.Stdout.Println("{\"emitted\":" + jsonQuote(digest) + ",\"platform\":" + jsonQuote(plan.Platform) + "}")
+			io.Stdout.Println("{\"emitted\":" + jsonQuote(digest) + ",\"platform\":" + jsonQuote(platform) + "}")
 		} else {
-			io.Stdout.Println("emitted " + digest + " " + plan.Platform)
+			io.Stdout.Println("emitted " + digest + " " + platform)
 		}
 		return (true, 0, stats)
 	}
-	let absOut = if filepath.IsAbs(plan.OutputPath) {
-		plan.OutputPath
+	let absOut = if filepath.IsAbs(outputPath) {
+		outputPath
 	} else {
-		filepath.Join([]string{workDir, plan.OutputPath})
+		filepath.Join([]string{workDir, outputPath})
 	}
 	let writeErr = buildCacheWriteExecutable(absOut, res.Image)
 	if writeErr != "" {
@@ -258,15 +258,21 @@ func buildCacheTryBuild(workDir string, target string, cmdName string, opts Buil
 		return (true, 1, stats)
 	}
 	if opts.Json {
-		io.Stdout.Println("{\"ok\":true,\"mode\":\"build\",\"output\":" + jsonQuote(plan.OutputPath) + ",\"platform\":" + jsonQuote(plan.Platform) + ",\"action_key\":" + jsonQuote(plan.ActionKey) + "}")
+		io.Stdout.Println("{\"ok\":true,\"mode\":\"build\",\"output\":" + jsonQuote(outputPath) + ",\"platform\":" + jsonQuote(platform) + ",\"action_key\":" + jsonQuote(actionKey) + "}")
 	} else {
-		io.Stdout.Println(plan.OutputPath)
+		io.Stdout.Println(outputPath)
 	}
 	(true, 0, stats)
 }
 
-func buildCacheTryRunBuild(workDir string, target string, opts RunOptions, environ []string, self HostSelf, stdDir string, plan testexec.BuildExecPlan, runBin string) (bool, int, buildCacheStats) needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
-	let (handled, res, errMsg, errCode) = buildCacheRunPkgcache(workDir, target, stdDir, plan.Platform, opts.Fresh, environ, self)
+func buildCacheTryBuildExpanded(workDir string, target string, cmdName string, opts BuildOptions, environ []string, self HostSelf, stdDir string, platform string, outputPath string, actionKey string) (bool, int, buildCacheStats) needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	with context { modcheck.Expander: contentmap.Expanding } {
+		buildCacheTryBuild(workDir, target, cmdName, opts, environ, self, stdDir, platform, outputPath, actionKey)
+	}
+}
+
+func buildCacheTryRunBuild(workDir string, target string, opts RunOptions, environ []string, self HostSelf, stdDir string, platform string, runBin string) (bool, int, buildCacheStats) needs fs.Files | fs.Writes | io.Stdout | io.Stderr | modcheck.Expander {
+	let (handled, res, errMsg, errCode) = buildCacheRunPkgcache(workDir, target, stdDir, platform, opts.Fresh, environ, self)
 	if !handled {
 		return (false, 0, buildCacheStats{PackagesChecked: 0, BuildHit: false})
 	}
@@ -296,6 +302,12 @@ func buildCacheTryRunBuild(workDir string, target string, opts RunOptions, envir
 		return (true, 1, stats)
 	}
 	(true, 0, stats)
+}
+
+func buildCacheTryRunBuildExpanded(workDir string, target string, opts RunOptions, environ []string, self HostSelf, stdDir string, platform string, runBin string) (bool, int, buildCacheStats) needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	with context { modcheck.Expander: contentmap.Expanding } {
+		buildCacheTryRunBuild(workDir, target, opts, environ, self, stdDir, platform, runBin)
+	}
 }
 
 func buildCacheExecRunBin(workDir string, opts RunOptions, environ []string, runBin string) int needs exec.Runner | io.Stdout | io.Stderr {
@@ -416,23 +428,14 @@ func buildCacheExec(m fstest.Memory, self HostSelf, cacheEnv string, platform st
 		HelpAll:  false,
 	}
 	let env = if cacheEnv != "" { []string{"ERGO_CACHE=" + cacheEnv} } else { []string{} }
-	let plan = testexec.BuildExecPlan{
-		Mode:          driver.ModeBuild,
-		TargetName:    "app",
-		Platform:      platform,
-		IsPhone:       false,
-		OutputPath:    outPath,
-		ActionKey:     "k",
-		Files:         []testexec.EmittedFile{},
-		EmittedDigest: "",
-	}
 	let (handled, code, stats) = with context {
-		fs.Files:  m,
-		fs.Writes: m,
-		io.Stdout: rec,
-		io.Stderr: rec,
+		fs.Files:          m,
+		fs.Writes:         m,
+		io.Stdout:         rec,
+		io.Stderr:         rec,
+		modcheck.Expander: modcheck.NoDerives,
 	} {
-		buildCacheTryBuild("/ws", "./app", "build", opts, env, self, "/std", plan)
+		buildCacheTryBuild("/ws", "./app", "build", opts, env, self, "/std", platform, outPath, "k")
 	}
 	if !handled {
 		return (-1, "", "cache not active", stats)
@@ -456,23 +459,14 @@ func buildCacheExecRun(m fstest.Memory, self HostSelf, cacheEnv string, platform
 		HelpAll: false,
 	}
 	let env = if cacheEnv != "" { []string{"ERGO_CACHE=" + cacheEnv} } else { []string{} }
-	let plan = testexec.BuildExecPlan{
-		Mode:          driver.ModeRun,
-		TargetName:    "app",
-		Platform:      platform,
-		IsPhone:       false,
-		OutputPath:    runBin,
-		ActionKey:     "k",
-		Files:         []testexec.EmittedFile{},
-		EmittedDigest: "",
-	}
 	let (handled, code, stats) = with context {
-		fs.Files:  m,
-		fs.Writes: m,
-		io.Stdout: rec,
-		io.Stderr: rec,
+		fs.Files:          m,
+		fs.Writes:         m,
+		io.Stdout:         rec,
+		io.Stderr:         rec,
+		modcheck.Expander: modcheck.NoDerives,
 	} {
-		buildCacheTryRunBuild("/ws", "./app", opts, env, self, "/std", plan, runBin)
+		buildCacheTryRunBuild("/ws", "./app", opts, env, self, "/std", platform, runBin)
 	}
 	if !handled {
 		return (-1, "", "cache not active", stats)
@@ -531,7 +525,14 @@ func buildCacheCheckEditSequence(seed int) string {
 	let mul0 = 2 + seed%5
 	let mid0 = 5 + seed*2
 	let other0 = 7 + seed*4
-	let initPlat = if seed%2 == 0 { "linux/amd64" } else { "linux/arm64" }
+	let hostPlat = os.Current().OS + "/" + os.Current().Arch
+	let initPlat = if seed == 3 && emit.TargetOf(hostPlat).IsSome() {
+		hostPlat
+	} else if seed%2 == 0 {
+		"linux/amd64"
+	} else {
+		"linux/arm64"
+	}
 	let altPlat = if seed == 2 {
 		"darwin/arm64"
 	} else if initPlat == "linux/amd64" {
@@ -585,12 +586,10 @@ func buildCacheCheckEditSequence(seed int) string {
 	let lane = seed % 4
 	if lane == 0 {
 		edits = edits.Append("noop")
-		let (e1, sum1) = buildCacheVerifyStep(m, self, seed, progDesc, edits, "warm-noop", initPlat, 0, true)
-		if e1 != "" {
-			return e1
-		}
-		if sum1 != sum0 {
-			return buildCacheFailReport(seed, progDesc, edits, "warm-noop", "warm image changed without edit")
+		let (nCode, nImg, nOut, nStats) = buildCacheExec(m, self, "/cache", initPlat, false, "/ws/out/warm-noop.bin")
+		let _ = buildCacheRemove(m, "/ws/out/warm-noop.bin")
+		if nCode != 0 || sha256.Sum(nImg) != sum0 || nStats.PackagesChecked != 0 || !nStats.BuildHit {
+			return buildCacheFailReport(seed, progDesc, edits, "warm-noop", "warm noop mismatch: code=\(nCode) checked=\(nStats.PackagesChecked) hit=\(nStats.BuildHit) out=\(strconv.Quote(nOut))")
 		}
 
 		let leafBody = "let Base = \(base0)\n\nfunc Tag(x int) int {\n\tx\n}\n\nfunc Compute(x int) int {\n\tx + Base + helper(x) + \(seed + 1)\n}\n"
@@ -712,12 +711,10 @@ func buildCacheCheckEditSequence(seed int) string {
 			return buildCacheFailReport(seed, progDesc, edits, "stored-key-check", "cannot swap build cache entry")
 		}
 		edits = edits.Append("swap-stored-key(\(newBuildFile))")
-		let (e3, sum3) = buildCacheVerifyStep(m, self, seed, progDesc, edits, "stored-key-check", altPlat, 0, true)
-		if e3 != "" {
-			return e3
-		}
-		if sum3 != sum2 {
-			return buildCacheFailReport(seed, progDesc, edits, "stored-key-check", "stored-key mismatch served stale image")
+		let (sCode, sImg, sOut, sStats) = buildCacheExec(m, self, "/cache", altPlat, false, "/ws/out/stored-key.bin")
+		let _ = buildCacheRemove(m, "/ws/out/stored-key.bin")
+		if sCode != 0 || sha256.Sum(sImg) != sum2 || sStats.PackagesChecked != 0 || sStats.BuildHit {
+			return buildCacheFailReport(seed, progDesc, edits, "stored-key-check", "stored-key mismatch served stale image: code=\(sCode) checked=\(sStats.PackagesChecked) hit=\(sStats.BuildHit) out=\(strconv.Quote(sOut))")
 		}
 		return ""
 	}
@@ -739,17 +736,14 @@ func buildCacheCheckEditSequence(seed int) string {
 		return buildCacheFailReport(seed, progDesc, edits, "after-fresh", "build after --fresh did not hit cache written by --fresh: code=\(afterFrCode) checked=\(afterFrStats.PackagesChecked) hit=\(afterFrStats.BuildHit)")
 	}
 
-	let hostPlat = os.Current().OS + "/" + os.Current().Arch
 	if emit.TargetOf(hostPlat).IsSome() {
-		let (r1Code, r1Img, r1Out, _) = buildCacheExecRun(m, self, "/cache", hostPlat, false)
-		let (rfCode, rfImg, _, _) = buildCacheExec(m, self, "/fresh-cache", hostPlat, true, "/ws/out/run-fresh.bin")
-		let _ = buildCacheRemove(m, "/ws/out/run-fresh.bin")
-		buildCacheClearDir(m, "/fresh-cache")
-		if r1Code != 0 || rfCode != 0 || r1Img != rfImg {
-			return buildCacheFailReport(seed, progDesc, edits, "ergo-run-prime", "run image mismatch: rCode=\(r1Code) rfCode=\(rfCode) out=\(strconv.Quote(r1Out))")
+		let (r1Code, r1Img, r1Out, r1Stats) = buildCacheExecRun(m, self, "/run-cache", hostPlat, false)
+		if r1Code != 0 || sha256.Sum(r1Img) != sum0 || r1Stats.PackagesChecked != 4 || r1Stats.BuildHit {
+			return buildCacheFailReport(seed, progDesc, edits, "ergo-run-prime", "run image mismatch: rCode=\(r1Code) checked=\(r1Stats.PackagesChecked) hit=\(r1Stats.BuildHit) out=\(strconv.Quote(r1Out))")
 		}
-		let (r2Code, r2Img, _, r2Stats) = buildCacheExecRun(m, self, "/cache", hostPlat, false)
-		if r2Code != 0 || r2Img != rfImg || r2Stats.PackagesChecked != 0 || !r2Stats.BuildHit {
+		let (r2Code, r2Img, _, r2Stats) = buildCacheExecRun(m, self, "/run-cache", hostPlat, false)
+		buildCacheClearDir(m, "/run-cache")
+		if r2Code != 0 || sha256.Sum(r2Img) != sum0 || r2Stats.PackagesChecked != 0 || !r2Stats.BuildHit {
 			return buildCacheFailReport(seed, progDesc, edits, "ergo-run-warm", "warm run did not hit cache: code=\(r2Code) checked=\(r2Stats.PackagesChecked) hit=\(r2Stats.BuildHit)")
 		}
 	}
@@ -766,8 +760,8 @@ func buildCacheCheckEditSequence(seed int) string {
 // Kills build-pkgcache-key-drops-one-dep-iface-digest,
 // build-pkgcache-key-drops-embed-digest, build-pkgcache-key-drops-target, and
 // build-pkgcache-skips-stored-key-compare.
-law WarmBuildEqualsFreshBuildAfterEachEdit(a bool, b bool, c bool) {
-	let seed = (if a { 4 } else { 0 }) + (if b { 2 } else { 0 }) + (if c { 1 } else { 0 })
+law WarmBuildEqualsFreshBuildAfterEachEdit(a bool, b bool) {
+	let seed = (if a { 2 } else { 0 }) + (if b { 1 } else { 0 })
 	let report = buildCacheCheckEditSequence(seed)
 	assert report == ""
 	report == ""

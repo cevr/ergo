@@ -581,7 +581,7 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 			emitBuildError(cmdName, opts.Json, 2, pe.Message)
 			return 2
 		}
-		let (cachedHandled, cachedCode, _) = buildCacheTryBuild(workDir, target, cmdName, opts, environ, self, stdDir, plan)
+		let (cachedHandled, cachedCode, _) = buildCacheTryBuildExpanded(workDir, target, cmdName, opts, environ, self, stdDir, plan.Platform, plan.OutputPath, plan.ActionKey)
 		if cachedHandled {
 			return cachedCode
 		}
@@ -875,7 +875,7 @@ func RunRunExec(args []string, workDir string, environ []string, self HostSelf) 
 		return 2
 	}
 
-	let (cachedRun, cachedRunCode, _) = buildCacheTryRunBuild(workDir, target, opts, environ, self, stdDir, plan, runBin)
+	let (cachedRun, cachedRunCode, _) = buildCacheTryRunBuildExpanded(workDir, target, opts, environ, self, stdDir, plan.Platform, runBin)
 	if cachedRun {
 		if cachedRunCode != 0 {
 			return cachedRunCode
