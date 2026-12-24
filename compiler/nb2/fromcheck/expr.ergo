@@ -1,6 +1,7 @@
 import bits
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
 import compiler/driver
@@ -143,52 +144,46 @@ func exprFailsHold(pb mut Pb, failset []int, vs []int) bool {
 	vs.Len() > 0
 }
 
-// exprRowFailSrc is a program whose generic run holds how a call of f
-// ended as a Failed[E] and returns its Error, where E is f's row of k
-// failures and the result's type is t's (0 int, 1 string, 2 a record). The
-// row of run has one more failure, A9, that sorts before E's.
-func exprRowFailSrc(k int, t int) string {
-	let ty = []string{"int", "string", "R"}[t]
-	let ok = []string{"n", "\"four\"", "R{N: n}"}[t]
-	let read = []string{"v", "if v == \"four\" { 4 } else { 0 }", "v.N"}[t]
-	let mut decls = strings.NewBuilder()
-	let mut row = []string{}
-	let mut body = strings.NewBuilder()
-	let mut arms = strings.NewBuilder()
-	for i in 0..k {
-		decls.WriteString("type F\(i) { N int }\n\n")
-		row = row.Append("F\(i)")
-		body.WriteString("\tif n % \(k + 1) == \(i) {\n\t\tfail F\(i){N: n}\n\t}\n")
-		arms.WriteString("\tcase F\(i) as e:\n\t\treturn \(i + 1)000 + e.N\n")
-	}
-	let clause = if k == 0 { "" } else { " fails " + strings.Join(row, " | ") }
-		decls.String() + "type A9 { N int }\n\ntype R { N int }\n\ntype Done[T] { Value T }\n\ntype Failed[E] { Error E }\n\ntype Exit[T, E] = Done[T] | Failed[E]\n\n" +
-		"func settle[T, E](f func(int) T fails E, i int) Exit[T, E] {\n\tlet v = f(i) catch { case e: return Failed[E]{Error: e} }\n\tDone[T]{Value: v}\n}\n\n" +
-		"func run[T, E](f func(int) T fails E, i int) T fails E | A9 {\n\tif i > 90 {\n\t\treturn A9{N: i}\n\t}\n\tmatch settle(f, i) {\n\tcase Done[T] as d:\n\t\td.Value\n\tcase Failed[E] as e:\n\t\treturn e.Error\n\t}\n}\n\n" +
-		"func f(n int) \(ty)\(clause) {\n\(body.String())\t\(ok)\n}\n\n" +
-		"func Main(i int, _ int) int {\n\tlet v = run(f, i) catch {\n\tcase A9 as e:\n\t\treturn 9000 + e.N\n\(arms.String())\t}\n\t\(read)\n}\n"
-}
-
-// AFailureOfARowVariableIsReturnedAsItsMember: a generic function that
-// returns the Error of a Failed[E] fails with the member of E it holds,
-// whatever E is: with no failure in E the arm is lowered and never runs.
-// Drawn over an E of 0 to 3 failures, three result types and the call.
+// AFailureOfARowVariableFailsAsItsMember: a value of a row variable E
+// (rowArg) coerced where a function's result is wanted, an int, none or a
+// record, is that function's failure: each member of E fails as its own
+// entry of the fails row, which holds one more. An E of none has no value:
+// a defect and no failure. Drawn over an E of 0 to 3 failures.
 //
 // Kills mutant 'fromcheck-empty-row-return-is-coerced' (E of none is
 // refused, "coerce: row to int") and 'fromcheck-row-union-return-is-coerced'
-// (E of several is refused, "coerce: m.F0 | m.F1 to int").
-law AFailureOfARowVariableIsReturnedAsItsMember(k uint8, t uint8, i uint8) {
+// (E of several is refused, "coerce: F0 | F1 to int").
+law AFailureOfARowVariableFailsAsItsMember(k uint8, t uint8) {
+	let mut pb = NewPb(load.EmptyProgram(), false)
+	let named = func(n string) mir.Type { mir.Type{..unitType(), Kind: mir.KRecord, Name: n, Key: "m." + n} }
 	let ks = int(k % 4)
-	let ts = int(t % 3)
-	let n = int(i % 100)
-	let hit = n % (ks + 1)
-	let want = if n > 90 { 9000 + n } else if hit < ks { (hit+1)*1000 + n } else if ts == 1 { 4 } else { n }
-	let got = exprUnionWidenTag(exprRowFailSrc(ks, ts), n, 0) catch {
+	let mut row = []int{}
+	for i in 0..ks {
+		row = row.Append(mir.Intern(&pb.tab, named("F\(i)")))
+	}
+	let other = mir.Intern(&pb.tab, named("A9"))
+	let want = []int{mir.TInt, mir.TUnit, mir.Intern(&pb.tab, named("R"))}[int(t%3)]
+	let at = mir.Pos{Def: "", File: "", Line: 0, Col: 0}
+	let mut fb = Fb{pkg: 0, file: 0, subst: []int{}, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: want, failset: []int{other}.Concat(row), open: false, params: 0, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: at, codePos: []mir.Pos{}, curPos: at, harnessFail: -1, rowed: false, withs: []capsWith{}}
+	let l = newLocal(&fb, rowArg(&pb, row))
+	let got = coerce(&pb, &fb, l, want) catch {
 	case Refused as rf:
 		assert rf.Why == ""
 		return false
 	}
-	got == want
+	assert fb.locals[got] == want
+	let mut failed = []int{}
+	let mut defects = 0
+	for i in fb.code {
+		if i.Op == mir.OFail {
+			assert fb.locals[i.A] == fb.failset[i.B]
+			failed = failed.Append(fb.locals[i.A])
+		} else if i.Op == mir.ODefect {
+			defects = defects + 1
+		}
+	}
+	assert failed == row
+	defects == (if ks == 1 { 0 } else { 1 })
 }
 
 // exprVariantPath is the chain of variant indices by which have is a
