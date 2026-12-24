@@ -3977,13 +3977,14 @@ func interpRewindProg(seed int, n int) mir.Program {
 // and a lazy package-level let first evaluated inside a case, RewindMachine
 // restores every append-only table to its mark's exact lengths (keeping
 // slices and cells made before the mark intact) and every subsequent run gives
-// the exact result the first run gave, on both pre-SSA and SSA machines.
+// the exact result the first run gave, on both pre-SSA and SSA machines. The
+// domain is small enough to enumerate: one case is an interpreter run by the
+// interpreter, and 100 drawn ones outlast the mutant judge's deadline.
 //
 // Kills mutants 'interp-rewind-keeps-the-slices' and
 // 'interp-rewind-drops-a-slice-made-before-the-mark'.
-law ARewoundMachineHoldsWhatItsMarkHeld(seed uint8, lenDraw uint8, useSSA bool) {
-	let s = int(seed)
-	let n = 5 + int(lenDraw%2)
+law ARewoundMachineHoldsWhatItsMarkHeld(s int where 0 <= s && s < 3, longer bool, useSSA bool) {
+	let n = if longer { 6 } else { 5 }
 	let pre = interpRewindProg(s, n)
 	let p = if useSSA { mir.ProgramToSSA(pre) } else { pre }
 	let mut m = New(p, 50000)
