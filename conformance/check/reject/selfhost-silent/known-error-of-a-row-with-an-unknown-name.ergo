@@ -1,0 +1,3 @@
+type Bad {}
+func work() int fails Nope | Bad { fail Bad } // want S104 "unknown error type Nope"
+func main() { _ = try work() } // want S101 "{Bad} escapes function main, whose error row {} does not list it; writ"
