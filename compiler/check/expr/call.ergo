@@ -965,8 +965,8 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			}
 		}
 		if c.Trailing != dense.NoID[syntax.Node]() && !indexed && !isSome(callee) && namesValue(s, k, t, fun) {
-			// The callee is typed on a copy of the typer: a function's call
-			// with a block stays untyped here.
+			// callTrailingValue left it: the callee is no function value. It
+			// was typed there, so it is typed on a copy of the typer here.
 			let mut probe = *t
 			match expr(s, k, &probe, c.Fun, Free) {
 			case option.Some{Value: ft}:
