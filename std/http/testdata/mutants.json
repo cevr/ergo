@@ -511,7 +511,7 @@
       "to": "\t\tif bound[i] != \"\" {",
       "rule": "A credential is sent only to the origin it was made for: sending every credential at every hop leaks one across a cross-origin redirect.",
       "killers": [
-        "std/http:law:FetchPolicyAgreesWithGoOnTheLocalNetwork"
+        "std/http:law:ACredentialNeverFollowsACrossOriginRedirect"
       ]
     },
 {
