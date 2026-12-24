@@ -1,0 +1,2 @@
+type Box[T] { F T }
+let old = Box{1}
