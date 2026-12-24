@@ -270,7 +270,7 @@ func interpSliceAtMut(m mut Machine, v V, i int) V {
 func interpSliceSet(m mut Machine, x V, i int, val V) V {
 	let (ver, lo, hi) = x.interpSliceVerMeta()
 	if ver > 0 && (ver < m.sliceVerMark || (m.sliceVers[ver].buf > 0 && m.sliceVers[ver].buf < m.sliceMark)) {
-		let mut es = interpSliceElems(*m, x)
+		let mut es = m.interpSliceElemsMut(x)
 		m.Copied = m.Copied + es.Len()
 		es[i] = val
 		return m.interpNewSliceVer(es, x.Cap)

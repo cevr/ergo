@@ -3351,9 +3351,9 @@ func lawsRewindFreshProg() mir.Program {
 func lawsRewindMockHost() LawHost {
 	let run = func(m mut interp.Machine, fi int, args []interp.V, inits bool, _ string) interp.Result {
 		if inits {
-			let ir = interp.RunInits(m)
-			if ir.Kind != interp.RValue {
-				return ir
+			let initRes = interp.RunInits(m)
+			if initRes.Kind != interp.RValue {
+				return initRes
 			}
 		}
 		interp.Call(m, fi, args)
