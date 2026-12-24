@@ -1,0 +1,2 @@
+func a(r func(body own func())) { r() { 1 } } // want S110 "this value is not used; an expression statement is a call, try, catch"
+func main() { a(func(body own func()) { body() }) }
