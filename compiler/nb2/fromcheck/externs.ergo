@@ -1225,13 +1225,13 @@ func externsTupleSrc(seed int, k int, miss int, bad int) (string, string) {
 	(types + make + main, if miss != 0 && k < 0 { "miss \(k) s\(k)" } else { strings.Join(want, "|") })
 }
 
-let externsTupleRows = "example.com/ext.H\tm\thb\nexample.com/ext.G\tm\tgb\nexample.com/ext.Make\tm\tmakeBody\n"
+let externsTupleRows = "example.com/ext.H\tfx\thb\nexample.com/ext.G\tfx\tgb\nexample.com/ext.Make\tfx\tmakeBody\n"
 
 // externsTupleRun lowers src over externsTupleRows and gives what Main(1)
 // gives on the interpreter, or what stopped it: a refusal, mir.Verify, or
 // the counted run (interp.CheckRC: a cell never dropped, or dropped twice).
 func externsTupleRun(src string) string {
-	let (lowered, why) = handleSlotsLower(src, externsTupleRows)
+	let (lowered, why) = handleSlotsLower(src, externsTupleRows, "fx")
 	let prog = match lowered {
 	case option.Some as p:
 		p.Value
@@ -1278,7 +1278,7 @@ law ExternTupleResultWrapsEachHandle(seed0 uint16, k0 int8, miss int where 0 <= 
 	assert externsTupleRun(src) == want
 	for bad in 1..3 {
 		let (parted, _) = externsTupleSrc(seed, k, miss, bad)
-		assert externsTupleRun(parted) == "refused: extern: m.makeBody returns tuple, example.com/ext.Make tuple"
+		assert externsTupleRun(parted) == "refused: extern: fx.makeBody returns tuple, example.com/ext.Make tuple"
 	}
 	true
 }
@@ -2445,23 +2445,23 @@ let externRowCapSrc = "type Greeter {\n\tValue() int,\n}\n\ntype Counter {\n\tCo
 
 // externRowCapRows binds the program's extern to runBody, as
 // std/native.externs binds rpc's exits to exitsBody.
-let externRowCapRows = "example.com/x.Run\tm\trunBody\n"
+let externRowCapRows = "example.com/x.Run\tfx\trunBody\n"
 
 // externRowCapRun lowers externRowCapSrc with its row and runs Main(argc)
 // on the interpreter after the SSA verifier sees every function.
 func externRowCapRun(argc int) (int, string) {
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
-	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
-	mem.WriteFile("/m/p.ergo", externRowCapSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
+	mem.MkdirAll("/fx") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
+	mem.WriteFile("/fx/ergo.mod", "module fx\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
+	mem.WriteFile("/fx/p.ergo", externRowCapSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
-		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
+		let st = driver.Discover("/fx", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/fx", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
 		if !r.Checked {
 			return (-1, "diag: " + r.Diagnostics[0].Message)
 		}
 		let rows = Rows(externRowCapRows) catch { case Refused as rf: return (-1, "rows: " + rf.Why) }
-		let prog = Program(p, "m", "Main", rows) catch { case Refused as rf: return (-1, "refused: " + rf.Why) }
+		let prog = Program(p, "fx", "Main", rows) catch { case Refused as rf: return (-1, "refused: " + rf.Why) }
 		let ssa = mir.ProgramToSSA(prog)
 		for fi in 0..ssa.Funcs.Len() {
 			let errs = mir.Verify(ssa, fi)

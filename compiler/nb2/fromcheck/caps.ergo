@@ -4072,11 +4072,11 @@ let capHandleProviderSrc = "type QueueCap {\n\tLen() int,\n\tCap() int,\n}\n\nex
 // capHandleProviderRows are the handle rows for capHandleProviderSrc:
 // Queue's t row, New's constructor c row, Len's Ergo row boxLen and Cap's
 // c row ergo_queue_cap.
-let capHandleProviderRows = "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\ngithub.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\ngithub.com/cevr/ergo/runtime/v1.Queue.Len\tm\tboxLen\ngithub.com/cevr/ergo/runtime/v1.Queue.Cap\tc\tergo_queue_cap\th\tint\n"
+let capHandleProviderRows = "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\ngithub.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\ngithub.com/cevr/ergo/runtime/v1.Queue.Len\tfx\tboxLen\ngithub.com/cevr/ergo/runtime/v1.Queue.Cap\tc\tergo_queue_cap\th\tint\n"
 
 // capHandleErgoRows are the rows of capHandleErgoSrc: the type's Ergo row and
 // its constructor's, and none for an operation.
-let capHandleErgoRows = "example.com/ext.Cell\tm\tcell\nexample.com/ext.NewCell\tm\tnewCellBody\n"
+let capHandleErgoRows = "example.com/ext.Cell\tfx\tcell\nexample.com/ext.NewCell\tfx\tnewCellBody\n"
 
 // capHandleErgoSrc is a package whose capability Cell is provided by a
 // handle whose type has the Ergo row cell: Next takes the body mut, Add
@@ -4094,12 +4094,12 @@ func capHandleErgoSrc(called bool) string {
 func capHandleErgoEach(called bool, useFirst bool, n int) (int, string) {
 	let src = capHandleErgoSrc(called)
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
-	mem.WriteFile("/m/ergo.mod", "module m\ntrust go m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
-	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
+	mem.MkdirAll("/fx") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
+	mem.WriteFile("/fx/ergo.mod", "module fx\ntrust go fx\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
+	mem.WriteFile("/fx/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
-		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
+		let st = driver.Discover("/fx", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/fx", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
 		if !r.Checked {
 			return (-1, "diag: " + r.Diagnostics[0].Message)
 		}
@@ -4113,7 +4113,7 @@ func capHandleErgoEach(called bool, useFirst bool, n int) (int, string) {
 func capHandleErgoLower(p load.Program, useFirst bool, n int) (int, string) fails Refused {
 	let mut pb = NewPb(p, true)
 	SetRows(&pb, try Rows(capHandleErgoRows))
-	let at = try pkgIndex(&pb, "m")
+	let at = try pkgIndex(&pb, "fx")
 	let names = if useFirst { []string{"use", "Main"} } else { []string{"Main", "use"} }
 	for name in names {
 		let _ = try Func(&pb, at, try fnNamed(&pb, at, name), []int{})
@@ -4178,16 +4178,16 @@ let capHandleClosureSrc = "type Streaming {\n\tReply() int,\n}\n\ntype Tick {\n\
 // why not.
 func capHandleRun(src string, rows []nativert.Row, n int) (int, string) {
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
-	mem.WriteFile("/m/ergo.mod", "module m\ntrust go m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
-	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
+	mem.MkdirAll("/fx") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
+	mem.WriteFile("/fx/ergo.mod", "module fx\ntrust go fx\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
+	mem.WriteFile("/fx/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
-		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
+		let st = driver.Discover("/fx", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/fx", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
 		if !r.Checked {
 			return (-1, "diag: " + r.Diagnostics[0].Message)
 		}
-		let prog = Program(p, "m", "Main", rows) catch {
+		let prog = Program(p, "fx", "Main", rows) catch {
 		case Refused as rf:
 			return (-1, "refused: " + rf.Why)
 		}
