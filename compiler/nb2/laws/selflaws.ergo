@@ -1693,7 +1693,7 @@ func selflawsNoopFunc(t mir.Type) bool { t.Kind == mir.KFunc && t.Params.Len() =
 // result and no failure (selflawsNoopFunc) as itself or as a record's or
 // a tuple's field at any depth: the inputs selflawsPlanBuild builds, the
 // function as the one that returns (build kind 5). A func() inside a
-// slice, a Map or a union is drawn, and refused by name.
+// slice, a Map or a union is drawn as that same function (genVal).
 func selflawsHoldsNoop(tab mir.Table, ty int, depth int) bool {
 	if depth <= 0 || ty < 0 || ty >= tab.Types.Len() {
 		return false
@@ -1751,11 +1751,7 @@ func selflawsNoopFn(b mut selflawsBuilds) int {
 			return nd.fn
 		}
 	}
-	let code = []mir.Ins{
-		mir.Ins{Op: mir.OZero, D: 0, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
-		mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
-	}
-	b.fns = b.fns.Append(mir.NewFunc("nb2laws.noop", 0, []int{mir.TUnit}, mir.TUnit, []int{}, code, 0))
+	b.fns = b.fns.Append(domainNoopBody())
 	b.fns.Len() - 1
 }
 
