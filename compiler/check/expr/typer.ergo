@@ -3015,6 +3015,9 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		return call(s, k, t, x, c, w)
 	}
 	if kd == syntax.KSelectorExpr {
+		if valuesUncalledOperation(s, k, t, x) {
+			return option.None
+		}
 		return selector(s, k, t, syntax.SelectorExprOf(tr, x))
 	}
 	let p = k.Parsed[t.file]
