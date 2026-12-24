@@ -1029,11 +1029,12 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		return (false, option.None)
 	}
 	let member = if isSome(callee) { option.None } else { trailingMember(s, k, t, x, c) }
-	let (called, m) = match member {
+	let m = if isSome(member) { 1 } else { 0 }
+	let called option.Option[Fn] = match member {
 	case option.Some{Value: mf}:
-		(some(mf.fn), 1)
+		option.Some{Value: mf.fn}
 	case option.None:
-		(callee, 0)
+		callee
 	}
 	let f = match called {
 	case option.Some{Value: cf}:
