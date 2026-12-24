@@ -26,7 +26,7 @@ let onPackageBody = context needs os.TestAmbient {
 // pkgimageNamedOnTestHost runs a body of an image over the test's host.
 func pkgimageNamedOnTestHost() pkgimageNamed needs os.TestAmbient {
 	let runner = with context { exec.Runner: exec.NewTestHost() } { InForce[exec.Runner]() }
-	pkgimageNamed{runner: runner, bin: "/package", size: 0, source: "", name: "body"}
+	pkgimageNamed{runner: runner, bin: "/package", source: "", name: "body"}
 }
 
 // pkgimageHome is the test's folder, "" for none.
@@ -157,7 +157,8 @@ test PackageImageJudgesABodyThatSpendsTheInterpretersBudget {
 		assert false
 		return
 	}
-	assert strings.Join(spent, " ") == "Long LongFails LongHolds"
+	assert strings.Join(spent.Names, " ") == "Long LongFails LongHolds"
+	assert strings.Join(HandedTests(spent), " ") == "Long LongFails"
 	let mut got = []string{}
 	with onPackageHost {
 		for c in pkgimageJudge(loaded, Options{..DefaultOptions(pkgimageHome()), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}, "", func(_ backend.TestCase) {}).Cases {
@@ -300,7 +301,9 @@ test PackageImageRunsAFolderCaseInItsSandbox {
 		assert strings.Contains(words.Get("law Ops.Again under onCase").GetOr(""), "native defect: panic: ")
 		assert bare.Len() == cases.Len()
 		for c in bare {
-			assert strings.HasSuffix(pkgimageWord(c), ": REFUSED "+casefolderUnconfined)
+			// The runs for caseOps are none of the package's: onCase builds one.
+			let want = if strings.HasSuffix(c.Label, " for caseOps") { "unlisted" } else { "REFUSED " + casefolderUnconfined }
+			assert pkgimageWord(c) == c.Label+": "+want
 		}
 		let left = files.ReadDir(home) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:

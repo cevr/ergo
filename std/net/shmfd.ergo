@@ -1,0 +1,153 @@
+// The handoff of shared memory to another process: an fs.Shm's descriptor
+// as an owned FD, to send beside sockets with UnixConn.SendMsg.
+
+import fs
+import os
+
+// AdoptShm duplicates shm's descriptor and adopts it as an owned FD, to
+// send over SCM_RIGHTS (the receiver maps it). The FD is the one
+// descriptor the call leaves open, and closing it leaves none; shm stays
+// open and is still the caller's to close. A confined test host adopts a
+// Shm, whose memory has no path to escape the folder by; a host without
+// Unix sockets denies it.
+func AdoptShm(h Host, shm fs.Shm) FD fails fs.ShmFailed | Failed | Denied | Unsupported {
+	if !h.unix {
+		return Denied{Addr: ""}
+	}
+	let raw = try shm.DupFD()
+	try h.shmfdTake(raw)
+}
+
+// shmfdTake is AdoptShm's step on the raw duplicate fs.Shm.DupFD gives:
+// an owned FD of it, raw itself closed. hostAdoptFD duplicates raw, so
+// raw is closed whatever it answers.
+func shmfdTake(_ Host, raw int) FD fails Failed | Unsupported {
+	let f = hostAdoptFD(raw) catch {
+	case Failed as e:
+		let _ = rawClose(raw)
+		fail e
+	case Unsupported as e:
+		let _ = rawClose(raw)
+		fail e
+	}
+	let _ = rawClose(raw)
+	f
+}
+
+// shmfdCase is what ShmHandoffLeavesNoDescriptorOpen needs of its case
+// that a law cannot make, as it holds no Ambient: the case's folder and
+// its hosts.
+type shmfdCase {
+	shmfdFolder() string,
+	shmfdFiles() fs.Host,
+	shmfdNet() Host,
+
+	// ShmHandoffLeavesNoDescriptorOpen: shmfdTake leaves one descriptor
+	// open for the raw one it is given, the FD's, and closing the FD
+	// closes it. The raw descriptor is an opened file's, so the runner that
+	// makes no Shm (compiler/nb2/interp) runs it too.
+	law ShmHandoffLeavesNoDescriptorOpen() {
+		let files = shmfdCase.shmfdFiles()
+		let o = unixCaseSockOps(files)
+		let path = shmfdCase.shmfdFolder() + "/shm.bin"
+		files.WriteFile(path, "pool") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let before = o.shmfdOpen()
+		let (raw, e, _) = o.openFile(path)
+		assert e == 0 && o.shmfdOpen() == before+1
+		let f = shmfdCase.shmfdNet().shmfdTake(raw) catch {
+		case Failed, Unsupported:
+			return false
+		}
+		assert o.shmfdOpen() == before+1
+		f.Close()
+		assert o.shmfdOpen() == before
+		removeOn(files, path)
+		true
+	},
+	// AShmHandedOnLeavesNoDescriptorOpen: AdoptShm of a Shm opens one
+	// descriptor, the FD's, and closing the FD closes it.
+	law AShmHandedOnLeavesNoDescriptorOpen() {
+		let files = shmfdCase.shmfdFiles()
+		let o = unixCaseSockOps(files)
+		let shm = fs.CreateShmOnHost(files, "law", 16) catch {
+		case fs.ShmFailed:
+			return false
+		}
+		let before = o.shmfdOpen()
+		let f = shmfdCase.shmfdNet().AdoptShm(shm) catch {
+		case fs.ShmFailed, Failed, Denied, Unsupported:
+			return false
+		}
+		assert o.shmfdOpen() == before+1
+		f.Close()
+		o.shmfdOpen() == before
+	},
+	// AShmHandedOnIsClosedOnce: the handoff leaves the Shm its own
+	// descriptor, so the Shm's Close after it closes that one and not
+	// another the kernel has since given a number the handoff freed.
+	law AShmHandedOnIsClosedOnce() {
+		let files = shmfdCase.shmfdFiles()
+		let o = unixCaseSockOps(files)
+		let path = shmfdCase.shmfdFolder() + "/next.bin"
+		files.WriteFile(path, "next") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		// gap takes the lowest free number, which the Go route's poller may
+		// have left below its own, so the Shm's and the handoff's numbers
+		// follow one another.
+		let (gap, full, _) = o.openFile(path)
+		assert full == 0
+		let shm = fs.CreateShmOnHost(files, "law", 16) catch {
+		case fs.ShmFailed:
+			return false
+		}
+		let f = shmfdCase.shmfdNet().AdoptShm(shm) catch {
+		case fs.ShmFailed, Failed, Denied, Unsupported:
+			return false
+		}
+		f.Close()
+		// The lowest free number: one the handoff used.
+		let (next, e, _) = o.openFile(path)
+		assert e == 0
+		shm.Close()
+		let (_, gone) = o.kind(next)
+		assert gone != 9
+		assert o.close(next) == 0 && o.close(gap) == 0
+		removeOn(files, path)
+		true
+	},
+}
+
+// shmfdOpen counts the open descriptors from 0 to 1023: the numbers
+// getsockopt does not answer EBADF (9) for (a descriptor that is no
+// socket answers ENOTSOCK, and is open). The kernel gives the lowest free
+// number and a case opens at most four, so the range holds each of them
+// in a process with fewer than 1020 open. It probes, as a test's fs.Host
+// is confined to the case's folder and cannot list /proc/self/fd.
+func shmfdOpen(o sockOps) int {
+	let mut n = 0
+	for fd in 0..1024 {
+		let (_, e) = o.kind(fd)
+		if e != 9 {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// shmfdHost is shmfdCase's provider: only onShmfdCase, under the test's
+// ambient, makes it.
+type shmfdHost { folder string, files fs.Host, net Host } implements shmfdCase
+
+func shmfdFolder(c shmfdHost) string { c.folder }
+
+func shmfdFiles(c shmfdHost) fs.Host { c.files }
+
+func shmfdNet(c shmfdHost) Host { c.net }
+
+// onShmfdCase is the context shmfdCase's law runs under.
+let onShmfdCase = context needs os.TestAmbient { shmfdCase: shmfdHost{folder: os.TestFolder(), files: fs.NewTestHost(), net: NewTestUnixHost()} }

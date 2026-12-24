@@ -24,7 +24,7 @@ import fs
 import fstest
 import math
 import option
-import strconv
+import slices
 import strings
 import sync
 
@@ -84,8 +84,8 @@ func pkgimageCases(cases []([]interp.V), folders option.Option[pkgimageFolders])
 func pkgimageRunLaw(b pkgimageBody, folders option.Option[pkgimageFolders], bin string, text string, source string) NativeResult needs fs.Writes | exec.Runner {
 	match folders {
 	case option.None:
-		with context { exec.Runner: pkgimageNamed{runner: InForce[exec.Runner](), bin: bin, size: text.Len(), source: source, name: b.Name} } {
-			let (nr, _) = judgeNodes(bin, b.Cases, b.Sites, true, func() string { "" })
+		with context { exec.Runner: pkgimageNamed{runner: InForce[exec.Runner](), bin: bin, source: source, name: b.Name} } {
+			let (nr, _) = nativeDefaultBound.judgeNodes(bin, b.Cases, b.Sites, true, func() string { "" })
 			nr
 		}
 	case option.Some as f:
@@ -101,8 +101,8 @@ func pkgimageRunLaw(b pkgimageBody, folders option.Option[pkgimageFolders], bin 
 			}
 		}
 		let runner = with context { exec.Runner: f.Value.confined } { InForce[exec.Runner]() }
-		with context { exec.Runner: pkgimageNamed{runner: runner, bin: own, size: text.Len(), source: source, name: b.Name} } {
-			let (nr, _) = judgeNodes(own, b.Cases, b.Sites, true, fresh)
+		with context { exec.Runner: pkgimageNamed{runner: runner, bin: own, source: source, name: b.Name} } {
+			let (nr, _) = nativeDefaultBound.judgeNodes(own, b.Cases, b.Sites, true, fresh)
 			nr
 		}
 	}
@@ -939,44 +939,40 @@ func pkgimageReaches(prog mir.Program, at []int, b pkgimageBody, bad Map[int, st
 // the one-body route (nodeCommand) as the same node of the body name, with
 // the arguments an interpreted case reads (runnerCaseArgs: the package's
 // source, os.TestSource, in one argument: a sandbox takes no argument that is
-// a path out of its folder), and size, the image's bytes, over the body's own
-// memory (pkgimageRoom). A command that is no node of bin runs as it is.
-type pkgimageNamed { runner Context[exec.Runner], bin string, size int, source string, name string } implements exec.Runner
+// a path out of its folder). A command that is no node of bin runs as it is.
+type pkgimageNamed { runner Context[exec.Runner], bin string, source string, name string } implements exec.Runner
 
 func pkgimageCommand(p pkgimageNamed, c exec.Command) exec.Command {
-	if c.Args.Len() < 4 || c.Args[3] != p.bin {
-		return c
-	}
-	exec.Command{..c, Args: []string{pkgimageRoom(c.Args[0], p.size)}.Concat(c.Args[1:4]).Append(p.name).Append("--source=" + p.source).Concat(c.Args[4:c.Args.Len()])}
+	exec.Command{..c, Args: pkgimageArgs(c.Args, p.bin, p.name, p.source)}
 }
 
-// pkgimageRoom is the address-space bound arg (nodeCommand's --as=N) with
-// size bytes over it: the image maps the code of every body of its package,
-// which is no memory of the one body that runs.
-func pkgimageRoom(arg string, size int) string {
-	let own = pkgimageRoomOf(arg)
-	if own < 0 { arg } else { "--as=\(own + size)" }
+// pkgimageArgs is args, a nodeCommand's of the image bin, with the body's
+// name and the package's source first after the image; any other command's
+// are its own.
+func pkgimageArgs(args []string, bin string, name string, source string) []string {
+	if args.Len() < 5 || args[4] != bin {
+		return args
+	}
+	let bound = args[0:4]
+	bound.Concat([]string{bin, name, "--source=" + source}).Concat(args[5:args.Len()])
 }
 
-// pkgimageRoomOf is the bytes arg bounds, -1 when it is no such bound.
-func pkgimageRoomOf(arg string) int {
-	if !strings.HasPrefix(arg, "--as=") {
-		return -1
-	}
-	strconv.Atoi(arg[5:arg.Len()]) catch {
-	case strconv.Malformed | strconv.OutOfRange:
-		return -1
-	}
-}
-
-// ABodysMemoryIsTheSameInAnImageOfAnySize: a body's process has the memory
-// the one-body route gives it (nodeCommand's bound) once its image is
-// mapped, however large the image is. Mutant:
+// ABodysMemoryIsTheSameInAnImageOfAnySize: a body's process, whichever node
+// of its cases it runs, has the bound the one-body route gives it
+// (nodeCommand's), which counts the memory a process writes and no address
+// space: the code of the package's other bodies, mapped with it, is none of
+// it. Its body's name comes first after the image. Mutant:
 // laws-package-image-counts-against-its-bodies.
-law ABodysMemoryIsTheSameInAnImageOfAnySize(size uint32) {
-	let one = nodeCommand("/package", 1).Args[0]
-	let own = pkgimageRoomOf(one)
-	own > 0 && pkgimageRoomOf(pkgimageRoom(one, int(size)))-int(size) == own
+law ABodysMemoryIsTheSameInAnImageOfAnySize(node uint8, cases uint8) {
+	let t = int(node)%8 + 1
+	let one = nativeDefaultBound.nodeCommand("/package", t, int(cases)+1)
+	let named = pkgimageArgs(one.Args, "/package", "law L", "")
+	for a in named {
+		if strings.HasPrefix(a, "--as=") {
+			return false
+		}
+	}
+	slices.Equal(named[0:5], one.Args[0:5]) && named[5] == "law L" && named.Len() == one.Args.Len()+2
 }
 
 func Run(p pkgimageNamed, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
@@ -1012,10 +1008,11 @@ func pkgimageTestEnd(x exec.Result) backend.CaseOutcome {
 		return if strings.HasPrefix(why, "nb2: ") { backend.CaseRefused{why} } else { backend.CaseFail{Why: why, At: ""} }
 	}
 	let first, _ = strings.CutOrAll(strings.TrimSpace(x.Stderr), "\n")
-	backend.CaseRefused{pkgimageBound + "exit \(x.Status): " + first}
+	let cut = nativeDefaultBound.nativeCut(nativeDefaultBound.nativeSeconds(1), x, "image")
+	backend.CaseRefused{if cut != "" { cut } else { pkgimageNoVerdict + "exit \(x.Status)\(nativeSignal(x.Status)): " + first }}
 }
 
-let pkgimageBound = "native: ended by the run's bound (256 MiB, 10 s of CPU) or by no verdict: "
+let pkgimageNoVerdict = "native: ended with no verdict: "
 
 // pkgimageTest runs the test body b of the image bin in its case folder,
 // made empty for it and removed when it ends.
@@ -1025,7 +1022,7 @@ func pkgimageTest(b pkgimageBody, bin string) backend.CaseOutcome needs fs.Files
 		return backend.CaseRefused{"native: cannot make the case folder " + b.Folder}
 	}
 	let mut why = ""
-	let x = exec.Runner.Run(nodeCommand(bin, 1)) catch {
+	let x = exec.Runner.Run(nativeDefaultBound.nodeCommand(bin, 1, 1)) catch {
 	case exec.NotFound | exec.Denied:
 		why = "native: failed to execute"
 		exec.Result{Status: 0, Stdout: "", Stderr: ""}
@@ -1067,10 +1064,10 @@ func pkgimageLawEnd(l pkgimageLaw, tab mir.Table, nr NativeResult) LawResult {
 		return LawResult{..r, InterpStatus: VRefused, InterpWhy: told[7:told.Len()]}
 	}
 	if nr.Status == NativeRefused {
-		return LawResult{..r, InterpStatus: VRefused, InterpWhy: nr.Why}
+		return LawResult{..r, InterpStatus: VRefused, InterpWhy: nr.Why + (if at == "" { "" } else { " at " + at })}
 	}
 	if strings.HasPrefix(nr.Why, "rc native exit ") {
-		return LawResult{..r, InterpStatus: VRefused, InterpWhy: pkgimageBound + nr.Why[10:nr.Why.Len()] + (if at == "" { "" } else { " at " + at })}
+		return LawResult{..r, InterpStatus: VRefused, InterpWhy: pkgimageNoVerdict + nr.Why[10:nr.Why.Len()] + (if at == "" { "" } else { " at " + at })}
 	}
 	let why = if strings.HasPrefix(nr.Why, "rc native returned false") {
 		"interp returned false"
@@ -1233,7 +1230,7 @@ func pkgimageJudge(loaded Loaded, opts Options, source string, said func(backend
 		let why = if bi < 0 { testWhy[i] } else { image.Refused.Get(bi).GetOr("") }
 		let mut outcome = pkgimageRefused(why)
 		if why == "" {
-			with context { exec.Runner: pkgimageNamed{runner: runner, bin: bin, size: image.Text.Len(), source: source, name: bodies[bi].Name} } {
+			with context { exec.Runner: pkgimageNamed{runner: runner, bin: bin, source: source, name: bodies[bi].Name} } {
 				outcome = bodies[bi].pkgimageTest(bin)
 			}
 		}
@@ -1242,7 +1239,6 @@ func pkgimageJudge(loaded Loaded, opts Options, source string, said func(backend
 		out = out.Append(done)
 	}
 	let mut results = []LawResult{}
-	let mut held = Map[string, bool]{}
 	for i, l in laws {
 		let refusal = if l.body >= 0 { image.Refused.Get(l.body).GetOr("") } else { "" }
 		let mut r = if l.body < 0 {
@@ -1256,9 +1252,7 @@ func pkgimageJudge(loaded Loaded, opts Options, source string, said func(backend
 			r = LawResult{..l.r, InterpStatus: VRefused, InterpWhy: "law: the compiled case's folder cannot be removed"}
 		}
 		results = results.Append(r)
-		if i < keep && r.InterpStatus == VRefused && (selflawsCannotBuild(l.cand, r) || selflawsUnfed(l.cand, r)) {
-			held = held.Put(r.Label, true)
-		} else if i < keep {
+		if i < keep && selflawsUnlistedOf(l.cand) == option.None {
 			said(pkgimageLawCase(r))
 		}
 	}
@@ -1266,9 +1260,6 @@ func pkgimageJudge(loaded Loaded, opts Options, source string, said func(backend
 	let (kept, dropped) = selflawsDropBuilt(selected, keep, results)
 	for r in kept {
 		out = out.Append(pkgimageLawCase(r))
-		if held.Get(r.Label) != option.None {
-			said(pkgimageLawCase(r))
-		}
 	}
 	for lo in left {
 		if !sel.lawsKeeps(lo.name, "law "+lo.name) {
@@ -1406,10 +1397,10 @@ func pkgimageLogged(l pkgimageLog, line string) {
 }
 
 func Run(l pkgimageLog, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
-	if c.Args.Len() < 5 || !strings.HasSuffix(c.Args[3], "/package") {
+	if c.Args.Len() < 6 || !strings.HasSuffix(c.Args[4], "/package") {
 		fail exec.NotFound{Name: c.Name}
 	}
-	l.pkgimageLogged("run " + c.Args[3] + " " + c.Args[4])
+	l.pkgimageLogged("run " + c.Args[4] + " " + c.Args[5])
 	exec.Result{Status: 0, Stdout: "0\n", Stderr: ""}
 }
 

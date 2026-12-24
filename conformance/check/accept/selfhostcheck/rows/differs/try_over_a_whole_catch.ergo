@@ -1,0 +1,11 @@
+// bin/ergo-self at dd265d9b90 gives nothing here: it does not refuse a try over a catch that handles every failure.
+type A {}
+
+func fail() string fails A { return A }
+
+func all() string {
+	try fail() catch { // want S108
+	case A:
+		"a"
+	}
+}

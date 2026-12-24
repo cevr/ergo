@@ -2,7 +2,9 @@ import bits
 import compiler/nb2/mir
 import compiler/objfmt
 import compiler/objfmt/amd64model
+import option
 import slices
+import strings
 
 func rcContainsUnion(t mir.Table, ty int, seen []int) bool {
 	if slices.Contains(seen, ty) {
@@ -401,7 +403,8 @@ func rcEmitDropAtBase[E objfmt.Emitter](c mut Ctx, e mut E, ty int, base uint8, 
 }
 
 // rcEmitExitGlobalsAndLeakCheck drops every counted global and, when checkLeak
-// is true, asserts ergo_alloc_stats().live_blocks == 0 using frame slot -96.
+// is true, asserts ergo_alloc_stats().live_blocks == 0 using frame slot -96:
+// blocks that live end the program with rcLeakReport's lines.
 func rcEmitExitGlobalsAndLeakCheck[E objfmt.Emitter](c mut Ctx, e mut E, checkLeak bool) fails NotEmitted {
 	for gi, gTy in c.P.Globals {
 		if gi < c.GlobalSyms.Len() && c.P.Types.Types[gTy].Desc.Drop {
@@ -409,16 +412,381 @@ func rcEmitExitGlobalsAndLeakCheck[E objfmt.Emitter](c mut Ctx, e mut E, checkLe
 		}
 	}
 	if checkLeak {
-		e.AddrOf(c.regs.args[0], c.regs.frame, -96)
+		e.AddrOf(sretReg(*c), c.regs.frame, -96)
 		e.Call(rtSym(c, "ergo_alloc_stats"))
 		let t = scratch(*c, 0)
 		e.Load(t, c.regs.frame, -96, 8, false)
 		let ok = e.Label()
 		e.CompareImm(t, 0)
 		e.JumpIf(objfmt.CondEq, ok)
-		defect(c, e, "fatal error: rc: live blocks at exit")
+		rcLeakReport(c, e)
 		e.Place(ok)
 	}
+}
+
+// rcLeakRows is how many live blocks the leak report names.
+let rcLeakRows = 4
+
+// The words of the runtime's allocator the leak report reads, by byte
+// offset: ErgoThreadBlock and its ErgoHeap (compiler/nativert/ergo_os.h),
+// and Chunk (ergo_alloc.c). A field moved there moves here.
+let rcTbNext = 48
+
+let rcTbAvail = 64
+
+let rcTbAvailEnd = 352
+
+let rcTbSegNext = 360
+
+let rcTbSegEnd = 368
+
+let rcSegBytes = 4194304
+
+let rcChunkBytes = 65536
+
+let rcChunkHead = 64
+
+let rcChunkFree = 16
+
+let rcChunkRemote = 32
+
+let rcChunkClass = 48
+
+let rcChunkCarved = 56
+
+let rcClassCount = 36
+
+// rcClassBytes is the block size of the allocator's size class cls
+// (ergo_alloc.c, class_size).
+func rcClassBytes(cls int) uint64 {
+	if cls < 8 {
+		return uint64((cls + 1) * 16)
+	}
+	uint64(5+(cls-8)%4) << uint64(5+(cls-8)/4)
+}
+
+// The frame words the leak report keeps its place in, across its writes:
+// the entry's stats buffer and its result words, all dead by then, above
+// them the 32 bytes writeInt builds its digits in.
+let rcAtChunk = -88
+
+let rcAtBlock = -80
+
+let rcAtEnd = -72
+
+let rcAtStep = -64
+
+let rcAtRows = -56
+
+// rcLeakReport ends a program whose live blocks, counted in the frame word
+// at -96, are not 0: it writes "fatal error: rc: live blocks at exit: N"
+// and, for the first rcLeakRows of them in address order, a line with the
+// block's size, its count, its size class and, when a word of the block is
+// the address of a type descriptor of the program (a closure's captures, an
+// interface value), that type; then exit status 2. A cell keeps no type of
+// its own, so a string's or a plain slice's line names none. The runtime
+// keeps no list of its blocks either: the report walks the chunks of each
+// thread's current segment and of its lists of chunks with room, so a full
+// chunk of an earlier segment and a block with a mapping of its own are
+// counted in N and not named. A live block whose first words are no small
+// counted cell's header is the runtime's own and is passed over.
+func rcLeakReport[E objfmt.Emitter](c mut Ctx, e mut E) {
+	let r = c.regs
+	let write = c.Obj.EnsureUndefSym("write")
+	let mut table = []byte{}
+	for cls in 0..rcClassCount {
+		table = tdPutU64(table, rcClassBytes(cls))
+	}
+	let classes = c.Obj.AddLocalRodata(".L.rc.classes", uint64(c.Obj.AppendRodataBytes(table, uint32(8))), uint64(table.Len()))
+	writeText(c, e, 2, "fatal error: rc: live blocks at exit: ", write)
+	e.Load(r.rets[0], r.frame, -96, 8, false)
+	writeInt(e, r, write, 2, false, false)
+	let t = r.tmps[0]
+	e.MoveImm(t, uint64(0))
+	e.Store(t, r.frame, rcAtChunk, 8)
+	e.MoveImm(t, uint64(rcLeakRows))
+	e.Store(t, r.frame, rcAtRows, 8)
+	let chunk = e.Label()
+	let block = e.Label()
+	let next = e.Label()
+	let end = e.Label()
+	e.Place(chunk)
+	rcLeakNextChunk(c, e, end)
+	let (at, stop, step, u) = (r.args[0], r.args[1], r.args[2], r.args[3])
+	e.Load(t, r.frame, rcAtChunk, 8, false)
+	e.AddrOf(at, t, rcChunkHead)
+	e.Store(at, r.frame, rcAtBlock, 8)
+	e.Load(u, t, rcChunkClass, 4, false)
+	e.AddrSym(step, classes, uint64(0))
+	e.LoadIndex(step, step, u, 8)
+	e.Store(step, r.frame, rcAtStep, 8)
+	e.Load(stop, t, rcChunkCarved, 2, false)
+	e.Arith(objfmt.ArithMul, stop, step)
+	e.Arith(objfmt.ArithAdd, stop, at)
+	e.Store(stop, r.frame, rcAtEnd, 8)
+	e.Place(block)
+	e.Load(at, r.frame, rcAtBlock, 8, false)
+	e.Load(stop, r.frame, rcAtEnd, 8, false)
+	e.Compare(at, stop)
+	e.JumpIf(objfmt.CondHs, chunk)
+	rcLeakSkipDead(*c, e, at, next)
+	writeText(c, e, 2, "\n  ", write)
+	e.Load(t, r.frame, rcAtBlock, 8, false)
+	e.Load(r.rets[0], t, 8, 4, false)
+	writeInt(e, r, write, 2, false, false)
+	writeText(c, e, 2, " bytes, count ", write)
+	e.Load(t, r.frame, rcAtBlock, 8, false)
+	e.Load(r.rets[0], t, 0, 4, false)
+	writeInt(e, r, write, 2, false, false)
+	writeText(c, e, 2, ", class ", write)
+	e.Load(r.rets[0], r.frame, rcAtStep, 8, false)
+	writeInt(e, r, write, 2, false, false)
+	rcLeakHolds(c, e, write)
+	e.Load(t, r.frame, rcAtRows, 8, false)
+	e.ArithImm(objfmt.ArithSub, t, 1)
+	e.Store(t, r.frame, rcAtRows, 8)
+	e.CompareImm(t, 0)
+	e.JumpIf(objfmt.CondEq, end)
+	e.Place(next)
+	e.Load(at, r.frame, rcAtBlock, 8, false)
+	e.Load(step, r.frame, rcAtStep, 8, false)
+	e.Arith(objfmt.ArithAdd, at, step)
+	e.Store(at, r.frame, rcAtBlock, 8)
+	e.Jump(block)
+	e.Place(end)
+	defect(c, e, "")
+}
+
+// rcLeakNextChunk moves the frame word rcAtChunk to the chunk at the least
+// address above it that the heaps reach, or jumps to none.
+func rcLeakNextChunk[E objfmt.Emitter](c mut Ctx, e mut E, none uint32) {
+	let r = c.regs
+	e.Call(rtSym(c, "ergo_tb_all"))
+	let (tb, last, best, x, at, stop, t) = (r.args[2], r.args[0], r.args[1], r.args[3], r.args[4], r.args[5], r.tmps[0])
+	e.Move(tb, r.rets[0])
+	e.Load(last, r.frame, rcAtChunk, 8, false)
+	e.MoveImm(best, ^uint64(0))
+	let thread = e.Label()
+	let found = e.Label()
+	e.Place(thread)
+	e.CompareImm(tb, 0)
+	e.JumpIf(objfmt.CondEq, found)
+	// The current segment: its first chunk, or the one after last.
+	let lists = e.Label()
+	let first = e.Label()
+	e.Load(x, tb, rcTbSegEnd, 8, false)
+	e.CompareImm(x, 0)
+	e.JumpIf(objfmt.CondEq, lists)
+	e.MoveImm(t, uint64(rcSegBytes))
+	e.Arith(objfmt.ArithSub, x, t)
+	e.Compare(x, last)
+	e.JumpIf(objfmt.CondHi, first)
+	e.Move(x, last)
+	e.MoveImm(t, uint64(rcChunkBytes))
+	e.Arith(objfmt.ArithAdd, x, t)
+	e.Place(first)
+	e.Load(t, tb, rcTbSegNext, 8, false)
+	e.Compare(x, t)
+	e.JumpIf(objfmt.CondHs, lists)
+	e.Compare(x, best)
+	e.JumpIf(objfmt.CondHs, lists)
+	e.Move(best, x)
+	e.Place(lists)
+	e.AddrOf(at, tb, rcTbAvail)
+	e.AddrOf(stop, tb, rcTbAvailEnd)
+	let list = e.Label()
+	let walk = e.Label()
+	let on = e.Label()
+	let listEnd = e.Label()
+	e.Place(list)
+	e.Load(x, at, 0, 8, false)
+	e.Place(walk)
+	e.CompareImm(x, 0)
+	e.JumpIf(objfmt.CondEq, listEnd)
+	e.Compare(x, last)
+	e.JumpIf(objfmt.CondLs, on)
+	e.Compare(x, best)
+	e.JumpIf(objfmt.CondHs, on)
+	e.Move(best, x)
+	e.Place(on)
+	e.Load(x, x, 0, 8, false)
+	e.Jump(walk)
+	e.Place(listEnd)
+	e.ArithImm(objfmt.ArithAdd, at, 8)
+	e.Compare(at, stop)
+	e.JumpIf(objfmt.CondLo, list)
+	e.Load(tb, tb, rcTbNext, 8, false)
+	e.Jump(thread)
+	e.Place(found)
+	e.MoveImm(t, ^uint64(0))
+	e.Compare(best, t)
+	e.JumpIf(objfmt.CondEq, none)
+	e.Store(best, r.frame, rcAtChunk, 8)
+}
+
+// rcLeakSkipDead jumps to dead when the block at register at (kept) is on
+// its chunk's free list or remote list, or holds no small counted cell's
+// header: a count, no static or wide form, and a size within a capacity
+// that its class holds.
+func rcLeakSkipDead[E objfmt.Emitter](c Ctx, e mut E, at uint8, dead uint32) {
+	let r = c.regs
+	let (x, y, t) = (r.args[1], r.args[2], r.tmps[0])
+	for head in []int{rcChunkFree, rcChunkRemote} {
+		let walk = e.Label()
+		let done = e.Label()
+		e.Load(x, r.frame, rcAtChunk, 8, false)
+		e.Load(x, x, head, 8, false)
+		e.Place(walk)
+		e.CompareImm(x, 0)
+		e.JumpIf(objfmt.CondEq, done)
+		e.Compare(x, at)
+		e.JumpIf(objfmt.CondEq, dead)
+		e.Load(x, x, 0, 8, false)
+		e.Jump(walk)
+		e.Place(done)
+	}
+	e.Load(x, at, 0, 4, false)
+	e.CompareImm(x, 0)
+	e.JumpIf(objfmt.CondEq, dead)
+	// The flags word: bit 0 is shared, bits 1 to 5 are the other forms,
+	// the capacity is above them (ergo_rt.h, ERGO_RC_CAP_SHIFT).
+	e.Load(x, at, 4, 4, false)
+	e.Move(y, x)
+	e.MoveImm(t, uint64(0x3e))
+	e.Arith(objfmt.ArithAnd, y, t)
+	e.CompareImm(y, 0)
+	e.JumpIf(objfmt.CondNe, dead)
+	e.ShiftImm(objfmt.ShiftRight, x, 6)
+	e.Load(y, at, 8, 4, false)
+	e.Compare(y, x)
+	e.JumpIf(objfmt.CondHi, dead)
+	e.ArithImm(objfmt.ArithAdd, x, 16)
+	e.Load(y, r.frame, rcAtStep, 8, false)
+	e.Compare(x, y)
+	e.JumpIf(objfmt.CondHi, dead)
+}
+
+// rcLeakHolds writes ", holds TYPE" for the first word of the block at
+// rcAtBlock that is the address of a type descriptor the object names.
+func rcLeakHolds[E objfmt.Emitter](c mut Ctx, e mut E, write uint32) {
+	let r = c.regs
+	let (at, stop, x, t) = (r.args[0], r.args[1], r.args[2], r.tmps[0])
+	let word = e.Label()
+	let done = e.Label()
+	e.Load(at, r.frame, rcAtBlock, 8, false)
+	e.Load(stop, at, 8, 4, false)
+	e.Arith(objfmt.ArithAdd, stop, at)
+	e.ArithImm(objfmt.ArithAdd, stop, 8)
+	e.ArithImm(objfmt.ArithAdd, at, 16)
+	e.Place(word)
+	// stop is the last address a whole word of the payload starts at.
+	e.Compare(at, stop)
+	e.JumpIf(objfmt.CondHi, done)
+	e.Load(x, at, 0, 8, false)
+	let mut names = []string{}
+	let mut hits = []uint32{}
+	for lt in c.P.Types.Types {
+		let sym = rcLeakDescOf(*c, lt)
+		if sym >= 0 {
+			let hit = e.Label()
+			e.AddrSym(t, uint32(sym), uint64(0))
+			e.Compare(x, t)
+			e.JumpIf(objfmt.CondEq, hit)
+			names = names.Append(rcLeakTypeName(*c, lt))
+			hits = hits.Append(hit)
+		}
+	}
+	e.ArithImm(objfmt.ArithAdd, at, 8)
+	e.Jump(word)
+	for i, hit in hits {
+		e.Place(hit)
+		writeText(c, e, 2, ", holds "+names[i], write)
+		e.Jump(done)
+	}
+	e.Place(done)
+}
+
+// rcLeakDescOf is the symbol of lt's descriptor when the object already
+// has one, else -1: the report adds none.
+func rcLeakDescOf(c Ctx, lt mir.Type) int {
+	let rt = tdRuntimeSym(lt)
+	if rt == "" {
+		return tdLookup(c, "ergo.desc."+tdHex64(lt.Desc.Hash))
+	}
+	match c.rtSyms.Get(rt) {
+	case option.Some as s:
+		int(s.Value)
+	case option.None:
+		-1
+	}
+}
+
+// rcLeakTypeName is lt's name as a failure's text shows it, and a tuple's
+// (a closure's captures) by its elements.
+func rcLeakTypeName(c Ctx, lt mir.Type) string {
+	let entry = c.P.Funcs[c.P.Entry].Name
+	if lt.Kind != mir.KTuple {
+		return mir.ShownName(lt, entry)
+	}
+	let mut names = []string{}
+	for f in lt.Fields {
+		names = names.Append(mir.ShownName(c.P.Types.Types[f.T], entry))
+	}
+	"(" + strings.Join(names, ", ") + ")"
+}
+
+// rcExitLeakCheckMatches emits the exit leak check on arch into got and
+// asks whether its bytes before the call are the address of the stats
+// result buffer loaded into sretReg and into no other register: the
+// prefix equals what the encoder emits for sretReg's address load and
+// the call.
+func rcExitLeakCheckMatches[E objfmt.Emitter](arch objfmt.Arch, got mut E, want mut E) bool {
+	let mut c = newCtx(mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	c.arch = arch
+	c.Obj.Arch = arch
+	c.regs = archRegs(arch)
+	let stats = rtSym(&c, "ergo_alloc_stats")
+	rcEmitExitGlobalsAndLeakCheck(&c, got, true) catch {
+	case NotEmitted:
+		return false
+	}
+	want.AddrOf(sretReg(c), c.regs.frame, -96)
+	want.Call(stats)
+	let (g, _) = got.Finish() catch {
+	case objfmt.UndefinedLabel | objfmt.Unencodable:
+		return false
+	}
+	let (w, _) = want.Finish() catch {
+	case objfmt.UndefinedLabel | objfmt.Unencodable:
+		return false
+	}
+	if w.Len() == 0 || g.Len() < w.Len() {
+		return false
+	}
+	let mut same = true
+	for i in 0..w.Len() {
+		if g[i] != w[i] {
+			same = false
+		}
+	}
+	same
+}
+
+// TheExitLeakCheckPassesTheStatsResultAddressInTheResultRegister: on
+// linux/amd64 and linux/arm64 the address load emitted for the exit leak
+// check puts the stats result buffer in the register the target's C ABI
+// gives a hidden result pointer (the first argument register on x86-64,
+// X8 on arm64) and in no other register before the call. Mutant
+// emit-rc-exit-leak-check-stats-result-in-arg0.
+law TheExitLeakCheckPassesTheStatsResultAddressInTheResultRegister(arm64 bool) {
+	if arm64 {
+		let mut got = objfmt.NewArm64Asm()
+		let mut want = objfmt.NewArm64Asm()
+		return rcExitLeakCheckMatches(objfmt.ArchARM64, &got, &want)
+	}
+	let mut got = objfmt.NewAmd64Asm()
+	let mut want = objfmt.NewAmd64Asm()
+	rcExitLeakCheckMatches(objfmt.ArchX86_64, &got, &want)
 }
 
 func rcEmitShareAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff int) fails NotEmitted {

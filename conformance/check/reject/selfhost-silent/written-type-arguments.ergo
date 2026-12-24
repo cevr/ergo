@@ -1,0 +1,48 @@
+// The type arguments a call writes are counted and resolved as an instance
+// value's are: more than the callee takes, a name that names nothing, and an
+// argument of another kind than its parameter's are refused where they stand,
+// once, and the call has no type (call.go explicit, decl.go rowElem). Fewer
+// than the callee takes are inferred, which only a call does (D6), and a
+// function with no type parameters takes none.
+
+type Bad { N int }
+
+type Clock {
+	Now() int,
+}
+
+func pick[A, F](a A, g func() int fails F) int fails F { try g() }
+
+func timed[A, R](a A, g func() int needs R) int needs R { g() }
+
+func first[A, B](a A, b B) A { a }
+
+func block[A](a A, run func() int) int { run() }
+
+func Get[A](b Bad, a A) A { a }
+
+func plain(a int) int { a }
+
+func Name(b Bad) int { b.N }
+
+func outer[S, E](s S, g func() int fails E) int fails E {
+	_ = try pick[S](s, g)
+	_ = try pick[S, E](s, g)
+	_ = try pick[S, E, E](s, g)    // want S108 "pick takes 2 type arguments, not 3"
+	_ = try pick[S, Missing](s, g) // want S104 "unknown error type Missing"
+	_ = try pick[S, S](s, g)       // want S108 "S is a type parameter, used here as an error row"
+	_ = try pick[S, int](s, g)     // want S104 "int is not an error type"
+	try pick[S, E](s, g)
+}
+
+func main() {
+	_ = first[int](1, "a")
+	_ = first[int, string, bool](1, "a")         // want S108 "first takes 2 type arguments, not 3"
+	_ = first[Missing](1, "a")                   // want S104 "unknown type Missing"
+	_ = timed[int, Missing](1, func() int { 1 }) // want S104 "unknown capability Missing"
+	_ = block[int, int](1) { 2 }                 // want S108 "block takes 1 type arguments, not 2"
+	let b = Bad{1}
+	_ = b.Get[int, int](1) // want S108 "b.Get takes 1 type arguments, not 2"
+	_ = b.Name[int]()      // want S104 "Bad has no field Name"
+	_ = plain[int](1)      // want S108 "cannot index func(int) int"
+}

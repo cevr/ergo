@@ -8,6 +8,7 @@ import exec
 import ergoapi api
 import fs
 import github.com/cevr/ergo/modules/atlas/api
+import github.com/cevr/ergo/modules/atlas/api/apicli
 import github.com/cevr/ergo/modules/atlas/api/apimcp
 import github.com/cevr/ergo/modules/atlas/api/serve
 import github.com/cevr/ergo/modules/atlas/credential/opencode
@@ -29,6 +30,7 @@ import pace
 import rand
 import scope
 import signal
+import slices
 import strings
 import task
 import time
@@ -107,7 +109,7 @@ func openStore(process os.Host, parsed settings.ParsedArgs) sqlite.Store fails o
 	if path == "" {
 		return failExit(2, "atlas: --store path must not be empty")
 	}
-	if path == ":memory:" {
+	if path == ":memory:" || parsed.Head == "tui" || parsed.Head == "service" {
 		let mem = sqlite.OpenMemory() catch {
 		case memory.StoreFailed as e:
 			return failExit(1, "atlas: store error: \(e.Reason)")
@@ -245,10 +247,34 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	for _, c in cmds {
 		names = names.Append(c.Name)
 	}
-	let parsed = settings.ParseTopArgs(process.Args(), names) catch {
-	case settings.ConfigError as e:
-		return failExit(2, "atlas: \(e.Field): \(e.Reason)")
+	let mut operations = []string{}
+	for _, c in apicli.Commands(apicli.Defaults()) {
+		operations = operations.Append(c.Name)
 	}
+	let files = fs.NewHost()
+	let isDir = func(word string) bool {
+		let info = files.Stat(word) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		info.Dir
+	}
+	match entryOf(process.Args(), names, operations, isDir) {
+	case entryAttach as t:
+		try tuiAttach(t.URL, try resolveClock(process))
+	case entryBare as t:
+		try tuiBare(process, t.Own, try resolveClock(process))
+	case entryOwn as t:
+		try tuiOwn(process, t, try resolveClock(process))
+	case entryRun as r:
+		try runCommand(process, cmds, names, r.Parsed)
+	case entryRefuse as r:
+		return failExit(2, "atlas: \(r.Reason)")
+	}
+}
+
+// runCommand runs the command parsed names, or the generated CLI, on the store and the server it opens for it.
+func runCommand(process os.Host, cmds []Command, names []string, parsed settings.ParsedArgs) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let nowFn = try resolveClock(process)
 	let cap = try resolveCapacity(process)
 	let store = try openStore(process, parsed)
@@ -280,7 +306,8 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let storePath = if parsed.HasStoreFlag { parsed.StorePath } else { try defaultDBPath(process) }
 	let keys = keysOf(storePath)
 	let unitHost = units.OnHost{Files: fs.NewHost(), Run: exec.NewHost().InheritEnv(unitEnv(process.Environ())), Now: nowFn, Lanework: lanework, Lanes: lanes, Nets: liveNetsOf(keys, tapDirOf(process)), Keys: keys, OpenCode: opencode.At(fs.NewHost(), opencode.DBPath(process.Environ())), Bell: units.Bell()}
-	let srv = serve.AtlasServer{..plain, Service: api.WithUnits(plain.Service, unitHost)}
+	let service = api.WithUnits(plain.Service, unitHost)
+	let srv = serve.AtlasServer{..plain, Service: if slices.Contains(names, parsed.Head) { api.WithNews(service) } else { service }}
 
 	let env = Env{Process: process, Parsed: parsed, Store: store, Srv: srv, Now: nowFn}
 	for _, c in cmds {

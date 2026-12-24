@@ -1,6 +1,6 @@
 type Cap { M() }
 func a() {
 	func(b func()) { b() }(func() {})
-	Cap.M()
+	Cap.M() // want S102
 }
 func b() { _ = a }
