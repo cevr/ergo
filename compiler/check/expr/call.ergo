@@ -5119,6 +5119,11 @@ func selector(s mut store.Store, k Pkg, t mut Typer, se syntax.SelectorExpr) opt
 	match expr(s, k, t, se.X, Free) {
 	case option.Some[dense.ID[store.TKey]] as xt:
 		let name = types.NameText(k.Parsed[t.file], se.Sel)
+		// Asked before the fields: a plain operation type's operations are
+		// its record's fields (fieldType).
+		if mutOperationRead(s, k, t, se, xt.Value, name) {
+			return option.None
+		}
 		match fieldType(s, k, xt.Value, name, -1) {
 		case option.Some{Value: ft}:
 			some(ft)
@@ -5160,6 +5165,33 @@ func selector(s mut store.Store, k Pkg, t mut Typer, se syntax.SelectorExpr) opt
 	case option.None:
 		option.None
 	}
+}
+
+// mutOperationRead is whether the selector se, read as a value, names an
+// operation through a pointer to its operation type, and reports it at the
+// selector as a call of it is (operationThroughPointer).
+func mutOperationRead(s mut store.Store, k Pkg, t mut Typer, se syntax.SelectorExpr, xt dense.ID[store.TKey], name string) bool {
+	match dense.Unpack(bind.ParentOf(k.Ps, pnode(k, t.file, se.Sel))) {
+	case option.Some{Value: up}:
+		let (_, row) = bind.RowOf(k.Ps, up)
+		operationThroughPointer(s, k, t, syntax.NodeAt(tree(k, t.file), row), xt, name)
+	case option.None:
+		false
+	}
+}
+
+// MutOperationReadIsRefusedWhereItStands: an operation read as a value
+// through a mut parameter of an operation type, the package's or an
+// import's, generic or not, is S108 once, at the selector, where a let, an
+// argument or a result holds it. Read from a read parameter it is clean, as
+// is an operation of a type parameter's bound read through a mut T.
+law MutOperationReadIsRefusedWhereItStands(form uint8, place uint8, mutable bool) {
+	let rows = [](string, string, string, bool){("", "Loc", "Put", true), ("", "op.Cap", "Put", true), ("", "Box[int]", "Get", true), ("", "op.Store[int]", "Get", true), ("[E Loc]", "E", "Put", false)}
+	let (params, typ, name, refused) = rows[int(form)%rows.Len()]
+	let (result, body) = [](string, string){("", "let g = x.\(name)\n\tlet _ = g(1)"), ("", "let _ = run(x.\(name))"), (" func(int) int", "x.\(name)")}[int(place)%3]
+	let src = "import op\n\ntype Loc {\n\tPut(v int) int,\n}\n\ntype Box[T comparable] {\n\tGet(v T) T,\n}\n\nfunc run(g func(int) int) int { g(1) }\n\nfunc f\(params)(x \(if mutable { "mut " } else { "" })\(typ))\(result) {\n\t\(body)\n}\n"
+	let (_, _, diags) = methodsReceiversOf(src)
+	diags == (if mutable && refused { "\(strings.Index(src, "x.")) S108 an operation type is already a reference; call it on the value" } else { "" })
 }
 
 // callSelectorFn is the function called name on the type xt: one of the
