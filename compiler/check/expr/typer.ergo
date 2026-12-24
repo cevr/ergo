@@ -2454,11 +2454,28 @@ func def(k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
 	dense.SetOf(&t.defs, pnode(k, t.file, x), dense.OptOf(ty))
 }
 
+// letSpecErrorRowName reports a local let named error as Stage 0 does:
+// error names the head of an error row, not a binder (S108, rows.md,
+// Totality 1; patternNameTests). A package declaration of that name shadows
+// the prelude's.
+func letSpecErrorRowName(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) {
+	let tr = tree(k, t.file)
+	let v = syntax.VarSpecOf(tr, spec)
+	if t.fn < 0 || isSome(dense.Unpack(v.Pattern)) || syntax.Len(v.Names) != 1 || isSome(store.Lookup(*s, "error")) {
+		return
+	}
+	let nm = syntax.Item(tr, v.Names, 0)
+	if nameAt(k, *t, nm) == "error" {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: nm, Code: "S108", Message: "error is only the head of an error row"})
+	}
+}
+
 // letSpec types a let: its written type, or its value's.
 func letSpec(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) {
 	let tr = tree(k, t.file)
 	if syntax.KindOf(tr, spec) == syntax.KVarSpec {
 		let v = syntax.VarSpecOf(tr, spec)
+		letSpecErrorRowName(s, k, t, spec)
 		let written = match dense.Unpack(v.Type) {
 		case option.Some[dense.ID[syntax.Node]] as ty:
 			if hasBadNode(k, *t, ty.Value, uint8(1)) {
@@ -2551,6 +2568,25 @@ func letSpec(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) 
 	} else {
 		walk(s, k, t, spec)
 	}
+}
+
+// LetSpecRefusesALetNamedError: a local let named error is Stage 0's
+// error-row head, S108 at its name, while err and string bind; a package
+// let named error is no local binder and shadows the prelude's.
+law LetSpecRefusesALetNamedError(n int) {
+	let names = []string{"error", "err", "string"}
+	let name = names[(n%3+3)%3]
+	let kinds = []string{"local", "mut", "package"}
+	let kind = kinds[((n/3)%3+3)%3]
+	let src = if kind == "package" {
+		"let \(name) = \"x\"\nfunc f() int {\n\tlet _ = \(name)\n\t0\n}\n"
+	} else if kind == "mut" {
+		"func f() string {\n\tlet mut \(name) = \"x\"\n\t\(name)\n}\n"
+	} else {
+		"func f() string {\n\tlet \(name) = \"x\"\n\t\(name)\n}\n"
+	}
+	let want = if name == "error" && kind != "package" { "S108 error is only the head of an error row" } else { "" }
+	diagAfterOffset(typerDiags(src)) == want
 }
 
 // bindTuple gives the names of the let pattern x their types from ty: a
@@ -2988,7 +3024,11 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		return ident(s, k, t, x)
 	}
 	if kd == syntax.KCallExpr {
-		return call(s, k, t, x, syntax.CallExprOf(tr, x), w)
+		let c = syntax.CallExprOf(tr, x)
+		if c.Trailing != dense.NoID[syntax.Node]() && withBlockCall(k, *t, x) && typerUsedWithIsUsed(k, *t, x) {
+			return typerUsedWith(s, k, t, x, c, w)
+		}
+		return call(s, k, t, x, c, w)
 	}
 	if kd == syntax.KSelectorExpr {
 		return selector(s, k, t, syntax.SelectorExprOf(tr, x))
@@ -3268,6 +3308,244 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		walk(s, k, t, x)
 		option.None
 	}
+}
+
+// AUsedWithYieldsAValue: a with block whose value is used (a let, a
+// return, an argument) yields one on every path: a last call that returns
+// nothing is S107 at the call, a block that ends in a statement S107 at
+// its closing brace, and nothing else is told of either. One that is a
+// statement, or whose last call has a value, is silent (rows.md, Totality
+// 3; call.go yieldingBlock).
+law AUsedWithYieldsAValue(use int, last int) {
+	let u = (use%4 + 4) % 4
+	// A statement's branches need not agree, which is another rule's.
+	let n = if u == 3 { 3 } else { 4 }
+	let l = (last%n + n) % n
+	let body = if l == 0 { "one()" } else if l == 1 { "program()" } else if l == 2 { "let _ = one()" } else { "if one() == 1 { program() } else { one() }" }
+	let block = "with Live { \(body) }"
+	let decls = "let Live = context {}\n\nfunc program() {}\n\nfunc one() int { 1 }\n\nfunc take(n int) int { n }\n\n"
+	let src = decls + if u == 0 {
+		"func c() {\n\tlet x = \(block)\n\t_ = x\n}\n"
+	} else if u == 1 {
+		"func c() int {\n\treturn \(block)\n}\n"
+	} else if u == 2 {
+		"func c() int {\n\ttake(\(block))\n}\n"
+	} else {
+		"func c() {\n\t\(block)\n\tprogram()\n}\n"
+	}
+	let at = strings.Index(src, block)
+	let want = if u == 3 || l == 0 {
+		""
+	} else if l != 2 {
+		"\(at + strings.Index(block, "program()")) S107 program returns nothing, and the block's value is used: use the block as a statement, without let _ = (rows.md, Totality 3)"
+	} else {
+		"\(at + block.Len() - 1) S107 this path can reach the end of the block without a value, and the block's value is used: end it with an expression, return or an else (rows.md, Totality 3)"
+	}
+	typerDiags(src) == want
+}
+
+// typerUsedWithIsUsed is whether the with x stands where its value is
+// used. A try and a catch use it as they are used themselves; an
+// expression statement drops it, or is the last of a body, whose own rule
+// judges each of its paths (tails.go useOf).
+func typerUsedWithIsUsed(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	let mut at = pnode(k, t.file, x)
+	for {
+		match dense.Unpack(bind.ParentOf(k.Ps, at)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(k.Ps, up)
+			let kd = syntax.KindOf(tr, syntax.NodeAt(tr, row))
+			if kd == syntax.KExprStmt {
+				return false
+			}
+			if kd != syntax.KParenExpr && kd != syntax.KTryExpr && kd != syntax.KCatchExpr {
+				return true
+			}
+			at = up
+		case option.None:
+			return true
+		}
+	}
+}
+
+// typerUsedWithPaths is how the paths of a used with's block end: Tails is
+// each path's last expression, Calls those that are a call which returns
+// nothing, Ends the closing brace of each other path without a value, and
+// NoneFirst whether the first tail has none.
+type typerUsedWithPaths { Tails []dense.ID[syntax.Node], Calls []dense.ID[syntax.Node], Ends []int, NoneFirst bool }
+
+// typerUsedWith types a with x whose value is used. A path of its block
+// without a value is S107, at the call that returns nothing or else at
+// the path's end, and the with then has no type (call.go yieldingBlock).
+func typerUsedWith(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, w Want) option.Option[dense.ID[store.TKey]] {
+	let (ne, nl, nd) = (t.Entries.Len(), t.LookupDiags.Len(), t.Diags.Len())
+	let out = call(s, k, t, x, c, w)
+	if !t.record {
+		return out
+	}
+	let none = infer.NoValue(s)
+	let mut noValue = Map[int, bool]{}
+	for i in ne..t.Entries.Len() {
+		if t.Entries[i].T == none {
+			noValue[dense.Index(t.Entries[i].At)] = true
+		}
+	}
+	let mut paths = typerUsedWithPaths{Tails: []dense.ID[syntax.Node]{}, Calls: []dense.ID[syntax.Node]{}, Ends: []int{}, NoneFirst: false}
+	typerUsedWithBlock(k, *t, noValue, c, &paths)
+	if paths.Calls.Len() == 0 && paths.Ends.Len() == 0 {
+		return out
+	}
+	// The path's own finding stands for the mismatch its missing value
+	// made: at the call, and at every tail held to a first one's no value
+	// or to the type the with's place wants, which it no longer reaches.
+	let mut told = Map[int, bool]{}
+	for e in paths.Calls {
+		told[dense.Index(pnode(k, t.file, e))] = true
+	}
+	let free = match w {
+	case Exactly:
+		false
+	case _:
+		true
+	}
+	if paths.NoneFirst || !free {
+		for e in paths.Tails {
+			told[dense.Index(pnode(k, t.file, e))] = true
+		}
+	}
+	let lookups = t.LookupDiags
+	t.LookupDiags = lookups[0:nl]
+	for i in nl..lookups.Len() {
+		let d = lookups[i]
+		if d.Code != "S108" || !isSome(told.Get(dense.Index(pnode(k, d.File, d.At)))) {
+			t.LookupDiags = t.LookupDiags.Append(d)
+		}
+	}
+	let diags = t.Diags
+	t.Diags = diags[0:nd]
+	for i in nd..diags.Len() {
+		if !isSome(told.Get(dense.Index(diags[i].At))) {
+			t.Diags = t.Diags.Append(diags[i])
+		}
+	}
+	let p = k.Parsed[t.file]
+	for e in paths.Calls {
+		let text = goExprText(p, syntax.CallExprOf(p.Tree, e).Fun)
+		let name = if text == "this expression" { "this call" } else { text }
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: e, Code: "S107", Message: "\(name) returns nothing, and the block's value is used: use the block as a statement, without let _ = (rows.md, Totality 3)"})
+	}
+	for end in paths.Ends {
+		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, end), Length: 1, Code: "S107", Message: "this path can reach the end of the block without a value, and the block's value is used: end it with an expression, return or an else (rows.md, Totality 3)"})
+	}
+	option.None
+}
+
+// typerUsedWithBlock reads the paths of the block of the with c.
+func typerUsedWithBlock(k Pkg, t Typer, noValue Map[int, bool], c syntax.CallExpr, out mut typerUsedWithPaths) {
+	let tr = tree(k, t.file)
+	match dense.Unpack(c.Trailing) {
+	case option.Some{Value: b}:
+		if syntax.KindOf(tr, b) == syntax.KBlockStmt {
+			let bs = syntax.BlockStmtOf(tr, b)
+			typerUsedWithList(k, t, noValue, bs.List, bs.Rbrace, out)
+		}
+	case option.None:
+	}
+}
+
+// typerUsedWithList reads the paths of a statement list that ends at the
+// token end: its last statement's (tails.go yieldList).
+func typerUsedWithList(k Pkg, t Typer, noValue Map[int, bool], l syntax.List, end int, out mut typerUsedWithPaths) {
+	let n = syntax.Len(l)
+	if n == 0 {
+		out.Ends = out.Ends.Append(end)
+	} else {
+		typerUsedWithStmt(k, t, noValue, syntax.Item(tree(k, t.file), l, n-1), end, out)
+	}
+}
+
+// typerUsedWithStmt reads the paths of the last statement x of a list that
+// ends at the token end (tails.go yieldStmt).
+func typerUsedWithStmt(k Pkg, t Typer, noValue Map[int, bool], x dense.ID[syntax.Node], end int, out mut typerUsedWithPaths) {
+	let tr = tree(k, t.file)
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KReturnStmt || kd == syntax.KDieStmt || kd == syntax.KBranchStmt {
+		return
+	}
+	if kd == syntax.KExprStmt {
+		let e = unparen(tr, syntax.ExprStmtOf(tr, x).X)
+		let ek = syntax.KindOf(tr, e)
+		if ek == syntax.KIfStmt || ek == syntax.KSwitchStmt || ek == syntax.KTypeSwitchStmt {
+			typerUsedWithStmt(k, t, noValue, e, end, out)
+			return
+		}
+		if unreachableCall(k, t.file, e) {
+			return
+		}
+		// A with under a try or a catch is judged by its own paths.
+		let mut inner = e
+		for syntax.KindOf(tr, inner) == syntax.KTryExpr || syntax.KindOf(tr, inner) == syntax.KCatchExpr {
+			inner = unparen(tr, if syntax.KindOf(tr, inner) == syntax.KTryExpr { syntax.TryExprOf(tr, inner).X } else { syntax.CatchExprOf(tr, inner).X })
+		}
+		if withBlockCall(k, t, inner) {
+			typerUsedWithBlock(k, t, noValue, syntax.CallExprOf(tr, inner), out)
+			return
+		}
+		out.Tails = out.Tails.Append(e)
+		if isSome(noValue.Get(dense.Index(pnode(k, t.file, e)))) {
+			out.NoneFirst = out.NoneFirst || out.Tails.Len() == 1
+			if ek == syntax.KCallExpr {
+				out.Calls = out.Calls.Append(e)
+			} else {
+				out.Ends = out.Ends.Append(end)
+			}
+		}
+		return
+	}
+	if kd == syntax.KIfStmt {
+		let i = syntax.IfStmtOf(tr, x)
+		if syntax.KindOf(tr, i.Body) == syntax.KBlockStmt {
+			let bs = syntax.BlockStmtOf(tr, i.Body)
+			typerUsedWithList(k, t, noValue, bs.List, bs.Rbrace, out)
+		}
+		match dense.Unpack(i.Else) {
+		case option.Some{Value: e}:
+			if syntax.KindOf(tr, e) == syntax.KBlockStmt {
+				let es = syntax.BlockStmtOf(tr, e)
+				typerUsedWithList(k, t, noValue, es.List, es.Rbrace, out)
+			} else {
+				typerUsedWithStmt(k, t, noValue, e, end, out)
+			}
+		case option.None:
+			out.Ends = out.Ends.Append(end)
+		}
+		return
+	}
+	if kd == syntax.KSwitchStmt || kd == syntax.KTypeSwitchStmt {
+		let (clauses, rbrace) = if kd == syntax.KSwitchStmt {
+			let m = syntax.SwitchStmtOf(tr, x)
+			(m.Clauses, m.Rbrace)
+		} else {
+			let m = syntax.TypeSwitchStmtOf(tr, x)
+			(m.Clauses, m.Rbrace)
+		}
+		for i in 0..syntax.Len(clauses) {
+			let cl = syntax.Item(tr, clauses, i)
+			if syntax.KindOf(tr, cl) == syntax.KCaseClause {
+				typerUsedWithList(k, t, noValue, syntax.CaseClauseOf(tr, cl).Body, rbrace, out)
+			}
+		}
+		return
+	}
+	if kd == syntax.KForStmt {
+		// A for with no condition and no break never ends.
+		let f = syntax.ForStmtOf(tr, x)
+		if !isSome(dense.Unpack(f.Cond)) && !hasLoopBreak(tr, k.Parsed[t.file], f.Body) {
+			return
+		}
+	}
+	out.Ends = out.Ends.Append(end)
 }
 
 // sliced types x[lo:hi:max] (expr.go sliceExpr): its bounds as indices,

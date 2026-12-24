@@ -929,6 +929,9 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		}
 	}
 	if c.Trailing != dense.NoID[syntax.Node]() || !isSome(callee) {
+		if c.Trailing != dense.NoID[syntax.Node]() && !isSome(callee) {
+			methodsTrailingReceiver(s, k, t, fun)
+		}
 		if !isSome(callee) && syntax.KindOf(tr, fun) == syntax.KIdent && !isBuiltin(k, *t, fun, "with") && !isBuiltin(k, *t, fun, "within") && !isBuiltin(k, *t, fun, "encode") && !isBuiltin(k, *t, fun, "decode") && !isBuiltin(k, *t, fun, "wired") && !isBuiltin(k, *t, fun, "len") && !isBuiltin(k, *t, fun, "hash") {
 			match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, fun)) {
 			case bind.Outside:
@@ -996,8 +999,8 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 // the written arguments type against the parameters before it, the
 // block's body is walked, and the call's type is f's result, or, when
 // the result names a type parameter, the result the block's tail binds
-// (blockResult). It is false for another callee or shape, which the
-// caller leaves untyped.
+// (blockResult). A callee that is a value is callTrailingValue's. It is
+// false for another callee or shape, which the caller leaves untyped.
 func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, callee option.Option[Fn], n int, indexed bool, written []dense.ID[syntax.Node]) (bool, option.Option[dense.ID[store.TKey]]) {
 	let tr = tree(k, t.file)
 	let b = match dense.Unpack(c.Trailing) {
@@ -1010,7 +1013,10 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 	case option.Some{Value: cf}:
 		cf
 	case option.None:
-		return (false, option.None)
+		if indexed {
+			return (false, option.None)
+		}
+		return callTrailingValue(s, k, t, x, c, b, n)
 	}
 	if syntax.KindOf(tr, b) != syntax.KBlockStmt {
 		return (false, option.None)
@@ -1132,13 +1138,106 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		return (true, some(r))
 	}
 	if !generic {
-		// The block's `try`s raise into the block, not the body around it.
-		openTries(t)
-		expr(s, k, t, b, Unsure)
-		let _ = closeTries(t)
+		callTrailingBlock(s, k, t, b, bsig)
 		return (true, some(r))
 	}
 	(true, blockResult(s, k, t, pnode(k, t.file, x), f, b, bsig, r))
+}
+
+// callTrailingBlock types the trailing block b as a function literal of
+// the fixed function type bsig (call.go blockLit): its tail is a value of
+// bsig's result, or discarded when bsig has none. Its `try`s raise into
+// it and its capabilities are its own, not the body's around it.
+func callTrailingBlock(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node], bsig dense.ID[store.TKey]) {
+	let outerWhat = t.what
+	let outerDefer = t.deferBranchHint
+	t.what = "the block's value"
+	t.deferBranchHint = false
+	openTries(t)
+	openUses(t)
+	match sigResult(*s, bsig) {
+	case option.Some{Value: r}:
+		tailBlock(s, k, t, b, Exactly{T: r})
+	case option.None:
+		expr(s, k, t, b, Unsure)
+	}
+	let _ = closeUses(t)
+	let _ = closeTries(t)
+	t.what = outerWhat
+	t.deferBranchHint = outerDefer
+}
+
+// callTrailingValue types v(a…) { block }, v a function value (a
+// parameter, a let, a field, a call's result): the block is the final
+// argument, typed as v's last parameter, and the call is recorded with
+// v's type, whose rows it charges (call.go callSig). It is false when the
+// callee is no value of a function type.
+func callTrailingValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, b dense.ID[syntax.Node], n int) (bool, option.Option[dense.ID[store.TKey]]) {
+	let tr = tree(k, t.file)
+	let fun = unparen(tr, c.Fun)
+	let kd = syntax.KindOf(tr, fun)
+	if (kd == syntax.KIdent || kd == syntax.KSelectorExpr) && !namesValue(s, k, t, fun) {
+		return (false, option.None)
+	}
+	let f = match expr(s, k, t, c.Fun, Free) {
+	case option.Some{Value: ft}:
+		infer.Unmarked(*s, ft)
+	case option.None:
+		return (false, option.None)
+	}
+	if store.KindOfType(*s, f) != store.KSig {
+		return (false, option.None)
+	}
+	let (params, r) = sigParts(*s, k, f, n+1)
+	if params.Len() != n+1 {
+		arity(k, t, x, n+1, params.Len(), 0)
+		args(s, k, t, c, []dense.ID[store.TKey]{})
+		expr(s, k, t, b, Unsure)
+		return (true, option.None)
+	}
+	addUsedSig(*s, t, f)
+	t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: f})
+	args(s, k, t, c, params[0:n])
+	let bsig = infer.Unmarked(*s, params[n])
+	if store.KindOfType(*s, bsig) != store.KSig {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: b, Code: "S108", Message: "a trailing block is a function-literal argument, but the final parameter has type \(typePrint(*s, k, *t, params[n]))"})
+		expr(s, k, t, b, Unsure)
+		return (true, some(r))
+	}
+	let np = store.OperandsOf(*s, bsig).Len() - 3
+	if np > 0 {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: b, Code: "S108", Message: "a trailing block takes no parameters, but the parameter type \(typePrint(*s, k, *t, bsig)) has \(np); write a func literal"})
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: b, Code: "S108", Message: "this block cannot be \(typePrint(*s, k, *t, bsig)): the parameters or results differ"})
+	}
+	callTrailingBlock(s, k, t, b, bsig)
+	(true, some(r))
+}
+
+// TrailingBlockIsTheLastArgumentOfItsCallee: v() { block } types the
+// block as the last parameter of v, whether v is a declared function, a
+// parameter, a let or a field, and the call of a value is recorded with
+// v's type, whose needs the rows pass charges (callTrailingValue).
+law TrailingBlockIsTheLastArgumentOfItsCallee(callee uint8, fits bool, charged bool) {
+	let row = if charged { " needs Cap" } else { "" }
+	let sig = "func(f func() int\(row)) int\(row)"
+	let value = if fits { "1" } else { "\"s\"" }
+	let (decls, params, local, name) = match callee % 4 {
+	case 0:
+		("func run(f func() int\(row)) int\(row) { f() }\n", "", "", "run")
+	case 1:
+		("", "run \(sig)", "", "run")
+	case 2:
+		("", "", "\tlet run = \(sig) { f() }\n", "run")
+	case _:
+		("type Box { Run \(sig) }\n", "b Box", "", "b.Run")
+	}
+	let src = "type Cap { M() int }\n\(decls)func use(\(params)) int\(row) {\n\(local)\t\(name)() { \(value) }\n}\n"
+	let call = "\(name)() { \(value) }"
+	let at = strings.Index(src, call) + strings.Index(call, value)
+	let want = if fits { "" } else { "\(at) S108 a string literal takes only a string type, not int" }
+	assert typerDiags(src) == want
+	assert probeEntry(src, call, true) == "int"
+	callee%4 == 0 || probeSig(src, call) == "func(func() int\(row)) int\(row)"
 }
 
 // TrailingBlockCallsAreTyped: a call with a trailing block has its
@@ -2562,13 +2661,14 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			}
 			continue
 		}
+		let argMark = t.LookupDiags.Len()
 		let mut partialWant = false
 		let want = if ok {
 			match infer.Expected(s, t.frame, frame, renamed[i+m]) {
 			case option.Some{Value: p}:
 				Exactly{T: infer.Unmarked(*s, p)}
 			case option.None:
-				if syntax.KindOf(tr, unparen(tr, a)) == syntax.KFuncLit && !hasOmittedFuncParams(tr, unparen(tr, a)) && !all && i+m < params.Len() {
+				if syntax.KindOf(tr, a) == syntax.KFuncLit && !hasOmittedFuncParams(tr, a) && !all && i+m < params.Len() {
 					match infer.PartialExpected(s, t.frame, frame, renamed[i+m]) {
 					case option.Some{Value: p}:
 						partialWant = true
@@ -2581,7 +2681,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 				}
 			}
 		} else {
-			if syntax.KindOf(tr, unparen(tr, a)) == syntax.KFuncLit && !hasOmittedFuncParams(tr, unparen(tr, a)) && !all && i+m < params.Len() {
+			if syntax.KindOf(tr, a) == syntax.KFuncLit && !hasOmittedFuncParams(tr, a) && !all && i+m < params.Len() {
 				match infer.PartialExpected(s, t.frame, frame, renamed[i+m]) {
 				case option.Some{Value: p}:
 					partialWant = true
@@ -2594,7 +2694,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			}
 		}
 		let prevWhat = t.what
-		t.what = "argument"
+		t.what = if i+m < params.Len() && store.KindOfType(*s, infer.Unmarked(*s, params[i+m])) == store.KParam { assignInferred } else { "argument" }
 		let isLitArg = hasOmittedFuncParams(tr, unparen(tr, a)) && isFree(want)
 		let prevDefer = t.deferLitDiag
 		if isLitArg {
@@ -2615,7 +2715,14 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		if fixedLit {
 			t.inferring = option.Some{false}
 		}
-		let atRes = if litArg || partialWant || fixedLit && !all {
+		// A function named, or a literal in parentheses, where the arguments
+		// before it fixed the type is typed and unified, then assigned with
+		// the loose ones (call.go infer, callGeneric): assigned here too, one
+		// refusal reads twice.
+		let named = !isFree(want) && callNamesFunction(*s, *t, frame, tr, a, renamed, i+m, all)
+		let atRes = if named {
+			callTypedInside(s, k, t, a, want)
+		} else if litArg || partialWant || fixedLit && !all {
 			let deferHere = t.deferBranchHint
 			t.deferBranchHint = false
 			let litRes = typed(s, k, t, a, if litArg && isFree(want) { Exactly{T: infer.Unmarked(*s, renamed[i+m])} } else { want })
@@ -2634,6 +2741,15 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			gotArgs = gotArgs.Append(some(at.Value))
 			if litArg || isFree(want) {
 				loose = loose.Append(callLoose{Arg: i, T: at.Value})
+			}
+			if named {
+				let shown = match want {
+				case Exactly as e:
+					if syntax.KindOf(tr, unparen(tr, a)) == syntax.KFuncLit { assignWrittenOwn(s, k, *t, unparen(tr, a), at.Value, e.T) } else { at.Value }
+				case _:
+					at.Value
+				}
+				loose = loose.Append(callLoose{Arg: i, T: shown})
 			}
 			if fixedLit && !all && syntax.KindOf(tr, a) == syntax.KFuncLit {
 				loose = loose.Append(callLoose{Arg: i, T: at.Value})
@@ -2658,6 +2774,13 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 					ok = infer.Argument(s, &t.frame, k.Unions, frame, renamed[i+m], argForInfer, all)
 					if !ok && !t.deferLitDiag && i+m < params.Len() {
 						argMismatch(s, k, t, f, frame, a, params[i+m], renamed[i+m], at.Value)
+						if named && !callRefusedAt(*t, tr, a, argMark) {
+							match want {
+							case Exactly as e:
+								checkExprExpect(s, k, t, a, e.T, some(at.Value))
+							case _:
+							}
+						}
 					}
 				}
 			}
@@ -2766,7 +2889,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		}
 		let mut litRefused = false
 		for l in loose {
-			if l.Arg+m < params.Len() && callLooseRefused(s, k, t, syntax.Item(tr, c.Args, l.Arg), store.TSubst(s, params[l.Arg+m], targs.Value), l.T) {
+			if l.Arg+m < params.Len() && callLooseRefused(s, k, t, syntax.Item(tr, c.Args, l.Arg), store.KindOfType(*s, infer.Unmarked(*s, params[l.Arg+m])) == store.KSig, store.TSubst(s, params[l.Arg+m], targs.Value), l.T) {
 				litRefused = true
 			}
 		}
@@ -2871,22 +2994,142 @@ type callLoose { Arg int, T dense.ID[store.TKey] }
 // does not bind, so a function that can fail unifies with a parameter that
 // cannot. It is true when a is a function literal, whose call then has no
 // result.
-func callLooseRefused(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.Node], want dense.ID[store.TKey], got dense.ID[store.TKey]) bool {
+func callLooseRefused(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.Node], fnParam bool, want dense.ID[store.TKey], got dense.ID[store.TKey]) bool {
 	let w = infer.Unmarked(*s, want)
 	let underW = underType(s, k, k.facts, w)
 	let underG = underType(s, k, k.facts, infer.Unmarked(*s, got))
 	if t.deferLitDiag || store.KindOfType(*s, underW) != store.KSig || store.KindOfType(*s, underG) != store.KSig {
 		return false
 	}
+	// A parameter that is a type parameter has the type inference gave it.
+	let prevWhat = t.what
+	t.what = if fnParam && callOwnIsKnown(s, k, *t, a) { "argument" } else { assignInferred }
+	let takes = if callOwnIsKnown(s, k, *t, a) { assignTakesWhy(s, k, *t, a, infer.Unmarked(*s, got), w) } else { "" }
 	let g = callMarkedAs(s, k, underG, underW)
-	if assignRefusal(s, k, *t, a, w, g) == "" {
+	let rest = if takes == "" { assignRefusal(s, k, *t, a, w, g) } else { "" }
+	t.what = prevWhat
+	if takes == "" && rest == "" {
 		return false
 	}
 	let isLit = syntax.KindOf(tree(k, t.file), a) == syntax.KFuncLit
 	let shown = typePrint(*s, k, *t, w)
-	let head = if isLit { "this function literal cannot be \(shown)" } else { "cannot use \(typePrint(*s, k, *t, got)) as \(shown) in argument" }
-	misfit(k, t, a, a, "\(head): \(sigAssignWhy(*s, k, *t, g, underW, shown))")
+	let head = if isLit { "this function literal cannot be \(shown)" } else { "cannot use \(assignShown(s, k, *t, a, got)) as \(shown) in argument" }
+	misfit(k, t, a, a, "\(head): \(if takes != "" { takes } else { sigAssignWhy(*s, k, *t, g, underW, shown) })")
 	isLit
+}
+
+// callOwnIsKnown is whether the type of the function argument a, with
+// assignWrittenOwn, says which parameters it takes: a literal's, a name's
+// and an imported function's do; a call's or a branch's may have lost the
+// marks of the name it yields, and so may a let of one or a pattern's name.
+func callOwnIsKnown(s mut store.Store, k Pkg, t Typer, a dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	let x = unparen(tr, a)
+	let kind = syntax.KindOf(tr, x)
+	if kind == syntax.KSelectorExpr {
+		let mut reader = t
+		return isSome(importedFn(s, k, &reader, dense.OptOf(syntax.SelectorExprOf(tr, x).Sel)))
+	}
+	if kind != syntax.KIdent {
+		return kind == syntax.KFuncLit
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, x)) {
+	case bind.Declared as d:
+		if FnAt(k, d.At) >= 0 {
+			return true
+		}
+		match dense.Unpack(assignLetValue(k, t, d.At)) {
+		case option.Some{Value: v}:
+			callOwnIsKnown(s, k, t, v)
+		case option.None:
+			callTypeIsWritten(k, d.At)
+		}
+	case _:
+		false
+	}
+}
+
+// callTypeIsWritten is whether the name at is a parameter or a let whose
+// type is written.
+func callTypeIsWritten(k Pkg, at dense.ID[store.PNode]) bool {
+	match dense.Unpack(bind.ParentOf(k.Ps, at)) {
+	case option.Some{Value: up}:
+		let (file, row) = bind.RowOf(k.Ps, up)
+		let tr = tree(k, file)
+		let id = syntax.NodeAt(tr, row)
+		syntax.KindOf(tr, id) == syntax.KField || syntax.KindOf(tr, id) == syntax.KVarSpec && syntax.VarSpecOf(tr, id).Type != dense.NoID[syntax.Node]()
+	case option.None:
+		false
+	}
+}
+
+// callTypedInside types the value inside a's parentheses in want, assigned
+// to nothing, and records its type on them.
+func callTypedInside(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.Node], want Want) option.Option[dense.ID[store.TKey]] {
+	let tr = tree(k, t.file)
+	let inside = unparen(tr, a)
+	let deferHere = t.deferBranchHint
+	t.deferBranchHint = false
+	let ty = typed(s, k, t, inside, want)
+	t.deferBranchHint = deferHere
+	match ty {
+	case option.Some{Value: got}:
+		let mut x = a
+		for x != inside {
+			note(k, t, x, got)
+			x = syntax.ParenExprOf(tr, x).X
+		}
+	case option.None:
+	}
+	ty
+}
+
+// callNamesFunction is whether a, the argument of the parameter at i of
+// params, is a name, in parentheses or not, or a literal in parentheses
+// with its parameter types written, given to a function type that
+// inference reads.
+func callNamesFunction(s store.Store, t Typer, frame infer.Call, tr syntax.Tree, a dense.ID[syntax.Node], params []dense.ID[store.TKey], i int, all bool) bool {
+	let kind = syntax.KindOf(tr, unparen(tr, a))
+	let literal = kind == syntax.KFuncLit && syntax.KindOf(tr, a) == syntax.KParenExpr && !hasOmittedFuncParams(tr, unparen(tr, a))
+	!all && i < params.Len() && (kind == syntax.KIdent || kind == syntax.KSelectorExpr || literal) && store.KindOfType(s, infer.Unmarked(s, params[i])) == store.KSig && infer.Mentions(s, t.frame, frame, params[i])
+}
+
+// callRefusedAt is whether the argument a has a type refusal among the
+// findings of t from mark on.
+func callRefusedAt(t Typer, tr syntax.Tree, a dense.ID[syntax.Node], mark int) bool {
+	for i in mark..t.LookupDiags.Len() {
+		let d = t.LookupDiags[i]
+		if d.File == t.file && d.Code == "S108" && (d.At == a || d.At == unparen(tr, a)) {
+			return true
+		}
+	}
+	false
+}
+
+// FunctionArgumentFormsAreTypedAsTheirFunction: a function argument
+// written with its parameter types, in parentheses or not, a literal or a
+// name, is accepted where the arguments fix its parameter to its own type
+// and refused once where they do not or where it may defect and its
+// parameter may not: for the argument that fixes the type before it or
+// after (call.go infer, callGeneric).
+law FunctionArgumentFormsAreTypedAsTheirFunction(drawn uint8) {
+	let n = int(drawn)
+	let ty = if n%3 == 2 { "string" } else { "int" }
+	let defects = n%3 == 1
+	let lit = (n/3)%2 == 1
+	let depth = (n / 6) % 3
+	let last = (n/18)%2 == 1
+	let sig = "(x \(ty)) int\(if defects { " defects" } else { "" })"
+	let form = if lit { "func\(sig) { 1 }" } else { "named" }
+	let arg = "\(strings.Repeat("(", depth))\(form)\(strings.Repeat(")", depth))"
+	let (ps, args) = if last { ("s S, v func(x S) int", "k, \(arg)") } else { ("v func(x S) int, s S", "\(arg), 1") }
+	let ds = typerDiags("func named\(sig) { 1 }\n\nfunc hold[S](\(ps)) int { 0 }\n\nfunc use(k int) { _ = hold(\(args)) }\n")
+	if ty == "int" && !defects {
+		ds == ""
+	} else {
+		// Inference refuses a name that does not unify, with its message.
+		strings.Count(ds, "S108") == 1 && (lit || !defects && !last || strings.Contains(ds, "the argument has type"))
+	}
 }
 
 // callMarkedAs is the signature got with want's own and entry marks on the
@@ -4440,6 +4683,7 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 			markBadNode(k, t, x, uint8(1))
 		}
 		if cl.Base == dense.NoID[syntax.Node]() && !outsideRec(*s, k, rt.Value) && !hasInvalidT(*s, rt.Value, 0) {
+			let repeatedField = callFieldKeysRepeat(p, cl)
 			let (r, targs) = recordOf(*s, k, rt.Value)
 			if r >= 0 && targs.Len() == k.Recs[r].Params.Len() && !k.Recs[r].Op && !k.Recs[r].Derived {
 				let nElts = syntax.Len(cl.Elts)
@@ -4463,13 +4707,13 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 					} else if allPos && nElts != nFields {
 						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a positional literal of \(typeText(*s, k, *t, rt.Value)) lists all \(nFields) fields, not \(nElts) (types.md, Structs 2)"})
 					}
-				} else if nFields > 0 {
+				} else if nFields > 0 && !repeatedField {
 					unsetDiag(s, k, t, x, unsetFields(p, cl, namesOf(k.Recs[r].Fields)), rt.Value)
 				}
 			} else if r < 0 && !hiddenRec(*s, k, rt.Value) && (syntax.Len(cl.Elts) == 0 || syntax.KindOf(tr, syntax.Item(tr, cl.Elts, 0)) == syntax.KKeyValueExpr) {
 				match fieldNames(*s, k, rt.Value) {
 				case option.Some{Value: names}:
-					if names.Len() > 0 {
+					if names.Len() > 0 && !repeatedField {
 						unsetDiag(s, k, t, x, unsetFields(p, cl, names), rt.Value)
 					}
 				case option.None:
@@ -4479,6 +4723,7 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 	case option.None:
 	}
 	let mut keys = []string{}
+	let mut setFields = []string{}
 	for i in 0..syntax.Len(cl.Elts) {
 		let e = syntax.Item(tr, cl.Elts, i)
 		let mut done = false
@@ -4505,15 +4750,20 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 					t.what = prevWhat
 					done = true
 				} else if syntax.KindOf(tr, kv.Key) == syntax.KIdent {
-					match fieldType(s, k, rt.Value, types.NameText(p, kv.Key), -1) {
+					let fname = types.NameText(p, kv.Key)
+					match fieldType(s, k, rt.Value, fname, -1) {
 					case option.Some[dense.ID[store.TKey]] as ft:
-						let prevWhat = t.what
-						t.what = "field " + types.NameText(p, kv.Key)
-						expr(s, k, t, kv.Value, Exactly{T: infer.Unmarked(*s, ft.Value)})
-						t.what = prevWhat
-						done = true
+						if slices.Contains(setFields, fname) {
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: kv.Key, Code: "S108", Message: "field \(fname) is set twice"})
+						} else {
+							setFields = setFields.Append(fname)
+							let prevWhat = t.what
+							t.what = "field " + fname
+							expr(s, k, t, kv.Value, Exactly{T: infer.Unmarked(*s, ft.Value)})
+							t.what = prevWhat
+							done = true
+						}
 					case option.None:
-						let fname = types.NameText(p, kv.Key)
 						let missingField = match fieldNames(*s, k, rt.Value) {
 						case option.Some{Value: fs}:
 							!slices.Contains(fs, fname)
@@ -4572,6 +4822,58 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		}
 	}
 	ty
+}
+
+// CompositeRecordFieldsAreSetOnce: a keyed record literal sets each field
+// once; a second key of a field already set is S108 at that key (types.md,
+// Structs 2). The seed draws the field order and the two equal keys.
+law CompositeRecordFieldsAreSetOnce(n int) {
+	let perms = [][]string{
+		[]string{"A", "B", "C"},
+		[]string{"A", "C", "B"},
+		[]string{"B", "A", "C"},
+		[]string{"B", "C", "A"},
+		[]string{"C", "A", "B"},
+		[]string{"C", "B", "A"},
+	}
+	let decl = perms[((n%perms.Len())+perms.Len())%perms.Len()]
+	let keys = perms[((n/perms.Len()%perms.Len())+perms.Len())%perms.Len()]
+	let dup = keys[((n/(perms.Len()*perms.Len())%keys.Len())+keys.Len())%keys.Len()]
+	let mut fields = []string{}
+	for f in decl {
+		fields = fields.Append(f + " int")
+	}
+	let mut vals = []string{}
+	let mut i = 1
+	for k in keys {
+		vals = vals.Append("\(k): \(i)")
+		i = i + 1
+	}
+	vals = vals.Append("\(dup): \(i)")
+	let src = "type Rec { " + strings.Join(fields, ", ") + " }\nfunc f() Rec { Rec{" + strings.Join(vals, ", ") + "} }\n"
+	let at = strings.Index(src, dup+": 4")
+	typerDiags(src) == "\(at) S108 field \(dup) is set twice"
+}
+
+// callFieldKeysRepeat is whether the keyed record literal cl names a field
+// key more than once.
+func callFieldKeysRepeat(p syntax.Parsed, cl syntax.CompositeLit) bool {
+	let tr = p.Tree
+	let mut seen = []string{}
+	for i in 0..syntax.Len(cl.Elts) {
+		let e = syntax.Item(tr, cl.Elts, i)
+		if syntax.KindOf(tr, e) == syntax.KKeyValueExpr {
+			let kv = syntax.KeyValueExprOf(tr, e)
+			if syntax.KindOf(tr, kv.Key) == syntax.KIdent {
+				let fn = types.NameText(p, kv.Key)
+				if slices.Contains(seen, fn) {
+					return true
+				}
+				seen = seen.Append(fn)
+			}
+		}
+	}
+	false
 }
 
 // unread records the value x of a literal of the record type ty when ty
