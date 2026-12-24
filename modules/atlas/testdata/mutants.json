@@ -9002,9 +9002,9 @@
       "name": "atlas-guard-mktemp-assignment-position-unchecked",
       "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
       "file": "modules/atlas/guard/shell_line.ergo",
-      "decl": "placeRecursive",
-      "from": "\t\t\tcurDir = \"\"\n\t\t}\n\t}\n\tout\n",
-      "to": "\t\t\tcurDir = \"\"\n\t\t}\n\t}\n\tif depth > 0 {\n\t\treturn out\n\t}\n\tlet mut late = []PlacedCommand{}\n\tfor c in out {\n\t\tlet mut dirs = []TempDir{}\n\t\tfor h in track.Held {\n\t\t\tdirs = dirs.Append(h.Dir)\n\t\t}\n\t\tlate = late.Append(PlacedCommand{..c, TempDirs: dirs})\n\t}\n\tlate\n",
+      "decl": "shellLinePlace",
+      "from": "\t\t\tcurDir = \"\"\n\t\t}\n\t}\n\tshellLinePlaced{Here: here, Late: late}\n",
+      "to": "\t\t\tcurDir = \"\"\n\t\t}\n\t}\n\tif body.Depth > 0 {\n\t\treturn shellLinePlaced{Here: here, Late: late}\n\t}\n\tlet mut dirs = []TempDir{}\n\tfor h in track.Held {\n\t\tdirs = dirs.Append(h.Dir)\n\t}\n\tlet mut all = []PlacedCommand{}\n\tfor c in here {\n\t\tall = all.Append(PlacedCommand{..c, TempDirs: dirs})\n\t}\n\tshellLinePlaced{Here: all, Late: late}\n",
       "rule": "The assignment must come before the rm.",
       "killers": [
         "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
@@ -9390,6 +9390,234 @@
       "rule": "A store rings after an Execute that recorded.",
       "killers": [
         "modules/atlas/sqlite:law:memory.Store.StoreRingsWhenItRecords"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-assignment-substitution-skipped",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePrefixRuns",
+      "from": "for run in w.Runs {",
+      "to": "for run in w.Runs[0:0] {",
+      "rule": "A command substituted in an assignment word is placed.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-argument-substitution-skipped",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineArgumentRuns",
+      "from": "\tlet texts = extractInlineSubshellStrings(words)\n\tfor text in texts {\n\t\tlet inner = try shellLineBody{..from, Text: text}.shellLinePlace()\n\t\tout = shellLinePlaced{Here: out.Here.Concat(inner.Here), Late: out.Late.Concat(inner.Late)}\n\t}\n\tfor w in words {\n\t\tfor run in w.Runs {",
+      "to": "\tlet texts = extractShellHeadCommands(words)\n\tfor text in texts {\n\t\tlet inner = try shellLineBody{..from, Text: text}.shellLinePlace()\n\t\tout = shellLinePlaced{Here: out.Here.Concat(inner.Here), Late: out.Late.Concat(inner.Late)}\n\t}\n\tfor w in words {\n\t\tfor run in w.Runs[0:0] {",
+      "rule": "A command substituted in an argument is placed.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-argument-substitution-past-a-quoted-paren-skipped",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineArgumentRuns",
+      "from": "for run in w.Runs {",
+      "to": "for run in w.Runs[0:0] {",
+      "rule": "A substitution the unquoted text cannot delimit is placed as the tokenizer read it.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-bare-backticks-skipped",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "readShellWord",
+      "from": "runs = runs.Append(body)",
+      "to": "if body == \"\" {\n\t\t\t\truns = runs.Append(body)\n\t\t\t}",
+      "rule": "A backtick pair outside quotes holds a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-quoted-backticks-skipped",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "readDoubleQuoted",
+      "from": "runs = runs.Append(body)",
+      "to": "if body == \"\" {\n\t\t\t\t\truns = runs.Append(body)\n\t\t\t\t}",
+      "rule": "A backtick pair inside double quotes holds a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-nested-backticks-keep-their-escapes",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBacktickBody",
+      "from": "\t\t\ti = i + 1\n\t\t}\n\t\tbody",
+      "to": "\t\t}\n\t\tbody",
+      "rule": "A backtick pair nested in another is read without its backslashes.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-depth-two-skipped",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePlace",
+      "from": "for run in st.Runs {\n",
+      "to": "if body.Depth > 1 {\n\t\t\tcontinue\n\t\t}\n\t\tfor run in st.Runs {\n",
+      "rule": "A command nested in two substitutions is placed.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-here-string-skipped",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePlace",
+      "from": "for run in st.Runs {",
+      "to": "for run in st.Runs[0:0] {",
+      "rule": "A command substituted in a here-string's word is placed.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-here-string-hides-the-next-line",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "SplitStatements",
+      "from": "bs[i+2] == b {",
+      "to": "bs[i+2] == b && false {",
+      "rule": "A here-string has no body, so the line after it is read.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-after-if-unseen",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBeforeCommand",
+      "from": "t == \"if\"",
+      "to": "t == \"if?\"",
+      "rule": "The word after if starts a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-after-while-unseen",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBeforeCommand",
+      "from": "t == \"while\"",
+      "to": "t == \"while?\"",
+      "rule": "The word after while starts a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-after-until-unseen",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBeforeCommand",
+      "from": "t == \"until\"",
+      "to": "t == \"until?\"",
+      "rule": "The word after until starts a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-after-then-unseen",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBeforeCommand",
+      "from": "t == \"then\"",
+      "to": "t == \"then?\"",
+      "rule": "The word after then starts a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-after-elif-unseen",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBeforeCommand",
+      "from": "t == \"elif\"",
+      "to": "t == \"elif?\"",
+      "rule": "The word after elif starts a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-after-else-unseen",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBeforeCommand",
+      "from": "t == \"else\"",
+      "to": "t == \"else?\"",
+      "rule": "The word after else starts a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-after-do-unseen",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBeforeCommand",
+      "from": "t == \"do\"",
+      "to": "t == \"do?\"",
+      "rule": "The word after do starts a command.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-inner-refusal-lost-under-an-admitted-command",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineAll",
+      "from": "p.Here.Concat(p.Late)",
+      "to": "if p.Here.Len() > 0 { p.Here } else { p.Late }",
+      "rule": "A refused command inside an admitted one refuses the line.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-late-assignments-seen",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePrefixRuns",
+      "from": "Text: run, Env: env,",
+      "to": "Text: run,",
+      "rule": "A substitution in an assignment word sees the assignments to its left.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-runs-own-list-facts-lost",
+      "origin": "ATLAS-GUARD-CHECKS-A-COMMAND-INSIDE-A-SUBSTITUTION-AND-AFTER-THEN-DO-OR-ELSE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePrefixRuns",
+      "from": "OwnList: true",
+      "to": "OwnList: false",
+      "rule": "A list inside an assignment's substitution removes the directory it made itself.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
       ]
     }
   ]
