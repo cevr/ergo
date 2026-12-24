@@ -100,6 +100,7 @@ mutcall=compiler/nb2/testdata/mutcall.ergo
 mutparamslot=compiler/nb2/testdata/mutparamslot.ergo
 negshift=compiler/nb2/emit/testdata/negshift.ergo
 numcpu=compiler/nb2/testdata/numcpu.ergo
+packageletfunction=compiler/nb2/testdata/packageletfunction.ergo
 padeq=compiler/nb2/emit/testdata/padeq.ergo
 parserows=compiler/nb2/testdata/parserows.ergo
 posvariantbranch=compiler/nb2/testdata/posvariantbranch.ergo
