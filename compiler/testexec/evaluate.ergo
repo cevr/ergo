@@ -133,15 +133,17 @@ func pkgIndexOf(prog eval.Program, pkgPath string) int {
 // Undecided. stored is each obligation's ergo.cases tapes by verdict name,
 // replayed before its seeded draws.
 func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, pats EvalPatterns, seed uint64, source string, stored Map[string, []eval.StoredCase]) EvalAnswer fails Undecided needs VerdictSink {
-	EvaluatePackageStates(prog, pkgPath, want, sel, pats, seed, source, stored, 0)
+	EvaluatePackageStates(prog, pkgPath, want, Map[string, string]{}, sel, pats, seed, source, stored, 0)
 }
 
 // EvaluatePackageStates is EvaluatePackage with --states: a machine law
 // searches at most states states when states > 0, else machinelawsStates.
 // Each obligation it decides is written to VerdictSink when it is decided:
 // its verdict line, marked EvaluatedMark, after the skip lines that stand
-// before it; an obligation it leaves undecided writes nothing.
-func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, pats EvalPatterns, seed uint64, source string, stored Map[string, []eval.StoredCase], states int) EvalAnswer fails Undecided needs VerdictSink {
+// before it; an obligation it leaves undecided writes nothing. left is why
+// each name of want that no case can run is left out (LeftOutOf): its skip
+// line stands in its place and counts as skipped, as the Go route's.
+func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string, left Map[string, string], sel EvalSelection, pats EvalPatterns, seed uint64, source string, stored Map[string, []eval.StoredCase], states int) EvalAnswer fails Undecided needs VerdictSink {
 	let at = pkgIndexOf(*prog, pkgPath)
 	if at < 0 {
 		return RefusalOf(pkgPath, "", "the evaluator did not load the package")
@@ -255,9 +257,18 @@ func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string,
 		nextSkip = nextSkip + 1
 	}
 	let mut decided = []machinelawsOutcome{}
-	let pless = providerlessOf(*prog, pkgIdx)
+	let mut pless = providerlessOf(*prog, pkgIdx)
 	let mut noted = []string{}
+	let mut leftOut = 0
 	for w in want {
+		match left.Get(w) {
+		case option.Some as why:
+			pless = pless.Put(w, "skip "+w+": "+why.Value)
+			noted = noted.Append(w)
+			leftOut = leftOut + 1
+			continue
+		case option.None:
+		}
 		if seen.Get(w) == option.None && !undecidedNamed(undecided, w) {
 			if pless.Get(w) != option.None {
 				noted = noted.Append(w)
@@ -307,8 +318,8 @@ func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string,
 				b.WriteString(m.Text + "\n")
 			}
 			if undecided.Len() == 0 {
-				let sumLine = if skipLines.Len() > 0 && strings.HasSuffix(line, ")") {
-					line[0:line.Len()-1] + ", " + strconv.Itoa(skipLines.Len()) + " skipped)"
+				let sumLine = if skipLines.Len()+leftOut > 0 && strings.HasSuffix(line, ")") {
+					line[0:line.Len()-1] + ", " + strconv.Itoa(skipLines.Len()+leftOut) + " skipped)"
 				} else {
 					line
 				}
