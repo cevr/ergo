@@ -86,12 +86,12 @@ func literalTypesUnknownFields() []literalTypesUnknownField {
 	}
 }
 
-// AnUnknownFieldsLiteralWritesItsType: a literal with its type elided is
+// AnUnknownTypedFieldsLiteralWritesItsType: a literal with its type elided is
 // S108 at the literal in a field whose own type did not resolve too, beside
 // the S104 at the declaration, and the message writes the type as the Go
 // checker has it. The reference is literalTypesUnknownFields; the seed draws
 // what the literal holds and whether it is written in order.
-law AnUnknownFieldsLiteralWritesItsType(n int, named bool) {
+law AnUnknownTypedFieldsLiteralWritesItsType(n int, named bool) {
 	let mut ok = true
 	for f in literalTypesUnknownFields() {
 		let src = "type H {}\ntype Box[T] { X T }\ntype R { V \(f.of) }\nfunc f() R { R{" + if named { "V: " } else { "" }
