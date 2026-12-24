@@ -31,8 +31,7 @@
       "killers": [
         "std/base64:law:EncodeAgreesWithGo",
         "std/base64:law:DecodeInvertsEncode"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "b64-encode-padding-count-rem1",
@@ -45,8 +44,7 @@
       "killers": [
         "std/base64:law:EncodeAgreesWithGo",
         "std/base64:law:EncodedLength"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "b64-decode-padding-count-single-eq",
@@ -72,8 +70,7 @@
       "killers": [
         "std/base64:law:EncodeAgreesWithGo",
         "std/base64:law:DecodeInvertsEncode"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "b64-decode-trailing-garbage-check-dropped",
@@ -99,8 +96,7 @@
       "killers": [
         "std/base64:law:DecodeAgreesWithGo",
         "std/base64:law:DecodeInvertsEncode"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "b64-encode-url-std-swapped",
@@ -113,8 +109,7 @@
       "killers": [
         "std/base64:law:EncodeAgreesWithGo",
         "std/base64:law:DecodeInvertsEncode"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "b64-decode-url-std-swapped",
@@ -127,8 +122,7 @@
       "killers": [
         "std/base64:law:DecodeAgreesWithGo",
         "std/base64:law:DecodeInvertsEncode"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "b64-decode-newline-skip-dropped",

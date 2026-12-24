@@ -1,0 +1,12 @@
+// A record pattern names the fields it matches; with none it only tests the
+// type, and a type test is the bare name: case Rec: (rows.md, Totality 1).
+// The self-hosted checker once said nothing.
+
+type Rec { v int }
+
+func f(r Rec) int {
+	match r {
+	case Rec{}: // want S108
+		1
+	}
+}

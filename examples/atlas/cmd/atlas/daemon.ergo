@@ -31,6 +31,7 @@ import queue
 import scope
 import signal
 import slices
+import strconv
 import strings
 import sync
 import task
@@ -53,7 +54,297 @@ func daemonFailed(e daemon.ServeError) os.Exit {
 func terminalProbe() string  { "echo atlas-probe-$((6*7))" }
 func terminalAnswer() string { "atlas-probe-42" }
 
+// daemonURL is where a daemon listening on addr answers Effect RPC, as `atlas --server` and `atlas remote` take it.
+func daemonURL(addr string) string { "http://\(addr)/rpc" }
+
+// daemonMarks are the locks and the text of the files beside a store that say a daemon serves it: the lock of PATH.serving.lock, which the daemon holds for its life; the text of PATH.serving, its URL alone, on one line; the text of PATH.serving.by, what the daemon is; and the lock of PATH.serving.next, held while the holder of the first changes. The locks are the truth and the texts only their holder's: a dead daemon's lock is free, whatever its files say. L is a held lock, and Me is what this process is when it is the holder.
+type daemonMarks[L] {
+	Me    daemonBy,
+	Take  func(path string, wait duration) option.Option[L] fails daemonUnmarked,
+	Give  func(l L),
+	Read  func(path string) string,
+	Write func(path string, text string) fails daemonUnmarked,
+}
+
+// daemonUnmarked is a file beside the store that could not be locked or written.
+type daemonUnmarked { Reason string }
+
+// daemonBy is what a marked daemon is, and its process: the background service of its store, a TUI's own daemon, or a plain serve.
+type daemonBy { Kind string, PID int }
+
+let daemonKindService = "service"
+
+let daemonKindTui = "tui"
+
+let daemonKindServe = "serve"
+
+// daemonByOf reads the text of PATH.serving.by. A text no daemon writes is a plain serve's, which no command ends: a process id under 2 would name more than one process.
+func daemonByOf(text string) daemonBy {
+	let words = strings.Fields(text)
+	let pid = if words.Len() == 2 { daemonPid(words[1]) } else { 0 }
+	let kind = if pid != 0 && (words[0] == daemonKindService || words[0] == daemonKindTui) { words[0] } else { daemonKindServe }
+	daemonBy{Kind: kind, PID: pid}
+}
+
+func daemonPid(word string) int {
+	let pid = strconv.Atoi(word) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		0
+	}
+	if pid < 2 { 0 } else { pid }
+}
+
+// daemonServedAt is a store another daemon serves, at URL, and what that daemon is.
+type daemonServedAt { URL string, By daemonBy }
+
+// daemonFree is a store no daemon holds.
+type daemonFree {}
+
+// daemonStarting is a store whose daemon is starting or changing, and did not end that within the wait.
+type daemonStarting {}
+
+// daemonClaimed is a store this process marks as served: Held for its life, Next until its URL is written.
+type daemonClaimed[L] { Held L, Next L }
+
+type daemonClaim[L] = daemonClaimed[L] | daemonServedAt | daemonStarting
+
+// daemonMarkWait bounds a wait for the lock of a change of holders: it ends when the holder wrote its URL or ended, and this only ends it for one that hangs.
+let daemonMarkWait = 60s
+
+// daemonHeldPath is a file of its own, never the one that holds the URL: a write puts a new file at its path, which no one has locked.
+func daemonHeldPath(store string) string { store + ".serving.lock" }
+
+func daemonURLPath(store string) string { store + ".serving" }
+
+func daemonByPath(store string) string { store + ".serving.by" }
+
+func daemonNextPath(store string) string { store + ".serving.next" }
+
+// daemonClaimStore marks store as served by this process, or says who serves it. It takes the lock of the change first, so where the store's lock is held the texts beside it are its holder's, written.
+func daemonClaimStore[L](marks daemonMarks[L], store string, wait duration) daemonClaim[L] fails daemonUnmarked {
+	match try marks.Take(daemonNextPath(store), wait) {
+	case option.None:
+		daemonStarting
+	case option.Some{next}:
+		let held = marks.Take(daemonHeldPath(store), 0s) catch {
+		case daemonUnmarked as e:
+			marks.Give(next)
+			return e
+		}
+		match held {
+		case option.Some{l}:
+			daemonClaimed[L]{Held: l, Next: next}
+		case option.None:
+			let url = strings.TrimSpace(marks.Read(daemonURLPath(store)))
+			let by = daemonByOf(marks.Read(daemonByPath(store)))
+			marks.Give(next)
+			daemonServedAt{URL: url, By: by}
+		}
+	}
+}
+
+type daemonSeen = daemonFree | daemonServedAt | daemonStarting
+
+// daemonLook says who serves store and marks nothing: what the claim finds, a claim given back.
+func daemonLook[L](marks daemonMarks[L], store string, wait duration) daemonSeen fails daemonUnmarked {
+	match try daemonClaimStore(marks, store, wait) {
+	case daemonClaimed[L] as c:
+		marks.Give(c.Held)
+		marks.Give(c.Next)
+		daemonFree
+	case daemonServedAt as at:
+		at
+	case daemonStarting:
+		daemonStarting
+	}
+}
+
+// daemonPublish writes what this process is and url, its address, as the claim's holder, ends the change and gives the lock to hold.
+func daemonPublish[L](marks daemonMarks[L], store string, claim daemonClaimed[L], url string) L fails daemonUnmarked {
+	try marks.Write(daemonByPath(store), "\(marks.Me.Kind) \(marks.Me.PID)\n")
+	try marks.Write(daemonURLPath(store), url+"\n")
+	marks.Give(claim.Next)
+	claim.Held
+}
+
+// daemonSucceed is a successor's mark: begun with next (the lock of the change, taken before it commits, while its predecessor holds the store's), it waits for the store's lock, which the predecessor gives up once the successor committed, so between the two no other daemon can claim the store. None when the store is another daemon's, not its predecessor's.
+func daemonSucceed[L](marks daemonMarks[L], store string, next L, url string, wait duration) option.Option[L] fails daemonUnmarked {
+	let path = daemonHeldPath(store)
+	let mine = strings.TrimSpace(marks.Read(daemonURLPath(store))) == url
+	match try marks.Take(path, if mine { wait } else { 0s }) {
+	case option.Some{held}:
+		option.Some[L]{Value: try daemonPublish(marks, store, daemonClaimed[L]{Held: held, Next: next}, url)}
+	case option.None:
+		marks.Give(next)
+		option.None
+	}
+}
+
+func daemonLawSet[V](at sync.Ref[Map[string, V]], path string, v V) {
+	at.Update(func(m Map[string, V]) Map[string, V] {
+		let mut out = Map[string, V]{}
+		for k, old in m {
+			out[k] = old
+		}
+		out[path] = v
+		out
+	})
+}
+
+// daemonLawMarks are me's marks on a disk in memory: who holds each lock, by path, and each file's text; a write drops the path's lock, as a host's puts a new file there. A wait for a held lock ends at once without it, unless ended gives it back first, as a process that ends does.
+func daemonLawMarks(me daemonBy, held sync.Ref[Map[string, bool]], texts sync.Ref[Map[string, string]], ended own func(path string)) daemonMarks[string] {
+	daemonMarks[string]{
+		Me:   me,
+		Take: func(path string, wait duration) option.Option[string] fails daemonUnmarked {
+			if wait > 0s {
+				ended(path)
+			}
+			if held.Get().Get(path).GetOr(false) {
+				return option.None
+			}
+			daemonLawSet(held, path, true)
+			option.Some[string]{Value: path}
+		},
+		Give:  func(path string) { daemonLawSet(held, path, false) },
+		Read:  func(path string) string { texts.Get().Get(path).GetOr("") },
+		Write: func(path string, text string) fails daemonUnmarked {
+			daemonLawSet(held, path, false)
+			daemonLawSet(texts, path, text)
+		},
+	}
+}
+
+// AStoreHasOneMarkedDaemonAndItsUrlIsLive: whatever a dead daemon left in the files (it was the service, too), a store no one holds is claimed; until the holder wrote its URL another daemon is told it is starting, never the dead URL; then it is told the holder's, and what the holder is, never what the dead one was; through a take-over it is told that a daemon is starting or the served URL, at every point from the successor's begin to its end, and never claims the store; and once the holder is gone it claims it.
+law AStoreHasOneMarkedDaemonAndItsUrlIsLive(dead string, port int) {
+	let held = sync.NewRef(Map[string, bool]{})
+	let texts = sync.NewRef(Map[string, string]{daemonURLPath("s"): dead, daemonByPath("s"): "service 41\n"})
+	let url = daemonURL("127.0.0.1:\(port)")
+	let asked = sync.NewRef([]daemonClaim[string]{})
+	let me = daemonBy{Kind: daemonKindServe, PID: 42}
+	let plain = daemonLawMarks(me, held, texts, func(_ string) {})
+	let ask = func() {
+		let said = daemonClaimStore(plain, "s", 0s) catch {
+		case daemonUnmarked:
+			return
+		}
+		asked.Update(func(all []daemonClaim[string]) []daemonClaim[string] { all.Append(said) })
+	}
+	let first = try daemonClaimStore(plain, "s", 0s)
+	match first {
+	case daemonClaimed[string] as c:
+		ask()
+		let mine = try daemonPublish(plain, "s", c, url)
+		ask()
+		match try plain.Take(daemonNextPath("s"), 0s) {
+		case option.None:
+			return false
+		case option.Some{next}:
+			ask()
+			let old = daemonLawMarks(me, held, texts, func(_ string) {
+				plain.Give(mine)
+				ask()
+			})
+			match try daemonSucceed(old, "s", next, url, 1s) {
+			case option.None:
+				return false
+			case option.Some{kept}:
+				ask()
+				plain.Give(kept)
+				ask()
+			}
+		}
+	case daemonServedAt, daemonStarting:
+		return false
+	}
+	let served = daemonServedAt{URL: url, By: me}
+	asked.Get() == []daemonClaim[string]{daemonStarting, served, daemonStarting, daemonStarting, served, daemonClaimed[string]{Held: daemonHeldPath("s"), Next: daemonNextPath("s")}}
+}
+
+// daemonHostMarks are a plain serve's marks on the host's files: the kernel's locks (flock), which it frees when a process ends, however it ends.
+func daemonHostMarks() daemonMarks[fs.FileLock] needs os.Ambient { daemonHostMarksOf(daemonKindServe) }
+
+// daemonHostMarksOf are the host's marks of this process as a daemon of kind.
+func daemonHostMarksOf(kind string) daemonMarks[fs.FileLock] needs os.Ambient {
+	let files = fs.NewHost()
+	daemonMarks[fs.FileLock]{
+		Me:   daemonBy{Kind: kind, PID: os.NewHost().Pid()},
+		Take: func(path string, wait duration) option.Option[fs.FileLock] fails daemonUnmarked {
+			files.LockFile(path, wait) catch {
+			case fs.NotFound, fs.Denied:
+				return daemonUnmarked{Reason: "cannot lock \(path)"}
+			case fs.Failed as e:
+				return daemonUnmarked{Reason: "cannot lock \(path): \(e.Reason)"}
+			}
+		},
+		Give: func(l fs.FileLock) { files.UnlockFile(l) },
+		Read: func(path string) string {
+			files.ReadFile(path) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				""
+			}
+		},
+		Write: func(path string, text string) fails daemonUnmarked {
+			files.WriteFile(path, text) catch {
+			case fs.NotFound, fs.Denied:
+				return daemonUnmarked{Reason: "cannot write \(path)"}
+			case fs.Failed as e:
+				return daemonUnmarked{Reason: "cannot write \(path): \(e.Reason)"}
+			}
+		},
+	}
+}
+
+// daemonClaimFor claims store for `serve --control`. A TUI's own daemon and the background service refuse a store that is served; a plain serve goes on, unmarked.
+func daemonClaimFor(store string, kind string) option.Option[daemonClaimed[fs.FileLock]] fails os.Exit needs os.Ambient {
+	if store == ":memory:" {
+		return option.None
+	}
+	let tui = kind != daemonKindServe
+	let said = daemonClaimStore(daemonHostMarks(), store, daemonMarkWait) catch {
+	case daemonUnmarked as e:
+		if tui {
+			return failExit(1, "atlas: the store \(store): \(e.Reason)")
+		}
+		return option.None
+	}
+	match said {
+	case daemonClaimed[fs.FileLock] as c:
+		option.Some[daemonClaimed[fs.FileLock]]{Value: c}
+	case daemonServedAt as at:
+		if tui {
+			return failExit(3, "atlas: the store \(store) is served at \(at.URL); draw it with: atlas --server \(at.URL)")
+		}
+		option.None
+	case daemonStarting:
+		if tui {
+			return failExit(3, "atlas: another daemon is starting on the store \(store); try again, or name it with --server URL")
+		}
+		option.None
+	}
+}
+
+// daemonBegin is a successor's lock of the change on store, taken before it commits; none when it has no store in a file or cannot take it.
+func daemonBegin(store string) option.Option[fs.FileLock] needs os.Ambient {
+	if store == ":memory:" {
+		return option.None
+	}
+	daemonHostMarks().Take(daemonNextPath(store), daemonMarkWait) catch {
+	case daemonUnmarked:
+		option.None
+	}
+}
+
+func daemonGive(mark option.Option[fs.FileLock]) needs os.Ambient {
+	match mark {
+	case option.Some{l}:
+		fs.NewHost().UnlockFile(l)
+	case option.None:
+	}
+}
+
 type servingDaemon {
+	Mark      option.Option[fs.FileLock],
+	StdinEnds bool,
 	Srv       serve.AtlasServer,
 	Store     sqlite.Store,
 	Epoch     int,
@@ -217,7 +508,26 @@ func serveUntilSignal(d servingDaemon, world daemon.HandoverWorld, ln own net.Li
 			cells.End()
 			pumping.Stop()
 		}
-		try serveRound(d, world, stops, ln, ctl, children, served)
+		if !d.StdinEnds {
+			try serveRound(d, world, stops, ln, ctl, children, served)
+			return
+		}
+		let ends = signal.NewScript([]signal.Stop{})
+		let reading = task.Go() {
+			for _ in io.NewStdin().Lines() {
+			}
+			ends.Raise(signal.Terminate)
+		}
+		let told = task.Go() {
+			for {
+				ends.Raise(stops.Next())
+			}
+		}
+		scope.OnExit() {
+			reading.Stop()
+			told.Stop()
+		}
+		try serveRound(d, world, ends, ln, ctl, children, served)
 	}
 }
 
@@ -320,7 +630,7 @@ func stopWorker(w worker) {
 	}
 }
 
-func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watched, ln own net.Listener, ctl own net.UnixListener, children own []daemon.TerminalChild, served servedKernel) fails os.Exit needs os.Ambient | io.Console | go.Foreign | time.Scheduler | time.Clock {
+func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Stops, ln own net.Listener, ctl own net.UnixListener, children own []daemon.TerminalChild, served servedKernel) fails os.Exit needs os.Ambient | io.Console | go.Foreign | time.Scheduler | time.Clock {
 	let out = io.NewHost()
 	let errs = io.NewErrors()
 	let server = task.Go() {
@@ -398,6 +708,7 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 			}
 		})
 		if handed {
+			daemonGive(d.Mark)
 			keep.Close()
 			out.Println("handed over: \(said)")
 			tellEnd(d.Term, termstatus.HandedOver)
@@ -504,6 +815,11 @@ func serveBooted(srv serve.AtlasServer, store sqlite.Store, addr string, mode se
 	case http.ListenFailed as e:
 		return failExit(1, "atlas serve: listen \(e.Addr) failed: \(e.Reason)")
 	}
+	if daemonKindOf(mode) != daemonKindServe {
+		host.Remove(mode.Control) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+		}
+	}
 	let ctl = net.NewHost().ListenUnix(mode.Control) catch {
 	case net.ListenFailed as e:
 		return failExit(1, "atlas serve: control socket: \(e.Reason)")
@@ -515,10 +831,20 @@ func serveBooted(srv serve.AtlasServer, store sqlite.Store, addr string, mode se
 		children = children.Append(try startTerminal(mode.Terminal))
 		out.Println("terminal started")
 	}
+	let mark = match mode.Claim {
+	case option.Some{claim}:
+		let held = daemonPublish(daemonHostMarksOf(daemonKindOf(mode)), mode.Store, claim, daemonURL(ln.Addr())) catch {
+		case daemonUnmarked as e:
+			return failExit(1, "atlas serve: \(e.Reason)")
+		}
+		option.Some[fs.FileLock]{Value: held}
+	case option.None:
+		option.None
+	}
 	out.Println("addr \(ln.Addr())")
 	out.Println("serving epoch=\(epoch)")
 	tellServing(term, epoch, ln.Addr())
-	let d = servingDaemon{Srv: srv, Store: store, Epoch: epoch, Me: cutover.OwnerOld, Committed: false, Lease: boot.Lease, NowMs: nowMs, Control: mode.Control, Spoil: mode.SpoilImage, Term: term, Tree: b.Tree, Worker: mode.Worker}
+	let d = servingDaemon{Mark: mark, StdinEnds: mode.StdinEnds, Srv: srv, Store: store, Epoch: epoch, Me: cutover.OwnerOld, Committed: false, Lease: boot.Lease, NowMs: nowMs, Control: mode.Control, Spoil: mode.SpoilImage, Term: term, Tree: b.Tree, Worker: mode.Worker}
 	try serveUntilSignal(d, daemon.FirstHandoverWorld(), ln, ctl, children)
 }
 
@@ -569,6 +895,7 @@ func runTakeOver(srv serve.AtlasServer, store sqlite.Store, mode serveTakeOver, 
 		case daemon.ImageMapped:
 		}
 		out.Println("resumed from the image: \(drill.Describe(w))")
+		let begun = daemonBegin(mode.Store)
 		let epoch = try nextEpoch(store)
 		let cfg = daemon.DefaultDaemonConfig("atlas-local", epoch)
 		let report = daemon.CommitTakeover(store, cfg, nowMs, daemon.AdoptedAll()) catch {
@@ -578,6 +905,16 @@ func runTakeOver(srv serve.AtlasServer, store sqlite.Store, mode serveTakeOver, 
 		daemon.AckCommit(conn, epoch) catch {
 		case daemon.ServeError as e:
 			return daemonFailed(e)
+		}
+		let mark = match begun {
+		case option.Some{next}:
+			daemonSucceed(daemonHostMarks(), mode.Store, next, daemonURL(ln.Addr()), daemonMarkWait) catch {
+			case daemonUnmarked as e:
+				out.Println("unmarked: \(e.Reason)")
+				option.None
+			}
+		case option.None:
+			option.None
 		}
 		with context { time.Scheduler: time.NewLiveScheduler(), time.Clock: daemonClock{now: nowFn} } {
 			try daemon.WithDaemonTree(store, cfg, report, daemonTreeReport, takenServe{Listener: ln, Control: ctl, Children: children}, func(_ own takenServe) {}, func(tree daemon.DaemonTree, kept own takenServe) fails os.Exit needs os.Ambient | io.Console | go.Foreign | time.Clock {
@@ -591,7 +928,7 @@ func runTakeOver(srv serve.AtlasServer, store sqlite.Store, mode serveTakeOver, 
 					}
 					out.Println("handover machine: \(drill.Describe(done))")
 					try probeTerminals(heldChildren)
-					let d = servingDaemon{Srv: srv, Store: store, Epoch: epoch, Me: cutover.OwnerNew, Committed: true, Lease: report.Lease, NowMs: nowMs, Control: mode.Control, Spoil: false, Term: term, Tree: tree, Worker: mode.Worker}
+					let d = servingDaemon{Mark: mark, StdinEnds: false, Srv: srv, Store: store, Epoch: epoch, Me: cutover.OwnerNew, Committed: true, Lease: report.Lease, NowMs: nowMs, Control: mode.Control, Spoil: false, Term: term, Tree: tree, Worker: mode.Worker}
 					let world = afterCutover(done)
 					try serveUntilSignal(d, world, heldLn, heldCtl, heldChildren)
 				}
@@ -625,17 +962,26 @@ func refuseWhileHeld(store sqlite.Store, starter hold.Starter, command string) f
 }
 
 func runServe(plain serve.AtlasServer, store sqlite.Store, parsed settings.ParsedArgs, nowFn own func() int64) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
-	let mode = parseServeMode(parsed.Rest) catch {
+	let asked = parseServeMode(parsed.Rest) catch {
 	case settings.ConfigError as e:
 		return failExit(2, "atlas serve: \(e.Field): \(e.Reason)")
 	}
-	let starter = match mode {
+	let starter = match asked {
 	case serveTakeOver:
 		hold.StartTakeOver
 	case servePlain, serveControl:
 		hold.StartServe
 	}
 	try refuseWhileHeld(store, starter, "serve")
+	let path = if parsed.HasStoreFlag { parsed.StorePath } else { try defaultDBPath(os.NewHost()) }
+	let mode = match asked {
+	case serveControl as c:
+		serveControl{..c, Store: path, Claim: try daemonClaimFor(path, daemonKindOf(c))}
+	case serveTakeOver as t:
+		serveTakeOver{..t, Store: path}
+	case servePlain:
+		asked
+	}
 	let control = match mode {
 	case serveTakeOver as t:
 		t.Control
@@ -667,12 +1013,20 @@ type serveControl {
 	Terminal   string,
 	SpoilImage bool,
 	Worker     string,
+	StdinEnds  bool,
+	Service    bool,
+	Store      string,
+	Claim      option.Option[daemonClaimed[fs.FileLock]],
 }
+
+// daemonKindOf is what a daemon started with mode is.
+func daemonKindOf(mode serveControl) string { if mode.Service { daemonKindService } else if mode.StdinEnds { daemonKindTui } else { daemonKindServe } }
 
 type serveTakeOver {
 	Control string,
 	Abort   bool,
 	Worker  string,
+	Store   string,
 }
 
 type serveMode = servePlain | serveControl | serveTakeOver
@@ -691,6 +1045,8 @@ func parseServeMode(rest []string) serveMode fails settings.ConfigError {
 	let mut abort = false
 	let mut spoil = false
 	let mut worker = ""
+	let mut stdinEnds = false
+	let mut service = false
 	let mut i = 0
 	for i < rest.Len() {
 		match rest[i] {
@@ -713,6 +1069,12 @@ func parseServeMode(rest []string) serveMode fails settings.ConfigError {
 		case "--abort":
 			abort = true
 			i = i + 1
+		case "--until-stdin-ends":
+			stdinEnds = true
+			i = i + 1
+		case "--service":
+			service = true
+			i = i + 1
 		case "--spoil-image":
 			spoil = true
 			i = i + 1
@@ -722,17 +1084,23 @@ func parseServeMode(rest []string) serveMode fails settings.ConfigError {
 			return settings.ConfigError{Field: rest[i], Reason: "unknown serve flag"}
 		}
 	}
+	if stdinEnds && control == "" {
+		return settings.ConfigError{Field: "--until-stdin-ends", Reason: "only a daemon with --control ends with its standard input"}
+	}
+	if service && (control == "" || stdinEnds || takeOver != "") {
+		return settings.ConfigError{Field: "--service", Reason: "the background service has a --control, and neither --until-stdin-ends nor --take-over"}
+	}
 	if takeOver != "" {
 		if control != "" || terminal != "" || spoil {
 			return settings.ConfigError{Field: "--take-over", Reason: "a successor takes its control socket and terminals from its predecessor"}
 		}
-		return serveTakeOver{Control: takeOver, Abort: abort, Worker: worker}
+		return serveTakeOver{Control: takeOver, Abort: abort, Worker: worker, Store: ""}
 	}
 	if abort {
 		return settings.ConfigError{Field: "--abort", Reason: "only a successor (--take-over) aborts"}
 	}
 	if control != "" {
-		return serveControl{Control: control, Terminal: terminal, SpoilImage: spoil, Worker: worker}
+		return serveControl{Control: control, Terminal: terminal, SpoilImage: spoil, Worker: worker, StdinEnds: stdinEnds, Service: service, Store: "", Claim: option.None}
 	}
 	if worker != "" {
 		return settings.ConfigError{Field: "--worker", Reason: "only a daemon with --control or --take-over runs kernel workers"}
@@ -749,8 +1117,8 @@ func parseServeMode(rest []string) serveMode fails settings.ConfigError {
 func serveCommand() Command {
 	Command{
 		Name:  "serve",
-		Usage: "atlas [--store PATH] serve [--http ADDR] [--control CONTROL [--pty PROGRAM] [--worker PATH] [--spoil-image] | --take-over CONTROL [--worker PATH] [--abort]]",
-		Help:  "serves HTTP (/healthz, /wellness, /host/capacity, /rpc/<Operation>, the per-thread /mcp with SHA-256 bearer auth). With --control it listens on the Unix socket CONTROL and runs PROGRAM on a pseudo-terminal; on SIGUSR1 it waits for a successor on CONTROL (SIGINT/SIGTERM or a second SIGUSR1 cancel the wait), writes its handover machine's state image to CONTROL.image, and hands over the listener, CONTROL, the terminal's master and the image (--spoil-image flips the image's last byte first). If the successor ends before the commit, it rolls back and still owns the terminal. --take-over dials CONTROL, adopts the sockets and terminals, maps the image and resumes from it (a refused image declines the cutover), commits the lease at the next epoch and serves on the same port; --abort ends before the commit. The kernel cells of the threads it serves run in workers of the program at --worker PATH (atlas-kernel; without --worker, the atlas-kernel beside this atlas), and standard error tells each worker life that begins and what the supervision tree runs once a cutover drained them.",
+		Usage: "atlas [--store PATH] serve [--http ADDR] [--control CONTROL [--pty PROGRAM] [--worker PATH] [--spoil-image] [--until-stdin-ends | --service] | --take-over CONTROL [--worker PATH] [--abort]]",
+		Help:  "serves HTTP (/healthz, /wellness, /host/capacity, /rpc/<Operation>, the per-thread /mcp with SHA-256 bearer auth). With --control it listens on the Unix socket CONTROL and runs PROGRAM on a pseudo-terminal; on SIGUSR1 it waits for a successor on CONTROL (SIGINT/SIGTERM or a second SIGUSR1 cancel the wait), writes its handover machine's state image to CONTROL.image, and hands over the listener, CONTROL, the terminal's master and the image (--spoil-image flips the image's last byte first). If the successor ends before the commit, it rolls back and still owns the terminal. --take-over dials CONTROL, adopts the sockets and terminals, maps the image and resumes from it (a refused image declines the cutover), commits the lease at the next epoch and serves on the same port; --abort ends before the commit. The kernel cells of the threads it serves run in workers of the program at --worker PATH (atlas-kernel; without --worker, the atlas-kernel beside this atlas), and standard error tells each worker life that begins and what the supervision tree runs once a cutover drained them. A daemon with --control or --take-over holds the lock of STORE.serving.lock for its life and writes its URL to STORE.serving and what it is to STORE.serving.by. --service makes it the store's background service, which `atlas service start` starts: it refuses a store another daemon holds. --until-stdin-ends makes it the daemon of one TUI: it refuses a store another daemon holds, and ends when its standard input does.",
 		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 			try runServe(e.Srv, e.Store, e.Parsed, e.Now)
 		},

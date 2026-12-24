@@ -1,0 +1,87 @@
+// The gate checks the compiler, std and module trees with bin/ergo-self:
+// three tasks of ergo.work, each hung on task gate by an after line. A
+// dropped after line leaves its task declared and never run, so nothing
+// else notices it. This rule reads ergo.work as `ergo task` does
+// (driver.ParseWorkFile) and has no Go twin.
+
+import compiler/driver
+import slices
+
+// gateChecksNames are the tasks that check a whole tree and must run in
+// task gate.
+let gateChecksNames = []string{"gate-check-compiler", "gate-check-std", "gate-check-modules"}
+
+// GateCheckFindings returns one finding for each tree check that task gate
+// does not depend on in the ergo.work text of file, or the one parse error
+// of a text that is no work file. Task gate depends on the names of its
+// after lines and on the task its own line names.
+func GateCheckFindings(file string, text string) []string {
+	let wf = driver.ParseWorkFile(text, file) catch {
+	case driver.ParseError as e:
+		return []string{driver.FormatParseError(e)}
+	}
+	let mut deps = []string{}
+	for t in wf.Tasks {
+		if t.Name == "gate" {
+			deps = t.After
+			if t.Steps.Len() == 1 {
+				deps = deps.Append(t.Steps[0])
+			}
+		}
+	}
+	let mut out = []string{}
+	for name in gateChecksNames {
+		if !slices.Contains(deps, name) {
+			out = out.Append(gateChecksFinding(file, name))
+		}
+	}
+	out
+}
+
+// gateChecksFinding is the finding for a tree check task gate never runs.
+func gateChecksFinding(file string, name string) string {
+	"\(file): task gate does not depend on \(name), so the gate never runs it; add the line: after gate \(name)"
+}
+
+// gateChecksText is a work file that declares the three tree checks, with
+// gate's task line naming step and the lines of edges at its end.
+func gateChecksText(step string, edges string) string {
+	let mut text = "version 3\ntask gate-rules sh rules.sh\n"
+	for name in gateChecksNames {
+		text = text + "task \(name) sh check.sh\n"
+	}
+	text + "task gate \(step)\ntask gate-full gate\n" + edges
+}
+
+// GateChecksHangOnTheGate: for every subset of the three after gate lines,
+// the findings are exactly those of the dropped names, in order, also when
+// the dropped line is a comment or hangs the check on gate-full. A check
+// that gate's own task line names is run. A text that does not parse is one
+// finding with its file and line. The domain is the eight subsets, so the
+// law takes no parameter. Mutant: hygiene-gate-check-reads-two.
+law GateChecksHangOnTheGate() {
+	let names = []string{"gate-check-compiler", "gate-check-std", "gate-check-modules"}
+	for mask in 0..8 {
+		let mut edges = ""
+		let mut commented = ""
+		let mut moved = ""
+		let mut want = []string{}
+		let mut bit = 1
+		for name in names {
+			if mask/bit%2 == 1 {
+				edges = edges + "after gate \(name)\n"
+			} else {
+				commented = commented + "// after gate \(name)\n"
+				moved = moved + "after gate-full \(name)\n"
+				want = want.Append(gateChecksFinding("ergo.work", name))
+			}
+			bit = bit * 2
+		}
+		for dropped in []string{"", commented, moved} {
+			assert slices.Equal(GateCheckFindings("ergo.work", gateChecksText("gate-rules", edges+dropped)), want)
+		}
+	}
+	let named = gateChecksText("gate-check-std", "after gate gate-check-compiler gate-check-modules\n")
+	assert GateCheckFindings("ergo.work", named).Len() == 0
+	slices.Equal(GateCheckFindings("ergo.work", "version 3\nbogus line\n"), []string{"ergo.work:2: unknown directive: bogus"})
+}

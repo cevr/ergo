@@ -205,6 +205,16 @@ func (l *lowerer) capBindings() *opFacts {
 							facts.ops[x] = ops[len(ops)-1]
 						}
 					}
+					if x.Trailing != nil {
+						walk(x.Fun, chain)
+						for _, a := range x.Args {
+							walk(a, chain)
+						}
+						if w := blockBinds(c, x); w != nil {
+							walk(x.Trailing, append(chain[:len(chain):len(chain)], w))
+						}
+						return false
+					}
 				}
 				return true
 			})
@@ -343,6 +353,34 @@ func (l *lowerer) entryBinding(e *check.ContextEntry, capT *check.TypeName) opBi
 		return opBind{set: true, key: prov.key, conv: conv, site: e.Provider}
 	}
 	return opUnknown
+}
+
+// blockBinds is what the callee of c binds around x's trailing block, as a
+// with of no known entry: the capabilities its parameter's row names beside
+// a row variable (grammar.md, Expressions 9). It is nil for a callee that
+// is no declared function: nothing in its block is a site, as in a literal.
+func blockBinds(c *check.Call, x *syntax.CallExpr) *check.With {
+	if c.Kind != check.CallFunc || c.Func == nil {
+		return nil
+	}
+	i := len(x.Args)
+	if c.Recv != nil {
+		i++
+	}
+	if i >= len(c.Func.Sig.Params) {
+		return nil
+	}
+	sig, ok := c.Func.Sig.Params[i].Type.(*check.Signature)
+	if !ok {
+		return nil
+	}
+	w := &check.With{}
+	for _, t := range sig.Uses.Elems() {
+		if _, ok := t.(*check.Named); ok {
+			w.Discharged = append(w.Discharged, t)
+		}
+	}
+	return w
 }
 
 // capOf is the capability a call of its operation names: Cap.Op(…).

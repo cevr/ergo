@@ -1,0 +1,5 @@
+import embed
+
+let Help = embed.File[string, int]("a.txt") // want S108 "embed.File is only called"
+
+func main() {}

@@ -196,8 +196,10 @@ func droppedTail(d dropper, o mut drops, x dense.ID[syntax.Node]) {
 // discards (rows.md, Totality 3): the typer records the target type at the
 // callee, which is no signature for a conversion, so int8(n), N[int](n)
 // and pkg.T(x) are conversions by the checker's resolution, not by their
-// spelling. A conversion the typer refused is already reported, and one
-// whose target is a resource has one owner (resources R42), so neither is
+// spelling. A value of a named function type has that type at the callee
+// too, and r() calls it: the callee must name the type
+// (discardCalleeNamesType). A conversion the typer refused is already
+// reported, and one whose target is a resource has one owner (resources R42), so neither is
 // a dropped value here. Stage 0's message names the target
 // (internal/stage0/check/stmt.go unusedValue).
 func droppedConversion(d dropper, o mut drops, e dense.ID[syntax.Node], y dense.ID[syntax.Node]) {
@@ -216,9 +218,80 @@ func droppedConversion(d dropper, o mut drops, e dense.ID[syntax.Node], y dense.
 	if !convertedTo(d, t) || lookupRefused(d, o.file, y) {
 		return
 	}
+	if !discardCalleeNamesType(d, o.file, c.Fun) {
+		return
+	}
 	let at = syntax.NodePos(p, e)
 	let shown = types.Text(d.s, types.Names{Params: []string{}, Foreign: d.k.Foreign, Pkg: "", Deps: d.k.Ifaces}, t)
 	o.out = o.out.Append(Diag{File: o.file, Offset: at, Length: syntax.NodeEnd(p, e) - at, Code: CodeUnused, Message: "the conversion to \(shown) is not used"})
+}
+
+// discardCalleeNamesType is whether the callee fun is a type and not a
+// value of that type (the Go checker's modeType): a type literal, or a name
+// or an import's selector that resolves to a type, bare or with type
+// arguments. A binding, a field, an element and a call's result are values.
+func discardCalleeNamesType(d dropper, file int, fun dense.ID[syntax.Node]) bool {
+	let tr = dtree(d, file)
+	let mut x = dun(tr, fun)
+	for syntax.KindOf(tr, x) == syntax.KIndexExpr {
+		x = dun(tr, syntax.IndexExprOf(tr, x).X)
+	}
+	let kind = syntax.KindOf(tr, x)
+	if kind == syntax.KArrayType || kind == syntax.KMapType || kind == syntax.KFuncType {
+		return true
+	}
+	if kind != syntax.KIdent && kind != syntax.KSelectorExpr {
+		return false
+	}
+	let name = if kind == syntax.KIdent { x } else { syntax.SelectorExprOf(tr, x).Sel }
+	match bind.ResolutionOf(d.k.U, d.k.Ps, bind.PNodeOf(d.k.Ps, file, name)) {
+	case bind.Declared as dec:
+		match dense.Unpack(bind.ParentOf(d.k.Ps, dec.At)) {
+		case option.Some{up}:
+			let (f, i) = bind.RowOf(d.k.Ps, up)
+			let of = dtree(d, f)
+			syntax.KindOf(of, syntax.NodeAt(of, i)) == syntax.KTypeDecl
+		case option.None:
+			false
+		}
+	case bind.Imported as im:
+		let imp = int(im.Ref.Import) - 1
+		imp >= 0 && imp < d.k.Ifaces.Len() && int(im.Ref.Decl) < d.k.Ifaces[imp].Decls.Len() && d.k.Ifaces[imp].Decls[int(im.Ref.Decl)].Type
+	case _:
+		// A basic or prelude type's name, or a selector that names no
+		// declaration: a field of a value, whose operand has a type, or
+		// a package's re-exported or foreign type, whose operand has none.
+		if kind == syntax.KIdent {
+			return true
+		}
+		let on = bind.PNodeOf(d.k.Ps, file, syntax.SelectorExprOf(tr, x).X)
+		!(dense.In(d.types, on) && isSome(dense.Unpack(dense.Of(d.types, on))))
+	}
+}
+
+// DiscardedCallOfANamedFunctionValueIsNoConversion: a call, last in a body
+// with no result, of a value whose type is a named function type is a call
+// and no S110, whatever expression gives the value; the same type as a
+// conversion's target is S110 with the target's name. Seed n picks the type
+// (a plain one or a generic one's instance), the callee and whether it
+// stands in parentheses.
+law DiscardedCallOfANamedFunctionValueIsNoConversion(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let shape = m % 7
+	let generic = m/7%2 == 1
+	let wrap = m/14%2 == 1
+	let typ = if generic { "Of[int]" } else { "Run" }
+	let callee = []string{"r", "p", "h.Go", "rs[0]", "get()", "held", typ}[shape]
+	let shown = if wrap { "(\(callee))" } else { callee }
+	let converts = shape == 6
+	let tail = if converts { "\(shown)(f)" } else { "\(shown)(1)" }
+	let src = "type Run func(n int)\n\ntype Of[T] func(v T)\n\ntype Holder { Go \(typ) }\n\nfunc act(n int) {}\n\nlet held = \(typ)(act)\n\nfunc get() \(typ) { held }\n\nfunc F(f own func(n int), p \(typ), h Holder, rs []\(typ)) {\n\tlet r = \(typ)(act)\n\tr(2)\n\t\(tail)\n}\n"
+	let got = droppedOf(src)
+	let mut ok = got.Len() == (if converts { 1 } else { 0 })
+	for g in got {
+		ok = ok && g.Code == CodeUnused && g.Length == tail.Len() && g.Message == "the conversion to \(typ) is not used"
+	}
+	ok
 }
 
 // convertedTo is whether a conversion to t is a value no one owns, as far

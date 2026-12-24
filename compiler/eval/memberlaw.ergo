@@ -503,26 +503,38 @@ func memberlawSources(ops []memberlawOp, path string, claims []memberlawClaim, f
 	(texts, labels)
 }
 
+// memberlawStats counts syntax scans and load.TypeAt invocations made
+// while discovering and binding member rewrite laws.
+type memberlawStats { ParsedReads int, TypeAtCalls int }
+
+// memberlawTypeAt runs load.TypeAt(lp, i) and records the invocation in stats.
+func memberlawTypeAt(lp load.Program, i int, stats mut memberlawStats) load.Typed {
+	stats.TypeAtCalls = stats.TypeAtCalls + 1
+	load.TypeAt(lp, i)
+}
+
 // memberlawParsed is the syntax of the package i of lp when one of its
-// files holds word, else none: a loaded package's own trees are read
-// through load.TypeAt, as the compile reads them.
-func memberlawParsed(lp load.Program, i int, word string) []syntax.Parsed {
+// files holds word, else none, read directly from lp.Loaded[i].K.Parsed
+// without invoking load.TypeAt.
+func memberlawParsed(lp load.Program, i int, word string, stats mut memberlawStats) []syntax.Parsed {
 	let mut holds = false
 	for p in lp.Loaded[i].K.Parsed {
 		if strings.Contains(syntax.SourceOf(p), word) {
 			holds = true
+			break
 		}
 	}
 	if !holds {
 		return []syntax.Parsed{}
 	}
-	load.TypeAt(lp, i).K.Parsed
+	stats.ParsedReads = stats.ParsedReads + 1
+	lp.Loaded[i].K.Parsed
 }
 
 // memberlawDiags is the count of the type checker's findings in the
 // package i of lp.
-func memberlawDiags(lp load.Program, i int) int {
-	let t = load.TypeAt(lp, i).T
+func memberlawDiags(lp load.Program, i int, stats mut memberlawStats) int {
+	let t = memberlawTypeAt(lp, i, stats).T
 	t.Diags.Len() + t.LookupDiags.Len() + t.ExactDiags.Len() + t.BareSelfCalls.Len() + t.SelfInference.Len()
 }
 
@@ -532,9 +544,17 @@ func memberlawDiags(lp load.Program, i int) int {
 // laws do not check as the package did is left as it was: its laws are not
 // run.
 func memberlawProgram(lp load.Program) (load.Program, []memberlawBound) {
+	let (out, bound, _) = memberlawProgramTracked(lp)
+	(out, bound)
+}
+
+// memberlawProgramTracked is memberlawProgram with its scan and
+// load.TypeAt counts.
+func memberlawProgramTracked(lp load.Program) (load.Program, []memberlawBound, memberlawStats) {
+	let mut stats = memberlawStats{ParsedReads: 0, TypeAtCalls: 0}
 	let mut ops = []memberlawOp{}
 	for i, dep in lp.Loaded {
-		for op in memberlawOpsOf(dep.Path, memberlawParsed(lp, i, "law")) {
+		for op in memberlawOpsOf(dep.Path, memberlawParsed(lp, i, "law", &stats)) {
 			if op.Laws.Len() > 0 || op.Embeds.Len() > 0 {
 				ops = ops.Append(op)
 			}
@@ -542,12 +562,12 @@ func memberlawProgram(lp load.Program) (load.Program, []memberlawBound) {
 	}
 	let mut bound = []memberlawBound{}
 	if ops.Len() == 0 {
-		return (lp, bound)
+		return (lp, bound, stats)
 	}
 	let mut out = lp
 	for i in 0..lp.Loaded.Len() {
 		let dep = lp.Loaded[i]
-		let claims = memberlawClaimsOf(memberlawParsed(lp, i, "implements"))
+		let claims = memberlawClaimsOf(memberlawParsed(lp, i, "implements", &stats))
 		if claims.Len() == 0 {
 			continue
 		}
@@ -559,26 +579,26 @@ func memberlawProgram(lp load.Program) (load.Program, []memberlawBound) {
 		if parsed.Failed {
 			continue
 		}
-		let typed = load.TypeAt(lp, i).K
+		let loadedK = dep.K
 		let mut paths = []string{}
-		for f in typed.Files {
+		for f in loadedK.Files {
 			paths = paths.Append(f.Name)
 		}
 		let unit = load.Unit{
-			Tab:   load.Tables{Ext: typed.Ext, Foreign: typed.Foreign, PkgName: strings.AfterLast(dep.Path, "/"), PkgPath: store.PathOf(dep.S)},
-			Files: typed.Files.Append(bind.File{Name: memberlawFile, Parsed: parsed}),
+			Tab:   load.Tables{Ext: loadedK.Ext, Foreign: loadedK.Foreign, PkgName: strings.AfterLast(dep.Path, "/"), PkgPath: store.PathOf(dep.S)},
+			Files: loadedK.Files.Append(bind.File{Name: memberlawFile, Parsed: parsed}),
 			Paths: paths.Append(memberlawFile),
 			Path:  dep.Path,
 			Dir:   ".",
 		}
-		let again = load.LoadAll([]load.Unit{unit}, typed.Ifaces, 1)
+		let again = load.LoadAll([]load.Unit{unit}, loadedK.Ifaces, 1)
 		if again.Loaded.Len() != 1 {
 			continue
 		}
 		let mut loaded = out.Loaded
 		loaded[i] = again.Loaded[0]
 		let next = load.Program{Loaded: loaded, Units: out.Units, Assets: out.Assets, ExternRows: out.ExternRows}
-		if memberlawDiags(next, i) != memberlawDiags(out, i) {
+		if memberlawDiags(next, i, &stats) != memberlawDiags(out, i, &stats) {
 			continue
 		}
 		out = next
@@ -586,7 +606,127 @@ func memberlawProgram(lp load.Program) (load.Program, []memberlawBound) {
 			bound = bound.Append(memberlawBound{Pkg: i, Name: "ErgoMemberLaw\(k)", Label: label})
 		}
 	}
-	(out, bound)
+	(out, bound, stats)
+}
+
+func memberlawParsedEqual(a []syntax.Parsed, b []syntax.Parsed) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if syntax.SourceOf(a[i]) != syntax.SourceOf(b[i]) || syntax.NumNodes(a[i].Tree) != syntax.NumNodes(b[i].Tree) {
+			return false
+		}
+	}
+	true
+}
+
+func memberlawSampleUnits(n int, mask int, multiFile bool) []load.Unit {
+	let tab = load.TablesOf("", "")
+	let mut units = []load.Unit{}
+	let mut bits = mask
+	for k in 0..n {
+		let hasLaw = bits%2 == 1
+		bits = bits / 2
+		let hasImpl = bits%2 == 1
+		bits = bits / 2
+		let pkg = "p\(k)"
+		let baseSrc = "func Fn\(k)(x int) int { x + \(k) }\n"
+		let mut extraSrc = ""
+		if hasLaw {
+			extraSrc = extraSrc + "law Top\(k)(x int) { x == x }\n"
+		}
+		if hasImpl {
+			extraSrc = extraSrc + "type Tag\(k) {\n\tId() int,\n}\n\ntype Val\(k) { V int } implements Tag\(k)\n\nfunc Id(v Val\(k)) int { v.V }\n"
+		}
+		let mut files = []bind.File{}
+		let mut paths = []string{}
+		if multiFile && extraSrc != "" {
+			files = []bind.File{
+				bind.File{Name: pkg + "_a.ergo", Parsed: syntax.Parse(baseSrc)},
+				bind.File{Name: pkg + "_b.ergo", Parsed: syntax.Parse(extraSrc)},
+			}
+			paths = []string{pkg + "_a.ergo", pkg + "_b.ergo"}
+		} else {
+			files = []bind.File{
+				bind.File{Name: pkg + ".ergo", Parsed: syntax.Parse(baseSrc + extraSrc)},
+			}
+			paths = []string{pkg + ".ergo"}
+		}
+		units = units.Append(load.Unit{
+			Tab:   load.Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: pkg, PkgPath: pkg},
+			Files: files,
+			Paths: paths,
+			Path:  pkg,
+			Dir:   pkg,
+		})
+	}
+	units
+}
+
+let memberlawUnboundOpSrc = "type UnboundOp {\n\tStep(x int) int,\n\tlaw Same(s Self, x int) { s.Step(x) } == { s.Step(x) },\n}\n"
+
+let memberlawBoundTinySrc = "type TinyOp {\n\tId(x int) int,\n\tlaw Same(s Self, x int) { s.Id(x) } == { s.Id(x) },\n}\n\ntype TinyBox { V int } implements TinyOp\n\nfunc Id(b TinyBox, x int) int { b.V + x }\n"
+
+// MemberlawParsedReadsLoadedSyntaxWithoutTypeAt: memberlawParsed returns
+// lp.Loaded[i].K.Parsed directly when any file holds word (and empty
+// otherwise) with zero load.TypeAt invocations, and memberlawProgramTracked
+// runs zero load.TypeAt calls across non-binding packages mentioning "law"
+// or "implements" (and only the two diagnostic checks when a package binds
+// rewrite laws). Mutant: eval-memberlaw-parsed-calls-typeat.
+law MemberlawParsedReadsLoadedSyntaxWithoutTypeAt(size uint8, mask uint8, shape uint8) {
+	let n = 1 + int(size%uint8(3))
+	let multiFile = int(shape%uint8(2)) == 1
+	let bindMode = int((shape/uint8(2))%uint8(2)) == 1
+	let mut units = memberlawSampleUnits(n, int(mask), multiFile)
+	let tab = load.TablesOf("", "")
+	if bindMode {
+		units = units.Append(load.Unit{
+			Tab:   load.Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: "bindpkg", PkgPath: "bindpkg"},
+			Files: []bind.File{bind.File{Name: "bindpkg.ergo", Parsed: syntax.Parse(memberlawBoundTinySrc)}},
+			Paths: []string{"bindpkg.ergo"},
+			Path:  "bindpkg",
+			Dir:   "bindpkg",
+		})
+	} else {
+		units = units.Append(load.Unit{
+			Tab:   load.Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: "oppkg", PkgPath: "oppkg"},
+			Files: []bind.File{bind.File{Name: "oppkg.ergo", Parsed: syntax.Parse(memberlawUnboundOpSrc)}},
+			Paths: []string{"oppkg.ergo"},
+			Path:  "oppkg",
+			Dir:   "oppkg",
+		})
+	}
+	let lp = load.LoadAll(units, []types.Iface{}, 1)
+	let words = []string{"law", "implements", "absent"}
+	for i in 0..lp.Loaded.Len() {
+		for w in words {
+			let mut wantHas = false
+			for p in lp.Loaded[i].K.Parsed {
+				if strings.Contains(syntax.SourceOf(p), w) {
+					wantHas = true
+				}
+			}
+			let mut st = memberlawStats{ParsedReads: 0, TypeAtCalls: 0}
+			let got = memberlawParsed(lp, i, w, &st)
+			if st.TypeAtCalls != 0 {
+				return false
+			}
+			if wantHas {
+				if st.ParsedReads != 1 || !memberlawParsedEqual(got, lp.Loaded[i].K.Parsed) {
+					return false
+				}
+			} else if st.ParsedReads != 0 || got.Len() != 0 {
+				return false
+			}
+		}
+	}
+	let (_, bound, st) = memberlawProgramTracked(lp)
+	if bindMode {
+		bound.Len() == 1 && st.TypeAtCalls == 2 && st.ParsedReads >= 2
+	} else {
+		bound.Len() == 0 && st.TypeAtCalls == 0 && st.ParsedReads >= 1
+	}
 }
 
 // memberlawLawSrc declares an operation type whose rewrite law another one

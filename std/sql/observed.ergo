@@ -184,6 +184,8 @@ func RollbackTo(_ observedStubDB, _ string) fails Timeout | Closed | Other {}
 // ObservedDBAccumulatesQueriesTimingsAndErrors: ObservedDB accumulates
 // db.queries, db.ms, and db.errors across direct statements and transactions
 // inside an active span while staying a transparent pass-through outside spans.
+// It opens the transaction with db.Begin: the self-hosted law runner refuses a
+// law that calls Transaction.
 law ObservedDBAccumulatesQueriesTimingsAndErrors(stmt string, failQuery bool) {
 	let q = if stmt == "" { "SELECT 1" } else { stmt }
 	let clk = time.NewManual(0)
@@ -195,27 +197,27 @@ law ObservedDBAccumulatesQueriesTimingsAndErrors(stmt string, failQuery bool) {
 	always outRes.Affected == int64(1)
 	let (_, events) = trace.CaptureWithClock(clk, func() bool needs trace.Sink | time.Clock {
 		trace.WithSpan("sql.work", func() bool needs trace.Sink | time.Clock {
-			with context { DB: db } {
-				let txOk = Transaction() {
-					let _ = try Tx.Exec(q, []Value{})
-					true
-				} catch {
-				case Unique, Serialization, Deadlock, Timeout, Closed, Other:
-					false
-				}
-				if !txOk {
-					return false
-				}
-				let mut sawTimeout = false
-				let rows = DB.Query(q, []Value{}) catch {
-				case Timeout:
-					sawTimeout = true
-					[]Row{}
-				case Unique, Serialization, Deadlock, Closed, Other:
-					return false
-				}
-				if failQuery { sawTimeout } else { rows.Len() == 1 }
+			let conn = db.Begin() catch {
+			case Serialization, Deadlock, Timeout, Closed, Other:
+				return false
 			}
+			let _ = conn.Exec(q, []Value{}) catch {
+			case Unique, Serialization, Deadlock, Timeout, Closed, Other:
+				return false
+			}
+			conn.Commit() catch {
+			case Unique, Serialization, Deadlock, Timeout, Closed, Other:
+				return false
+			}
+			let mut sawTimeout = false
+			let rows = db.Query(q, []Value{}) catch {
+			case Timeout:
+				sawTimeout = true
+				[]Row{}
+			case Unique, Serialization, Deadlock, Closed, Other:
+				return false
+			}
+			if failQuery { sawTimeout } else { rows.Len() == 1 }
 		})
 	})
 	sometimes failQuery

@@ -56,23 +56,51 @@ type mcColInfo {
 	children []mcChildSlot,
 }
 
+// mcPatSpace is a match's columns and interned patterns with its proof's
+// solver (rows.md, Totality 5). work and workCells are what resolving the
+// patterns cost: matchChecksProofBegin charges them to the budget at
+// once, before the first proof. steps and cells are the budget the
+// reachability and totality proofs share; memo, rowIDs and rowRefs are
+// the current proof's own (matchChecksProofAgain).
 type mcPatSpace {
-	cols     []mcColInfo,
-	pats     []mcPatNode,
-	steps    int,
-	cells    int,
-	over     bool,
-	memo     Map[string, mcMissRes],
-	maxSteps int,
-	maxCells int,
+	cols      []mcColInfo,
+	pats      []mcPatNode,
+	patIDs    Map[string, int],
+	work      int,
+	workCells int,
+	begun     bool,
+	steps     int,
+	cells     int,
+	over      bool,
+	memo      Map[string, mcMissRes],
+	rowIDs    Map[string, int],
+	rowRefs   Map[int, int],
+	rowSeq    int,
+	maxSteps  int,
+	maxCells  int,
 }
 
-type mcMissRes { found bool, witness []int }
+// mcMissRes is a solver's answer: a value no row matches, as the
+// constructor at each column (-1 where the value is free), with named the
+// number of columns it constrains.
+type mcMissRes { found bool, witness []int, named int }
 
+// matchChecksProofRow is a residual row: its constructor cells and the
+// identity of its storage, which a row keeps while a split passes it on
+// unchanged, so its key is written once.
+type matchChecksProofRow { cells []mcCell, id int }
+
+// mcRowSet is a case matrix, its rows indexed by their constructor cells
+// (matchChecksProofKey), so a case meets only the rows it may match.
 type mcRowSet {
-	rows  [][]mcCell,
-	dead  []bool,
-	cover int,
+	rows     []matchChecksProofRow,
+	dead     []bool,
+	cover    int,
+	made     bool,
+	byCell   Map[int, []int],
+	byFirst  Map[int, []int],
+	byColumn Map[int, int],
+	empty    []int,
 }
 
 type mcResolved {
@@ -927,7 +955,7 @@ law MatchProofBudgetIsTheFloor(n int) {
 func newPatSpace(w int) mcPatSpace {
 	let steps = if mcStepsPerNode*w > mcFloor { mcStepsPerNode * w } else { mcFloor }
 	let cells = if mcCellsPerNode*w > mcFloor { mcCellsPerNode * w } else { mcFloor }
-	mcPatSpace{cols: []mcColInfo{}, pats: []mcPatNode{}, steps: 0, cells: 0, over: false, memo: Map[string, mcMissRes]{}, maxSteps: steps, maxCells: cells}
+	mcPatSpace{cols: []mcColInfo{}, pats: []mcPatNode{}, patIDs: Map[string, int]{}, work: 0, workCells: 64, begun: false, steps: 0, cells: 0, over: false, memo: Map[string, mcMissRes]{}, rowIDs: Map[string, int]{}, rowRefs: Map[int, int]{}, rowSeq: 0, maxSteps: steps, maxCells: cells}
 }
 
 // matchWritten is W of a match of n subjects over clauses: the subjects,
@@ -1102,6 +1130,10 @@ law InPlaceUnionVariantsCoverAMatch(n int) {
 	true
 }
 func addCol(sp mut mcPatSpace, s mut store.Store, k Pkg, ty dense.ID[store.TKey], parent int, field int) int {
+	if parent < 0 {
+		sp.work = sp.work + 1
+		sp.workCells = sp.workCells + 48
+	}
 	let u = unwrapAlias(s, k, ty)
 	let never = isNeverType(*s, k, u)
 	// A union written in place, as a type argument (Codec[A | B]), is a
@@ -1161,19 +1193,38 @@ func addCol(sp mut mcPatSpace, s mut store.Store, k Pkg, ty dense.ID[store.TKey]
 }
 
 func childCol(sp mut mcPatSpace, s mut store.Store, k Pkg, parent int, ctor int, field int, ft dense.ID[store.TKey]) int {
+	sp.work = sp.work + 1
 	for sl in sp.cols[parent].children {
 		if sl.ctor == ctor && sl.field == field {
 			return sl.col
 		}
 	}
+	sp.workCells = sp.workCells + 80
 	let c = addCol(sp, s, k, ft, parent, field)
 	sp.cols[parent].children = sp.cols[parent].children.Append(mcChildSlot{ctor: ctor, field: field, col: c})
 	c
 }
 
+// addPatNode interns ctor(kids), kids sorted by column: its key names each
+// child by its identity. It counts the sort of kids and the key.
 func addPatNode(sp mut mcPatSpace, ctor int, kids []mcCell) int {
+	let n = kids.Len()
+	sp.work = sp.work + n*matchChecksProofBits(n) + n + 1
+	sp.workCells = sp.workCells + 40*(n+1)
+	let mut b = strings.NewBuilder()
+	b.WriteString("\(ctor)")
+	for c in kids {
+		b.WriteString(",\(c.col):\(c.pat)")
+	}
+	let key = b.String()
+	match sp.patIDs.Get(key) {
+	case option.Some{Value: known}:
+		return known
+	case option.None:
+	}
 	let id = sp.pats.Len()
 	sp.pats = sp.pats.Append(mcPatNode{ctor: ctor, kids: kids})
+	sp.patIDs[key] = id
 	id
 }
 
@@ -1229,33 +1280,104 @@ func mergeCells(a []mcCell, b []mcCell) []mcCell {
 	out
 }
 
+// flattenRow is row with each cell of a column of one constructor
+// replaced by its children, sorted by column; a refused budget gives the
+// empty row with sp.over set. Before the proof begins its work is
+// construction, after it the proof's.
 func flattenRow(sp mut mcPatSpace, row []mcCell) []mcCell {
-	let mut srow = row
-	sortCells(&srow)
 	let mut out = []mcCell{}
-	for c in srow {
-		let p = sp.pats[c.pat]
+	if !matchChecksProofFlatten(sp, row, &out) {
+		return []mcCell{}
+	}
+	if !matchChecksProofSteps(sp, out.Len()*matchChecksProofBits(out.Len())) {
+		return []mcCell{}
+	}
+	sortCells(&out)
+	out
+}
+
+func matchChecksProofFlatten(sp mut mcPatSpace, row []mcCell, out mut []mcCell) bool {
+	if !matchChecksProofSteps(sp, row.Len()+1) {
+		return false
+	}
+	for c in row {
 		if sp.cols[c.col].size == 1 {
-			if p.kids.Len() > 0 {
-				let flatKids = flattenRow(sp, p.kids)
-				if sp.over {
-					return []mcCell{}
-				}
-				out = mergeCells(out, flatKids)
+			if !matchChecksProofFlatten(sp, sp.pats[c.pat].kids, out) {
+				return false
 			}
 			continue
 		}
-		let mut fkids = p.kids
-		if fkids.Len() > 0 {
-			fkids = flattenRow(sp, fkids)
-			if sp.over {
-				return []mcCell{}
-			}
+		if !matchChecksProofCells(sp, 8) {
+			return false
 		}
-		let np = addPatNode(sp, p.ctor, fkids)
-		out = mergeCells(out, []mcCell{mcCell{col: c.col, pat: np}})
+		*out = (*out).Append(c)
 	}
-	out
+	true
+}
+
+// matchChecksProofBits is the number of binary digits of n, 0 of 0: a sort
+// of n rows is charged n times it, a search in a row of n cells once.
+func matchChecksProofBits(n int) int {
+	let mut bits = 0
+	let mut v = n
+	for v > 0 {
+		bits = bits + 1
+		v = v / 2
+	}
+	bits
+}
+
+func matchChecksProofSteps(sp mut mcPatSpace, w int) bool {
+	if sp.begun {
+		return chargeSteps(sp, w)
+	}
+	sp.work = sp.work + w
+	true
+}
+
+func matchChecksProofCells(sp mut mcPatSpace, n int) bool {
+	if sp.begun {
+		return chargeCells(sp, n)
+	}
+	sp.workCells = sp.workCells + n
+	true
+}
+
+// matchChecksProofBegin starts the first proof of sp, once: it charges the
+// construction of the columns and patterns.
+func matchChecksProofBegin(sp mut mcPatSpace) {
+	if sp.begun {
+		return
+	}
+	sp.begun = true
+	if chargeSteps(sp, sp.work) {
+		let _ = chargeCells(sp, sp.workCells)
+	}
+}
+
+// matchChecksProofAgain starts another proof over sp on the budget that is
+// left: it shares no residual answer or row identity with the one before.
+func matchChecksProofAgain(sp mut mcPatSpace) {
+	matchChecksProofBegin(sp)
+	sp.memo = Map[string, mcMissRes]{}
+	sp.rowIDs = Map[string, int]{}
+	sp.rowRefs = Map[int, int]{}
+}
+
+// matchChecksProofFresh is a row of new storage.
+func matchChecksProofFresh(sp mut mcPatSpace, cells []mcCell) matchChecksProofRow {
+	sp.rowSeq = sp.rowSeq + 1
+	matchChecksProofRow{cells: cells, id: sp.rowSeq}
+}
+
+// matchChecksProofCost is the work of scanning rows: their cells, and one
+// for each row.
+func matchChecksProofCost(rows []matchChecksProofRow) int {
+	let mut n = rows.Len()
+	for r in rows {
+		n = n + r.cells.Len()
+	}
+	n
 }
 
 func replaceColCell(row []mcCell, col int, kids []mcCell) []mcCell {
@@ -1271,13 +1393,19 @@ func replaceColCell(row []mcCell, col int, kids []mcCell) []mcCell {
 	mergeCells(keep, kids)
 }
 
-func patSubsumes(sp mcPatSpace, a int, b int) bool {
+func patSubsumes(sp mut mcPatSpace, a int, b int) bool {
+	if a == b {
+		return true
+	}
 	let pa = sp.pats[a]
 	let pb = sp.pats[b]
 	pa.ctor == pb.ctor && rowSubsumes(sp, pa.kids, pb.kids)
 }
 
-func rowSubsumes(sp mcPatSpace, a []mcCell, b []mcCell) bool {
+func rowSubsumes(sp mut mcPatSpace, a []mcCell, b []mcCell) bool {
+	if !chargeSteps(sp, a.Len()+b.Len()+2) {
+		return false
+	}
 	let mut j = 0
 	for c in a {
 		for j < b.Len() && b[j].col < c.col {
@@ -1309,130 +1437,263 @@ func rowCompatible(sp mcPatSpace, r []mcCell, q []mcCell) bool {
 	true
 }
 
-func canonicalRows(sp mut mcPatSpace, rows [][]mcCell) ([][]mcCell, string) {
-	if !chargeSteps(sp, rows.Len()*4+1) {
-		return ([][]mcCell{}, "")
+// canonicalRows is rows as a set, in the order of their identities, with
+// the key of that set: a row's cells are keyed once for its storage.
+func canonicalRows(sp mut mcPatSpace, rows []matchChecksProofRow) ([]matchChecksProofRow, string) {
+	let n = rows.Len()
+	if !chargeSteps(sp, n*matchChecksProofBits(n)) || !chargeCells(sp, 12*n) {
+		return ([]matchChecksProofRow{}, "")
 	}
-	let mut keyed = []string{}
-	let mut out = [][]mcCell{}
-	let mut seen = Map[string, bool]{}
+	let mut ids = []int{}
+	let mut byID = Map[int, matchChecksProofRow]{}
 	for r in rows {
-		let mut b = strings.NewBuilder()
-		for c in r {
-			b.WriteString("\(c.col):\(c.pat),")
+		let id = match sp.rowRefs.Get(r.id) {
+		case option.Some{Value: known}:
+			known
+		case option.None:
+			if !chargeCells(sp, 4*r.cells.Len()+16) {
+				return ([]matchChecksProofRow{}, "")
+			}
+			matchChecksProofIdentity(sp, r)
 		}
-		let k = b.String()
-		if !isSome(seen.Get(k)) {
-			seen[k] = true
-			keyed = keyed.Append(k)
-			out = out.Append(r)
+		if !isSome(byID.Get(id)) {
+			byID[id] = r
+			ids = ids.Append(id)
 		}
 	}
-	let sorted = slices.Sort(keyed)
-	(out, strings.Join(sorted, ";"))
+	let mut b = strings.NewBuilder()
+	let mut out = []matchChecksProofRow{}
+	for id in slices.Sort(ids) {
+		b.WriteString("\(id),")
+		match byID.Get(id) {
+		case option.Some{Value: r}:
+			out = out.Append(r)
+		case option.None:
+		}
+	}
+	(out, b.String())
 }
 
-func defaultColRows(rows [][]mcCell, col int) [][]mcCell {
-	let mut out = [][]mcCell{}
+func matchChecksProofIdentity(sp mut mcPatSpace, r matchChecksProofRow) int {
+	let mut b = strings.NewBuilder()
+	for c in r.cells {
+		b.WriteString("\(c.col):\(c.pat),")
+	}
+	let key = b.String()
+	let id = match sp.rowIDs.Get(key) {
+	case option.Some{Value: known}:
+		known
+	case option.None:
+		sp.rowIDs.Len()
+	}
+	sp.rowIDs[key] = id
+	sp.rowRefs[r.id] = id
+	id
+}
+
+func defaultColRows(sp mut mcPatSpace, rows []matchChecksProofRow, col int) []matchChecksProofRow {
+	let mut out = []matchChecksProofRow{}
 	for r in rows {
-		let (_, has) = rowAtCol(r, col)
+		if !chargeSteps(sp, 1+matchChecksProofBits(r.cells.Len())) {
+			return []matchChecksProofRow{}
+		}
+		let (_, has) = rowAtCol(r.cells, col)
 		if !has {
+			if !chargeCells(sp, 12) {
+				return []matchChecksProofRow{}
+			}
 			out = out.Append(r)
 		}
 	}
 	out
 }
 
-func chooseCol(rows [][]mcCell) int {
-	let mut best = rows[0][0].col
-	let mut bestCount = 0
-	let mut seenCols = []int{}
+// chooseCol is the column a proof splits: of the rows with the fewest
+// cells, the column most of them need, the first of equals. A row of one
+// cell is so split at once. It is -1 past the budget.
+func chooseCol(sp mut mcPatSpace, rows []matchChecksProofRow) int {
+	if !chargeSteps(sp, 2*rows.Len()) {
+		return -1
+	}
+	let mut shortest = -1
 	for r in rows {
-		for c in r {
-			if !slices.Contains(seenCols, c.col) {
-				seenCols = seenCols.Append(c.col)
-			}
+		if shortest < 0 || r.cells.Len() < shortest {
+			shortest = r.cells.Len()
 		}
 	}
-	for col in seenCols {
-		let mut cnt = 0
-		for r in rows {
-			let (_, has) = rowAtCol(r, col)
-			if has {
-				cnt = cnt + 1
-			}
+	let mut need = Map[int, int]{}
+	let mut cols = []int{}
+	for r in rows {
+		if r.cells.Len() != shortest {
+			continue
 		}
-		if cnt > bestCount || (cnt == bestCount && col < best) {
+		if !chargeSteps(sp, r.cells.Len()) {
+			return -1
+		}
+		for c in r.cells {
+			let n = need.Get(c.col).GetOr(0)
+			if n == 0 {
+				if !chargeCells(sp, 16) {
+					return -1
+				}
+				cols = cols.Append(c.col)
+			}
+			need[c.col] = n + 1
+		}
+	}
+	if !chargeSteps(sp, cols.Len()) {
+		return -1
+	}
+	let mut best = -1
+	let mut bestN = -1
+	for col in cols {
+		let n = need.Get(col).GetOr(0)
+		if n > bestN || n == bestN && col < best {
 			best = col
-			bestCount = cnt
+			bestN = n
 		}
 	}
 	best
 }
 
-func solverMissing(sp mut mcPatSpace, rows [][]mcCell) mcMissRes {
-	if !chargeSteps(sp, rows.Len()+1) {
-		return mcMissRes{found: false, witness: []int{}}
+// SplitColumnIsNeededByTheShortestRows: the column a proof splits is the
+// one most of the rows with the fewest cells need, the first of equals,
+// and choosing it counts the rows twice, the cells of those rows and
+// their columns (rows.md, Totality 5). Drawn: four rows over four columns.
+law SplitColumnIsNeededByTheShortestRows(n int) {
+	let mut x = (n%50625 + 50625) % 50625
+	let mut sp = newPatSpace(1)
+	let mut rows = []matchChecksProofRow{}
+	for _ in 0..4 {
+		let mut mask = 1 + x%15
+		x = x / 15
+		let mut cells = []mcCell{}
+		for col in 0..4 {
+			if mask%2 == 1 {
+				cells = cells.Append(mcCell{col: col, pat: 0})
+			}
+			mask = mask / 2
+		}
+		rows = rows.Append(matchChecksProofFresh(&sp, cells))
 	}
-	for r in rows {
-		if r.Len() == 0 {
-			return mcMissRes{found: false, witness: []int{}}
+	let mut need = []int{}
+	for fewest in 1..5 {
+		if need.Len() > 0 {
+			break
+		}
+		let mut total = 0
+		let mut counts = []int{0, 0, 0, 0}
+		for r in rows {
+			if r.cells.Len() == fewest {
+				for c in r.cells {
+					counts[c.col] = counts[c.col] + 1
+					total = total + 1
+				}
+			}
+		}
+		if total > 0 {
+			need = counts
 		}
 	}
-	if rows.Len() == 0 {
-		return mcMissRes{found: true, witness: slices.Repeat([]int{-1}, sp.cols.Len())}
+	let mut best = 0
+	let mut steps = 2 * rows.Len()
+	for col, k in need {
+		if k > need[best] {
+			best = col
+		}
+		steps = steps + k + if k > 0 { 1 } else { 0 }
 	}
-	let (_, key) = canonicalRows(sp, rows)
+	assert chooseCol(&sp, rows) == best && sp.steps == steps
+	true
+}
+
+// solverMissing finds a value no row matches; past the budget it finds
+// none and sp.over is set. The memo holds the answer of each residual
+// matrix by its canonical key.
+func solverMissing(sp mut mcPatSpace, rows0 []matchChecksProofRow) mcMissRes {
+	let none = mcMissRes{found: false, witness: []int{}, named: 0}
+	if !chargeSteps(sp, rows0.Len()) {
+		return none
+	}
+	for r in rows0 {
+		if r.cells.Len() == 0 {
+			return none
+		}
+	}
+	if rows0.Len() == 0 {
+		return mcMissRes{found: true, witness: slices.Repeat([]int{-1}, sp.cols.Len()), named: 0}
+	}
+	if !chargeSteps(sp, matchChecksProofCost(rows0)) {
+		return none
+	}
+	let (rows, key) = canonicalRows(sp, rows0)
 	if sp.over {
-		return mcMissRes{found: false, witness: []int{}}
+		return none
 	}
 	match sp.memo.Get(key) {
 	case option.Some{Value: cached}:
 		return cached
 	case option.None:
 	}
-	let col = chooseCol(rows)
+	let res = matchChecksProofSplit(sp, rows)
+	if !sp.over && chargeCells(sp, 8) {
+		sp.memo[key] = res
+	}
+	res
+}
+
+// matchChecksProofSplit decides rows by the constructors of one column.
+func matchChecksProofSplit(sp mut mcPatSpace, rows []matchChecksProofRow) mcMissRes {
+	let none = mcMissRes{found: false, witness: []int{}, named: 0}
+	let col = chooseCol(sp, rows)
+	if sp.over {
+		return none
+	}
 	let sz = sp.cols[col].size
 	let emp = sp.cols[col].empty
-	let mut present = []int{}
+	let mut present = Map[int, bool]{}
+	let mut wild = 0
 	for r in rows {
-		let (pid, has) = rowAtCol(r, col)
+		if !chargeSteps(sp, 1+matchChecksProofBits(r.cells.Len())) {
+			return none
+		}
+		let (pid, has) = rowAtCol(r.cells, col)
 		if has {
 			let ct = sp.pats[pid].ctor
-			if !slices.Contains(present, ct) {
-				present = present.Append(ct)
+			if !isSome(present.Get(ct)) && !chargeCells(sp, 16) {
+				return none
 			}
+			present[ct] = true
+		} else {
+			wild = wild + 1
 		}
 	}
 	let mut covered = present.Len()
-	if sz >= 0 {
-		for ctor in 0..sz {
-			if emp[ctor] && !slices.Contains(present, ctor) {
-				covered = covered + 1
-			}
+	for ctor, e in emp {
+		if e && !isSome(present.Get(ctor)) {
+			covered = covered + 1
 		}
 	}
-	let mut res = mcMissRes{found: false, witness: []int{}}
 	if sz >= 0 && covered == sz {
-		let mut realBuckets = [][][]mcCell{}
+		if !chargeSteps(sp, matchChecksProofCost(rows)+wild*sz) || !chargeCells(sp, 3*sz+12*(rows.Len()+wild*sz)) {
+			return none
+		}
+		let mut buckets = [][]matchChecksProofRow{}
 		for _ in 0..sz {
-			realBuckets = realBuckets.Append([][]mcCell{})
+			buckets = buckets.Append([]matchChecksProofRow{})
 		}
 		for r in rows {
-			if !chargeCells(sp, r.Len()+1) {
-				return mcMissRes{found: false, witness: []int{}}
-			}
-			let (pid, has) = rowAtCol(r, col)
+			let (pid, has) = rowAtCol(r.cells, col)
 			if has {
-				let k = sp.pats[pid].ctor
-				let fkids = flattenRow(sp, sp.pats[pid].kids)
-				if sp.over {
-					return mcMissRes{found: false, witness: []int{}}
+				let ct = sp.pats[pid].ctor
+				let kids = flattenRow(sp, sp.pats[pid].kids)
+				if sp.over || !chargeSteps(sp, r.cells.Len()+kids.Len()) || !chargeCells(sp, 4*r.cells.Len()+2*kids.Len()) {
+					return none
 				}
-				realBuckets[k] = realBuckets[k].Append(replaceColCell(r, col, fkids))
+				buckets[ct] = buckets[ct].Append(matchChecksProofFresh(sp, replaceColCell(r.cells, col, kids)))
 			} else {
-				for k in 0..sz {
-					realBuckets[k] = realBuckets[k].Append(r)
+				for ct in 0..sz {
+					buckets[ct] = buckets[ct].Append(r)
 				}
 			}
 		}
@@ -1440,145 +1701,350 @@ func solverMissing(sp mut mcPatSpace, rows [][]mcCell) mcMissRes {
 			if emp[ctor] {
 				continue
 			}
-			let sub = solverMissing(sp, realBuckets[ctor])
-			if sp.over {
-				return mcMissRes{found: false, witness: []int{}}
-			}
+			let sub = solverMissing(sp, buckets[ctor])
 			if sub.found {
-				let mut w = sub.witness
-				for w.Len() <= col {
-					w = w.Append(-1)
-				}
-				w[col] = ctor
-				res = mcMissRes{found: true, witness: w}
-				break
+				return matchChecksProofWitness(sp, sub, col, ctor)
+			}
+			if sp.over {
+				return none
 			}
 		}
-	} else {
-		let drows = defaultColRows(rows, col)
-		let sub = solverMissing(sp, drows)
-		if sp.over {
-			return mcMissRes{found: false, witness: []int{}}
-		}
-		if sub.found {
-			let mut w = sub.witness
-			for w.Len() <= col {
-				w = w.Append(-1)
-			}
-			if sz < 0 {
-				w[col] = -2
-				res = mcMissRes{found: true, witness: w}
-			} else {
-				for ctor in 0..sz {
-					if !emp[ctor] && !slices.Contains(present, ctor) {
-						w[col] = ctor
-						res = mcMissRes{found: true, witness: w}
-						break
-					}
-				}
-			}
+		return none
+	}
+	let sub = solverMissing(sp, defaultColRows(sp, rows, col))
+	if !sub.found {
+		return sub
+	}
+	if sz < 0 {
+		return matchChecksProofWitness(sp, sub, col, -2)
+	}
+	for ctor in 0..sz {
+		if !isSome(present.Get(ctor)) && !emp[ctor] {
+			return matchChecksProofWitness(sp, sub, col, ctor)
 		}
 	}
-	if !sp.over {
-		sp.memo[key] = res
-	}
-	res
+	none
 }
 
-func solverUseful(sp mut mcPatSpace, rows0 [][]mcCell, q0 []mcCell) bool {
+// matchChecksProofWitness is a copy of the witness res with constructor
+// ctor at column col.
+func matchChecksProofWitness(sp mut mcPatSpace, res mcMissRes, col int, ctor int) mcMissRes {
+	if !chargeSteps(sp, res.named+1) || !chargeCells(sp, 16*(res.named+1)) {
+		return mcMissRes{found: false, witness: []int{}, named: 0}
+	}
+	let mut w = res.witness
+	for w.Len() <= col {
+		w = w.Append(-1)
+	}
+	w[col] = ctor
+	mcMissRes{found: true, witness: w, named: res.named + 1}
+}
+
+// solverUseful reports whether q0 matches a value the rows do not; every
+// row of rows0 may meet q0 (rowCompatible).
+func solverUseful(sp mut mcPatSpace, rows0 []matchChecksProofRow, q0 []mcCell) bool {
 	let mut rows = rows0
 	let mut q = q0
+	let mut known = true
 	for q.Len() > 0 {
 		if sp.over {
 			return false
 		}
-		let mut kept = [][]mcCell{}
-		for r in rows {
-			if !chargeSteps(sp, r.Len()+q.Len()+1) {
+		if !known {
+			if !chargeCells(sp, 12*rows.Len()) {
 				return false
 			}
-			if rowCompatible(*sp, r, q) {
-				kept = kept.Append(r)
+			let mut kept = []matchChecksProofRow{}
+			for r in rows {
+				if !chargeSteps(sp, r.cells.Len()+q.Len()+1) {
+					return false
+				}
+				if rowCompatible(*sp, r.cells, q) {
+					kept = kept.Append(r)
+				}
 			}
+			rows = kept
+		}
+		known = false
+		if !chargeSteps(sp, q.Len()) || !chargeCells(sp, 24*q.Len()+3*rows.Len()) {
+			return false
 		}
 		let mut next = []mcCell{}
-		let mut fixed = []int{}
+		let mut fixed = Map[int, bool]{}
 		for cq in q {
-			fixed = fixed.Append(cq.col)
-			for kc in sp.pats[cq.pat].kids {
+			fixed[cq.col] = true
+			let kids = sp.pats[cq.pat].kids
+			if !chargeSteps(sp, kids.Len()) || !chargeCells(sp, 8*kids.Len()) {
+				return false
+			}
+			for kc in kids {
 				next = next.Append(kc)
 			}
 		}
 		next = flattenRow(sp, next)
-		if sp.over {
-			return false
-		}
-		let mut resRows = [][]mcCell{}
-		for r in kept {
+		let mut residual = []matchChecksProofRow{}
+		for r in rows {
+			if !chargeSteps(sp, r.cells.Len()+1) || !chargeCells(sp, 8*r.cells.Len()) {
+				return false
+			}
 			let mut keep = []mcCell{}
 			let mut kids = []mcCell{}
-			for c in r {
-				if slices.Contains(fixed, c.col) {
-					for kc in sp.pats[c.pat].kids {
-						kids = kids.Append(kc)
-					}
-				} else {
+			for c in r.cells {
+				if !isSome(fixed.Get(c.col)) {
 					keep = keep.Append(c)
+					continue
 				}
-			}
-			if kids.Len() == 0 {
-				resRows = resRows.Append(keep)
-			} else {
-				let fkids = flattenRow(sp, kids)
-				if sp.over {
+				let sub = sp.pats[c.pat].kids
+				if !chargeSteps(sp, sub.Len()) || !chargeCells(sp, 8*sub.Len()) {
 					return false
 				}
-				resRows = resRows.Append(mergeCells(keep, fkids))
+				for kc in sub {
+					kids = kids.Append(kc)
+				}
 			}
+			if kids.Len() > 0 {
+				kids = flattenRow(sp, kids)
+				if sp.over || !chargeCells(sp, 2*(keep.Len()+kids.Len())) {
+					return false
+				}
+				keep = mergeCells(keep, kids)
+			}
+			residual = residual.Append(matchChecksProofFresh(sp, keep))
 		}
-		rows = resRows
+		rows = residual
 		q = next
 	}
-	let m = solverMissing(sp, rows)
-	if sp.over {
-		return false
-	}
-	m.found
+	solverMissing(sp, rows).found
 }
 
-func rowSetSubsumer(sp mcPatSpace, m mcRowSet, q []mcCell) int {
+// matchChecksProofSet is an empty case matrix; matchChecksProofMake
+// reserves its storage when a proof first uses it.
+func matchChecksProofSet() mcRowSet {
+	mcRowSet{rows: []matchChecksProofRow{}, dead: []bool{}, cover: -1, made: false, byCell: Map[int, []int]{}, byFirst: Map[int, []int]{}, byColumn: Map[int, int]{}, empty: []int{}}
+}
+
+func matchChecksProofMake(sp mut mcPatSpace, m mut mcRowSet) {
+	if m.made {
+		return
+	}
+	matchChecksProofBegin(sp)
+	m.made = true
+	let _ = chargeCells(sp, 48)
+}
+
+// matchChecksProofKey is the index key of cell c: its column and its
+// constructor.
+func matchChecksProofKey(sp mcPatSpace, c mcCell) int {
+	c.col*4294967296 + sp.pats[c.pat].ctor
+}
+
+func matchChecksProofAt(index Map[int, []int], key int) []int {
+	index.Get(key).GetOr([]int{})
+}
+
+// matchChecksProofAlive is the rows of list no later row subsumed, false
+// when the budget ran out.
+func matchChecksProofAlive(sp mut mcPatSpace, m mcRowSet, list []int) ([]int, bool) {
+	if !chargeSteps(sp, list.Len()) {
+		return ([]int{}, false)
+	}
+	let mut out = []int{}
+	for i in list {
+		if !m.dead[i] {
+			out = out.Append(i)
+		}
+	}
+	(out, true)
+}
+
+// matchChecksProofAll is the live rows, in source order.
+func matchChecksProofAll(sp mut mcPatSpace, m mcRowSet) []matchChecksProofRow {
+	let mut out = []matchChecksProofRow{}
+	if !chargeSteps(sp, m.rows.Len()) || !chargeCells(sp, 12*m.rows.Len()) {
+		return out
+	}
 	for i, r in m.rows {
-		if !m.dead[i] && rowSubsumes(sp, r, q) {
-			return i
+		if !m.dead[i] {
+			out = out.Append(r)
+		}
+	}
+	out
+}
+
+// matchChecksProofMeets is the rows that may meet q, in source order: it
+// scans the rows of q's cell with the fewest candidates, those of its
+// constructor and those free at its column.
+func matchChecksProofMeets(sp mut mcPatSpace, m mut mcRowSet, q []mcCell) []matchChecksProofRow {
+	let mut out = []matchChecksProofRow{}
+	if q.Len() == 0 {
+		let rows = matchChecksProofAll(sp, *m)
+		let _ = chargeSteps(sp, rows.Len())
+		return rows
+	}
+	if !chargeSteps(sp, q.Len()) {
+		return out
+	}
+	let mut best = 0
+	let mut bestN = -1
+	for i, c in q {
+		let n = matchChecksProofAt(m.byCell, matchChecksProofKey(*sp, c)).Len() + m.rows.Len() - m.byColumn.Get(c.col).GetOr(0)
+		if bestN < 0 || n < bestN {
+			best = i
+			bestN = n
+		}
+	}
+	let col = q[best].col
+	let key = matchChecksProofKey(*sp, q[best])
+	let (same, ok) = matchChecksProofAlive(sp, *m, matchChecksProofAt(m.byCell, key))
+	m.byCell[key] = same
+	if !ok {
+		return out
+	}
+	let mut meets = Map[int, bool]{}
+	for i in same {
+		meets[i] = true
+	}
+	let mut count = same.Len()
+	let free = m.rows.Len() - m.byColumn.Get(col).GetOr(0)
+	if free != 0 {
+		if !chargeCells(sp, 4*free) {
+			return out
+		}
+		for i, r in m.rows {
+			if !chargeSteps(sp, 1+matchChecksProofBits(r.cells.Len())) {
+				return out
+			}
+			let (_, has) = rowAtCol(r.cells, col)
+			if !m.dead[i] && !has {
+				meets[i] = true
+				count = count + 1
+			}
+		}
+	}
+	if !chargeCells(sp, 13*count) {
+		return out
+	}
+	for i, r in m.rows {
+		if !isSome(meets.Get(i)) {
+			continue
+		}
+		if !chargeSteps(sp, r.cells.Len()+1+q.Len()) {
+			return out
+		}
+		if rowCompatible(*sp, r.cells, q) {
+			out = out.Append(r)
+		}
+	}
+	out
+}
+
+// rowSetSubsumer is the row of m that alone covers q, or -1: its first
+// cell is one of q's, or it has none.
+func rowSetSubsumer(sp mut mcPatSpace, m mut mcRowSet, q []mcCell) int {
+	let (whole, okWhole) = matchChecksProofAlive(sp, *m, m.empty)
+	if !okWhole {
+		return -1
+	}
+	m.empty = whole
+	if whole.Len() > 0 {
+		return whole[0]
+	}
+	for c in q {
+		let key = matchChecksProofKey(*sp, c)
+		let list = matchChecksProofAt(m.byFirst, key)
+		if list.Len() == 0 {
+			continue
+		}
+		let (cand, ok) = matchChecksProofAlive(sp, *m, list)
+		if !ok {
+			return -1
+		}
+		m.byFirst[key] = cand
+		for i in cand {
+			if rowSubsumes(sp, m.rows[i].cells, q) {
+				return i
+			}
+			if sp.over {
+				return -1
+			}
 		}
 	}
 	-1
 }
 
+// matchChecksProofMaximal adds q to a set of maximal rows: nothing when a
+// row subsumes it, else q in place of the rows it subsumes. The set does
+// not depend on the order of the cases.
+func matchChecksProofMaximal(sp mut mcPatSpace, m mut mcRowSet, q []mcCell) {
+	if sp.over || rowSetSubsumer(sp, m, q) >= 0 {
+		return
+	}
+	rowSetAdd(sp, m, q)
+}
+
+// rowSetAdd adds the row q and drops the rows it subsumes; past the budget
+// the matrix stops growing.
 func rowSetAdd(sp mut mcPatSpace, m mut mcRowSet, q []mcCell) {
+	matchChecksProofMake(sp, m)
 	if sp.over {
 		return
 	}
-	for i, r in m.rows {
-		if !m.dead[i] && rowSubsumes(*sp, q, r) {
-			(*m).dead[i] = true
+	if q.Len() == 0 {
+		if !chargeSteps(sp, m.rows.Len()) {
+			return
+		}
+		for i in 0..m.rows.Len() {
+			m.dead[i] = true
+		}
+	} else {
+		let key = matchChecksProofKey(*sp, q[0])
+		let (cand, ok) = matchChecksProofAlive(sp, *m, matchChecksProofAt(m.byCell, key))
+		if !ok {
+			return
+		}
+		m.byCell[key] = cand
+		for i in cand {
+			if rowSubsumes(sp, q, m.rows[i].cells) {
+				m.dead[i] = true
+			}
+			if sp.over {
+				return
+			}
 		}
 	}
-	(*m).rows = (*m).rows.Append(q)
-	(*m).dead = (*m).dead.Append(false)
+	if !chargeSteps(sp, q.Len()+1) || !chargeCells(sp, 32+32*q.Len()) {
+		return
+	}
+	let at = m.rows.Len()
+	m.rows = m.rows.Append(matchChecksProofFresh(sp, q))
+	m.dead = m.dead.Append(false)
+	if q.Len() == 0 {
+		m.empty = m.empty.Append(at)
+	} else {
+		let first = matchChecksProofKey(*sp, q[0])
+		m.byFirst[first] = matchChecksProofAt(m.byFirst, first).Append(at)
+	}
+	for c in q {
+		let key = matchChecksProofKey(*sp, c)
+		m.byCell[key] = matchChecksProofAt(m.byCell, key).Append(at)
+		m.byColumn[c.col] = m.byColumn.Get(c.col).GetOr(0) + 1
+	}
 }
 
 func caseUseful(sp mut mcPatSpace, m mut mcRowSet, q []mcCell) (bool, bool) {
-	let sub = rowSetSubsumer(*sp, *m, q)
+	matchChecksProofMake(sp, m)
+	m.cover = rowSetSubsumer(sp, m, q)
 	if sp.over {
 		return (false, false)
 	}
-	if sub >= 0 {
-		(*m).cover = sub
+	if m.cover >= 0 {
 		return (false, true)
 	}
-	let u = solverUseful(sp, (*m).rows, q)
-	(*m).cover = -1
+	let rows = matchChecksProofMeets(sp, m, q)
+	if sp.over {
+		return (false, false)
+	}
+	let u = solverUseful(sp, rows, q)
 	(u, !sp.over)
 }
 
@@ -1598,7 +2064,12 @@ func caseUsefulAt(sp mut mcPatSpace, mats mut []mcRowSet, ci int, q []mcCell) (b
 	(u, ok)
 }
 
-func solverTotal(sp mut mcPatSpace, rows [][]mcCell, subjCols []int) (bool, []int, bool) {
+// solverTotal reports a value of the subject columns no row matches, with
+// its witness; the last result is false when the budget ran out.
+func solverTotal(sp mut mcPatSpace, rows []matchChecksProofRow, subjCols []int) (bool, []int, bool) {
+	if !chargeSteps(sp, sp.cols.Len()) || !chargeCells(sp, 4*sp.cols.Len()) {
+		return (false, []int{}, false)
+	}
 	for j in subjCols {
 		if sp.cols[j].size == 0 {
 			return (false, []int{}, true)
@@ -1623,6 +2094,9 @@ func solverTotal(sp mut mcPatSpace, rows [][]mcCell, subjCols []int) (bool, []in
 	if !res.found {
 		return (false, []int{}, true)
 	}
+	if !chargeSteps(sp, res.named+sp.cols.Len()) || !chargeCells(sp, 8*(res.named+sp.cols.Len())) {
+		return (false, []int{}, false)
+	}
 	let mut w = res.witness
 	for w.Len() < sp.cols.Len() {
 		w = w.Append(-1)
@@ -1642,6 +2116,84 @@ func solverTotal(sp mut mcPatSpace, rows [][]mcCell, subjCols []int) (bool, []in
 		j = j + 1
 	}
 	(true, w, true)
+}
+
+// matchChecksProofTotal is solverTotal over the maximal rows of cases, a
+// proof of its own on the budget reachability left.
+func matchChecksProofTotal(sp mut mcPatSpace, cases [][]mcCell, subjCols []int) (bool, []int, bool) {
+	matchChecksProofAgain(sp)
+	let mut set = matchChecksProofSet()
+	matchChecksProofMake(sp, &set)
+	for q in cases {
+		matchChecksProofMaximal(sp, &set, q)
+	}
+	solverTotal(sp, matchChecksProofAll(sp, set), subjCols)
+}
+
+// matchChecksProofColumn is a space of one column of size constructors.
+func matchChecksProofColumn(size int) mcPatSpace {
+	let mut s = store.New("p", []string{})
+	let mut sp = newPatSpace(1)
+	sp.cols = []mcColInfo{mcColInfo{parent: -1, field: -1, dom: mcDomUnion, size: size, ty: store.TBasic(&s, bInt), variants: []dense.ID[store.TKey]{}, empty: slices.Repeat([]bool{false}, size), fields: []mcFieldSpec{}, consts: []string{}, children: []mcChildSlot{}}}
+	sp
+}
+
+// matchChecksProofSpec is the steps and cells rows.md, Totality 5 counts
+// for a match on one union: v cases of a variant each, then again cases
+// that repeat the first, with or without a variant no case names (gap).
+// Each term is one pass, so a pass left out of the solver shows here. The
+// union has two variants or more: one alone asks no question.
+func matchChecksProofSpec(v int, again int, gap bool) (int, int) {
+	let cases = v + again
+	// Each case is one node, a row of one cell sorted for one step.
+	let (buildSteps, buildCells) = (cases * (1 + 2 + 1), 64 + cases*(40+8))
+	// A new case picks a candidate list, specializes itself and is added;
+	// a repeated one reads a list of one row and compares two rows of one
+	// cell. The maximal rows are gathered by the same comparisons.
+	let repeat = 1 + 2*2
+	let (reachSteps, reachCells) = (v*(1+1+1+2) + again*repeat, 48 + v*(24+64))
+	let (gatherSteps, gatherCells) = (v*2 + again*repeat + v, 48 + v*64 + v*12)
+	// The rows are met, read cell by cell, sorted and keyed once.
+	let (keySteps, keyCells) = (v + 2*v + v*matchChecksProofBits(v), v*12 + v*(4+16))
+	// One column is weighed, and each row's constructor there is read.
+	let (chooseSteps, chooseCells) = (2*v + v + 1 + 2*v, 16 + v*16)
+	let (splitSteps, splitCells) = if gap {
+		// The default rows, then the witness, copied twice.
+		(2*v + 1 + 2, 16 + 16)
+	} else {
+		// Every row goes to its constructor's rows, each a question.
+		(2*v + 2*v + v, 3*v + 12*v + 4*v)
+	}
+	(buildSteps + reachSteps + gatherSteps + 1 + keySteps + chooseSteps + splitSteps, buildCells + reachCells + gatherCells + 4 + keyCells + chooseCells + splitCells + 8)
+}
+
+// MatchProofChargesEveryPass: the proof of a match counts each pass that
+// rows.md, Totality 5 names (construction, comparisons, sorting, residual
+// keys, specialization, witness copies), so the two proofs of a match
+// spend the steps and cells the spec gives for its cases.
+law MatchProofChargesEveryPass(n int) {
+	let x = (n%30 + 30) % 30
+	let v = 2 + x%5
+	let again = x / 5 % 3
+	let gap = x >= 15
+	let mut sp = matchChecksProofColumn(if gap { v + 1 } else { v })
+	let mut cases = [][]mcCell{}
+	for i in 0..v+again {
+		let pat = addPatNode(&sp, if i < v { i } else { 0 }, []mcCell{})
+		cases = cases.Append(flattenRow(&sp, []mcCell{mcCell{col: 0, pat: pat}}))
+	}
+	let mut matrix = matchChecksProofSet()
+	for q in cases {
+		let (useful, decided) = caseUseful(&sp, &matrix, q)
+		assert decided && useful == (matrix.cover < 0)
+		if useful {
+			rowSetAdd(&sp, &matrix, q)
+		}
+	}
+	let (missing, _, decided) = matchChecksProofTotal(&sp, cases, []int{0})
+	let (steps, cells) = matchChecksProofSpec(v, again, gap)
+	assert decided && missing == gap && sp.steps == steps && sp.cells == cells
+	true
 }
 
 func writeWitnessText(sp mcPatSpace, s mut store.Store, k Pkg, t Typer, w []int, col int, out mut strings.Builder) {
@@ -1950,6 +2502,116 @@ func patternQualifier(p syntax.Parsed, x dense.ID[syntax.Node]) (string, dense.I
 	(types.NameText(p, se.X), se.X, true)
 }
 
+// matchChecksLostEntry is one form a union's third entry takes, for
+// UnionThatLostAVariantJudgesNoArm: the entry, a declaration it needs, and
+// whether the union's declaration refuses it, so the union loses a variant
+// (decl.go unionType's Bad).
+type matchChecksLostEntry { text string, decl string, lost bool }
+
+func matchChecksLostEntries() []matchChecksLostEntry {
+	[]matchChecksLostEntry{
+		matchChecksLostEntry{text: "C", decl: "", lost: false},
+		matchChecksLostEntry{text: "In{Z int}", decl: "", lost: false},
+		matchChecksLostEntry{text: "Same", decl: "type Same = C\n", lost: false},
+		matchChecksLostEntry{text: "Good", decl: "type Good = D | E\n", lost: false},
+		matchChecksLostEntry{text: "Gen[int]", decl: "type Gen[T] { V T }\n", lost: false},
+		matchChecksLostEntry{text: "Nope", decl: "", lost: true},
+		matchChecksLostEntry{text: "string", decl: "", lost: true},
+		matchChecksLostEntry{text: "Num", decl: "type Num int\n", lost: true},
+		matchChecksLostEntry{text: "Fault", decl: "type Fault = D | Nope\n", lost: true},
+		matchChecksLostEntry{text: "U", decl: "", lost: true},
+		matchChecksLostEntry{text: "Loop", decl: "type Loop = D | U\n", lost: true},
+	}
+}
+
+// UnionThatLostAVariantJudgesNoArm: an arm that names no variant of the
+// subject's union, by a type test, a record pattern or a union of its own,
+// is S108 at the type it names; when the union's declaration refused one
+// of its entries, the arm adds nothing and an unknown entry's own S104
+// stands (rows.md, Totality 1; diagnostics.md, D3). The reference is
+// matchChecksLostEntries, the Go checker's rule as a table; the seed draws
+// the entry, its place in the union, the arm and whether the union is
+// generic.
+law UnionThatLostAVariantJudgesNoArm(n int) {
+	let entries = matchChecksLostEntries()
+	let c = entries[(n/15%entries.Len()+entries.Len())%entries.Len()]
+	// U and Loop list U by its bare name.
+	let generic = n/165%2 != 0 && c.text != "U" && c.text != "Loop"
+	let decls = "type A { X int }\ntype B { X int }\ntype C { X int }\ntype D { X int }\ntype E { X int }\ntype Other { X int }\ntype Wide = A | Other\n"
+	let arms = []string{"Other", "Other{X: 1}", "int", "int{}", "Wide"}
+	let at = (n%3 + 3) % 3
+	let arm = arms[(n/3%5+5)%5]
+	let of = if generic { "U[int]" } else { "U" }
+	let union = if at == 0 {
+		"\(c.text) | A | B"
+	} else if at == 1 {
+		"A | \(c.text) | B"
+	} else {
+		"A | B | \(c.text)"
+	}
+	let head = "\(decls)\(c.decl)type U\(if generic { "[T]" } else { "" }) = \(union)\nfunc f(u \(of)) int { match u { case A{X: 1}: 1\ncase "
+	let name = if arm == "Wide" {
+		"Wide holds Other, which"
+	} else if strings.HasPrefix(arm, "Other") {
+		"Other"
+	} else {
+		"int"
+	}
+	let src = "\(head)\(arm): 2\ncase _: 3 } }\n"
+	let want = if !c.lost {
+		"\(head.Len()) S108 \(name) is not a variant of \(of) (rows.md, Totality 1)"
+	} else if strings.Contains(src, "Nope") {
+		"\(strings.Index(src, "Nope")) S104 unknown type Nope"
+	} else {
+		""
+	}
+	typerDiags(src) == want
+}
+
+// matchChecksLostVariant is whether the declaration of the union t refused
+// one of its entries, the Go checker's Union.Bad (decl.go unionType). The
+// package's facts keep a refused entry among the union's variants as what
+// it resolved to: the invalid type, or a type that is no record of the
+// package.
+func matchChecksLostVariant(s mut store.Store, k Pkg, t dense.ID[store.TKey]) bool { matchChecksLostIn(s, k, t, []int{}) }
+
+// matchChecksLostIn is matchChecksLostVariant of a union that the unions
+// in list; one that lists itself has lost that entry.
+func matchChecksLostIn(s mut store.Store, k Pkg, t dense.ID[store.TKey], above []int) bool {
+	let di = matchChecksLostDecl(*s, k, unwrapAlias(s, k, t))
+	if di < 0 || !k.facts.decls[di].isUnion {
+		return false
+	}
+	for d in above {
+		if d == di {
+			return true
+		}
+	}
+	for v in k.facts.decls[di].variants {
+		let u = unwrapAlias(s, k, v)
+		let vd = matchChecksLostDecl(*s, k, u)
+		if vd < 0 || hasInvalidT(*s, u, 0) {
+			return true
+		}
+		let f = k.facts.decls[vd]
+		if !f.isStruct && !f.isUnion || matchChecksLostIn(s, k, u, above.Append(di)) {
+			return true
+		}
+	}
+	false
+}
+
+// matchChecksLostDecl is the declaration of the package that t names, -1
+// for any other type.
+func matchChecksLostDecl(s store.Store, k Pkg, t dense.ID[store.TKey]) int {
+	match lookupTypeDeclRef(s, k, t) {
+	case option.Some{Value: ref}:
+		if ref.Import == uint32(0) && int(ref.Decl) < k.facts.decls.Len() { int(ref.Decl) } else { -1 }
+	case option.None:
+		-1
+	}
+}
+
 func resolveHeadType(s mut store.Store, k Pkg, t mut Typer, sp mcPatSpace, x dense.ID[syntax.Node], subj dense.ID[store.TKey], colIdx int, nested int) (int, dense.ID[store.TKey], []int, bool) {
 	let col = sp.cols[colIdx]
 	if col.dom == mcDomUnknownUnion {
@@ -1991,7 +2653,7 @@ func resolveHeadType(s mut store.Store, k Pkg, t mut Typer, sp mcPatSpace, x den
 		}
 		let (vi, set, vt, ok) = lookupVariantIndex(s, k, col, t.file, x, subj, pt)
 		if !ok {
-			if vi == -2 {
+			if vi == -2 && !matchChecksLostVariant(s, k, subj) {
 				let ptU = infer.Unmarked(*s, pt)
 				let subVars = unionVariantsOf(s, k, k.facts, ptU)
 				if subVars.Len() > 0 {
@@ -2043,7 +2705,7 @@ func resolveHeadType(s mut store.Store, k Pkg, t mut Typer, sp mcPatSpace, x den
 	if hasInvalidT(*s, pt, 0) {
 		return (0, subj, []int{}, false)
 	}
-	if isOpType(*s, k, infer.Unmarked(*s, subj)) {
+	if typerIsOperation(s, k, underType(s, k, k.facts, subj)) {
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a match on \(typeText(*s, k, *t, subj)), an operation-type value, admits only _ and bindings: Ergo has no type assertions (rows.md, Totality 1)"})
 		return (0, subj, []int{}, false)
 	}
@@ -2057,6 +2719,77 @@ func resolveHeadType(s mut store.Store, k Pkg, t mut Typer, sp mcPatSpace, x den
 		return (0, subj, []int{}, false)
 	}
 	(-1, subj, []int{}, true)
+}
+
+// matchChecksOperand is one subject type for OperationTypePatternsAreRefused:
+// the type as written, which is also its text, and whether it is an operation
+// type.
+type matchChecksOperand { of string, operation bool }
+
+func matchChecksOperands() []matchChecksOperand {
+	[]matchChecksOperand{
+		matchChecksOperand{of: "Op", operation: true},
+		matchChecksOperand{of: "Gen[int]", operation: true},
+		matchChecksOperand{of: "Inc", operation: true},
+		matchChecksOperand{of: "dep.Op", operation: true},
+		matchChecksOperand{of: "dep.Gen[int]", operation: true},
+		matchChecksOperand{of: "Rec", operation: false},
+		matchChecksOperand{of: "Box[int]", operation: false},
+		matchChecksOperand{of: "dep.Rec", operation: false},
+	}
+}
+
+// OperationTypePatternsAreRefused: a pattern that names a type on a value
+// of an operation type is S108 at the pattern, in the Go checker's words
+// (match.go head), whether the type is plain, generic, included or
+// imported, the pattern bare or braced, and the whole case or an element of
+// a tuple; a record's pattern is not (rows.md, Totality 1). The reference is
+// matchChecksOperands, the Go checker's rule as a table; the seed draws the
+// order of the types and each pattern's form and place.
+law OperationTypePatternsAreRefused(n int) {
+	let operands = matchChecksOperands()
+	let dep = "type Op { Do() int }\ntype Gen[T] { Do() T }\ntype Rec { X int }\n"
+	let mut src = "import dep\n\ntype Op { Do() int }\ntype Gen[T] { Do() T }\ntype Inc { ..Op }\ntype Rec { X int }\ntype Box[T] { X T }\n"
+	let mut want = []string{}
+	let from = ((n % operands.Len()) + operands.Len()) % operands.Len()
+	for i in 0..operands.Len() {
+		let c = operands[(from+i)%operands.Len()]
+		let inTuple = (n/2+i)%2 == 0
+		let (open, close, of) = if inTuple { ("(", ", _)", "(\(c.of), int)") } else { ("", "", c.of) }
+		let form = if !c.operation { "{X: 1}" } else if (n/4+i)%2 == 0 { "{}" } else { "" }
+		let head = "func f\(i)(v \(of)) int { match v { case " + open
+		if c.operation {
+			want = want.Append("\(src.Len() + head.Len()) S108 a match on \(c.of), an operation-type value, admits only _ and bindings: Ergo has no type assertions (rows.md, Totality 1)")
+		}
+		src = src + head + c.of + form + close + ": 1\ncase _: 0 } }\n"
+	}
+	matchChecksImportDiags(dep, src) == strings.Join(want, "\n")
+}
+
+// matchChecksImportDiags is typerDiags of appSrc, a package that imports
+// the package dep built from depSrc.
+func matchChecksImportDiags(depSrc string, appSrc string) string {
+	let depParsed = syntax.Parse(depSrc)
+	let depFiles = []bind.File{bind.File{Name: "dep.ergo", Parsed: depParsed}}
+	let depPs = bind.BuildParents(depFiles)
+	let (depBound, depU) = bind.Bind(bind.Collect("dep", depFiles), []store.Frozen{}, depPs, depFiles, 1)
+	let mut sDep = depBound
+	let kDep = Load(&sDep, depFiles, depU, depPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifc = types.Interface(sDep, []syntax.Parsed{depParsed}, kDep.Kinds, kDep.Ext, kDep.Foreign, []types.Iface{})
+	let files = []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(appSrc)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("app", files), []store.Frozen{store.Freeze(sDep)}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{ifc}), []types.Foreign{}, []types.Iface{ifc}, false)
+	let t = Check(&s, WithDeps(k, []Dep{Dep{Path: "dep", S: sDep, K: kDep}}))
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
 }
 
 func isLocalShadowedIdent(k Pkg, file int, id dense.ID[syntax.Node]) bool {
@@ -2217,6 +2950,153 @@ func resolveConstPattern(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpac
 	mcResolved{pat: -1, more: []int{}, has: false, ok: false}
 }
 
+// matchChecksSubject is one type a pattern names, for
+// FieldPatternsNeedARecord: the subject's type, the pattern's head, its type
+// as the Go checker prints it, the text it offers for the bare test, and
+// whether the type is a record.
+type matchChecksSubject { of string, head string, name string, bare string, record bool }
+
+func matchChecksSubjects() []matchChecksSubject {
+	[]matchChecksSubject{
+		matchChecksSubject{of: "int", head: "int", name: "int", bare: "int", record: false},
+		matchChecksSubject{of: "byte", head: "byte", name: "uint8", bare: "byte", record: false},
+		matchChecksSubject{of: "Num", head: "Num", name: "Num", bare: "Num", record: false},
+		matchChecksSubject{of: "Pair", head: "Pair", name: "Pair", bare: "Pair", record: false},
+		matchChecksSubject{of: "Fn", head: "Fn", name: "Fn", bare: "Fn", record: false},
+		matchChecksSubject{of: "T", head: "T", name: "T", bare: "T", record: false},
+		matchChecksSubject{of: "Uni", head: "Uni", name: "Uni", bare: "Uni", record: false},
+		matchChecksSubject{of: "Wide", head: "Uni", name: "Uni", bare: "Uni", record: false},
+		matchChecksSubject{of: "List", head: "List", name: "List", bare: "List", record: false},
+		matchChecksSubject{of: "Arr", head: "Arr", name: "Arr", bare: "Arr", record: false},
+		matchChecksSubject{of: "Dict", head: "Dict", name: "Dict", bare: "Dict", record: false},
+		matchChecksSubject{of: "Many[int]", head: "Many[int]", name: "Many[int]", bare: "this expression", record: false},
+		matchChecksSubject{of: "Mach", head: "Mach", name: "Mach", bare: "Mach", record: false},
+		matchChecksSubject{of: "Rec", head: "Rec", name: "", bare: "", record: true},
+		matchChecksSubject{of: "Box[int]", head: "Box[int]", name: "", bare: "", record: true},
+		matchChecksSubject{of: "Wide", head: "A", name: "", bare: "", record: true},
+	}
+}
+
+// FieldPatternsNeedARecord: a pattern with braces on a type that is not a
+// record is S108 at the pattern, naming the type, wherever the pattern
+// stands: the whole case, an element of a tuple or an alternative; on a
+// record it is not (rows.md, Totality 1). The reference is
+// matchChecksSubjects, the Go checker's rule as a table; the seed draws the
+// order of the types and where each pattern stands.
+law FieldPatternsNeedARecord(n int) {
+	let subjects = matchChecksSubjects()
+	let mut src = "type Num int\ntype Pair (int, int)\ntype Fn func(int) int\ntype List []int\ntype Arr [2]int\ntype Dict Map[string, int]\ntype Many[T] []T\ntype Rec { X int }\ntype Box[T] { X T }\ntype A { X int }\ntype B { Y int }\ntype C { Z int }\ntype Uni = A | B\ntype Wide = A | B | C\ntype Sig { V int }\nfunc next(s Rec, e Sig) Rec { s }\ntype Mach machine[Rec, Sig] { initial: Rec{0}, step: next }\n"
+	let mut want = []string{}
+	let from = ((n % subjects.Len()) + subjects.Len()) % subjects.Len()
+	for i in 0..subjects.Len() {
+		let c = subjects[(from+i)%subjects.Len()]
+		let inTuple = (n/2+i)%2 == 0
+		let (open, close, of) = if inTuple { ("(", ", _)", "(\(c.of), int)") } else { ("", "", c.of) }
+		let head = "func f\(i)[T](x T, v \(of)) int { match v { case "
+		let first = open + c.head + "{X: 1}" + close
+		let second = open + c.head + "{X: 2}" + close
+		let alternatives = (n/4+i)%2 == 0
+		if !c.record {
+			let at = src.Len() + head.Len() + open.Len()
+			let text = "\(c.name) is not a record, so it has no fields to match; write case \(c.bare): (rows.md, Totality 1)"
+			want = want.Append("\(at) S108 \(text)")
+			if alternatives {
+				want = want.Append("\(at + first.Len() + 3) S108 \(text)")
+			}
+		}
+		src = src + head + if alternatives { "\(first) | \(second)" } else { first } + ": 1\ncase _: 0 } }\n"
+	}
+	typerDiags(src) == strings.Join(want, "\n")
+}
+
+// matchChecksEmptyBracesPattern writes a pattern on the record R of count
+// fields: the bare name (kind 0), empty braces (kind 1) or one field
+// (kind 2). A record without fields has no field to name, so its kind 2 is
+// the bare name.
+func matchChecksEmptyBracesPattern(count int, kind int, value int) string {
+	if kind == 1 {
+		return "R\(count){}"
+	}
+	if kind == 2 && count > 0 {
+		return "R\(count){F0: \(value)}"
+	}
+	"R\(count)"
+}
+
+// EmptyBracesAreNoTypeTest: a record pattern with empty braces is S108 at
+// the pattern, once for each such pattern, whatever number of fields the
+// record has and wherever the pattern stands: the whole case, an element of
+// a tuple or an alternative; the bare name and a pattern with a field are
+// not (rows.md, Totality 1; match.go record). Each round has every field
+// count with every form in both places; the seed draws the subject (the
+// record itself or a union of it) and the alternatives.
+law EmptyBracesAreNoTypeTest(n int) {
+	let mut src = "type R0 {}\ntype R1 { F0 int }\ntype R2 { F0 int, F1 int }\ntype R3 { Z int }\ntype Uni = R0 | R1 | R2 | R3\n"
+	let mut want = []string{}
+	for i in 0..18 {
+		let count = i % 3
+		let kind = i / 3 % 3
+		let own = kind == 1 && (n/2+i)%2 == 0
+		let subject = if own { "R\(count)" } else { "Uni" }
+		let (open, close, of) = if i >= 9 { ("(", ", _)", "(\(subject), int)") } else { ("", "", subject) }
+		let head = "func f\(i)(v \(of)) int { match v { case "
+		let first = open + matchChecksEmptyBracesPattern(count, kind, 1) + close
+		let at = src.Len() + head.Len() + open.Len()
+		if kind == 1 {
+			want = want.Append("\(at) S108 a record pattern with no fields tests the type: write case R\(count): (rows.md, Totality 1)")
+		}
+		let mut arm = first
+		if (n/4+i)%2 == 0 {
+			let other = if own { count } else { (count + 1) % 3 }
+			let otherKind = if own { 1 } else { ((n+i)%3 + 3) % 3 }
+			arm = "\(first) | " + open + matchChecksEmptyBracesPattern(other, otherKind, 2) + close
+			if otherKind == 1 {
+				want = want.Append("\(at + first.Len() + 3) S108 a record pattern with no fields tests the type: write case R\(other): (rows.md, Totality 1)")
+			}
+		}
+		src = src + head + arm + ": 1\ncase _: 0 } }\n"
+	}
+	typerDiags(src) == strings.Join(want, "\n")
+}
+
+// matchChecksPatternFields is the fields the record pattern x matches on a
+// value of rt, the type its head names. A type that is not a record is
+// refused at the pattern, as the Go checker does (match.go record): one
+// with no literal form (typerNoLiteralForm), a slice, an array, a map or a
+// machine. So is a pattern with empty braces: it tests the type, and a type
+// test is the bare name.
+func matchChecksPatternFields(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], head dense.ID[syntax.Node], rt dense.ID[store.TKey]) option.Option[[]mcFieldSpec] {
+	let kind = store.KindOfType(*s, underType(s, k, k.facts, rt))
+	let listed = kind == store.KSlice || kind == store.KArray || kind == store.KMap
+	if listed || typerNoLiteralForm(s, k, *t, rt) || isMachineDeclType(*s, k, k.facts, rt) {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(typeText(*s, k, *t, rt)) is not a record, so it has no fields to match; write case \(matchChecksHeadText(k.Parsed[t.file], head)): (rows.md, Totality 1)"})
+		return option.None
+	}
+	if syntax.Len(syntax.CompositeLitOf(k.Parsed[t.file].Tree, x).Elts) == 0 {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a record pattern with no fields tests the type: write case \(matchChecksHeadText(k.Parsed[t.file], head)): (rows.md, Totality 1)"})
+		return option.None
+	}
+	recordFieldList(s, k, rt)
+}
+
+// matchChecksHeadText is a pattern's head as the Go checker's messages
+// write it (expr.go exprText): a name or a selector as written, any other
+// form "this expression".
+func matchChecksHeadText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	let kd = syntax.KindOf(p.Tree, x)
+	if kd == syntax.KIdent {
+		return types.NameText(p, x)
+	}
+	if kd == syntax.KParenExpr {
+		return matchChecksHeadText(p, syntax.ParenExprOf(p.Tree, x).X)
+	}
+	if kd == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(p.Tree, x)
+		return "\(matchChecksHeadText(p, se.X)).\(types.NameText(p, se.Sel))"
+	}
+	"this expression"
+}
+
 func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace, x0 dense.ID[syntax.Node], subj dense.ID[store.TKey], colIdx int, letFor bool, nested int) mcResolved {
 	let p = k.Parsed[t.file]
 	let tr = p.Tree
@@ -2284,11 +3164,11 @@ func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace,
 		case option.None:
 			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
 		}
-		let (ctor0, rt, _, okHead) = resolveHeadType(s, k, t, *sp, tx, subj, colIdx, nested)
+		let (ctor0, rt, _, okHead) = resolveHeadType(s, k, t, *sp, tx, subj, colIdx, 0)
 		if !okHead {
 			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
 		}
-		let fs = match recordFieldList(s, k, rt) {
+		let fs = match matchChecksPatternFields(s, k, t, x, tx, rt) {
 		case option.Some{Value: fl}:
 			fl
 		case option.None:
@@ -2359,20 +3239,63 @@ func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace,
 			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
 		}
 		let mut kids = []mcCell{}
+		// Each element is judged, so each refused one is a finding.
+		let mut allOk = true
 		for i in 0..en {
 			let cc = childCol(sp, s, k, colIdx, 0, i, tops[i])
 			let sub = resolvePatternOne(s, k, t, sp, syntax.Item(tr, te.Elts, i), tops[i], cc, letFor, nested+1)
 			if !sub.ok {
-				return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+				allOk = false
 			}
 			if sub.has {
 				kids = kids.Append(mcCell{col: cc, pat: sub.pat})
 			}
 		}
+		if !allOk {
+			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+		}
 		sortCells(&kids)
 		return mcResolved{pat: addPatNode(sp, 0, kids), more: []int{}, has: true, ok: true}
 	}
 	mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+}
+
+// EachWrongElementOfATuplePatternIsRefused: every element of a tuple
+// pattern that does not fit its place is its own S108, at the element,
+// whether the tuple is the whole case or an alternative inside a larger
+// pattern (rows.md, Totality 1; match.go tuple). The seed draws which of the
+// three elements are wrong in each function and which of the two forms it
+// has.
+law EachWrongElementOfATuplePatternIsRefused(n int) {
+	let from = (n%16 + 16) % 16
+	let mut src = ""
+	let mut want = []string{}
+	for i in 0..8 {
+		let wrong = (from + i) % 8
+		let alternatives = (from/8+i)%2 == 0
+		let of = if alternatives { "((int, int, int), int)" } else { "(int, int, int)" }
+		src = src + "func f\(i)(v \(of)) int { match v { case " + if alternatives { "(" } else { "" }
+		let tuples = if alternatives { 2 } else { 1 }
+		for a in 0..tuples {
+			src = src + if a == 0 { "(" } else { " | (" }
+			let mut left = wrong
+			for e in 0..3 {
+				if e > 0 {
+					src = src + ", "
+				}
+				if left%2 == 1 {
+					want = want.Append("\(src.Len()) S108 int is not a record, so it has no fields to match; write case int: (rows.md, Totality 1)")
+					src = src + "int{}"
+				} else {
+					src = src + "\(a + 1)"
+				}
+				left = left / 2
+			}
+			src = src + ")"
+		}
+		src = src + if alternatives { ", _)" } else { "" } + ": 1\ncase _: 0 } }\n"
+	}
+	typerDiags(src) == strings.Join(want, "\n")
 }
 
 func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace, x dense.ID[syntax.Node], subj dense.ID[store.TKey], colIdx int, letFor bool, nested int) ([]mcResolved, bool) {
@@ -2411,11 +3334,16 @@ func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace
 			return ([]mcResolved{}, false)
 		}
 		let mut elemRows = [][]mcCell{[]mcCell{}}
+		// Each element is judged, so each refused one is a finding.
+		let mut allOk = true
 		for i in 0..en {
 			let cc = childCol(sp, s, k, colIdx, 0, i, tops[i])
 			let (subs, okSub) = resolvePatternAlts(s, k, t, sp, syntax.Item(tr, te.Elts, i), tops[i], cc, letFor, nested+1)
 			if !okSub {
-				return ([]mcResolved{}, false)
+				allOk = false
+			}
+			if !allOk {
+				continue
 			}
 			let mut nextRows = [][]mcCell{}
 			for r in elemRows {
@@ -2431,6 +3359,9 @@ func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace
 				}
 			}
 			elemRows = nextRows
+		}
+		if !allOk {
+			return ([]mcResolved{}, false)
 		}
 		let mut out = []mcResolved{}
 		for r in elemRows {
@@ -2448,11 +3379,11 @@ func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace
 		case option.None:
 			return ([]mcResolved{}, false)
 		}
-		let (ctor0, rt, _, okHead) = resolveHeadType(s, k, t, *sp, tx, subj, colIdx, nested)
+		let (ctor0, rt, _, okHead) = resolveHeadType(s, k, t, *sp, tx, subj, colIdx, 0)
 		if !okHead {
 			return ([]mcResolved{}, false)
 		}
-		let fs = match recordFieldList(s, k, rt) {
+		let fs = match matchChecksPatternFields(s, k, t, u, tx, rt) {
 		case option.Some{Value: fl}:
 			fl
 		case option.None:
@@ -2556,11 +3487,28 @@ func checkIrrefutablePattern(s mut store.Store, k Pkg, t mut Typer, pat dense.ID
 			rows = rows.Append([]mcCell{})
 		}
 	}
-	if sp.over {
+	// Alternatives are the cases of a match: each is judged, then their
+	// maximal rows; one pattern is a matrix of its own.
+	let mut matrix = matchChecksProofSet()
+	if rows.Len() > 1 {
+		for q in rows {
+			let (u, okU) = caseUseful(&sp, &matrix, q)
+			if u || !okU {
+				rowSetAdd(&sp, &matrix, q)
+			}
+		}
+	}
+	matchChecksProofBegin(&sp)
+	let (missing, w, okTot) = if rows.Len() > 1 {
+		matchChecksProofTotal(&sp, rows, []int{col})
+	} else {
+		solverTotal(&sp, []matchChecksProofRow{matchChecksProofFresh(&sp, rows[0])}, []int{col})
+	}
+	if !okTot {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: pat, Code: "S103", Message: "too many cases to prove this \(what) pattern irrefutable; split it (rows.md, Totality 6)"})
 		return
 	}
-	let (missing, w, okTot) = solverTotal(&sp, rows, []int{col})
-	if okTot && missing {
+	if missing {
 		let wt = witnessText(sp, s, k, *t, w, col)
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: pat, Code: "S103", Message: "this \(what) pattern does not match \(wt), a value of \(typeText(*s, k, *t, subj)): a \(what) pattern matches every value; use match (rows.md, Totality 6)"})
 	}
@@ -2773,7 +3721,8 @@ func checkMatchNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, mNode de
 		}
 		clauseRows = clauseRows.Append(items)
 	}
-	let mut matrix = mcRowSet{rows: [][]mcCell{}, dead: []bool{}, cover: -1}
+	let mut matrix = matchChecksProofSet()
+	matchChecksProofMake(&sp, &matrix)
 	let mut origin = []dense.ID[syntax.Node]{}
 	for ci in 0..cn {
 		let c = syntax.Item(tr, clauses, ci)
@@ -2841,7 +3790,7 @@ func checkMatchNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, mNode de
 	if !valid || !patternsOK || hasDefault {
 		return
 	}
-	let (missing, w, okTot) = solverTotal(&sp, allRows, cols)
+	let (missing, w, okTot) = matchChecksProofTotal(&sp, allRows, cols)
 	if !okTot {
 		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, kwTok), Length: 5, Code: "S103", Message: "too many cases to prove this match total; split it or add case _ (rows.md, Totality 5)"})
 		return
@@ -3093,7 +4042,7 @@ func catchColIndex(s mut store.Store, k Pkg, sp mut mcPatSpace, cols mut []int, 
 	let newCol = addCol(sp, s, k, ty, -1, -1)
 	*cols = (*cols).Append(newCol)
 	*colTypes = (*colTypes).Append(ty)
-	*mats = (*mats).Append(mcRowSet{rows: [][]mcCell{}, dead: []bool{}, cover: -1})
+	*mats = (*mats).Append(matchChecksProofSet())
 	*origins = (*origins).Append([]dense.ID[syntax.Node]{})
 	idx
 }
@@ -3208,6 +4157,7 @@ func checkCatchExpr(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 		}
 		armItems = armItems.Append(items)
 	}
+	matchChecksProofBegin(&sp)
 	let mut rested = false
 	let mut coveredTypes = []dense.ID[store.TKey]{}
 	for ai in 0..an {
@@ -3305,6 +4255,10 @@ func checkCatchExpr(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 			}
 		}
 		walkBlockControl(s, k, t, idx, arm.Body, br)
+	}
+	if sp.over {
+		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, ce.Catch), Length: 5, Code: "S103", Message: "too many cases to prove which arms of this catch are reachable and what it handles; split it (rows.md, Totality 5)"})
+		return
 	}
 	if !valid || !rowOK || rested {
 		return

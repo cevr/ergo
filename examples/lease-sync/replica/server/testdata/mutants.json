@@ -1,0 +1,97 @@
+{
+  "about": "lease-sync's authority mutants (the program forms of models/replica's mutants, RPO1 and RP3's long poll and handler): each is killed by the law or test its killers name, run by bin/ergo-self.",
+  "mutants": [
+    {
+      "name": "rp1-resend-not-recognised",
+      "origin": "wf10/sync RP1 (model m1)",
+      "file": "examples/lease-sync/replica/server/server.ergo",
+      "from": "\tmatch b.Commands.Get(m.ID) {\n",
+      "to": "\tmatch (Map[domain.CommandID, C]{}).Get(m.ID) {\n",
+      "rule": "A resend of a kept id is the first receipt and changes nothing: StateIsLogReplay (and Authority.PushIsIdempotent for memory.Leases, which bin/ergo-self refuses to run).",
+      "killers": [
+        "examples/lease-sync/replica/server:law:StateIsLogReplay"
+      ]
+    },
+    {
+      "name": "rp1-accepts-ahead",
+      "origin": "wf10/sync RP1 (law A3)",
+      "file": "examples/lease-sync/replica/server/server.ergo",
+      "from": "\tif replica.SeqOf(m.ID, origin) != expected {\n",
+      "to": "\tif replica.SeqOf(m.ID, origin) < expected {\n",
+      "rule": "A command past the client's next one is refused OutOfOrder and keeps nothing, so a client's log has no gap: Authority.AheadIsRefused, StateIsLogReplay, ProtocolHolds.",
+      "killers": [
+        "examples/lease-sync/replica/server:law:StateIsLogReplay"
+      ]
+    },
+    {
+      "name": "rp1-refusal-not-recorded",
+      "origin": "wf10/sync RP1 (plan 3.9 difference 2)",
+      "file": "examples/lease-sync/replica/server/server.ergo",
+      "from": "\t\treturn []replica.Fact[lease.Event, lease.Refusal]{replica.Refused[lease.Refusal]{Why: why}}\n",
+      "to": "\t\tlet _ = why\n\t\treturn []replica.Fact[lease.Event, lease.Refusal]{}\n",
+      "rule": "A refusal is a fact in the log, so the client reads its reason later: StateIsLogReplay.",
+      "killers": [
+        "examples/lease-sync/replica/server:law:StateIsLogReplay",
+        "examples/lease-sync:case:capacity",
+        "examples/lease-sync:case:offline",
+        "examples/lease-sync:case:unique"
+      ]
+    },
+    {
+      "name": "rpo1-snapshot-leaks-refusals",
+      "origin": "wf10/fate RPO1 (risk 2)",
+      "file": "examples/lease-sync/replica/server/server.ergo",
+      "from": "\t\tif r.Position <= from || replica.SeqOf(r.ID, by) == 0 {\n",
+      "to": "\t\tif r.Position <= from {\n",
+      "rule": "A snapshot tells the caller's refusals only, never another client's: SnapshotIsReplay.",
+      "killers": [
+        "examples/lease-sync/replica/server:law:SnapshotIsReplay"
+      ]
+    },
+    {
+      "name": "rp3-long-poll-spins",
+      "origin": "wf10/sync RP3 (plan §6 RP3 mutant 3)",
+      "file": "examples/lease-sync/replica/server/server.ergo",
+      "from": "\tif Records(s).Len() == from {\n",
+      "to": "\tif false {\n",
+      "rule": "A pull with nothing new is held, so an idle log costs one call per wait: replica/rpc LongPollHolds and IdleCostsOneCallPerWait.",
+      "killers": [
+        "examples/lease-sync/replica/rpc:LongPollHolds",
+        "examples/lease-sync/replica/rpc:IdleCostsOneCallPerWait"
+      ]
+    },
+    {
+      "name": "rp3-push-rings-nobody",
+      "origin": "wf10/sync RP3",
+      "file": "examples/lease-sync/replica/server/server.ergo",
+      "from": "\t\tring(s.bells)\n",
+      "to": "",
+      "rule": "A kept record ends every held pull at once: replica/rpc LongPollHolds.",
+      "killers": [
+        "examples/lease-sync/replica/rpc:LongPollHolds"
+      ]
+    },
+    {
+      "name": "rp3-wait-ignored",
+      "origin": "wf10/sync RP3",
+      "file": "examples/lease-sync/replica/server/handle.ergo",
+      "from": "\t\tlet f = if p.Wait { Await(s, p.By, p.From, wait) } else { Pull(s, p.By, p.From) }\n",
+      "to": "\t\tlet f = Pull(s, p.By, p.From)\n",
+      "rule": "A Pull call that asks to wait is the long poll: replica/rpc LongPollHolds.",
+      "killers": [
+        "examples/lease-sync/replica/rpc:LongPollHolds"
+      ]
+    },
+    {
+      "name": "rp3-pull-unauthorized-skipped",
+      "origin": "wf10/sync RP3 (plan risk 6)",
+      "file": "examples/lease-sync/replica/server/handle.ergo",
+      "from": "\t\tif !allow(p.By) {\n",
+      "to": "\t\tif false {\n",
+      "rule": "Pull runs the same authorization as Push, so a refused client gets no frame: replica/rpc RefusedClientNeedsSignIn.",
+      "killers": [
+        "examples/lease-sync/replica/rpc:RefusedClientNeedsSignIn"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+// A method value has the type of its function without the first
+// parameter, so a call through a let that holds one is checked as the
+// direct call is: its argument count and each argument's type.
+type Acc { N int }
+
+type Box[T] { V T }
+
+func Add(a Acc, b int) int { a.N + b }
+
+func Or[T](b Box[T], other T, first bool) T { if first { b.V } else { other } }
+
+func tooMany() int {
+	let f = Acc{N: 1}.Add
+	f(1, 2, 3) // want S108
+}
+
+func anotherType() int {
+	let f = Acc{N: 1}.Add
+	f("x") // want S108
+}
+
+func ofTheReceiversArgument(b Box[int]) int {
+	let f = b.Or
+	f("x", true) // want S108
+}
+
+func fits(b Box[int]) int {
+	let f = Acc{N: 1}.Add
+	let g = b.Or
+	f(1) + g(2, false)
+}
