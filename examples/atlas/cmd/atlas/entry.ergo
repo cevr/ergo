@@ -14,13 +14,16 @@ type entryOwn {
 	HasStoreFlag bool,
 }
 
+// entryBare opens the TUI on the background service of Own's store when one is live, else on a daemon of its own as Own says.
+type entryBare { Own entryOwn }
+
 // entryRun runs a command as parsed: one of atlas's, or the generated CLI's, which also answers --help and refuses a word it does not know.
 type entryRun { Parsed settings.ParsedArgs }
 
 // entryRefuse is an argument list atlas does not take, and why.
 type entryRefuse { Reason string }
 
-type entryChoice = entryAttach | entryOwn | entryRun | entryRefuse
+type entryChoice = entryAttach | entryOwn | entryBare | entryRun | entryRefuse
 
 // entryNotYet is the long name of a flag OpenCode's TUI takes and atlas's does not honour yet; "" for any other argument.
 func entryNotYet(arg string) string {
@@ -102,7 +105,11 @@ func entryOf(args []string, commands []string, operations []string, isDir func(w
 		i = i + 1
 	}
 	if server == "" {
-		return if parsed.StorePath == ":memory:" { entryRefuse{Reason: "--store: a daemon for the TUI needs a store in a file"} } else { entryOwn{Dir: dir, StorePath: parsed.StorePath, HasStoreFlag: parsed.HasStoreFlag} }
+		if parsed.StorePath == ":memory:" {
+			return entryRefuse{Reason: "--store: a daemon for the TUI needs a store in a file"}
+		}
+		let own = entryOwn{Dir: dir, StorePath: parsed.StorePath, HasStoreFlag: parsed.HasStoreFlag}
+		return if standalone { own } else { entryBare{Own: own} }
 	}
 	if standalone || dir != "" || parsed.HasStoreFlag {
 		return entryRefuse{Reason: "--server attaches to a daemon that has its own directory and store: it goes with no --standalone, --store or directory"}
@@ -142,7 +149,7 @@ func entryPiece(n int) ([]string, string) {
 	}
 }
 
-// NoSubcommandOpensTheTui: for any list made of the TUI's flags, a directory, the store flag, OpenCode's flags atlas does not honour yet, a command's name, an operation's name (both also names of directories here), an unknown word and an unknown flag: a command, an operation, or a word or flag the TUI does not know, first, runs exactly what settings.ParseTopArgs reads; else the first piece the TUI does not take refuses the list and is named; else --server gives the TUI on its URL, unless a flag of a daemon to start is beside it, and no --server gives the TUI on a daemon of its own, in the directory and on the store named.
+// NoSubcommandOpensTheTui: for any list made of the TUI's flags, a directory, the store flag, OpenCode's flags atlas does not honour yet, a command's name, an operation's name (both also names of directories here), an unknown word and an unknown flag: a command, an operation, or a word or flag the TUI does not know, first, runs exactly what settings.ParseTopArgs reads; else the first piece the TUI does not take refuses the list and is named; else --server gives the TUI on its URL, unless a flag of a daemon to start is beside it, and no --server gives the TUI on the service of the store named, or on a daemon of its own in the directory and on that store, and with --standalone only the latter.
 law NoSubcommandOpensTheTui(picks []int) {
 	let mut args = []string{}
 	let mut first = -1
@@ -174,7 +181,7 @@ law NoSubcommandOpensTheTui(picks []int) {
 		return match got {
 		case entryRefuse as r:
 			strings.Contains(r.Reason, bad)
-		case entryAttach, entryOwn, entryRun:
+		case entryAttach, entryOwn, entryBare, entryRun:
 			false
 		}
 	}
@@ -183,11 +190,12 @@ law NoSubcommandOpensTheTui(picks []int) {
 			return match got {
 			case entryRefuse as r:
 				strings.Contains(r.Reason, "--server")
-			case entryAttach, entryOwn, entryRun:
+			case entryAttach, entryOwn, entryBare, entryRun:
 				false
 			}
 		}
 		return got == entryAttach{URL: "http://h/rpc"}
 	}
-	got == entryOwn{Dir: if slices.Contains(seen, 3) { "here" } else { "" }, StorePath: if stored { "s.db" } else { "" }, HasStoreFlag: stored}
+	let own = entryOwn{Dir: if slices.Contains(seen, 3) { "here" } else { "" }, StorePath: if stored { "s.db" } else { "" }, HasStoreFlag: stored}
+	if slices.Contains(seen, 2) { got == own } else { got == entryBare{Own: own} }
 }
