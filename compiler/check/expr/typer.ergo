@@ -1969,7 +1969,8 @@ func noteTryBlock(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		}
 		return
 	}
-	if kd == syntax.KCallExpr {
+	// A conversion is a call of no function: it raises nothing.
+	if kd == syntax.KCallExpr && !isSome(conversionTarget(s, k, t, syntax.CallExprOf(tr, x).Fun)) {
 		noteTry(s, k, t, x)
 	}
 	for c in syntax.Children(tr, x, []uint32{}) {
@@ -1984,25 +1985,37 @@ func noteTryBlock(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 // with infers the failures of the with's block, as it does a tried call's:
 // those of the block's last call, in a with inside it too, and of a call
 // before it, but none a catch or a literal in the block holds. A block that
-// cannot fail leaves the row empty, not unknown (noteTry; rows.md, With 6).
+// cannot fail leaves the row empty, not unknown. The build of a context tried
+// as the with's operand fails there, past a catch of the with; one not tried
+// adds nothing (noteTry, buildRow; rows.md, With 6).
 law LiteralFailsRowHoldsItsWiths(tail int) {
-	let (body, row) = match (tail%7 + 7) % 7 {
+	let (body, row) = match (tail%12 + 12) % 12 {
 	case 0:
-		("d(1)", " fails D")
+		("try d(1)", " fails D")
 	case 1:
-		("with L { d(1) }", " fails D")
+		("try with L { d(1) }", " fails D")
 	case 2:
-		("with L { with L { d(1) } }", " fails D")
+		("try with L { with L { d(1) } }", " fails D")
 	case 3:
-		("with L { let a = e(1); d(a) }", " fails D | E")
+		("try with L { let a = e(1); d(a) }", " fails D | E")
 	case 4:
-		("with L { let a = e(1) catch { case E: 2 }; d(a) }", " fails D")
+		("try with L { let a = e(1) catch { case E: 2 }; d(a) }", " fails D")
 	case 5:
-		("with L { let h = func() int fails E { e(1) }; _ = h; d(1) }", " fails D")
+		("try with L { let h = func() int fails E { e(1) }; _ = h; d(1) }", " fails D")
+	case 6:
+		("try with L { d(int(int64(1))) }", " fails D")
+	case 7:
+		("with try B { ok(1) }", " fails E")
+	case 8:
+		("try with try B { d(1) }", " fails D | E")
+	case 9:
+		("with try B { d(1) } catch { case D: 2 }", " fails E")
+	case 10:
+		("with B { ok(1) }", "")
 	case _:
-		("with L { ok(1) }", "")
+		("try with L { ok(1) }", "")
 	}
-	let src = "type E {}\ntype D {}\ntype St { Get() int }\ntype Mem {} implements St\nfunc Get(_ Mem) int { 1 }\nlet L = context { St: Mem }\nfunc e(n int) int fails E { n }\nfunc d(n int) int fails D { n }\nfunc ok(n int) int { n }\nfunc g() int {\n\tlet k = func() int { try \(body) }\n\tk()\n}\n"
+	let src = "type E {}\ntype D {}\ntype St { Get() int }\ntype Mem {} implements St\nfunc Get(_ Mem) int { 1 }\nlet L = context { St: Mem }\nlet B = context fails E { St: try mk() }\nfunc mk() Mem fails E { Mem }\nfunc e(n int) int fails E { n }\nfunc d(n int) int fails D { n }\nfunc ok(n int) int { n }\nfunc g() int {\n\tlet k = func() int { \(body) }\n\tk()\n}\n"
 	probeEntry(src, "k()", false) == "func() int\(row)"
 }
 
@@ -2116,7 +2129,7 @@ func body(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node]) {
 					continue
 				}
 				let prevWhat = t.what
-				t.what = "the body's tail value"
+				t.what = typerBodyTail
 				match result(*s, k, *t) {
 				case option.Some{Value: r}:
 					tail(s, k, t, st, Exactly{T: r})
@@ -2951,6 +2964,58 @@ law SignedLiteralsAreOneConstant(n int) {
 	exprTypes(src, syntax.KBasicLit) == "" && exprTypes(src, syntax.KUnaryExpr) == want && typerDiags(src) == ""
 }
 
+// typerBodyTail names a body's last expression in a refusal (Typer.what).
+let typerBodyTail = "the body's tail value"
+
+// typerTailOfNoValue is whether x, of type ty, is a call of no value that is
+// itself the statement a body ends in. The body then reaches its end without
+// a value, which is S107 there and no misfit at the call. A tried or caught
+// call is no such statement, and its misfit is the one refusal it gets.
+func typerTailOfNoValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty option.Option[dense.ID[store.TKey]]) bool {
+	let tr = tree(k, t.file)
+	if t.what != typerBodyTail || syntax.KindOf(tr, x) != syntax.KCallExpr {
+		return false
+	}
+	match ty {
+	case option.Some{Value: got}:
+		if store.KindOfType(*s, got) != store.KTuple || store.OperandsOf(*s, got).Len() > 0 {
+			return false
+		}
+	case option.None:
+		return false
+	}
+	match dense.Unpack(bind.ParentOf(k.Ps, pnode(k, t.file, x))) {
+	case option.Some{Value: up}:
+		let (_, row) = bind.RowOf(k.Ps, up)
+		syntax.KindOf(tr, syntax.NodeAt(tr, row)) == syntax.KExprStmt
+	case option.None:
+		false
+	}
+}
+
+// ATailCallOfNoValueIsS107Alone: a body that ends in a call of no value
+// reaches its end without one: S107 there, and no S108 at the call, in a
+// branch or a function literal too. A tried call keeps its S108, a let its
+// own, and a call that gives a value is no finding (rows.md, Totality 3).
+law ATailCallOfNoValueIsS107Alone(place int) {
+	let (body, want) = match (place%6 + 6) % 6 {
+	case 0:
+		("nv()", "S107")
+	case 1:
+		("if n > 0 { nv() } else { 1 }", "S107")
+	case 2:
+		("let k = func() int { nv() }; k()", "S107")
+	case 3:
+		("try bad()", "S108")
+	case 4:
+		("let x int = nv(); x", "S108")
+	case _:
+		("ok(1)", "")
+	}
+	let got = typerDiags("type D {}\nfunc nv() {}\nfunc bad() fails D {}\nfunc ok(n int) int { n }\nfunc g(n int) int fails D {\n\t\(body)\n}\n")
+	strings.Contains(got, "S107") == (want == "S107") && strings.Contains(got, "S108") == (want == "S108")
+}
+
 // expr types x in want, records its type when known, and returns it.
 func expr(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want) option.Option[dense.ID[store.TKey]] {
 	let deferHere = t.deferBranchHint
@@ -2962,7 +3027,7 @@ func expr(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want
 	match w {
 	case Exactly as e:
 		let p = k.Parsed[t.file]
-		if syntax.KindOf(p.Tree, x) != syntax.KParenExpr || constIn(p, x) {
+		if (syntax.KindOf(p.Tree, x) != syntax.KParenExpr || constIn(p, x)) && !typerTailOfNoValue(s, k, t, x, ty) {
 			checkExprExpect(s, k, t, x, e.T, ty)
 		}
 	case _:
@@ -3258,7 +3323,7 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		case Exactly as e:
 			isInvalidT(*s, e.T) || isContextType(*s, k, e.T)
 		case Unsure:
-			t.what == "the body's tail value" && fnReturnsContextAst(k, *t)
+			t.what == typerBodyTail && fnReturnsContextAst(k, *t)
 		case _:
 			false
 		}

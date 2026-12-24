@@ -1638,6 +1638,20 @@ func withValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], t
 	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "with takes a context or a context value, and \(txt) is neither: \(txt) is not a named type (runtime.md, G1: a context value's type has the functions contextKey(v) string and contextText(v) string, with no needs and no failures)"})
 }
 
+// buildRowRaised adds errs, the failures of a tried context's build, to the
+// innermost body's: they escape at the try, past a catch of the with.
+func buildRowRaised(t mut Typer, errs []dense.ID[store.TKey]) {
+	let top = t.tries.Len() - 1
+	if top < 0 {
+		return
+	}
+	for e in errs {
+		if !slices.Contains(t.tries[top].errs, e) {
+			t.tries[top].errs = t.tries[top].errs.Append(e)
+		}
+	}
+}
+
 // buildRow records, for the with operand try C (tried) of the package's
 // named context C, C's header's fails row resolved in C's file (Builds):
 // the build's failures escape at the try (rows.md, With 6).
@@ -1670,6 +1684,7 @@ func buildRow(s mut store.Store, k Pkg, t mut Typer, tried dense.ID[syntax.Node]
 				}
 				if errs.Len() > 0 {
 					t.Builds = t.Builds.Append(DecodeRow{Call: pnode(k, t.file, tried), Errs: errs})
+					buildRowRaised(t, errs)
 				}
 				return
 			case _:
