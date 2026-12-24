@@ -1,0 +1,4 @@
+// bin/ergo-self at dd265d9b90 gives S108 and S112 here, not S110: an error in a let's initializer hides that the let is unused.
+func keyed[T own comparable]() {
+	let m = Map[T, int]{} // want S108 S110 S112
+}

@@ -10,26 +10,28 @@ func Close(r Res) {}
 type Box { r Res }
 
 func keyed[T own comparable](x own T) T {
-	let m = Map[T, int]{} //want: own
+	let m = Map[T, int]{} //want: own // want S108 S112
+	let _ = m
 	x
 }
 
 func keyedPlain[T comparable](x T) {
-	let m = Map[T, int]{}
+	let m = Map[T, int]{} // want S110
 }
 
 func keyedAny[T own](x own T) T {
-	let m = Map[T, int]{}
+	let _ = Map[T, int]{} // want S108
 	x
 }
 
 func keyedNested[T own comparable](x own T) T {
-	let m = Map[int, Map[T, int]]{} //want: own
+	let m = Map[int, Map[T, int]]{} //want: own // want S108 S112
+	let _ = m
 	x
 }
 
-func boxKeyed(m Map[Box, int]) {} //want: own
+func boxKeyed(m Map[Box, int]) {} //want: own // want S112
 
-type Index[K own comparable] { m Map[K, int] } //want: own
+type Index[K own comparable] { m Map[K, int] } //want: own // want S112
 
-func sig[T own comparable](m Map[T, string]) {} //want: own
+func sig[T own comparable](m Map[T, string]) {} //want: own // want S112
