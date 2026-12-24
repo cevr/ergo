@@ -420,13 +420,153 @@ func lawsTypeAtCached(cache mut lawsTypeCache, prog load.Program, idx int) load.
 	d
 }
 
+func lawsAnyNonEmptyParamRef(ps []ParamRef) bool {
+	for p in ps {
+		if p.Key != "" || p.Children.Len() > 0 {
+			return true
+		}
+	}
+	false
+}
+
+func lawsTypeHasRowFunc(loaded Loaded, byPath Map[string, int], pkgPath string, s store.Store, pkg expr.Pkg, t dense.ID[store.TKey], depth int) bool {
+	if depth <= 0 {
+		return false
+	}
+	if domainRowFunc(s, t) {
+		return true
+	}
+	let k = store.KindOfType(s, t)
+	if k == store.KBasic || k == store.KParam || k == store.KSig {
+		return false
+	}
+	if k == store.KOwn || k == store.KEntry || k == store.KPointer {
+		let ops = store.OperandsOf(s, t)
+		return ops.Len() > 0 && lawsTypeHasRowFunc(loaded, byPath, pkgPath, s, pkg, ops[0], depth)
+	}
+	if k == store.KArray {
+		let ops = store.OperandsOf(s, t)
+		return ops.Len() > 0 && lawsTypeHasRowFunc(loaded, byPath, pkgPath, s, pkg, ops[ops.Len()-1], depth-1)
+	}
+	if k == store.KTuple || k == store.KSlice || k == store.KMap {
+		for o in store.OperandsOf(s, t) {
+			if lawsTypeHasRowFunc(loaded, byPath, pkgPath, s, pkg, o, depth-1) {
+				return true
+			}
+		}
+		return false
+	}
+	if k == store.KNamed {
+		let nm = store.TypeNameText(s, store.ArgOf(s, t))
+		let mut sm = s
+		let vs = infer.VariantsOf(&sm, pkg.Unions, t)
+		if vs.Len() > 0 {
+			for v in vs {
+				if lawsTypeHasRowFunc(loaded, byPath, pkgPath, sm, pkg, v, depth-1) {
+					return true
+				}
+			}
+			return false
+		}
+		for r in pkg.Recs {
+			if r.Name == nm && !r.Op {
+				for f in r.Fields {
+					if lawsTypeHasRowFunc(loaded, byPath, pkgPath, s, pkg, f.T, depth-1) {
+						return true
+					}
+				}
+				return false
+			}
+		}
+		let mut su = s
+		return match expr.Underlying(&su, pkg, t) {
+		case option.Some as u:
+			lawsTypeHasRowFunc(loaded, byPath, pkgPath, su, pkg, u.Value, depth-1)
+		case option.None:
+			false
+		}
+	}
+	if k == store.KForeign || k == store.KInstance {
+		let o = store.OriginOfType(s, t)
+		let (depPath, nm, targs) = if k == store.KInstance && o.Import == uint32(0) {
+			(pkgPath, store.DeclText(s, int(o.Decl)), store.OperandsOf(s, t))
+		} else {
+			expr.ImportedRec(s, pkg, t)
+		}
+		if nm == "" {
+			return false
+		}
+		let mut sm = s
+		let vs = infer.VariantsOf(&sm, pkg.Unions, t)
+		if vs.Len() > 0 {
+			for v in vs {
+				if lawsTypeHasRowFunc(loaded, byPath, pkgPath, sm, pkg, v, depth-1) {
+					return true
+				}
+			}
+			return false
+		}
+		for a in targs {
+			if lawsTypeHasRowFunc(loaded, byPath, pkgPath, s, pkg, a, depth-1) {
+				return true
+			}
+		}
+		let depIdx = match byPath.Get(depPath) {
+		case option.Some as idx:
+			idx.Value
+		case option.None:
+			return false
+		}
+		if depIdx < 0 || depIdx >= loaded.Program.Loaded.Len() {
+			return false
+		}
+		let dep = loaded.Program.Loaded[depIdx]
+		for r in dep.K.Recs {
+			if r.Name == nm && !r.Op {
+				for f in r.Fields {
+					if lawsTypeHasRowFunc(loaded, byPath, depPath, dep.S, dep.K, f.T, depth-1) {
+						return true
+					}
+				}
+				return false
+			}
+		}
+		return match store.Lookup(dep.S, nm) {
+		case option.Some as decl:
+			let mut su = dep.S
+			let nt = store.TNamed(&su, decl.Value)
+			match expr.Underlying(&su, dep.K, nt) {
+			case option.Some as u:
+				lawsTypeHasRowFunc(loaded, byPath, depPath, su, dep.K, u.Value, depth-1)
+			case option.None:
+				false
+			}
+		case option.None:
+			false
+		}
+	}
+	false
+}
+
 func buildParamRef(loaded Loaded, byPath Map[string, int], refs Map[string, RefinedType], pkgPath string, d load.Typed, t dense.ID[store.TKey], subst []ParamRef, depth int) ParamRef {
-	if depth <= 0 || refs.Len() == 0 {
+	if depth <= 0 {
 		return emptyParamRef()
 	}
 	let s = d.S
 	let k = store.KindOfType(s, t)
-	if k == store.KBasic {
+	if domainRowFunc(s, t) {
+		return ParamRef{Key: domainRowFuncKey, Children: []ParamRef{}}
+	}
+	if k == store.KBasic || k == store.KSig {
+		return emptyParamRef()
+	}
+	if k == store.KEntry {
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() > 0 && store.KindOfType(s, ops[0]) == store.KSig {
+			return emptyParamRef()
+		}
+	}
+	if refs.Len() == 0 && !lawsAnyNonEmptyParamRef(subst) && !lawsTypeHasRowFunc(loaded, byPath, pkgPath, s, d.K, t, depth) {
 		return emptyParamRef()
 	}
 	if k == store.KNamed {
@@ -460,11 +600,17 @@ func buildParamRef(loaded Loaded, byPath Map[string, int], refs Map[string, Refi
 }
 
 func lawsBuildParamRefCached(cache mut lawsTypeCache, loaded Loaded, byPath Map[string, int], refs Map[string, RefinedType], pkgPath string, d load.Typed, t dense.ID[store.TKey], subst []ParamRef, depth int) ParamRef {
-	if depth <= 0 || refs.Len() == 0 {
+	if depth <= 0 {
 		return emptyParamRef()
 	}
 	let s = d.S
 	let k = store.KindOfType(s, t)
+	if domainRowFunc(s, t) {
+		return buildParamRef(loaded, byPath, refs, pkgPath, d, t, subst, depth)
+	}
+	if refs.Len() == 0 && !lawsAnyNonEmptyParamRef(subst) && !lawsTypeHasRowFunc(loaded, byPath, pkgPath, s, d.K, t, depth) {
+		return emptyParamRef()
+	}
 	if k == store.KOwn || k == store.KEntry || k == store.KPointer {
 		let ops = store.OperandsOf(s, t)
 		if ops.Len() > 0 {
@@ -2130,7 +2276,7 @@ func lowerLaw(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Prog
 	for pi in 0..casefolderInputs(prog) {
 		paramTypes = paramTypes.Append(entry.Locals[pi])
 	}
-	(base, option.Some{Value: loweredLaw{prog: prog, paramTypes: paramTypes}})
+	(base, option.Some{Value: loweredLaw{prog: domainWithNoop(prog, paramTypes), paramTypes: paramTypes}})
 }
 
 // topProgramOn is the program of the law cand of no provider: a refined
@@ -2147,7 +2293,7 @@ func topProgramOn(pb mut fromcheck.Pb, cand candidate) mir.Program fails fromche
 // no drawable domain.
 func planLaw(lp loweredLaw, refs Map[string, RefinedType], cand candidate, opts Options) (option.Option[InputPlan], LawResult) {
 	let base = lawBase(cand)
-	let (plan, planErr) = PlanInputs(lp.prog.Types, refs, cand.pkg+"."+cand.name, lp.paramTypes, cand.paramRefs, opts.Seed, opts.SeededCases)
+	let (plan, planErr) = PlanInputs(lp.prog.Types, refs, cand.pkg+"."+cand.name, lp.paramTypes, cand.paramRefs, opts.Seed, opts.SeededCases, programFuncIndex(lp.prog, domainNoopName))
 	if planErr != "" {
 		let k = CauseKey(planErr)
 		let ln = LaneOfCause(planErr)
@@ -3252,7 +3398,7 @@ law RefinedParamExtractedFromCheckedType() {
 	let mut okWrapped = false
 	for c in cands {
 		if c.name == "Direct" && c.paramRefs.Len() == 1 && c.paramRefs[0].Key == "demo/demo.byteVal" {
-			let (plan, err) = PlanInputs(tab, refs, c.pkg+"."+c.name, []int{mir.TInt}, c.paramRefs, uint64(1), 32)
+			let (plan, err) = PlanInputs(tab, refs, c.pkg+"."+c.name, []int{mir.TInt}, c.paramRefs, uint64(1), 32, -1)
 			if err == "" && plan.Exhaustive && plan.Cases.Len() == 16 {
 				let mut inBounds = true
 				for cs in plan.Cases {

@@ -485,6 +485,11 @@ type Func {
 	// it after the call, the callee neither drops nor consumes it. Empty
 	// before rc.Insert; set by it, read by no emitter (no ABI change).
 	BorrowedArgs []bool,
+	// BorrowedLocals[q]: non-parameter counted local q is a read-only
+	// borrowed projection (rc.Borrows): its defining projection emits no
+	// dup, rc.Insert emits no drop and omits it from UnwindSlots/UnwindSites,
+	// while keeping its owned root live through its last use.
+	BorrowedLocals []bool,
 	// Pos is the declaration the function was lowered from: an instance of
 	// a generic names its generic's declaration, and a function the
 	// lowering makes (a thunk, a law wrapper, a closure body, an
@@ -508,7 +513,7 @@ type Func {
 // empty: write mir.Func{..NewFunc(…), MutArgs: …} rather than a literal
 // of every field, so a new column does not break the lanes' code.
 func NewFunc(name string, params int, locals []int, result int, failset []int, code []Ins, labels int) Func {
-	Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}, ByLayout: false, BorrowedArgs: []bool{}, Pos: Pos{Def: name, File: "", Line: 0, Col: 0}, CodePos: []Pos{}, UnwindSlots: []int{}, UnwindSites: []UnwindSite{}}
+	Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}, ByLayout: false, BorrowedArgs: []bool{}, BorrowedLocals: []bool{}, Pos: Pos{Def: name, File: "", Line: 0, Col: 0}, CodePos: []Pos{}, UnwindSlots: []int{}, UnwindSites: []UnwindSite{}}
 }
 
 // InsPos is instruction at's source position in f: CodePos[at] when it
@@ -529,6 +534,13 @@ func InsPos(f Func, at int) Pos {
 // counts it nowhere (no drop, no consume). The callee's side of LentAt.
 func LentParam(f Func, q int) bool {
 	q >= 0 && q < f.Params && q < f.BorrowedArgs.Len() && f.BorrowedArgs[q]
+}
+
+// LentLocal reports whether local q of f is a borrowed projection
+// (BorrowedLocals): its defining projection skips dup, rc.Insert skips
+// drop and unwind slots, and its owned root stays live through its last use.
+func LentLocal(f Func, q int) bool {
+	q >= f.Params && q < f.Locals.Len() && q < f.BorrowedLocals.Len() && f.BorrowedLocals[q]
 }
 
 // LentAt reports whether argument i of the call ins, in a program whose
