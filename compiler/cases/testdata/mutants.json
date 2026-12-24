@@ -40,6 +40,10 @@
       "to": "\t\t\tif false && strings.HasPrefix(line, \"PC=\") && slices.Contains(strings.Fields(line), \"addr=0x0\") {\n",
       "rule": "CauseOf identifies Go span-queue SIGSEGV reports at addr=0x0 as QueueFault memory limits.",
       "killers": ["compiler/cases:CauseOfDetectsOOMTest", "internal/selfhostcheck:TestCompilerTestplanAgrees"]
-    }
+    },
+    {"name":"cases-execute-failing-setup-ignored","origin":"wf10 VERIFY-CASES-RUNS-AN-EXAMPLES-SETUP-SCRIPT-WHERE-TEN-PROGRAMS-FAIL-THEIR-RECORDED-CASES-WITHOUT-IT","file":"compiler/cases/execute.ergo","decl":"executeIn","from":"\t\tif o.Status != 0 {\n","to":"\t\tif false && o.Status != 0 {\n","rule":"A setup.sh that exits non-zero is a refusal that names it and its status; the program does not run.","killers":["compiler/cases:law:ACaseRunsItsSetupFirst"]},
+    {"name":"cases-execute-setup-outside-the-bound","origin":"wf10 VERIFY-CASES-RUNS-AN-EXAMPLES-SETUP-SCRIPT-WHERE-TEN-PROGRAMS-FAIL-THEIR-RECORDED-CASES-WITHOUT-IT","file":"compiler/cases/execute.ergo","decl":"executeIn","from":"exec.Runner.Run(bounded(setup))","to":"exec.Runner.Run(setup)","rule":"setup.sh runs within the bounds the program runs in.","killers":["compiler/cases:law:ACaseRunsItsSetupFirst"]},
+    {"name":"cases-execute-laid-environment-reaches-the-case","origin":"wf10 VERIFY-CASES-RUNS-AN-EXAMPLES-SETUP-SCRIPT-WHERE-TEN-PROGRAMS-FAIL-THEIR-RECORDED-CASES-WITHOUT-IT","file":"compiler/cases/execute.ergo","decl":"executeCommand","from":"exec.Runner.Env().Len() > 0 &&","to":"false &&","rule":"A case's setup and program see exactly PATH, HOME and the case's env lines, also under a Runner that lays an environment under every command.","killers":["compiler/cases:law:ACaseRunsItsSetupFirst"]},
+    {"name":"cases-execute-folder-left","origin":"wf10 VERIFY-CASES-RUNS-AN-EXAMPLES-SETUP-SCRIPT-WHERE-TEN-PROGRAMS-FAIL-THEIR-RECORDED-CASES-WITHOUT-IT","file":"compiler/cases/execute.ergo","decl":"Execute","from":"\texecuteRemove(work)\n\tres\n","to":"\tres\n","rule":"The case's folder is removed after the program ran.","killers":["compiler/cases:law:ACaseRunsItsSetupFirst"]}
   ]
 }

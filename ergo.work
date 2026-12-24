@@ -245,7 +245,33 @@ memory gate-model-workflow 16G
 // a red Ergo leg and stays with the Go runner (scripts/gate's
 // taskGateExampleGoRun names it and why; TestTaskGateExamplesAreTheFastTier
 // holds this block to the list).
+task gate-example-adventure sh -c `cd examples/adventure && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/adventure --cases cases`
+task gate-example-download sh -c `cd examples/download && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/download --cases cases`
+task gate-example-jobq sh -c `cd examples/jobq && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/jobq --cases cases`
+task gate-example-metrics sh -c `cd examples/metrics && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/metrics --cases cases`
+task gate-example-raytrace sh -c `cd examples/raytrace && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/raytrace --cases cases`
+task gate-example-respd sh -c `cd examples/respd && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/respd --cases cases`
+task gate-example-routecli sh -c `cd examples/routecli && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/routecli --cases cases`
 task gate-example-starter sh -c `cd examples/starter && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/starter --cases cases`
+task gate-example-sudoku sh -c `cd examples/sudoku && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/sudoku --cases cases`
+task gate-example-tidewalk-replay sh -c `cd examples/tidewalk-replay && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/tidewalk-replay --cases cases`
+task gate-example-timetable sh -c `cd examples/timetable && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/timetable --cases cases`
+task gate-example-tui sh -c `cd examples/tui && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/tui --cases cases`
+task gate-example-vt sh -c `cd examples/vt && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/vt --cases cases`
 task gate-example-wire-config sh -c `cd examples/wire-config && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/wire-config --cases cases`
-task gate-examples gate-example-starter
+task gate-example-stackvm sh -c `cd examples/stackvm && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/stackvm --cases cases`
+task gate-examples gate-example-adventure
+after gate-examples gate-example-download
+after gate-examples gate-example-jobq
+after gate-examples gate-example-metrics
+after gate-examples gate-example-raytrace
+after gate-examples gate-example-respd
+after gate-examples gate-example-routecli
+after gate-examples gate-example-starter
+after gate-examples gate-example-sudoku
+after gate-examples gate-example-tidewalk-replay
+after gate-examples gate-example-timetable
+after gate-examples gate-example-tui
+after gate-examples gate-example-vt
 after gate-examples gate-example-wire-config
+after gate-examples gate-example-stackvm

@@ -2502,6 +2502,116 @@ func patternQualifier(p syntax.Parsed, x dense.ID[syntax.Node]) (string, dense.I
 	(types.NameText(p, se.X), se.X, true)
 }
 
+// matchChecksLostEntry is one form a union's third entry takes, for
+// UnionThatLostAVariantJudgesNoArm: the entry, a declaration it needs, and
+// whether the union's declaration refuses it, so the union loses a variant
+// (decl.go unionType's Bad).
+type matchChecksLostEntry { text string, decl string, lost bool }
+
+func matchChecksLostEntries() []matchChecksLostEntry {
+	[]matchChecksLostEntry{
+		matchChecksLostEntry{text: "C", decl: "", lost: false},
+		matchChecksLostEntry{text: "In{Z int}", decl: "", lost: false},
+		matchChecksLostEntry{text: "Same", decl: "type Same = C\n", lost: false},
+		matchChecksLostEntry{text: "Good", decl: "type Good = D | E\n", lost: false},
+		matchChecksLostEntry{text: "Gen[int]", decl: "type Gen[T] { V T }\n", lost: false},
+		matchChecksLostEntry{text: "Nope", decl: "", lost: true},
+		matchChecksLostEntry{text: "string", decl: "", lost: true},
+		matchChecksLostEntry{text: "Num", decl: "type Num int\n", lost: true},
+		matchChecksLostEntry{text: "Fault", decl: "type Fault = D | Nope\n", lost: true},
+		matchChecksLostEntry{text: "U", decl: "", lost: true},
+		matchChecksLostEntry{text: "Loop", decl: "type Loop = D | U\n", lost: true},
+	}
+}
+
+// UnionThatLostAVariantJudgesNoArm: an arm that names no variant of the
+// subject's union, by a type test, a record pattern or a union of its own,
+// is S108 at the type it names; when the union's declaration refused one
+// of its entries, the arm adds nothing and an unknown entry's own S104
+// stands (rows.md, Totality 1; diagnostics.md, D3). The reference is
+// matchChecksLostEntries, the Go checker's rule as a table; the seed draws
+// the entry, its place in the union, the arm and whether the union is
+// generic.
+law UnionThatLostAVariantJudgesNoArm(n int) {
+	let entries = matchChecksLostEntries()
+	let c = entries[(n/15%entries.Len()+entries.Len())%entries.Len()]
+	// U and Loop list U by its bare name.
+	let generic = n/165%2 != 0 && c.text != "U" && c.text != "Loop"
+	let decls = "type A { X int }\ntype B { X int }\ntype C { X int }\ntype D { X int }\ntype E { X int }\ntype Other { X int }\ntype Wide = A | Other\n"
+	let arms = []string{"Other", "Other{X: 1}", "int", "int{}", "Wide"}
+	let at = (n%3 + 3) % 3
+	let arm = arms[(n/3%5+5)%5]
+	let of = if generic { "U[int]" } else { "U" }
+	let union = if at == 0 {
+		"\(c.text) | A | B"
+	} else if at == 1 {
+		"A | \(c.text) | B"
+	} else {
+		"A | B | \(c.text)"
+	}
+	let head = "\(decls)\(c.decl)type U\(if generic { "[T]" } else { "" }) = \(union)\nfunc f(u \(of)) int { match u { case A{X: 1}: 1\ncase "
+	let name = if arm == "Wide" {
+		"Wide holds Other, which"
+	} else if strings.HasPrefix(arm, "Other") {
+		"Other"
+	} else {
+		"int"
+	}
+	let src = "\(head)\(arm): 2\ncase _: 3 } }\n"
+	let want = if !c.lost {
+		"\(head.Len()) S108 \(name) is not a variant of \(of) (rows.md, Totality 1)"
+	} else if strings.Contains(src, "Nope") {
+		"\(strings.Index(src, "Nope")) S104 unknown type Nope"
+	} else {
+		""
+	}
+	typerDiags(src) == want
+}
+
+// matchChecksLostVariant is whether the declaration of the union t refused
+// one of its entries, the Go checker's Union.Bad (decl.go unionType). The
+// package's facts keep a refused entry among the union's variants as what
+// it resolved to: the invalid type, or a type that is no record of the
+// package.
+func matchChecksLostVariant(s mut store.Store, k Pkg, t dense.ID[store.TKey]) bool { matchChecksLostIn(s, k, t, []int{}) }
+
+// matchChecksLostIn is matchChecksLostVariant of a union that the unions
+// in list; one that lists itself has lost that entry.
+func matchChecksLostIn(s mut store.Store, k Pkg, t dense.ID[store.TKey], above []int) bool {
+	let di = matchChecksLostDecl(*s, k, unwrapAlias(s, k, t))
+	if di < 0 || !k.facts.decls[di].isUnion {
+		return false
+	}
+	for d in above {
+		if d == di {
+			return true
+		}
+	}
+	for v in k.facts.decls[di].variants {
+		let u = unwrapAlias(s, k, v)
+		let vd = matchChecksLostDecl(*s, k, u)
+		if vd < 0 || hasInvalidT(*s, u, 0) {
+			return true
+		}
+		let f = k.facts.decls[vd]
+		if !f.isStruct && !f.isUnion || matchChecksLostIn(s, k, u, above.Append(di)) {
+			return true
+		}
+	}
+	false
+}
+
+// matchChecksLostDecl is the declaration of the package that t names, -1
+// for any other type.
+func matchChecksLostDecl(s store.Store, k Pkg, t dense.ID[store.TKey]) int {
+	match lookupTypeDeclRef(s, k, t) {
+	case option.Some{Value: ref}:
+		if ref.Import == uint32(0) && int(ref.Decl) < k.facts.decls.Len() { int(ref.Decl) } else { -1 }
+	case option.None:
+		-1
+	}
+}
+
 func resolveHeadType(s mut store.Store, k Pkg, t mut Typer, sp mcPatSpace, x dense.ID[syntax.Node], subj dense.ID[store.TKey], colIdx int, nested int) (int, dense.ID[store.TKey], []int, bool) {
 	let col = sp.cols[colIdx]
 	if col.dom == mcDomUnknownUnion {
@@ -2543,7 +2653,7 @@ func resolveHeadType(s mut store.Store, k Pkg, t mut Typer, sp mcPatSpace, x den
 		}
 		let (vi, set, vt, ok) = lookupVariantIndex(s, k, col, t.file, x, subj, pt)
 		if !ok {
-			if vi == -2 {
+			if vi == -2 && !matchChecksLostVariant(s, k, subj) {
 				let ptU = infer.Unmarked(*s, pt)
 				let subVars = unionVariantsOf(s, k, k.facts, ptU)
 				if subVars.Len() > 0 {

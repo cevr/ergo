@@ -707,6 +707,7 @@
         "std/fs:law:writeRecordedCheck.WriteAgreesWithRecordedGo"
       ]
     },
-    {"name":"th1-fs-unconfined","origin":"wf10 TH1","file":"std/fs/confined.ergo","from":"string fails Denied {\n\tif h.root == \"\" {\n\t\treturn path\n\t}\n\ttry confine(h, path)","to":"string fails Denied {\n\tif true {\n\t\treturn path\n\t}\n\ttry confine(h, path)","rule":"fs.NewTestHost's Host refuses a path out of the folder.","killers":["examples:kvstore"]}
+    {"name":"th1-fs-unconfined","origin":"wf10 TH1","file":"std/fs/confined.ergo","from":"string fails Denied {\n\tif h.root == \"\" {\n\t\treturn path\n\t}\n\ttry confine(h, path)","to":"string fails Denied {\n\tif true {\n\t\treturn path\n\t}\n\ttry confine(h, path)","rule":"fs.NewTestHost's Host refuses a path out of the folder.","killers":["examples:kvstore"]},
+    {"name":"fs-shm-write-after-close","origin":"wf10 STD-FS-A-WRITE-TO-A-CLOSED-SHM-FAILS-BY-A-LAW-WHERE-ITS-GUARD-IS-HELD-BY-NONE r1","file":"std/fs/shm.ergo","decl":"write","from":"func write(b mut shmBody, off int, src string) fails ShmFailed {\n\tif b.closed {\n","to":"func write(b mut shmBody, off int, src string) fails ShmFailed {\n\tif false {\n","rule":"Write to a closed Shm fails ShmFailed by its own guard, before it reaches the host.","killers":["std/fs:law:ClosedShmRefusesEachOperation"]}
   ]
 }
