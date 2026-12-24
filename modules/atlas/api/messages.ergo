@@ -1,6 +1,7 @@
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/termstatus
 import github.com/cevr/ergo/modules/atlas/thread
 import github.com/cevr/ergo/modules/atlas/turn
 import json
@@ -582,6 +583,15 @@ type NoticeAckInput {
 type NoticeAckOutput {
 	NoticeID string,
 	By       string,
+}
+
+// DockNewsAfterInput is the last sequence number the dock has seen; 0 for none.
+type DockNewsAfterInput { Seq int }
+
+// DockNewsAfterOutput is what was recorded after it, as the dock's signals, and the sequence number of the last event.
+type DockNewsAfterOutput {
+	Seq     int,
+	Signals []termstatus.FrameSignal,
 }
 
 // ContextMeterInput names what a context report covers: `run`, `unit:<id>` or `session:<id>`.

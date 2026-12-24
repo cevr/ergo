@@ -443,7 +443,7 @@ func checkOrphanUserVersionFence(tag int) bool fails memory.StoreFailed needs go
 	let sBad = Open(path) catch {
 	case memory.StoreFailed:
 		refused = true
-		Store{db: option.None, err: "expected"}
+		Store{db: option.None, err: "expected", recorded: memory.NewRecorded()}
 	}
 	closeSafe(sBad)
 	cleanupVerifyDB(dir, name)
@@ -492,7 +492,7 @@ func runSchemaVersionFence(tag int) bool fails memory.StoreFailed needs go.Forei
 	let sBad = Open(path) catch {
 	case memory.StoreFailed:
 		refused = true
-		Store{db: option.None, err: "expected"}
+		Store{db: option.None, err: "expected", recorded: memory.NewRecorded()}
 	}
 	closeSafe(sBad)
 
@@ -877,7 +877,7 @@ func runSevenOpensUnderEight(tag int) bool fails memory.StoreFailed needs go.For
 	let sBad = Open(path) catch {
 	case memory.StoreFailed:
 		refusedV9 = true
-		Store{db: option.None, err: "expected"}
+		Store{db: option.None, err: "expected", recorded: memory.NewRecorded()}
 	}
 	closeSafe(sBad)
 
