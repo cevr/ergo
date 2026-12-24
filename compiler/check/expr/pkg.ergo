@@ -573,9 +573,14 @@ func opTypes(s mut store.Store, p syntax.Parsed, parsed []syntax.Parsed, kinds t
 					case syntax.InterfaceType as it:
 						let mut ops = []Field{}
 						let mut any = false
+						let mut included = false
+						let mut terms = false
 						for j in 0..syntax.Len(it.Members) {
 							match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
 							case syntax.Field as fd:
+								if fd.Dots >= 0 {
+									included = true
+								}
 								match dense.Unpack(fd.Type) {
 								case option.Some{Value: ft}:
 									if syntax.KindOf(p.Tree, ft) == syntax.KFuncType && syntax.Len(fd.Names) == 1 {
@@ -584,11 +589,17 @@ func opTypes(s mut store.Store, p syntax.Parsed, parsed []syntax.Parsed, kinds t
 									}
 								case option.None:
 								}
+							case syntax.LawDecl:
+							case syntax.TestDecl:
 							case _:
+								terms = true
 							}
 						}
-						if any {
-							out = out.Append(Rec{Name: types.NameText(p, td.Name), Params: []string{}, Fields: ops, Op: true, Derived: false, Provider: false})
+						// Includes beside laws alone: Load's role pass marks
+						// it an operation type of what it includes, as it
+						// does the same body with no law (a record's).
+						if any || included && !terms {
+							out = out.Append(Rec{Name: types.NameText(p, td.Name), Params: []string{}, Fields: ops, Op: any, Derived: false, Provider: false})
 						}
 					case _:
 					}
@@ -1056,6 +1067,27 @@ test LawParamsPrintByName {
 test MemberLawOfEmbeddingTypeIsKept {
 	let (_, k) = loadSrc("type A {\n\tM() int,\n}\ntype B {\n\t..A,\n\tN() int,\n\tlaw L() when M() == 0 {\n\t\tN()\n\t} == {\n\t\tN()\n\t},\n}\n")
 	assert fnOfName(k, "L") >= 0
+}
+
+// IncludeOnlyOperationTypeIsListed: an operation type that declares only an
+// include, with a law or with none, is in Recs as an operation type
+// holding what it includes, as one that declares an operation of its own
+// is, whether its include is the operations' type or a type that includes
+// it (deep). A body with a type set beside its include, or whose include is
+// a type set, is a constraint and no operation type.
+//
+// Kills mutant 'expr-optypes-drops-an-include-only-type'.
+law IncludeOnlyOperationTypeIsListed(shape uint8, deep bool, set bool) {
+	let form = int(shape % uint8(4))
+	let base = if set { "type Near { ~int | ~string }\n" } else { "type Near {\n\tGet() int,\n}\n" }
+	let mid = if deep { "type Mid {\n\t..Near,\n\n\tlaw M() { true },\n}\n" } else { "" }
+	let inc = if deep { "Mid" } else { "Near" }
+	let body = []string{"\t..\(inc),\n\n\tlaw L() { true },\n", "\t..\(inc),\n\tOwn() int,\n", "\t..\(inc),\n", "\tcomparable,\n\t..\(inc),\n"}[form]
+	let (s, k) = loadSrc(base + mid + "type Top {\n" + body + "}\n")
+	let r = recOf(s, k, "Top")
+	let listed = r >= 0 && k.Recs[r].Op
+	let want = if form == 1 { []string{"Own"} } else { []string{"Get"} }
+	!k.Parsed[0].Failed && (if form == 3 || form != 1 && set { !listed } else { listed && namesOf(k.Recs[r].Fields) == want })
 }
 
 // Exported is k with only the tables an importer reads: file names
