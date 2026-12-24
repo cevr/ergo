@@ -1025,12 +1025,67 @@ func interpMaterializeIn(m mut Machine, v V) V {
 	v
 }
 
-// interpMaterialize is the by-value wrapper kept for the two remaining
-// callers in interpFinishResult; it goes when the depth-zero row
+// interpMaterialize is the pure read-only by-value form kept for the two
+// remaining callers in interpFinishResult; it goes when the depth-zero row
 // (NB2-INTERP-GUARDS-INTERPFINISHRESULT-AT-DEPTH-ZERO-...) is on main.
+// Keeping it free of a let-mut copy of m preserves V5 non-ownership and purity
+// so interpFinishResult does not clone Machine on top-level ORet.
 func interpMaterialize(m Machine, v V) V {
-	let mut m0 = m
-	interpMaterializeIn(&m0, v)
+	if v.Box.Len() == 0 && v.Xs.Len() == 0 {
+		return v
+	}
+	let (ver, vlo, vhi) = v.interpSliceVerMeta()
+	if ver > 0 {
+		if m.sliceVers[ver].buf > 0 {
+			let bid = m.sliceVers[ver].buf
+			let mut xs = MakeSlice[V](vhi - vlo)
+			for i in vlo..vhi {
+				xs = xs.Append(interpMaterialize(m, m.slices[bid][i]))
+			}
+			return sharedV(xs, v.Cap)
+		}
+		let es = interpSliceElems(m, v)
+		let mut xs = MakeSlice[V](es.Len())
+		for x in es {
+			xs = xs.Append(interpMaterialize(m, x))
+		}
+		return sharedV(xs, v.Cap)
+	}
+	let (id, lo, hi) = interpSliceMeta(v)
+	if id > 0 {
+		let mut xs = MakeSlice[V](hi - lo)
+		for i in lo..hi {
+			xs = xs.Append(interpMaterialize(m, m.slices[id][i]))
+		}
+		return sharedV(xs, v.Cap)
+	}
+	match v.Box.Get(sharedKey) {
+	case option.Some as s:
+		let mut xs = MakeSlice[V](s.Value.Xs.Len())
+		for x in s.Value.Xs {
+			xs = xs.Append(interpMaterialize(m, x))
+		}
+		return sharedV(xs, v.Cap)
+	case option.None:
+	}
+	let mut xs = v.Xs
+	if v.Xs.Len() > 0 {
+		let mut out = MakeSlice[V](v.Xs.Len())
+		for x in v.Xs {
+			out = out.Append(interpMaterialize(m, x))
+		}
+		xs = out
+	}
+	match v.Box.Get(0) {
+	case option.Some as b:
+		let mb = interpMaterialize(m, b.Value)
+		return V{..v, Xs: xs, Box: v.Box.Put(0, mb)}
+	case option.None:
+	}
+	if v.Xs.Len() > 0 {
+		return V{..v, Xs: xs}
+	}
+	v
 }
 
 func interpFinishResult(m Machine, fb fiber, r Result) Result {
