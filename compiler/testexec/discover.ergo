@@ -5,6 +5,7 @@ import compiler/driver
 import compiler/syntax
 import dense
 import fs
+import fstest
 import option
 import slices
 import strings
@@ -1389,7 +1390,10 @@ func DiscoverFromDisk(pkgs driver.PkgStore) ObligationStore fails ParseFailure |
 
 // DiscoverFromDiskStd is DiscoverFromDisk, where a provider of an operation
 // type another package declares binds its member laws: that package is read
-// from its module's folder (a module of pkgs) or from the std tree stdDir.
+// from its module's folder (the importer's module, one its go.mod replaces
+// with a folder, or another module of pkgs) or from the std tree stdDir. One
+// that no folder holds fails (discoverCrossmodPackage): its laws are owed, so a run
+// that cannot read them does not pass.
 func DiscoverFromDiskStd(pkgs driver.PkgStore, stdDir string) ObligationStore fails ParseFailure | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let n = int(driver.PackageCount(pkgs))
 	let mut list = []SourcePackage{}
@@ -1407,49 +1411,140 @@ func DiscoverFromDiskStd(pkgs driver.PkgStore, stdDir string) ObligationStore fa
 		have = have.Append(p.Path)
 	}
 	let mut deps = []SourcePackage{}
-	for pkg in list {
+	for i, pkg in list {
 		for imp in try claimImports(pkg) {
 			if slices.Contains(have, imp) {
 				continue
 			}
 			have = have.Append(imp)
-			let dir = importDir(pkgs, stdDir, imp)
-			if dir == "" {
-				continue
-			}
-			let names = fs.Files.ReadDir(dir) catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
-				continue
-			}
-			let mut dFiles = []SourceFile{}
-			for nm in names {
-				if strings.HasSuffix(nm, ".ergo") && !strings.HasSuffix(nm, "_test.ergo") {
-					let fp = dir + "/" + nm
-					dFiles = dFiles.Append(SourceFile{Path: fp, Content: try fs.Files.ReadFile(fp)})
-				}
-			}
-			deps = deps.Append(SourcePackage{Label: imp, Path: imp, Dir: dir, Files: dFiles})
+			deps = deps.Append(try discoverCrossmodPackage(pkgs, uint32(i), stdDir, imp))
 		}
 	}
 	try DiscoverObligationsWith(list, deps)
 }
 
-// importDir is the folder of the package imp: under the folder of the module
-// of pkgs whose name prefixes it, else under stdDir ("" when neither holds).
-func importDir(pkgs driver.PkgStore, stdDir string, imp string) string {
-	for m in 0..pkgs.ModNames.Len() {
-		let name = pkgs.ModNames[m]
-		if name != "" && imp == name {
-			return pkgs.ModDirs[m]
+// discoverCrossmodPackage is the package imp, whose operation type package id of
+// pkgs provides or binds, read from its folder (importDir) without its test
+// files. It fails, naming both packages, when that folder is not there,
+// cannot be read or holds no Ergo source.
+func discoverCrossmodPackage(pkgs driver.PkgStore, id uint32, stdDir string, imp string) SourcePackage fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let dir = importDir(pkgs, id, stdDir, imp)
+	let mut files = []SourceFile{}
+	if dir != "" {
+		let names = fs.Files.ReadDir(dir) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			[]string{}
 		}
-		if name != "" && strings.HasPrefix(imp, name+"/") {
-			return pkgs.ModDirs[m] + "/" + imp[name.Len()+1:imp.Len()]
+		for nm in names {
+			if strings.HasSuffix(nm, ".ergo") && !strings.HasSuffix(nm, "_test.ergo") {
+				let fp = dir + "/" + nm
+				files = files.Append(SourceFile{Path: fp, Content: try fs.Files.ReadFile(fp)})
+			}
 		}
 	}
-	if stdDir == "" {
-		return ""
+	if files.Len() == 0 {
+		let looked = if dir == "" { "there is no std to look in" } else { "looked in " + dir }
+		return fs.Failed{
+			Path:   driver.PackageDir(pkgs, id),
+			Reason: "package " + driver.PackagePath(pkgs, id) + " needs the member laws of import " + imp + ", and no folder with Ergo source holds it (" + looked + "); another module needs a require and a replace line in go.mod",
+		}
+	}
+	SourcePackage{Label: imp, Path: imp, Dir: dir, Files: files}
+}
+
+// importDir is the folder of the package imp that package id of pkgs
+// imports: under the module with the longest path that holds it, of the
+// package's own module and those its go.mod replaces with a folder; else
+// under another module of pkgs; else under stdDir, whose own folder is the
+// prelude ("" with no stdDir).
+func importDir(pkgs driver.PkgStore, id uint32, stdDir string, imp string) string {
+	let mut held = ""
+	let mut dir = ""
+	let own = pkgs.PkgModID[int(id)]
+	if own != driver.NoIndex() {
+		if discoverCrossmodHolds(pkgs.ModNames[int(own)], imp) {
+			held = pkgs.ModNames[int(own)]
+			dir = pkgs.ModDirs[int(own)]
+		}
+		let start = int(pkgs.ModRepStart[int(own)])
+		for r in start..start+int(pkgs.ModRepLen[int(own)]) {
+			let rep = pkgs.Replaces[r]
+			if rep.Module.Len() > held.Len() && discoverCrossmodHolds(rep.Module, imp) {
+				held = rep.Module
+				dir = rep.Dir
+			}
+		}
+	}
+	if held == "" {
+		for m, name in pkgs.ModNames {
+			if name.Len() > held.Len() && discoverCrossmodHolds(name, imp) {
+				held = name
+				dir = pkgs.ModDirs[m]
+			}
+		}
+	}
+	if held != "" {
+		return dir + imp[held.Len():imp.Len()]
+	}
+	if stdDir == "" || imp == "prelude" {
+		return stdDir
 	}
 	stdDir + "/" + imp
+}
+
+// discoverCrossmodHolds reports whether the package imp is in the module name.
+func discoverCrossmodHolds(name string, imp string) bool {
+	name != "" && (imp == name || strings.HasPrefix(imp, name+"/"))
+}
+
+// AnotherModulesMemberLawsAreOwedOrRefused: a provider of an operation type
+// a required module declares owes its member laws, read from the folder the
+// go.mod's replace names, also when that module's path is below the
+// importer's own; an import no folder holds fails, naming the import and the
+// package that imports it. Mutants:
+// testexec-required-module-import-read-from-std,
+// testexec-own-module-shadows-a-longer-replace,
+// testexec-import-with-no-folder-is-dropped.
+law AnotherModulesMemberLawsAreOwedOrRefused() {
+	let size = "type Size {\n\tCount() int,\n\n\tlaw CountIsNotNegative() { Count() >= 0 },\n}\n"
+	let provider = func(imp string) string {
+		"import " + imp + "\n\ntype Minus {} implements size.Size\n\nfunc Count(_ Minus) int { -1 }\n"
+	}
+	let mut files = Map[string, string]{}
+	files["/ws/one/ergo.mod"] = "module example.com/one\n"
+	files["/ws/one/size/size.ergo"] = size
+	files["/ws/deep/ergo.mod"] = "module example.com/two/deep\n"
+	files["/ws/deep/size/size.ergo"] = size
+	files["/ws/two/ergo.mod"] = "module example.com/two\n"
+	files["/ws/two/go.mod"] = "module example.com/two\n\ngo 1.27\n\nrequire example.com/one v0.0.0\n\nrequire example.com/two/deep v0.0.0\n\nreplace example.com/one => ../one\n\nreplace example.com/two/deep => ../deep\n"
+	files["/ws/two/far/far.ergo"] = provider("example.com/one/size")
+	files["/ws/two/below/below.ergo"] = provider("example.com/two/deep/size")
+	files["/ws/two/lost/lost.ergo"] = provider("example.com/absent/size")
+	let mem = fstest.MemoryWith(files) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let owed = "law size.Size.CountIsNotNegative for Minus"
+	let (far, below, lost) = with context { fs.Files: mem } {
+		(discoverCrossmodLabels("/ws/two", "/ws/two/far"), discoverCrossmodLabels("/ws/two", "/ws/two/below"), discoverCrossmodLabels("/ws/two", "/ws/two/lost"))
+	}
+	far == owed && below == owed && strings.Contains(lost, "failed: ") && strings.Contains(lost, "example.com/absent/size") && strings.Contains(lost, "example.com/two/lost")
+}
+
+// discoverCrossmodLabels is the labels of the obligations of the package in the
+// folder target, found from workDir with std at /std, or why it has none.
+func discoverCrossmodLabels(workDir string, target string) string needs fs.Files {
+	let pkgs = driver.Discover(workDir, []string{target}) catch {
+	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+		return "not discovered"
+	}
+	let st = DiscoverFromDiskStd(pkgs, "/std") catch {
+	case fs.Failed as f:
+		return "failed: " + f.Reason
+	case ParseFailure | fs.NotFound | fs.Denied:
+		return "not read"
+	}
+	strings.Join(slices.Transform(PackageObligationIDs(st, uint32(0)), func(id uint32) string { LabelAt(st, id) }), ",")
 }
 
 // DiscoveryOrderDeterministic: permuting input files within a package yields identical SoA obligation labels and titles.

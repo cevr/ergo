@@ -277,15 +277,13 @@ func secondTierListedSource(bits int) string {
 // prints, name by name: "law L for []T" is answered by its run "at []int";
 // a run "for P" a context builds prints no line and counts nothing, and
 // the runner names as its run the first context's (onA, the Go route's
-// order), a run that ran; where that run is refused, the run for P (a
-// function field: no generator) is not that run's but one no case can
-// feed (UnlistedUnfed, the Go route's reportUnfedProviders), again with no
-// line. No name is answered "reports no verdict". Two
-// instances of one name each print their own line, and a FAIL of one is
-// the package's FAIL.
+// order); where that run is refused, it is still P's run and prints its
+// own REFUSED line, for the listing reads no verdict (load.ListObligations,
+// the Go route's builtByContext). No name is answered "reports no
+// verdict". Two instances of one name each print their own line, and a
+// FAIL of one is the package's FAIL.
 // Mutants: nb2-laws-generic-run-not-answered-by-its-instance,
-// cmd-ergo-second-tier-instance-not-answered, nb2-laws-unlisted-run-dropped-with-no-case,
-// nb2-laws-unlisted-covered-by-a-refused-run.
+// cmd-ergo-second-tier-instance-not-answered, nb2-laws-unlisted-run-dropped-with-no-case.
 law TheSecondTierPrintsTheGoRoutesObligationLines(bits int where 0 <= bits && bits < 32) {
 	let handUnder = secondTierBit(bits, 2)
 	let mut names = []string{"law Cell.NonNeg for stub"}
@@ -324,7 +322,7 @@ law TheSecondTierPrintsTheGoRoutesObligationLines(bits int where 0 <= bits && bi
 		}
 	}
 	let mut by = ""
-	let mut slowUnfed = false
+	let mut slowBy = ""
 	for c in judged {
 		match c.Outcome {
 		case backend.CaseUnlisted as ul:
@@ -332,16 +330,15 @@ law TheSecondTierPrintsTheGoRoutesObligationLines(bits int where 0 <= bits && bi
 			case backend.UnlistedUnderContext as uc:
 				if c.Label == "law Cell.NonNeg for stub" {
 					by = uc.By
+				} else if c.Label == "law Slow.Spins for slowStub" {
+					slowBy = uc.By
 				}
 			case backend.UnlistedUnfed:
-				if c.Label == "law Slow.Spins for slowStub" {
-					slowUnfed = true
-				}
 			}
 		case backend.CasePass | backend.CaseFail | backend.CaseRefused | backend.CaseDisagree:
 		}
 	}
-	if by != "law Cell.NonNeg under onA" || slowUnfed != secondTierBit(bits, 3) {
+	if by != "law Cell.NonNeg under onA" || slowBy != (if secondTierBit(bits, 3) { "law Slow.Spins under onSlow" } else { "" }) {
 		return false
 	}
 	let mut others = []string{}
