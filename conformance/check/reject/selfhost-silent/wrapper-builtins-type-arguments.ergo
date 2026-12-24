@@ -1,0 +1,5 @@
+import maps
+import codec
+func a() uint64 { maps.Hash[int](1) } // want S108 "maps.Hash is only called"
+func b(x int) { let _ = codec.Encode[int](x) } // want S108 "codec.Encode is only called"
+func main() {}
