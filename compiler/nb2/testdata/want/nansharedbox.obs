@@ -1,0 +1,4 @@
+value a NaN in the shared box false true
+a NaN two boxes down false true
+a float equal to itself true false
+no float true false
