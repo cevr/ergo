@@ -1,0 +1,60 @@
+// SHA-384 (FIPS 180-4 sections 5.3.4 and 6.5): SHA-512's rounds
+// (nativeCompress) from other start words, cut to the first 48 bytes.
+
+import hex
+import strings
+
+// sum384Start is SHA-384's initial hash value (FIPS 180-4 section 5.3.4).
+let sum384Start = [8]uint64{0xCBBB9D5DC1059ED8, 0x629A292A367CD507, 0x9159015A3070DD17, 0x152FECD8F70E5939, 0x67332667FFC00B31, 0x8EB44A8768581511, 0xDB0C2E0D64F98FA7, 0x47B5481DBEFA4FA4}
+
+// Sum384 is the SHA-384 digest of the bytes of s: 48 raw bytes, as Go's
+// Sum384. hex.Encode(Sum384(s)) is its usual text.
+func Sum384(s string) string {
+	let d, _ = nativeDigest(sum384Start, 0, "", s, 6)
+	d
+}
+
+// Prefix384 is a SHA-384 that has hashed a prefix: a caller that hashes
+// many texts with one beginning (HMAC's key pads) pays for it once. It is a
+// value of the eight chaining words, the whole blocks they stand for and
+// the bytes past them; any number of digests go on from one Prefix384.
+// law-exempt: only NewPrefix384 makes one; DigestGoesOnFromThePrefix checks it.
+type Prefix384 { words [8]uint64, blocks int, tail string }
+
+// NewPrefix384 is a SHA-384 that has hashed s.
+func NewPrefix384(s string) Prefix384 {
+	let whole = s.Len() - s.Len()%128
+	let words, blocks = nativeCompress(sum384Start, s[0:whole].Bytes())
+	Prefix384{words: words, blocks: blocks, tail: s[whole:s.Len()]}
+}
+
+// Blocks is the 128-byte blocks NewPrefix384 compressed for p.
+func Blocks(p Prefix384) int { p.blocks }
+
+// DigestWork is Sum384 of p's text and then s, and the 128-byte blocks it
+// compressed for it: those of p are not hashed again.
+func DigestWork(p Prefix384, s string) (string, int) { nativeDigest(p.words, p.blocks, p.tail, s, 6) }
+
+// Sum384OfThePublishedVectors: FIPS 180-4's SHA-384 examples ("abc" and the
+// 896-bit two-block message) and the digest of the empty text.
+law Sum384OfThePublishedVectors() {
+	let cases = []nativeVector{
+		nativeVector{Text: "", Digest: "38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"},
+		nativeVector{Text: "abc", Digest: "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7"},
+		nativeVector{Text: "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu", Digest: "09330c33f71147e83d192fc782cd1b4753111b173b3b05d22fa08086e3b0f712fcc7c71a557e2db966c3e9fa91746039"},
+	}
+	for c in cases {
+		assert hex.Encode(Sum384(c.Text)) == c.Digest
+	}
+	true
+}
+
+// DigestGoesOnFromThePrefix: a digest from a prefix, cut anywhere around
+// the first two block boundaries, is Sum384 of the whole text, and the
+// blocks of the two parts are the whole text's.
+law DigestGoesOnFromThePrefix(a string, b string, k int) {
+	let prefix = a + strings.Repeat("x", ((k%300)+300)%300)
+	let p = NewPrefix384(prefix)
+	let d, blocks = DigestWork(p, b)
+	d == Sum384(prefix+b) && Blocks(p)+blocks == (prefix.Len()+b.Len()+16)/128+1
+}

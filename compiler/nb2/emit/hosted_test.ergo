@@ -1,5 +1,6 @@
 import compiler/nativeabi
 import compiler/nb2/mir
+import compiler/nb2/rc
 import compiler/objfmt
 import strings
 
@@ -42,7 +43,9 @@ func hostedRun(limit bool) []byte {
 // each guard and count reads the thread pointer at %fs:0, adds the
 // published offset (an undefined ergo_linux_sched_offset) and reads the
 // word at its ErgoSchedTLS offset there, and the entry is ergo_main, not
-// main. linux/arm64 emits one; darwin/arm64 refuses by name.
+// main. linux/arm64 emits one. darwin/arm64 has no such form (Ctx.hosted is
+// refused by name) and needs none: its HostedObjectFor is byte for byte the
+// object NativeFor links, whose entry is main.
 law HostedLinuxPrologueReadsTheSchedWordsThroughTls() {
 	let p = darwinStepProgram()
 	let free = objectWithUnique(LinuxAmd64, p, objfmt.NewAmd64Asm, true, false, false, false) catch {
@@ -64,7 +67,26 @@ law HostedLinuxPrologueReadsTheSchedWordsThroughTls() {
 		off.Text() == free.Text() && hostedHas(free, fsSteps) && !hostedHas(free, hostedRun(true)) &&
 		hostedHas(on, hostedRun(true)) && hostedHas(on, hostedRun(false)) && !hostedHas(on, fsSteps) && !hostedFsLimit(on, fsLimit) && hostedFsLimit(free, fsLimit) &&
 		strings.Contains(names, nul+nativeabi.HostedLinuxSchedSlotSymbol+nul) && strings.Contains(names, nul+nativeabi.HostedEntrySymbol+nul) && !strings.Contains(names, nul+"main"+nul) &&
-		hostedRefusal(LinuxArm64, p) == "" && strings.Contains(hostedRefusal(DarwinArm64, p), "hosted is Linux's")
+		hostedRefusal(LinuxArm64, p) == "" && hostedDarwinIsNative(p)
+}
+
+// hostedDarwinIsNative is HostedLinuxPrologueReadsTheSchedWordsThroughTls
+// for darwin/arm64.
+func hostedDarwinIsNative(p mir.Program) bool {
+	let native = objectWithUnique(DarwinArm64, rc.Insert(p), objfmt.NewArm64Asm, true, true, false, false) catch {
+	case NotEmitted:
+		return false
+	}
+	let got = HostedObjectFor(DarwinArm64, p) catch {
+	case NotEmitted:
+		return false
+	}
+	let _ = entryObject(DarwinArm64, p, objfmt.NewArm64Asm, true, false, false, false, true) catch {
+	case NotEmitted as n:
+		let nul = []byte{0}.Text()
+		return got == native && strings.Contains(got.Text(), nul+"main"+nul) && !strings.Contains(got.Text(), nul+nativeabi.HostedEntrySymbol+nul) && strings.Contains(n.Why, "hosted is Linux's")
+	}
+	false
 }
 
 // hostedFsLimit is whether code holds a %fs-prefixed load (64, a REX.W

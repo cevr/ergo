@@ -1,0 +1,33 @@
+import http
+import io
+import os
+
+let limits = http.Limits{MaxBodyBytes: 1 << 20, MaxHeaderBytes: 1 << 20, IdleTimeout: 1s, ReadHeaderTimeout: 1s, ReadBodyTimeout: 1s}
+
+// h answers a request's path and body, or 400 with why its body failed.
+func h(r http.Request) http.Response needs Scheduler {
+	match r.Body {
+	case http.Buffered as b:
+		http.Response{Status: 200, Header: []http.Field{}, Body: r.Path + " " + b.Text}
+	case http.BodyTooLarge:
+		http.Response{Status: 413, Header: []http.Field{}, Body: "large"}
+	case http.BodyReadFailed as f:
+		http.Response{Status: 400, Header: []http.Field{}, Body: "read: " + f.Reason}
+	}
+}
+
+func main() fails os.Exit needs Ambient {
+	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost() } {
+		let l = http.Listen("127.0.0.1:0") catch {
+		case http.ListenFailed as f:
+			return os.Exit{Code: 1, Message: f.Reason}
+		}
+		io.Stdout.Println(l.Addr())
+		with context { Scheduler: NewLiveScheduler() } {
+			http.Serve(l, limits, h) catch {
+			case http.InvalidLimits:
+				return os.Exit{Code: 2, Message: "limits"}
+			}
+		}
+	}
+}
