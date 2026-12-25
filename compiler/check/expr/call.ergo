@@ -954,7 +954,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		if c.Trailing == dense.NoID[syntax.Node]() && !indexed {
 			match expr(s, k, t, c.Fun, Free) {
 			case option.Some[dense.ID[store.TKey]] as ft:
-				let f = infer.Unmarked(*s, ft.Value)
+				let f = calledFnSig(s, k, ft.Value)
 				if store.KindOfType(*s, f) == store.KSig {
 					addUsedSig(s, t, f)
 					let (params, r) = sigParts(s, k, f, n)
@@ -1320,7 +1320,7 @@ func callTrailingValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.
 	}
 	let f = match expr(s, k, t, c.Fun, Free) {
 	case option.Some{Value: ft}:
-		infer.Unmarked(*s, ft)
+		calledFnSig(s, k, ft)
 	case option.None:
 		return (false, option.None)
 	}
@@ -1939,7 +1939,7 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 			return option.None
 		}
 		note(k, t, fun, ft.Value)
-		let f = infer.Unmarked(*s, ft.Value)
+		let f = calledFnSig(s, k, ft.Value)
 		if store.KindOfType(*s, f) == store.KSig {
 			addUsedSig(s, t, f)
 			t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: f})
@@ -1984,16 +1984,82 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 	}
 }
 
+// calledFnSig is the signature a call of a value of type ft is checked
+// against: ft's own when it is written, that of its underlying type when
+// ft is declared as a function type (type Fn func(int) int), as stage 0's
+// callOf. A type that is no function type is ft without its marks.
+func calledFnSig(s mut store.Store, k Pkg, ft dense.ID[store.TKey]) dense.ID[store.TKey] {
+	// underType may add a type to the store, so the store is read after it.
+	let stands = underType(s, k, k.facts, ft)
+	if store.KindOfType(*s, stands) == store.KSig {
+		return stands
+	}
+	infer.Unmarked(*s, ft)
+}
+
+// calledFnSigDiags is the lookup diagnostics of the package src, which
+// imports op, a package that declares function types.
+func calledFnSigDiags(src string) string {
+	let op = depPkg("op", "type Fn func(int) int\n\ntype Gen[T] func(T) int\n\ntype Tr func(int, func() int) int\n")
+	let iface = types.Interface(op.S, op.K.Parsed, op.K.Kinds, op.K.Ext, op.K.Foreign, []types.Iface{})
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(op.S)}, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{iface}), []types.Foreign{}, []types.Iface{iface}, false)
+	let t = Check(&s, WithDeps(k0, []Dep{op}))
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}
+
+// ACallThroughAFunctionTypeCountsItsArguments: a call of a value takes as
+// many arguments as the function type it stands for has parameters,
+// whether that type is written, declared, declared of a declared one, an
+// alias, a generic's instance or an import's, and whether the value is a
+// parameter, a let, a field or an element; a block after the call is its
+// last argument. Any other count is S108 at the call. n turns the order of
+// the types.
+law ACallThroughAFunctionTypeCountsItsArguments(n int) {
+	let types = [](string, bool){("func(int) int", false), ("Fn", false), ("Of", false), ("Al", false), ("Gen[int]", false), ("op.Fn", false), ("op.Gen[int]", false), ("func(int, func() int) int", true), ("Tr", true), ("GenTr[int]", true), ("op.Tr", true)}
+	let mut src = "import op\n\ntype Fn func(int) int\ntype Of Fn\ntype Al = Fn\ntype Gen[T] func(T) int\ntype Tr func(int, func() int) int\ntype GenTr[T] func(T, func() int) int\ntype Box[T] { V T }\n"
+	let mut want = []string{}
+	let from = (n%types.Len() + types.Len()) % types.Len()
+	for i in 0..types.Len() {
+		let (of, block) = types[(from+i)%types.Len()]
+		for form in 0..4 {
+			let (param, before, callee) = match form {
+			case 0:
+				(of, "", "p")
+			case 1:
+				(of, "let g = p\n", "g")
+			case 2:
+				("Box[\(of)]", "", "p.V")
+			case _:
+				("[]\(of)", "", "p[0]")
+			}
+			for count in 0..3 {
+				let head = "func f\(i)x\(form)x\(count)(p \(param)) int {\n\(before)"
+				let extra = if block { 1 } else { 0 }
+				if count != 1 {
+					let few = if count < 1 { "not enough" } else { "too many" }
+					want = want.Append("\(src.Len() + head.Len()) S108 \(few) arguments: want \(1 + extra), have \(count + extra)")
+				}
+				let passed = []string{"", "1", "1, 2"}[count]
+				src = src + head + callee + "(\(passed))\(if block { " { 1 }" } else { "" })\n}\n"
+			}
+		}
+	}
+	calledFnSigDiags(src) == strings.Join(want, "\n")
+}
+
 // callOfNoFunction reports a call of the value fun, of type ft, when ft is
 // no function type: S108 at the callee, as stage 0's callOf. A type that
 // is invalid was reported where it was written. It is whether it reported.
 func callOfNoFunction(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[syntax.Node], ft dense.ID[store.TKey]) bool {
 	if hasInvalidT(*s, ft, 0) {
-		return false
-	}
-	// underType may add a type to the store, so the store is read after it.
-	let under = underType(s, k, k.facts, ft)
-	if store.KindOfType(*s, under) == store.KSig {
 		return false
 	}
 	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: fun, Code: "S108", Message: "cannot call \(goExprText(k.Parsed[t.file], fun)), a value of type \(typeText(*s, k, *t, ft))"})
