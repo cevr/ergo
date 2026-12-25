@@ -877,12 +877,11 @@ func nativeCleanParts(ks []int, lead int) []string {
 type nativeAllocs {
 	nativePerRun(runs int, f func()) int,
 
-	// JoinOfCleanPartsAllocatesItsResult: a join allocates one buffer and
-	// its text, whether its parts are clean or are compacted in that
-	// buffer; a join that leaves one clean part and a Clean of a clean path
-	// allocate nothing; and each is the reference's text. The bound of a
-	// join is 1 once Text() moves a buffer that is unique and dead
-	// (NATIVE-STD-JSON-READS-BYTES-AS-TEXT-WITHOUT-A-COPY-WHERE-OBYTESTEXT-ALLOCATES).
+	// JoinOfCleanPartsAllocatesItsResult: a join allocates its text and
+	// nothing else, whether its parts are clean or are compacted in the
+	// buffer that becomes that text; a join that leaves one clean part and
+	// a Clean of a clean path allocate nothing; and each is the reference's
+	// text.
 	law JoinOfCleanPartsAllocatesItsResult(ks []int, lead int) {
 		let parts = nativeCleanParts(ks, lead).Append("end")
 		let whole = nativeRefClean(strings.Join(parts, "/"))
@@ -897,8 +896,8 @@ type nativeAllocs {
 		let aOne = nativePerRun(10, func() { one = join(alone) })
 		let aClean = nativePerRun(10, func() { cleaned = clean(whole) })
 		let aUntidy = nativePerRun(10, func() { compacted = join(untidy) })
-		assert "\(joined) \(aJoin <= 2)" == "\(whole) true"
-		assert "\(compacted) \(aUntidy <= 2)" == "\(tidied) true"
+		assert "\(joined) \(aJoin <= 1)" == "\(whole) true"
+		assert "\(compacted) \(aUntidy <= 1)" == "\(tidied) true"
 		assert "\(one) \(aOne)" == "\(whole) 0"
 		assert "\(cleaned) \(aClean)" == "\(whole) 0"
 		true
