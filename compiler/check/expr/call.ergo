@@ -1106,7 +1106,16 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		}
 		let mut kk = sink{want: option.None, join: option.None, valued: false, bad: false, needValue: false}
 		openTries(t)
+		let from = callEmptyBlockOpen(*t)
 		yieldBlock(s, k, t, b, &kk)
+		match sigResult(*s, bsig) {
+		case option.Some{Value: want}:
+			// A result that names a type parameter is the block's to give.
+			if !namesParam(*s, want) {
+				callEmptyBlock(s, k, t, b, want, from)
+			}
+		case option.None:
+		}
 		if t.tries.Len() > 0 {
 			collectTailBlockErrs(s, k, t, t.tries.Len()-1, b)
 		}
@@ -1189,17 +1198,20 @@ func callTrailingBlock(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.
 // ABlockYieldsTheValueItsParameterGives: a trailing block whose parameter
 // gives a value yields one on every path, or is S107 at the closing brace
 // its path ends at, and nothing else is told of it: the callee a declared
-// function, a function value or a function with only a row parameter. A
-// parameter that gives none takes each block (call.go yieldingBlock).
+// function, a function value, a function with only a row parameter or one
+// with a type parameter its block's result does not name. A parameter
+// that gives none takes each block (call.go yieldingBlock).
 law ABlockYieldsTheValueItsParameterGives(callee uint8, last uint8, gives bool) {
 	let res = if gives { " int" } else { "" }
-	let (decls, params, name) = match callee % 3 {
+	let (decls, params, call) = match callee % 4 {
 	case 0:
-		("func run(body func()\(res)) { let _ = body\n}\n", "", "run")
+		("func run(body func()\(res)) { let _ = body\n}\n", "", "run()")
 	case 1:
-		("", "run func(body func()\(res)), ", "run")
+		("", "run func(body func()\(res)), ", "run()")
+	case 2:
+		("func run[E](body func()\(res) fails E) { let _ = body\n}\n", "", "run()")
 	case _:
-		("func run[E](body func()\(res) fails E) { let _ = body\n}\n", "", "run")
+		("func run[A](a A, body func()\(res)) { let _ = a\nlet _ = body\n}\n", "", "run(1)")
 	}
 	let (body, end) = match last % 6 {
 	case 0:
@@ -1215,7 +1227,7 @@ law ABlockYieldsTheValueItsParameterGives(callee uint8, last uint8, gives bool) 
 	case _:
 		("if n > 0 { for { program() } } else { program() }", 48)
 	}
-	let head = "func program() {}\n\nfunc one() int { 1 }\n\n\(decls)\nfunc use(\(params)n int) {\n\t\(name)() {"
+	let head = "func program() {}\n\nfunc one() int { 1 }\n\n\(decls)\nfunc use(\(params)n int) {\n\t\(call) {"
 	let src = head + body + "}\n}\n"
 	let want = if gives && end >= 0 {
 		"\(head.Len() + end) S107 this path can reach the end of the block without a value, and the block yields a value of type int: end it with an expression, return or an else (rows.md, Totality 3)"
