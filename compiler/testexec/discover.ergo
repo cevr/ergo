@@ -106,6 +106,9 @@ type ObligationStore {
 	FileStr     []uint32,
 	Line        []uint32,
 	Col         []uint32,
+	// LeftOut is why each entry no case can run is left out
+	// (ListedStoreWithLeftOut).
+	LeftOut Map[uint32, string],
 }
 
 // NewObligationStore allocates an empty SoA ObligationStore.
@@ -136,6 +139,7 @@ func NewObligationStore() ObligationStore {
 		FileStr:     []uint32{},
 		Line:        []uint32{},
 		Col:         []uint32{},
+		LeftOut:     Map[uint32, string]{},
 	}
 }
 
@@ -908,6 +912,14 @@ func DiscoverObligationsWith(pkgs []SourcePackage, deps []SourcePackage) Obligat
 // package that is left with no run keeps its bare label. A package prog does
 // not hold keeps its entries as discovery read them.
 func ListedStore(st ObligationStore, prog load.Program) ObligationStore {
+	st.ListedStoreWithLeftOut(prog).listedWithoutLeftOut()
+}
+
+// ListedStoreWithLeftOut is ListedStore of st, with each run under a named
+// context that no case can run (load.ContextNeeds) kept in its place, its
+// reason beside it (LeftOutOf): the Go route prints a skip line for it.
+// The other runs the listing leaves out, all "for P", have no line there.
+func ListedStoreWithLeftOut(st ObligationStore, prog load.Program) ObligationStore {
 	let mut out = NewObligationStore()
 	for pi, path in st.PkgPaths {
 		let pkgID = uint32(pi)
@@ -919,13 +931,19 @@ func ListedStore(st ObligationStore, prog load.Program) ObligationStore {
 		out.PkgObStart = out.PkgObStart.Append(start)
 		let mut listed = Map[string, bool]{}
 		let mut runs = []load.MemberRun{}
+		let mut why = Map[string, string]{}
 		for o in listedOf(prog, path) {
 			match o {
 			case load.Listed as l:
 				listed = listed.Put(listedLabel(path, l.Run), true)
 				runs = runs.Append(l.Run)
 			case load.Unlisted as u:
-				listed = listed.Put(listedLabel(path, u.Run), false)
+				let kept = listedLeftOut(u.Why)
+				listed = listed.Put(listedLabel(path, u.Run), kept)
+				if kept {
+					runs = runs.Append(u.Run)
+					why = why.Put(listedLabel(path, u.Run), load.UnlistedText(u.Run.Provider, u.Why))
+				}
 			}
 		}
 		let mut have = Map[string, bool]{}
@@ -945,9 +963,16 @@ func ListedStore(st ObligationStore, prog load.Program) ObligationStore {
 					have = have.Put(FullAt(st, id), true)
 					appendObligation(&out, pkgID, KindMemberLaw, FlagsAt(st, id), NameAt(st, id), TitleAt(st, id), FullAt(st, id), FullAt(st, id), SubjectAt(st, id), "", "", FileAt(st, id), LineAt(st, id), ColAt(st, id))
 				}
+				for run in runs {
+					let label = listedLabel(path, run)
+					if why.Get(label) != option.None && have.Get(label) == option.None && "law "+listedTitle(path, run) == FullAt(st, id) {
+						have = have.Put(label, true)
+						listedAppend(&out, pkgID, path, prog, run)
+					}
+				}
 				continue
 			}
-			appendObligation(&out, pkgID, KindAt(st, id), FlagsAt(st, id), NameAt(st, id), TitleAt(st, id), LabelAt(st, id), FullAt(st, id), SubjectAt(st, id), ProviderAt(st, id), HarnessAt(st, id), FileAt(st, id), LineAt(st, id), ColAt(st, id))
+			listedCopy(&out, pkgID, st, id)
 		}
 		for r in runs {
 			if have.Get(listedLabel(path, r)) == option.None {
@@ -955,7 +980,76 @@ func ListedStore(st ObligationStore, prog load.Program) ObligationStore {
 				listedAppend(&out, pkgID, path, prog, r)
 			}
 		}
+		for id in start..out.Count {
+			match why.Get(LabelAt(out, id)) {
+			case option.Some as w:
+				out.LeftOut = out.LeftOut.Put(id, w.Value)
+			case option.None:
+			}
+		}
 		out.PkgObLen = out.PkgObLen.Append(out.Count - start)
+	}
+	out
+}
+
+// listedLeftOut reports whether the Go route prints a skip line for a run
+// left out for the reason w: only a run under a named context, whose needs
+// row no law case provides.
+func listedLeftOut(w load.UnlistedReason) bool {
+	match w {
+	case load.ContextNeeds:
+		true
+	case load.BuiltUnderContext | load.BuiltOnlyByConstructor | load.HasNoGenerator:
+		false
+	}
+}
+
+// listedWithoutLeftOut is st with no entry no case can run: a law of the
+// package left with none has its bare label in the place of the first.
+func listedWithoutLeftOut(st ObligationStore) ObligationStore {
+	let mut out = NewObligationStore()
+	for pi, path in st.PkgPaths {
+		let pkgID = uint32(pi)
+		out.PkgCount = out.PkgCount + uint32(1)
+		out.PkgLabels = out.PkgLabels.Append(st.PkgLabels[pi])
+		out.PkgPaths = out.PkgPaths.Append(path)
+		out.PkgDirs = out.PkgDirs.Append(st.PkgDirs[pi])
+		let start = out.Count
+		out.PkgObStart = out.PkgObStart.Append(start)
+		let mut has = Map[string, bool]{}
+		for id in PackageObligationIDs(st, pkgID) {
+			if st.LeftOut.Get(id) == option.None {
+				has = has.Put(FullAt(st, id), true)
+			}
+		}
+		for id in PackageObligationIDs(st, pkgID) {
+			if st.LeftOut.Get(id) == option.None {
+				listedCopy(&out, pkgID, st, id)
+			} else if !strings.Contains(SubjectAt(st, id), ".") && has.Get(FullAt(st, id)) == option.None {
+				has = has.Put(FullAt(st, id), true)
+				appendObligation(&out, pkgID, KindMemberLaw, FlagsAt(st, id), NameAt(st, id), TitleAt(st, id), FullAt(st, id), FullAt(st, id), SubjectAt(st, id), "", "", FileAt(st, id), LineAt(st, id), ColAt(st, id))
+			}
+		}
+		out.PkgObLen = out.PkgObLen.Append(out.Count - start)
+	}
+	out
+}
+
+// listedCopy adds the entry id of st to out, in the package pkgID.
+func listedCopy(out mut ObligationStore, pkgID uint32, st ObligationStore, id uint32) {
+	appendObligation(out, pkgID, KindAt(st, id), FlagsAt(st, id), NameAt(st, id), TitleAt(st, id), LabelAt(st, id), FullAt(st, id), SubjectAt(st, id), ProviderAt(st, id), HarnessAt(st, id), FileAt(st, id), LineAt(st, id), ColAt(st, id))
+}
+
+// LeftOutOf is why each entry of the package pkgID that no case can run is
+// left out, by its label.
+func LeftOutOf(st ObligationStore, pkgID uint32) Map[string, string] {
+	let mut out = Map[string, string]{}
+	for id in PackageObligationIDs(st, pkgID) {
+		match st.LeftOut.Get(id) {
+		case option.Some as w:
+			out = out.Put(LabelAt(st, id), w.Value)
+		case option.None:
+		}
 	}
 	out
 }

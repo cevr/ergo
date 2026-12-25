@@ -471,7 +471,7 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 	// The runs each package has, by the checker's types. A package whose
 	// check failed is absent from the program: it keeps its raw entries and
 	// is not run.
-	let obStore = testexec.ListedStore(rawStore, checkedProg)
+	let obStore = testexec.ListedStoreWithLeftOut(rawStore, checkedProg)
 
 	// A std native.externs that does not parse refuses the run with its
 	// line (the check's finding of it, modcheck's checkStdRows).
@@ -646,6 +646,8 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 				SkipLaw: sel.ResolvedSkipLaw,
 			}
 			let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel, pkgPats)
+			let left = testexec.LeftOutOf(obStore, targetTbl.PkgIndices[int(tid)])
+			let runs = slices.Filter(want, func(n string) bool { left.Get(n) == option.None })
 			if opts.Explore != "" || opts.Schedule != "" {
 				if selectedTargetIDs.Len() != 1 {
 					emitTestError(opts.Json, 2, "ergo test: a schedule search runs one package, not \(selectedTargetIDs.Len())")
@@ -653,8 +655,8 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 				}
 				return exploreCmdSearch(opts, source, pkgPath, loaded, stdDir, want)
 			}
-			if opts.Emitted {
-				let emittedOutcome = testCmdEmittedPackage(opts, label, tKey, pkgPath, source, imageCacheRoot, loaded, stdDir, want, effSeed, checkRep.Revision, receiptPath, caseHost, driver.PackageRootCLinks(pkgStore, targetTbl.PkgIndices[int(tid)])) catch {
+			if opts.Emitted && runs.Len() > 0 {
+				let emittedOutcome = testCmdEmittedPackage(opts, label, tKey, pkgPath, source, imageCacheRoot, loaded, stdDir, runs, effSeed, checkRep.Revision, receiptPath, caseHost, driver.PackageRootCLinks(pkgStore, targetTbl.PkgIndices[int(tid)])) catch {
 				case testCmdEmitError as e:
 					emitTestError(opts.Json, 2, e.Message)
 					return 2
@@ -672,12 +674,12 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 					io.Stderr.Eprintln("ergo test: evaluator compiled " + pkgPath + ": " + eval.KindsCompiled(evalProg, uint32(at)))
 				}
 			}
-			let (stored, badStored) = storedCasesOf(casesPath, pkgPath, want)
+			let (stored, badStored) = storedCasesOf(casesPath, pkgPath, runs)
 			if badStored != "" {
 				outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, "", badStored)))
 				continue
 			}
-			let a = testexec.EvaluatePackageStates(&evalProg, pkgPath, want, evalSel, pkgPats, effSeed, source, stored, opts.States) catch {
+			let a = testexec.EvaluatePackageStates(&evalProg, pkgPath, want, left, evalSel, pkgPats, effSeed, source, stored, opts.States) catch {
 			case testexec.Undecided as u:
 				if secondTierNames(u).Len() == 0 {
 					outcomes = outcomes.Append(refusedOutcome(label, tKey, u))
