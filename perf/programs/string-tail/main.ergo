@@ -1,0 +1,25 @@
+// string-tail: a scan that searches the rest of a text from where it stands: strings.Index(text[at:], …), as ytt's Parse does. The first argument is N.
+
+import io
+import os
+import strconv
+import strings
+
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let text = strings.Repeat("0123456789abcde\n", n)
+		let mut at = 0
+		let mut lines = 0
+		for at < text.Len() {
+			let i = strings.Index(text[at:], "\n")
+			at = at + i + 1
+			lines = lines + 1
+		}
+		io.Stdout.Print("\(lines)\n")
+	}
+}

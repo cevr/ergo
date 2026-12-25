@@ -1,0 +1,24 @@
+// floorsqlite opens a store only when it gets an argument: run with none, its cost is what the import costs.
+// It is built inside manna's module (cmd/floorsqlite of a scratch copy), which has the driver's Go binding.
+
+import io
+import manna/store
+import os
+import sql
+
+func main() fails os.Exit needs os.Ambient | go.Foreign {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if args.Len() > 0 {
+			let opened = store.Open(args[0]) catch {
+			case store.Unavailable:
+				return os.Exit{Code: 1, Message: "store"}
+			}
+			let rows = opened.Query("select 1", []sql.Value{}) catch {
+			case store.Unavailable:
+				return os.Exit{Code: 1, Message: "query"}
+			}
+			io.Stdout.Print("\(rows.Len())\n")
+		}
+	}
+}

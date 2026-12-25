@@ -1,0 +1,19 @@
+// append-through-local: a local list appended to by a function: out = add(out, c). The first argument is N.
+
+import io
+import os
+import strconv
+
+func add(out []byte, c byte) []byte { out.Append(c) }
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let mut out = []byte{}
+		for i in 0..n { out = add(out, byte(97 + i%26)) }
+		io.Stdout.Print("\(len(out))\n")
+	}
+}

@@ -1,0 +1,15 @@
+// readfile reads the file named by its first argument and writes its length.
+
+import fs
+import io
+import os
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), fs.Files: fs.NewHost(), os.Process: os.NewHost() } {
+		let text = fs.Files.ReadFile(os.Process.Args()[0]) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return os.Exit{Code: 1, Message: "cannot read"}
+		}
+		io.Stdout.Print("\(text.Len())\n")
+	}
+}

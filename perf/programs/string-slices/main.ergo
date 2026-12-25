@@ -1,0 +1,20 @@
+// string-slices: N slices of a text, each used once. The first argument is N.
+
+import io
+import os
+import strconv
+import strings
+
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let text = strings.Repeat("0123456789abcdef", n)
+		let mut sum = 0
+		for i in 0..n { if strings.HasPrefix(text[i*16:i*16+16], "0123") { sum = sum + 1 } }
+		io.Stdout.Print("\(sum)\n")
+	}
+}

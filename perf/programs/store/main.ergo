@@ -1,0 +1,20 @@
+// sqlite-native: opens the store that is the first argument with the C library and runs one query.
+
+import github.com/cevr/ergo/modules/sqlite/native/sqlite
+import io
+import os
+import sql
+
+func main() fails os.Exit needs os.Ambient | c.Foreign {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let db = sqlite.Open(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 1, Message: "store"}
+		}
+		let rows = db.Query("select 1", []sql.Value{}) catch {
+		case _:
+			return os.Exit{Code: 1, Message: "query"}
+		}
+		io.Stdout.Print("\(rows.Len())\n")
+	}
+}

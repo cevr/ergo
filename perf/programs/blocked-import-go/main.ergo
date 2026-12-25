@@ -1,0 +1,7 @@
+// blocked-import-go: any "import go" stops the native route (S109). ytt, okra's and manna's ends need os/signal for SIGPIPE.
+
+import go os
+import go os/signal
+import go syscall
+
+func main() needs go.Foreign { signal.Ignore(syscall.SIGPIPE) }

@@ -1,0 +1,31 @@
+// json-decode-list: json.Decode of a list of N records. The first argument is N.
+
+import io
+import json
+import os
+import strconv
+import strings
+
+type Row { Id string, Title string, Size int }
+type Page { Rows []Row }
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let mut b = strings.NewBuilder()
+		b.WriteString("{\"rows\":[")
+		for i in 0..n {
+			if i > 0 { b.WriteString(",") }
+			b.WriteString("{\"id\":\"ENG-\(i)\",\"title\":\"one plain title\",\"size\":\(i)}")
+		}
+		b.WriteString("]}")
+		let page = json.Decode(json.Codec[Page]{MaxBytes: 0, MaxDepth: 0}, b.String()) catch {
+		case json.Malformed, WireMissingField, WireWrongKind:
+			return os.Exit{Code: 1, Message: "bad"}
+		}
+		io.Stdout.Print("\(len(page.Rows))\n")
+	}
+}

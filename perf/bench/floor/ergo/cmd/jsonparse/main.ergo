@@ -1,0 +1,17 @@
+// jsonparse decodes one small JSON text into a record.
+
+import io
+import json
+import os
+
+type Entry { Name string, Size int, Tags []string }
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let e = json.Decode(json.Codec[Entry]{MaxBytes: 0, MaxDepth: 0}, "{\"name\":\"a\",\"size\":3,\"tags\":[\"x\",\"y\"]}") catch {
+		case json.Malformed, WireMissingField, WireWrongKind:
+			return os.Exit{Code: 1, Message: "bad"}
+		}
+		io.Stdout.Print("\(e.Size)\n")
+	}
+}

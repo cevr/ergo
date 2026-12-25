@@ -1,0 +1,19 @@
+// builder-write-byte: N one-byte writes to a strings.Builder. The first argument is N.
+
+import io
+import os
+import strconv
+import strings
+
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let mut b = strings.NewBuilder()
+		for i in 0..n { b.WriteByte(byte(97 + i%26)) }
+		io.Stdout.Print("\(b.Len())\n")
+	}
+}

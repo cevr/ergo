@@ -1,0 +1,33 @@
+// record-before-branch: a record made for a refusal at the top of a function that seldom refuses. The first argument is N.
+
+import io
+import os
+import strconv
+import strings
+
+type Bad { Reason string, Where string }
+
+func weigh(c byte) int fails Bad {
+	let refused = Bad{Reason: "an unexpected character", Where: "\(int(c))"}
+	if c == 0 { return refused }
+	int(c)
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let text = strings.Repeat("ab", n/2)
+		let mut sum = 0
+		for i in 0..len(text) {
+			let k = weigh(text[i]) catch {
+			case Bad:
+				0
+			}
+			sum = sum + k
+		}
+		io.Stdout.Print("\(sum)\n")
+	}
+}

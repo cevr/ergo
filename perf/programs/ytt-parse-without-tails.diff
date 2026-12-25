@@ -1,0 +1,69 @@
+--- TMP/perf-base/src/ytt/ergo/transcript/cues.ergo	2026-12-24 21:19:23
++++ transcript/cues.ergo	2026-12-24 22:12:06
+@@ -27,7 +27,7 @@
+ 	let mut out = []Segment{}
+ 	let mut i = 0
+ 	for {
+-		let at = strings.Index(xml[i:], opening)
++		let at = find(xml, opening, i)
+ 		if at < 0 {
+ 			break
+ 		}
+@@ -40,12 +40,12 @@
+ 		if duration.End == 0 {
+ 			continue
+ 		}
+-		let tag = strings.IndexByte(xml[duration.End:], '>')
++		let tag = find(xml, ">", duration.End)
+ 		if tag < 0 {
+ 			break
+ 		}
+ 		let from = duration.End + tag + 1
+-		let length = strings.Index(xml[from:], closing)
++		let length = find(xml, closing, from)
+ 		if length < 0 {
+ 			break
+ 		}
+@@ -82,11 +82,11 @@
+ func attribute(xml string, from int, name string) value {
+ 	let none = value{Value: "", End: 0}
+ 	let at = skipSpace(xml, from)
+-	if at == from || !strings.HasPrefix(xml[at:], name) {
++	if at == from || !starts(xml, name, at) {
+ 		return none
+ 	}
+ 	let start = at + name.Len()
+-	let length = strings.IndexByte(xml[start:], '"')
++	let length = find(xml, "\"", start)
+ 	if length < 1 { none } else { value{Value: xml[start : start+length], End: start + length + 1} }
+ }
+ 
+@@ -191,3 +191,28 @@
+ 		out.WriteByte(byte(0x80 + code%0x40))
+ 	}
+ }
++
++// find is strings.Index of s[from:] without the slice.
++func find(s string, sub string, from int) int {
++	let first = sub[0]
++	let mut i = from
++	for i+sub.Len() <= s.Len() {
++		if s[i] == first && starts(s, sub, i) {
++			return i - from
++		}
++		i = i + 1
++	}
++	-1
++}
++
++func starts(s string, sub string, at int) bool {
++	if at+sub.Len() > s.Len() {
++		return false
++	}
++	for k in 0..sub.Len() {
++		if s[at+k] != sub[k] {
++			return false
++		}
++	}
++	true
++}

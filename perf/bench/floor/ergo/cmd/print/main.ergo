@@ -1,0 +1,10 @@
+// print writes one line.
+
+import io
+import os
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("hello\n")
+	}
+}

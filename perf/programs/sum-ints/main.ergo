@@ -1,0 +1,20 @@
+// sum-ints: the sum of a list of N ints: bounds checks and nothing else. The first argument is N.
+
+import io
+import os
+import strconv
+
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let mut xs = []int{}
+		for i in 0..n { xs = xs.Append(i) }
+		let mut sum = 0
+		for r in 0..20 { for i in 0..len(xs) { sum = sum + xs[i]*r } }
+		io.Stdout.Print("\(sum)\n")
+	}
+}

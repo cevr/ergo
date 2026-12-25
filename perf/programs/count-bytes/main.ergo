@@ -1,0 +1,21 @@
+// count-bytes: a predicate called for each byte of a text: the plain loop. The first argument is N.
+
+import io
+import os
+import strconv
+import strings
+
+func plain(c byte) bool { c >= 32 && c < 128 && c != '"' && c != '\\' }
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let text = strings.Repeat("plain te", n/8)
+		let mut sum = 0
+		for i in 0..len(text) { if plain(text[i]) { sum = sum + 1 } }
+		io.Stdout.Print("\(sum)\n")
+	}
+}

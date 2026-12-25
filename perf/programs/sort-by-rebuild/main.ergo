@@ -1,0 +1,35 @@
+// sort-by-rebuild: insertion into a sorted list that copies the list for each item (okra repo/text.ergo SortLike). The first argument is N.
+
+import io
+import os
+import strconv
+
+type Repo { Name string, Path string, At int }
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let mut xs = []Repo{}
+		for i in 0..n { xs = xs.Append(Repo{Name: "r\((i * 7919) % n)", Path: "", At: (i * 7919) % n}) }
+		let mut out = []Repo{}
+		for x in xs {
+			let mut lo = 0
+			let mut hi = len(out)
+			for lo < hi {
+				let mid = (lo + hi) / 2
+				if x.At < out[mid].At { hi = mid } else { lo = mid + 1 }
+			}
+			let mut next = []Repo{}
+			for i, y in out {
+				if i == lo { next = next.Append(x) }
+				next = next.Append(y)
+			}
+			if lo == len(out) { next = next.Append(x) }
+			out = next
+		}
+		io.Stdout.Print("\(len(out)) \(out[0].At)\n")
+	}
+}

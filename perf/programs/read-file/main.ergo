@@ -1,0 +1,25 @@
+// read-file: one file (the second argument) read as text, N times. The first argument is N.
+
+import fs
+import io
+import os
+import strconv
+
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost(), fs.Files: fs.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let mut sum = 0
+		for i in 0..n {
+			let text = fs.Files.ReadFile(os.Process.Args()[1]) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return os.Exit{Code: 1, Message: "cannot read"}
+			}
+			sum = sum + text.Len() + i%2
+		}
+		io.Stdout.Print("\(sum)\n")
+	}
+}

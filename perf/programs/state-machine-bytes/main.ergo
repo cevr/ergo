@@ -1,0 +1,34 @@
+// state-machine-bytes: a step function called for each byte with a mut record that holds texts, lists and a builder. The first argument is N.
+
+import io
+import os
+import strconv
+import strings
+
+type State = value{} | after{}
+type Scan { out strings.Builder, word string, lists []bool, name string, members []string, at State }
+type Bad { Reason string }
+
+func step(s mut Scan, c byte) {
+	match s.at {
+	case value:
+		if c == '[' { return }
+		s.at = after
+	case after:
+		if c == ',' { s.at = value }
+		if c == ']' { s.at = value }
+	}
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let text = strings.Repeat("[1,2]", n/5)
+		let mut s = Scan{out: strings.NewBuilder(), word: "", lists: []bool{}, name: "", members: []string{}, at: value}
+		for i in 0..len(text) { step(&s, text[i]) }
+		io.Stdout.Print("\(s.out.Len())\n")
+	}
+}

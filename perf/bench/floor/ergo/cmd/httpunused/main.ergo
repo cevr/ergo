@@ -1,0 +1,27 @@
+// httpunused makes an HTTP client only when it gets an argument: run with none, its cost is what the import costs.
+
+import http
+import io
+import os
+
+func fetch(url string) int fails os.Exit needs os.Ambient {
+	let limits = http.Limits{MaxBodyBytes: 1 << 20, MaxHeaderBytes: 1 << 20, IdleTimeout: 30s, ReadHeaderTimeout: 30s, ReadBodyTimeout: 30s}
+	let net = http.NewNet(http.AnyOrigin, limits, http.Follow{MaxHops: 5}) catch {
+	case http.InvalidClient, http.InvalidLimits:
+		return os.Exit{Code: 1, Message: "client"}
+	}
+	let answer = net.SendURL(http.URLRequest{Method: "GET", URL: url, Header: []http.Field{}, Credentials: []http.Credential{}, Body: ""}) catch {
+	case http.RequestFailed, http.OriginRefused, http.Denied, http.RedirectLimit:
+		return os.Exit{Code: 1, Message: "fetch"}
+	}
+	answer.Status
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if args.Len() > 0 {
+			io.Stdout.Print("\(try fetch(args[0]))\n")
+		}
+	}
+}

@@ -1,0 +1,18 @@
+// map-distinct: N additions of different keys to a map that was not told its size. The first argument is N.
+
+import io
+import os
+import strconv
+
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let mut m = Map[int, int]{}
+		for i in 0..n { m[i] = i }
+		io.Stdout.Print("\(m.Len())\n")
+	}
+}

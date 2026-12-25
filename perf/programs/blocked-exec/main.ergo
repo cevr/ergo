@@ -1,0 +1,15 @@
+// blocked-exec: one command run through std exec, as okra runs git and npm.
+
+import exec
+import io
+import os
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), exec.Runner: exec.NewHost() } {
+		let out = exec.Runner.Run(exec.New("/usr/bin/true", []string{})) catch {
+		case _:
+			return os.Exit{Code: 1, Message: "did not run"}
+		}
+		io.Stdout.Print("\(out.Stdout.Len())\n")
+	}
+}

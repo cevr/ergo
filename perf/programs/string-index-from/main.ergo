@@ -1,0 +1,20 @@
+// string-index-from: the same scan with the start as an argument, no slice: a loop over the bytes. The first argument is N.
+
+import io
+import os
+import strconv
+import strings
+
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let text = strings.Repeat("0123456789abcde\n", n)
+		let mut lines = 0
+		for i in 0..text.Len() { if text[i] == '\n' { lines = lines + 1 } }
+		io.Stdout.Print("\(lines)\n")
+	}
+}

@@ -1,0 +1,19 @@
+// blocked-https: one GET of the origin that is the argument: https://… has no TLS on the native route, http://localhost no name lookup.
+
+import http
+import io
+import os
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let net = http.NewClient(os.Process.Args()[0], http.Limits{MaxBodyBytes: 65536, MaxHeaderBytes: 65536, IdleTimeout: 3s, ReadHeaderTimeout: 3s, ReadBodyTimeout: 3s}, []http.Credential{}) catch {
+		case http.InvalidClient, http.InvalidLimits:
+			return os.Exit{Code: 2, Message: "client"}
+		}
+		let r = net.Send(http.Request{Method: "GET", Path: "/", RawPath: "", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}}) catch {
+		case http.RequestFailed:
+			return os.Exit{Code: 1, Message: "request failed"}
+		}
+		io.Stdout.Print("\(r.Status)\n")
+	}
+}

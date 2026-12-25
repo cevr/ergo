@@ -1,0 +1,21 @@
+// sort-std: the same items by the list's own sort. The first argument is N.
+
+import io
+import os
+import slices
+import strconv
+
+type Repo { Name string, Path string, At int }
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let mut xs = []Repo{}
+		for i in 0..n { xs = xs.Append(Repo{Name: "r\((i * 7919) % n)", Path: "", At: (i * 7919) % n}) }
+		let out = slices.SortFunc(xs, func(a Repo, b Repo) int { a.At - b.At })
+		io.Stdout.Print("\(len(out)) \(out[0].At)\n")
+	}
+}

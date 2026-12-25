@@ -1,0 +1,78 @@
+168c168,172
+< func raw(t mut text, s string) { t.out = appendString(t.out, s) }
+---
+> func raw(t mut text, s string) {
+> 	let taken = t.out
+> 	t.out = []byte{}
+> 	t.out = appendString(taken, s)
+> }
+208c212,216
+< func plainBody(t mut text, s string) { t.out = appendString(appendString(appendString(t.out, "\""), s), "\"") }
+---
+> func plainBody(t mut text, s string) {
+> 	let taken = t.out
+> 	t.out = []byte{}
+> 	t.out = appendString(appendString(appendString(taken, "\""), s), "\"")
+> }
+213c221,225
+< func stringBody(t mut text, s string) { t.out = appendQuoted(t.out, s, t.html) }
+---
+> func stringBody(t mut text, s string) {
+> 	let taken = t.out
+> 	t.out = []byte{}
+> 	t.out = appendQuoted(taken, s, t.html)
+> }
+215c227,231
+< func bytesBody(t mut text, b []byte) { t.out = appendQuotedBytes(t.out, b, t.html) }
+---
+> func bytesBody(t mut text, b []byte) {
+> 	let taken = t.out
+> 	t.out = []byte{}
+> 	t.out = appendQuotedBytes(taken, b, t.html)
+> }
+217,221c233,237
+< func intBody(t mut text, n int64) { t.out = appendInt(t.out, n) }
+< 
+< func uintBody(t mut text, n uint64) { t.out = appendUint(t.out, n) }
+< 
+< func boolBody(t mut text, b bool) { t.out = appendBool(t.out, b) }
+---
+> func intBody(t mut text, n int64) {
+> 	let taken = t.out
+> 	t.out = []byte{}
+> 	t.out = appendInt(taken, n)
+> }
+223c239,255
+< func floatBody(t mut text, f float64) { t.out = appendFloat(t.out, f) }
+---
+> func uintBody(t mut text, n uint64) {
+> 	let taken = t.out
+> 	t.out = []byte{}
+> 	t.out = appendUint(taken, n)
+> }
+> 
+> func boolBody(t mut text, b bool) {
+> 	let taken = t.out
+> 	t.out = []byte{}
+> 	t.out = appendBool(taken, b)
+> }
+> 
+> func floatBody(t mut text, f float64) {
+> 	let taken = t.out
+> 	t.out = []byte{}
+> 	t.out = appendFloat(taken, f)
+> }
+348c380,382
+< 	t.out = strings.Give(t.out, hint)
+---
+> 	let taken = t.out
+> 	t.out = []byte{}
+> 	t.out = strings.Give(taken, hint)
+354c388,392
+< func drop(t mut text, hint int) { t.out = strings.Give(t.out, hint) }
+---
+> func drop(t mut text, hint int) {
+> 	let taken = t.out
+> 	t.out = []byte{}
+> 	t.out = strings.Give(taken, hint)
+> }

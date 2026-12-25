@@ -1,0 +1,26 @@
+// read-dir: fs.ReadDirEntries of one folder (its path is the second argument), N times. The first argument is N.
+
+import fs
+import io
+import os
+import strconv
+
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost(), fs.Scans: fs.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let mut sum = 0
+		for i in 0..n {
+			sum = sum + i%2
+			let rows = fs.Scans.ReadDirEntries(os.Process.Args()[1]) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return os.Exit{Code: 1, Message: "cannot read"}
+			}
+			sum = sum + len(rows)
+		}
+		io.Stdout.Print("\(sum)\n")
+	}
+}

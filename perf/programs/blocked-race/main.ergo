@@ -1,0 +1,20 @@
+// blocked-race: tasks.Race of blocks with more than one failure type (okra's main waits so for a stop). One failure type builds.
+
+import io
+import os
+import tasks
+
+type Bad { Reason string }
+type Late { Reason string }
+
+func one() int fails Bad | Late { 1 }
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let v = tasks.Race([]func() int fails Bad | Late{one, one}) catch {
+		case Bad, Late:
+			return os.Exit{Code: 1, Message: "bad"}
+		}
+		io.Stdout.Print("\(v)\n")
+	}
+}

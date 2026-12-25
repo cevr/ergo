@@ -1,0 +1,21 @@
+// append-mut-argument: a record's list appended to through a mut argument. The first argument is N.
+
+import io
+import os
+import strconv
+
+type Text { Out []byte, Comma bool }
+
+func add(s mut Text, c byte) { s.Out = s.Out.Append(c) }
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let mut s = Text{Out: []byte{}, Comma: false}
+		for i in 0..n { add(&s, byte(97 + i%26)) }
+		io.Stdout.Print("\(len(s.Out))\n")
+	}
+}

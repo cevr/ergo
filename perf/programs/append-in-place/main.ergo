@@ -1,0 +1,19 @@
+// append-in-place: a record's list appended to where it stands: s.out = s.out.Append(c). The first argument is N.
+
+import io
+import os
+import strconv
+
+type Text { Out []byte, Comma bool }
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let mut s = Text{Out: []byte{}, Comma: false}
+		for i in 0..n { s.Out = s.Out.Append(byte(97 + i%26)) }
+		io.Stdout.Print("\(len(s.Out))\n")
+	}
+}
