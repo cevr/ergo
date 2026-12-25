@@ -132,6 +132,27 @@ func mainCommandNeedsUnderGoTest(args []string) bool {
 	args.Len() > 0 && args[0] == "lint"
 }
 
+// mainCommandNeedsEnv reports whether args dispatches to a command that
+// reads any environment variable, through environ, tooling's cache
+// settings, or exec.Runner's inherited process environment. Commands
+// that use none of it (version, help, fmt, bind, empty args) skip
+// reading the process environment and inheriting it into exec.Host.
+func mainCommandNeedsEnv(args []string) bool {
+	if args.Len() == 0 {
+		return false
+	}
+	let cmd = args[0]
+	!(cmd == "version" || cmd == "help" || cmd == "--help" || cmd == "-h" || cmd == "--help-all" || cmd == "fmt" || cmd == "fmt-next" || cmd == "bind")
+}
+
+// mainCommandNeedsEnvList reports whether args dispatches to a command
+// whose handler accepts the formatted, sorted "KEY=VALUE" environ slice.
+// Commands that use none of the environment, and work (which only uses
+// exec.Runner's inherited environment), format and sort nothing.
+func mainCommandNeedsEnvList(args []string) bool {
+	mainCommandNeedsEnv(args) && args[0] != "work"
+}
+
 // mainStreamExeDigest hashes the executable at exe once by opening it
 // through seam in fixed chunks of seam.chunkSize bytes and hashing the
 // stream once. It returns "" when exe is empty, unreadable, or 0 bytes
@@ -212,18 +233,97 @@ func mainHostSelfFor(args []string, hostSeam mainHostSeam) HostSelf needs fs.Fil
 	HostSelf{Exe: hostSeam.exe, UnderGoTest: underGoTest, Pid: hostSeam.pid, Disk: hostSeam.disk(hostSeam.pid)}
 }
 
-// mainRunHostPrepare sorts RunHost's environment list and builds HostSelf
-// and Tooling, asking hostSeam.underGoTest only when the command named by
-// args uses HostSelf.UnderGoTest.
-func mainRunHostPrepare(args []string, envMap Map[string, string], cores int, hostSeam mainHostSeam, exeSeam mainExeSeam) ([]string, Tooling) needs fs.Files {
+// mainEnvSeam is the environment-reading, formatting, and sorting seam
+// beneath main and RunHost: read fetches the process environment map
+// (os.Host.Environ in production), format builds "KEY=VALUE" entries,
+// and sort puts them in canonical sorted order.
+type mainEnvSeam {
+	read   func() Map[string, string],
+	format func(envMap Map[string, string]) []string,
+	sort   func(entries []string) []string,
+}
+
+func mainHostFormatEnv(envMap Map[string, string]) []string {
 	let mut envList = []string{}
 	for k, v in envMap {
 		envList = envList.Append(k + "=" + v)
 	}
-	envList = slices.Sort(envList)
+	envList
+}
+
+func mainHostSortEnv(entries []string) []string {
+	slices.Sort(entries)
+}
+
+func mainHostEnvSeamWith(read own func() Map[string, string]) mainEnvSeam {
+	mainEnvSeam{
+		read:   read,
+		format: mainHostFormatEnv,
+		sort:   mainHostSortEnv,
+	}
+}
+
+func mainHostEnvSeam() mainEnvSeam {
+	mainHostEnvSeamWith(func() Map[string, string] { Map[string, string]{} })
+}
+
+// mainEnvListForCommand formats and sorts envMap into "KEY=VALUE"
+// entries only when args names a command that receives environ; all
+// other commands skip both formatting and sorting.
+func mainEnvListForCommand(args []string, envMap Map[string, string], seam mainEnvSeam) []string {
+	if !mainCommandNeedsEnvList(args) {
+		return []string{}
+	}
+	seam.sort(seam.format(envMap))
+}
+
+// mainPreparedStart is the startup state built from at most one read of
+// the process environment: envMap for exec.Runner inheritance and
+// tooling, envList (formatted and sorted only when the command uses
+// environ), and tooling.
+type mainPreparedStart {
+	envMap  Map[string, string],
+	envList []string,
+	tooling Tooling,
+}
+
+func mainRunHostPrepareWithEnv(
+	args []string,
+	envMap Map[string, string],
+	cores int,
+	hostSeam mainHostSeam,
+	exeSeam mainExeSeam,
+	envSeam mainEnvSeam,
+) ([]string, Tooling) needs fs.Files {
+	let envList = mainEnvListForCommand(args, envMap, envSeam)
 	let self = mainHostSelfFor(args, hostSeam)
 	let tooling = mainToolingForCommand(args, envMap, cores, self, exeSeam)
 	(envList, tooling)
+}
+
+// mainRunHostPrepare prepares RunHost's environment list (only when the
+// command named by args uses environ) and builds HostSelf and Tooling,
+// asking hostSeam.underGoTest only when the command named by args uses
+// HostSelf.UnderGoTest.
+func mainRunHostPrepare(args []string, envMap Map[string, string], cores int, hostSeam mainHostSeam, exeSeam mainExeSeam) ([]string, Tooling) needs fs.Files {
+	mainRunHostPrepareWithEnv(args, envMap, cores, hostSeam, exeSeam, mainHostEnvSeam())
+}
+
+// mainStartPrepare reads the process environment at most once through
+// envSeam (zero times when args names a command that uses none of it),
+// hands that single map to tooling and (when needed) to envSeam for one
+// format-and-sort pass, and returns the prepared startup state so main
+// can also hand envMap to exec.Host.InheritEnv without a second read.
+func mainStartPrepare(
+	args []string,
+	cores int,
+	hostSeam mainHostSeam,
+	exeSeam mainExeSeam,
+	envSeam mainEnvSeam,
+) mainPreparedStart needs fs.Files {
+	let envMap = if mainCommandNeedsEnv(args) { envSeam.read() } else { Map[string, string]{} }
+	let (envList, tooling) = mainRunHostPrepareWithEnv(args, envMap, cores, hostSeam, exeSeam, envSeam)
+	mainPreparedStart{envMap: envMap, envList: envList, tooling: tooling}
 }
 
 func mainRunHostWith(
@@ -246,7 +346,7 @@ func mainRunHostWith(
 func RunHost(cores int, files fs.Host) fails os.Exit needs os.Process | os.Self | exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {
 	let args = os.Process.Args()
 	let workDir = os.Process.Getwd() catch { case os.NoWorkdir: "." }
-	let envMap = os.Process.Environ()
+	let envMap = if mainCommandNeedsEnv(args) { os.Process.Environ() } else { Map[string, string]{} }
 	let exe = os.Self.Executable() catch { case os.NoDir: "" }
 	let pid = os.Self.Pid()
 	let (envList, tooling) = mainRunHostPrepare(args, envMap, cores, mainRealHostSeam(exe, pid, files), mainHostExeSeam(mainExeChunkBytes))
@@ -268,7 +368,7 @@ func HostTooling(env Map[string, string], cores int, files fs.Host) Tooling need
 
 func main() fails os.Exit needs os.Ambient {
 	let proc = os.NewHost()
-	let args = with context { os.Process: proc } { os.Process.Args() }
+	let args = proc.Args()
 	if args.Len() > 0 && slices.Contains([]string{"record", "query", "replay", "bench", "ps"}, args[0]) {
 		let out = host.Run(args)
 		with context { io.Stdout: io.NewHost(), io.Stderr: io.NewErrors() } {
@@ -279,18 +379,30 @@ func main() fails os.Exit needs os.Ambient {
 		try os.ExitStatus(code)
 		return
 	}
-	let envMap = with context { os.Process: proc } { os.Process.Environ() }
+	let files = fs.NewHost()
+	let workDir = proc.Getwd() catch { case os.NoWorkdir: "." }
+	let exe = proc.Executable() catch { case os.NoDir: "" }
+	let pid = proc.Pid()
+	let start = with context { fs.Files: files } {
+		mainStartPrepare(
+			args,
+			os.NumCPU(),
+			mainRealHostSeam(exe, pid, files),
+			mainHostExeSeam(mainExeChunkBytes),
+			mainHostEnvSeamWith(func() Map[string, string] { proc.Environ() }),
+		)
+	}
+	let runner = if start.envMap.Len() == 0 { exec.NewHost() } else { exec.NewHost().InheritEnv(start.envMap) }
 	with context {
-		os.Process:  proc,
-		os.Self:     proc,
-		exec.Runner: exec.NewHost().InheritEnv(envMap),
-		fs.Files:    fs.NewHost(),
-		fs.Writes:   fs.NewHost(),
+		exec.Runner: runner,
+		fs.Files:    files,
+		fs.Writes:   files,
 		io.Stdout:   io.NewHost(),
 		io.Stderr:   io.NewErrors(),
 		io.Stdin:    io.NewStdin(),
 	} {
-		try RunHost(os.NumCPU(), fs.NewHost())
+		let code = DispatchHost(args, workDir, start.envList, start.tooling)
+		try os.ExitStatus(code)
 	}
 }
 
@@ -581,5 +693,169 @@ law AVersionAsksForNoAncestor(pidSeed uint8, depthSeed uint8, sel uint8) {
 		}
 		let (_, lintTooling) = mainRunHostPrepare([]string{"lint", "."}, env, 4, lintProbe.mainHostSeamOf(), stubSeam)
 		lintProbe.asks.Get() == 1 && lintTooling.Self.UnderGoTest == underGoTest
+	}
+}
+
+type mainEnvProbe {
+	env     Map[string, string],
+	reads   sync.Ref[int],
+	formats sync.Ref[int],
+	sorts   sync.Ref[int],
+}
+
+func mainNewEnvProbe(env Map[string, string]) mainEnvProbe {
+	mainEnvProbe{
+		env:     env,
+		reads:   sync.NewRef[int](0),
+		formats: sync.NewRef[int](0),
+		sorts:   sync.NewRef[int](0),
+	}
+}
+
+func mainEnvSeamOf(p mainEnvProbe) mainEnvSeam {
+	mainEnvSeam{
+		read: func() Map[string, string] {
+			p.reads.Update(func(cur int) int { cur + 1 })
+			p.env
+		},
+		format: func(envMap Map[string, string]) []string {
+			p.formats.Update(func(cur int) int { cur + 1 })
+			mainHostFormatEnv(envMap)
+		},
+		sort: func(entries []string) []string {
+			p.sorts.Update(func(cur int) int { cur + 1 })
+			mainHostSortEnv(entries)
+		},
+	}
+}
+
+func mainEnvMapsEqual(a Map[string, string], b Map[string, string]) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for k, v in a {
+		if b.Get(k) != (option.Some[string]{Value: v}) {
+			return false
+		}
+	}
+	true
+}
+
+// AStartReadsTheEnvironmentOnce holds that main's startup path reads the
+// process environment at most once and hands that single map to tooling,
+// exec.Runner inheritance, and (only when the command uses environ) one
+// format-and-sort pass: commands that use none of the environment
+// (version, help, fmt, bind, empty args) read, format, and sort nothing;
+// work reads once for exec.Runner inheritance and formats/sorts nothing;
+// commands that use environ read, format, and sort exactly once with the
+// exact sorted "KEY=VALUE" ordering.
+law AStartReadsTheEnvironmentOnce(tag string, extra string, sel uint8) {
+	let cleanTag = if tag.Len() > 8 { tag[0:8] } else { tag }
+	let cleanExtra = if extra.Len() > 8 { extra[0:8] } else { extra }
+	let cacheDir = "/cache/run-" + strconv.Itoa(tag.Len())
+	let env = Map[string, string]{
+		"Z_EXTRA":    cleanExtra,
+		"ERGO_CACHE": cacheDir,
+		"FOO":        cleanTag,
+		"FOO1":       cleanExtra,
+	}
+	let wantEnv = []string{
+		"ERGO_CACHE=" + cacheDir,
+		"FOO1=" + cleanExtra,
+		"FOO=" + cleanTag,
+		"Z_EXTRA=" + cleanExtra,
+	}
+	let wantCache = host.Root(option.Some[string]{Value: cacheDir}, option.None, option.None, os.Current().OS)
+	let mem = fstest.NewMemory()
+	let hostSeam = mainHostSeam{
+		exe:         "/bin/ergo",
+		pid:         42,
+		underGoTest: func(_ int) bool needs fs.Files { false },
+		disk:        func(_ int) evict.Disk { evict.NewMemoryDisk() },
+	}
+	let stubExe = mainStubExeSeam()
+	let noEnvCmds = [][]string{
+		[]string{"version"},
+		[]string{"version", "--json"},
+		[]string{"help"},
+		[]string{"--help"},
+		[]string{"-h"},
+		[]string{"--help-all"},
+		[]string{"fmt", "."},
+		[]string{"fmt-next", "."},
+		[]string{"bind", "c"},
+		[]string{},
+	}
+	let envCmds = [][]string{
+		[]string{"check", "."},
+		[]string{"diagnostics", "."},
+		[]string{"test", "."},
+		[]string{"build", "."},
+		[]string{"run", "."},
+		[]string{"lib", "."},
+		[]string{"lint", "."},
+		[]string{"fix", "."},
+		[]string{"mutants", "."},
+		[]string{"verify", "."},
+		[]string{"gen", "rpc"},
+		[]string{"graph", "export"},
+		[]string{"inspect", "api"},
+		[]string{"task", "--list"},
+		[]string{"get", "example.com/mod"},
+		[]string{"budget", "--", "true"},
+		[]string{"tsmap"},
+		[]string{"conform"},
+		[]string{"dev", "."},
+		[]string{"code", "symbols"},
+	}
+	let pickedNoEnv = noEnvCmds[int(sel)%noEnvCmds.Len()]
+	let pickedEnv = envCmds[int(sel)%envCmds.Len()]
+	if int(sel)%10 == 0 || int(sel)%10 == 5 {
+		let jsonFlag = int(sel)%10 == 5
+		let versionArgs = if jsonFlag { []string{"version", "--json"} } else { []string{"version"} }
+		let versionProbe = mainNewEnvProbe(env)
+		let versionOut = io.NewRecorder()
+		let versionErr = io.NewRecorder()
+		let versionCode = with context {
+			exec.Runner: exec.Script{Map[string, exec.Result]{}},
+			fs.Files:    mem,
+			fs.Writes:   mem,
+			io.Stdout:   versionOut,
+			io.Stderr:   versionErr,
+			io.Stdin:    io.NewInput(""),
+		} {
+			let versionStart = mainStartPrepare(versionArgs, 4, hostSeam, stubExe, versionProbe.mainEnvSeamOf())
+			DispatchExec(versionArgs, "/ws", versionStart.envList, versionStart.tooling)
+		}
+		let versionText = versionOut.Text()
+		let versionPrinted = if jsonFlag {
+			strings.Contains(versionText, "\"version\":")
+		} else {
+			strings.HasPrefix(versionText, "ergo ")
+		}
+		if versionCode != 0 || !versionPrinted || versionErr.Text() != "" || versionProbe.reads.Get() != 0 || versionProbe.formats.Get() != 0 || versionProbe.sorts.Get() != 0 {
+			return false
+		}
+	}
+	with context { fs.Files: mem } {
+		let noEnvProbe = mainNewEnvProbe(env)
+		let noEnvStart = mainStartPrepare(pickedNoEnv, 4, hostSeam, stubExe, noEnvProbe.mainEnvSeamOf())
+		if noEnvProbe.reads.Get() != 0 || noEnvProbe.formats.Get() != 0 || noEnvProbe.sorts.Get() != 0 || noEnvStart.envMap.Len() != 0 || noEnvStart.envList.Len() != 0 {
+			return false
+		}
+		let workProbe = mainNewEnvProbe(env)
+		let workStart = mainStartPrepare([]string{"work", "list"}, 4, hostSeam, stubExe, workProbe.mainEnvSeamOf())
+		if workProbe.reads.Get() != 1 || workProbe.formats.Get() != 0 || workProbe.sorts.Get() != 0 || workStart.envList.Len() != 0 || !mainEnvMapsEqual(workStart.envMap, env) {
+			return false
+		}
+		let envProbe = mainNewEnvProbe(env)
+		let envStart = mainStartPrepare(pickedEnv, 4, hostSeam, stubExe, envProbe.mainEnvSeamOf())
+		if envProbe.reads.Get() != 1 || envProbe.formats.Get() != 1 || envProbe.sorts.Get() != 1 || !mainEnvMapsEqual(envStart.envMap, env) || !slices.Equal(envStart.envList, wantEnv) {
+			return false
+		}
+		if pickedEnv[0] == "task" && envStart.tooling.Cache != wantCache {
+			return false
+		}
+		true
 	}
 }
