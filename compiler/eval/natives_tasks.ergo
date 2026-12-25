@@ -181,7 +181,9 @@ func nativesTasksRelease(prog mut Program, args []Val) {
 // (nativesTasksSleepSkip).
 func nativesTasksRun(prog mut Program, vm mut VM, what string, fn Val, cbArgs []Val, file uint32, node uint32) (Val, bool, bool) {
 	let before = nativesTasksMarkOf(*vm)
+	let firing = nativesTasksFiringClear(vm)
 	let (res, ok) = invokeCallbackSync(prog, vm, fn, cbArgs, file, node)
+	nativesTasksFiringBack(vm, firing)
 	let waited = nativesTasksWaitedOn(*vm, before)
 	if vm.Ctl != CtlSkip && vm.Ctl != CtlIncomplete && waited != "" {
 		if ok {
@@ -492,7 +494,9 @@ func nativesTasksSetGo(prog mut Program, vm mut VM, args []Val, file uint32, nod
 		let c = vm.TaskCells[idx]
 		let mut again = false
 		if c.Decide.Tag != TagUnit && !c.Closed {
+			let firing = nativesTasksFiringClear(vm)
 			let (w, okd) = invokeCallbackSync(prog, vm, c.Decide, []Val{MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(id)))}, file, node)
+			nativesTasksFiringBack(vm, firing)
 			if !okd {
 				nativesTasksRelease(prog, args)
 				return
@@ -851,6 +855,29 @@ func nativesTasksContain(prog mut Program, vm mut VM, depth int, cell mut native
 	cell.Defects = 1
 	vm.Ctl = CtlNone
 	vm.Reason = ""
+	let firing = nativesTasksFiringClear(vm)
+	let ended = nativesTasksUnwind(prog, vm, depth, cell)
+	nativesTasksFiringBack(vm, firing)
+	ended
+}
+
+// nativesTasksFiringClear clears the firing mark (VM.Firing) and gives what
+// it was, ahead of work the Go route runs on a child task, whose mark is
+// its own and starts clear: a body, a defecting body's releases and exit
+// actions, and a Set's restart decision. nativesTasksFiringBack gives the
+// starter its mark back after it.
+func nativesTasksFiringClear(vm mut VM) bool {
+	let was = vm.Firing
+	vm.Firing = false
+	was
+}
+
+// nativesTasksFiringBack sets the mark nativesTasksFiringClear gave.
+func nativesTasksFiringBack(vm mut VM, was bool) { vm.Firing = was }
+
+// nativesTasksUnwind is nativesTasksContain's unwinding of the frames above
+// depth.
+func nativesTasksUnwind(prog mut Program, vm mut VM, depth int, cell mut nativesTasksCell) bool {
 	for vm.Frames.Len() > depth {
 		let fIdx = vm.Frames.Len() - 1
 		if releasePending(*vm, fIdx) {

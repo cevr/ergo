@@ -176,6 +176,10 @@ __attribute__((weak)) void ergo_timer_arm(ErgoIoOp *op, uint64_t t, void (*fire)
 __attribute__((weak)) bool ergo_timer_disarm(ErgoIoOp *op);
 
 static void task_alarm_timer(ErgoIoOp *op, bool fired);
+/* ergo_timeline.c's: a VirtualClock's settle, armed for an alarm and taken
+   back once no alarm needs it. */
+__attribute__((weak)) void ergo_timeline_alarm_armed(void *tl);
+__attribute__((weak)) void ergo_timeline_alarm_left(void *tl);
 
 void ergo_task_alarm_drop_payload(void *h) {
     ErgoTaskAlarm *a = (ErgoTaskAlarm *)h;
@@ -219,6 +223,10 @@ void *ergo_task_alarm_arm(void *alarms, void *task, int64_t d) {
         }
         *at = listed;
         ergo_unlock(&task_alarms_mu);
+        void *tl = ((ErgoAlarms *)alarms)->tl;
+        if (tl != NULL && d > 0 && ergo_timeline_alarm_armed != NULL && ergo_fiber_self != NULL && ergo_fiber_self() != NULL) {
+            ergo_timeline_alarm_armed(tl);
+        }
     }
     return a;
 }
@@ -247,10 +255,15 @@ static void task_alarm_fire(ErgoTaskAlarm *a) {
 
 /* task_alarm_disarm takes a's timer back, if one is armed, once a settle
    or a Cancel took a off the list; no lock held (its call drops the
-   timer's reference). */
+   timer's reference); a VirtualClock's settle that only a needed goes back
+   with it. */
 static void task_alarm_disarm(ErgoTaskAlarm *a) {
     if (ergo_timer_disarm != NULL) {
         (void)ergo_timer_disarm(&a->timer);
+    }
+    void *tl = ((ErgoAlarms *)a->alarms)->tl;
+    if (tl != NULL && ergo_timeline_alarm_left != NULL) {
+        ergo_timeline_alarm_left(tl);
     }
 }
 

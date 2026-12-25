@@ -1,0 +1,5 @@
+type Fn func(int) int
+type R { f Fn }
+func a(r R) int { r.f(1, 2) } // want S108 "too many arguments: want 1, have 2"
+func ok(r R) int { r.f(1) }
+func main() { let r = R{f: Fn(func(x int) int { x })}; _ = a(r); _ = ok(r) }
