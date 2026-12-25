@@ -2961,13 +2961,13 @@ law FailTakesAnImportedTypeThisPackagesRowNames(n int, who int, own int, declare
 	} else {
 		[]string{"S108 fail takes a failure: a value of an error type, and this is \(vt) (rows.md, Error rows 4)"}
 	}
-	failArmDepDiags([]string{"m/own", "m/lib", "prelude"}[w], decl, src) == want
+	typerFailDepDiags([]string{"m/own", "m/lib", "prelude"}[w], decl, src) == want
 }
 
-// failArmDepDiags is the lookup diagnostics of src, each "CODE MESSAGE",
+// typerFailDepDiags is the lookup diagnostics of src, each "CODE MESSAGE",
 // checked over the one package depSrc at path: an import, or the prelude,
 // whose type E the foreign table holds as a program's does.
-func failArmDepDiags(path string, depSrc string, src string) []string {
+func typerFailDepDiags(path string, depSrc string, src string) []string {
 	let depFiles = []bind.File{bind.File{Name: "dep.ergo", Parsed: syntax.Parse(depSrc)}}
 	let depPs = bind.BuildParents(depFiles)
 	let depCollected = bind.Collect(path, depFiles)
