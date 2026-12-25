@@ -11,8 +11,7 @@
       "rule": "GetOr is Some's value; the fallback is for None alone.",
       "killers": [
         "std/option:law:GetOrIsMatch"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "sh2-issome-always",
@@ -24,8 +23,7 @@
       "rule": "IsSome is false for None.",
       "killers": [
         "std/option:law:IsSomeIsNotNone"
-      ],
-      "gap": "not-run-crunch"
+      ]
     }
   ]
 }
