@@ -1,10 +1,10 @@
 {
   "about": "The mutant ledger of internal/sizes: edits of the size receipt and its budget check that some internal/sizes test must kill. Run it with go run ./scripts/mutants ./internal/sizes (docs/tooling.md, \"Mutant ledger\"). Seeded by binsize BS0.",
   "commands": {
-    "sizes": [
+    "pure-leaves": [
       "sh",
       "-c",
-      "cd {root} && go run ./internal/sizes/cmd/sizes"
+      "cd {root} && out=$(go run ./internal/sizes/cmd/sizes 2>&1); printf '%s\\n' \"$out\" | grep -q '^{\"fixture\":\"pure\",' || { printf '%s\\n' \"$out\" | tail -n 20; echo 'pure-leaves: the sizes command measured no pure'; exit 1; }; if printf '%s\\n' \"$out\" | grep -E '^sizes: pure: fact .*runtime/v1/(process|signal)'; then exit 1; fi"
     ]
   },
   "mutants": [
@@ -137,7 +137,7 @@
       "to": "// pure sums the Collatz step counts of 1..n: integers and a loop only.\n\nimport process\n\nfunc steps(n int) int {\n\tlet mut x = n\n\tlet mut count = 0\n\tfor x != 1 {\n\t\tif x % 2 == 0 {\n\t\t\tx = x / 2\n\t\t} else {\n\t\t\tx = 3 * x + 1\n\t\t}\n\t\tcount = count + 1\n\t}\n\tcount\n}\n\nfunc total(limit int) int {\n\tlet mut sum = 0\n\tlet mut i = 1\n\tfor i <= limit {\n\t\tsum = sum + steps(i)\n\t\ti = i + 1\n\t}\n\tsum\n}\n\nfunc main() needs Console | Ambient {\n\tlet c = process.Child(process.NewSpec(\"pure\"))\n\tlet _ = c.Play(process.Unlimited, process.Script{Cleanups: 0, Waits: 0s, Steps: 0, End: process.Gives{Value: 0}}, NewLiveScheduler())\n\tConsole.Println(\"\\(total(10000))\")\n}\n",
       "rule": "Only a program that starts a child process links std process's leaf (runtime/v1/process: its wrapper, worker and os/exec); pure's fact catches the leaf linked (pure, not hello: the unused fixture must equal hello byte for byte, a check the sizes command makes first). Its other side, the leaf's init back in runtime/v1, is runtime's bs1-core-init (TestCoreHasNoInitRoots).",
       "killers": [
-        "command:sizes"
+        "command:pure-leaves"
       ]
     },
     {
@@ -148,7 +148,7 @@
       "to": "// pure sums the Collatz step counts of 1..n: integers and a loop only.\n\nimport signal\n\nfunc steps(n int) int {\n\tlet mut x = n\n\tlet mut count = 0\n\tfor x != 1 {\n\t\tif x % 2 == 0 {\n\t\t\tx = x / 2\n\t\t} else {\n\t\t\tx = 3 * x + 1\n\t\t}\n\t\tcount = count + 1\n\t}\n\tcount\n}\n\nfunc total(limit int) int {\n\tlet mut sum = 0\n\tlet mut i = 1\n\tfor i <= limit {\n\t\tsum = sum + steps(i)\n\t\ti = i + 1\n\t}\n\tsum\n}\n\nfunc main() needs Console | Ambient {\n\tlet w = signal.Watch([]signal.Stop{signal.Interrupt})\n\tw.Unwatch()\n\tConsole.Println(\"\\(total(10000))\")\n}\n",
       "rule": "Only a program that watches a signal (std signal) or reads keys (std term) links the leaf runtime/v1/signal and os/signal's init; pure's fact catches the leaf linked. Its other side, os/signal back in the core, is runtime's hs-core-imports-os-signal (TestCoreHasNoInitRoots).",
       "killers": [
-        "command:sizes"
+        "command:pure-leaves"
       ]
     }
   ]

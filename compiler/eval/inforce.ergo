@@ -137,8 +137,10 @@ func inforceValueOperands(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 	let mut out = []bool{}
 	for ai in 0..syntax.Len(ce.Args) {
 		let arg = unparenNode(tr, syntax.Item(tr, ce.Args, ai))
-		let isVal = syntax.KindOf(tr, arg) != syntax.KContextLit && inforceIsContextType(*prog, ResolveExprType(prog, ctx, fb, arg, TypeVoid))
-		out = out.Append(isVal)
+		// The type is resolved in a let of its own: written inside the call,
+		// it writes prog while the call holds it, which copies the program.
+		let argT = if syntax.KindOf(tr, arg) != syntax.KContextLit { ResolveExprType(prog, ctx, fb, arg, TypeVoid) } else { TypeVoid }
+		out = out.Append(inforceIsContextType(*prog, argT))
 	}
 	out
 }

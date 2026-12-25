@@ -1,7 +1,13 @@
 import compiler/cachekey
 import compiler/check/bind
 import compiler/check/diag
+import compiler/check/expr
+import compiler/check/footprint
+import compiler/check/load
 import compiler/check/modcheck
+import compiler/check/store
+import compiler/check/summary
+import compiler/check/types
 import compiler/contentmap
 import compiler/driver
 import compiler/evict
@@ -11,13 +17,15 @@ import compiler/front
 import compiler/gen
 import compiler/lint
 import compiler/lint/copystore
+import compiler/nativeabi/externs
 import compiler/obs/host
 import compiler/report
 import compiler/syntax
 import compiler/toolchain
 import filepath
-import fstest
 import fs
+import fstest
+import hex
 import io
 import maps
 import option
@@ -59,15 +67,19 @@ type CheckOutcome { Report CheckReport, Rewritten []string, Remaining []Remainin
 
 // FileSchema versions a file's stored facts, CheckSchema a package's stored
 // check, LintSchema a stored lint run.
-let FileSchema = "ergo-check-file/1"
+let FileSchema = "ergo-check-file/2"
 
-let CheckSchema = "ergo-check-pkg/1"
+let CheckSchema = "ergo-check-pkg/2"
 
 let LintSchema = "ergo-check-lint/1"
 
-// fileFacts is what a file's text alone gives a check: its imports, its
-// parse failure and whether it is formatted.
-type fileFacts { Imports []string, Failed bool, Fail modcheck.Finding, Formatted bool }
+let checkallIfaceSchema = "ergo-check-iface/1"
+
+let checkallPrevIfaceSchema = "ergo-check-last-iface/1"
+
+// fileFacts is what a file's text alone gives a check: its imports, whether
+// it carries an inline derive, its parse failure and whether it is formatted.
+type fileFacts { Imports []string, HasDerive bool, Failed bool, Fail modcheck.Finding, Formatted bool }
 
 // src is one file of the run: its path, its text (kept while a later
 // request reads it), its digest, its facts (Known once the store or a
@@ -157,6 +169,7 @@ func encodeFacts(f fileFacts) string {
 	putField(&b, FileSchema)
 	putField(&b, if f.Formatted { "1" } else { "0" })
 	putField(&b, if f.Failed { "1" } else { "0" })
+	putField(&b, if f.HasDerive { "1" } else { "0" })
 	putFinding(&b, f.Fail)
 	putField(&b, "\(f.Imports.Len())")
 	for imp in f.Imports {
@@ -185,58 +198,81 @@ func decodeFacts(text string) option.Option[fileFacts] {
 	case option.None:
 		return option.None
 	}
-	if parts.Len() < 10 || parts[0] != FileSchema {
+	if parts.Len() < 11 || parts[0] != FileSchema {
 		return option.None
 	}
-	let n = atoiOr(parts[9])
-	if n < 0 || parts.Len() != 10+n {
+	let n = atoiOr(parts[10])
+	if n < 0 || parts.Len() != 11+n {
 		return option.None
 	}
-	option.Some{fileFacts{Imports: parts[10:parts.Len()], Failed: parts[2] == "1", Fail: findingAt(parts, 3), Formatted: parts[1] == "1"}}
+	option.Some{fileFacts{Imports: parts[11:parts.Len()], HasDerive: parts[3] == "1", Failed: parts[2] == "1", Fail: findingAt(parts, 4), Formatted: parts[1] == "1"}}
 }
 
-func encodeFindings(schema string, xs []modcheck.Finding) string {
+type checkallPkgEntry { Findings []modcheck.Finding, IfaceDigest string, CheckDigest string }
+
+func checkallEncodePkgEntry(e checkallPkgEntry, schema string) string {
 	let mut b = []string{}
 	putField(&b, schema)
-	putField(&b, "\(xs.Len())")
-	for f in xs {
+	putField(&b, e.IfaceDigest)
+	putField(&b, e.CheckDigest)
+	putField(&b, "\(e.Findings.Len())")
+	for f in e.Findings {
 		putFinding(&b, f)
 	}
 	strings.Join(b, "")
 }
 
-func decodeFindings(schema string, text string) option.Option[[]modcheck.Finding] {
+func checkallDecodePkgEntry(schema string, text string) option.Option[checkallPkgEntry] {
 	let parts = match fields(text) {
 	case option.Some{v}:
 		v
 	case option.None:
 		return option.None
 	}
-	if parts.Len() < 2 || parts[0] != schema {
+	if parts.Len() < 4 || parts[0] != schema {
 		return option.None
 	}
-	let n = atoiOr(parts[1])
-	if n < 0 || parts.Len() != 2+6*n {
+	let n = atoiOr(parts[3])
+	if n < 0 || parts.Len() != 4+6*n {
 		return option.None
 	}
 	let mut out = []modcheck.Finding{}
 	for k in 0..n {
-		out = out.Append(findingAt(parts, 2+6*k))
+		out = out.Append(findingAt(parts, 4+6*k))
 	}
-	option.Some[[]modcheck.Finding]{out}
+	option.Some{checkallPkgEntry{Findings: out, IfaceDigest: parts[1], CheckDigest: parts[2]}}
+}
+
+func checkallPrevIfaceKey(tool string, pkgPath string) string {
+	cachekey.Fields([]cachekey.Field{
+		cachekey.Field{Name: "schema", Value: checkallPrevIfaceSchema},
+		cachekey.Field{Name: "tool", Value: tool},
+		cachekey.Field{Name: "pkg", Value: pkgPath},
+	})
+}
+
+func checkallPrevIface(run CheckRun, pkgPath string) string {
+	match run.storedOf(checkallPrevIfaceKey(run.Tool, pkgPath)) {
+	case option.Some{v}:
+		v
+	case option.None:
+		""
+	}
 }
 
 // factsOf is the facts of text, whose parse is parsed, displayed as disp.
 func factsOf(parsed syntax.Parsed, text string, disp string) fileFacts {
-	let imports = bind.Imports([]bind.File{bind.File{Name: disp, Parsed: parsed}})
+	let bf = []bind.File{bind.File{Name: disp, Parsed: parsed}}
+	let imports = bind.Imports(bf)
 	if parsed.Failed {
-		return fileFacts{Imports: imports, Failed: true, Fail: modcheck.ParseFinding(parsed, disp), Formatted: true}
+		return fileFacts{Imports: imports, HasDerive: false, Failed: true, Fail: modcheck.ParseFinding(parsed, disp), Formatted: true}
 	}
+	let hasDerive = modcheck.HasInlineDerive(bf)
 	let formatted = format.PrintParsed(parsed, text, 0) catch {
 	case format.SyntaxFailure | format.OutputLimit:
-		return fileFacts{Imports: imports, Failed: false, Fail: noFinding(), Formatted: true}
+		return fileFacts{Imports: imports, HasDerive: hasDerive, Failed: false, Fail: noFinding(), Formatted: true}
 	}
-	fileFacts{Imports: imports, Failed: false, Fail: noFinding(), Formatted: formatted.Text == text}
+	fileFacts{Imports: imports, HasDerive: hasDerive, Failed: false, Fail: noFinding(), Formatted: formatted.Text == text}
 }
 
 func noFinding() modcheck.Finding {
@@ -277,7 +313,7 @@ func sources(run CheckRun, paths []string, workDir string, counts mut CheckCount
 			out = out.Append(src{Path: p, Text: texts[i], Digest: digests[i], Facts: fixed, Known: true, Tree: option.None})
 			(*counts).Hits = (*counts).Hits + 1
 		case option.None:
-			out = out.Append(src{Path: p, Text: texts[i], Digest: digests[i], Facts: fileFacts{Imports: []string{}, Failed: false, Fail: noFinding(), Formatted: true}, Known: false, Tree: option.None})
+			out = out.Append(src{Path: p, Text: texts[i], Digest: digests[i], Facts: fileFacts{Imports: []string{}, HasDerive: false, Failed: false, Fail: noFinding(), Formatted: true}, Known: false, Tree: option.None})
 			(*counts).Misses = (*counts).Misses + 1
 		}
 	}
@@ -553,16 +589,1153 @@ func stdFiles(dir string, out mut []string) needs fs.Files {
 	}
 }
 
+type checkallFileInfo {
+	Path   string,
+	Base   string,
+	Digest string,
+	SrcIdx int,
+}
+
+type checkallNode {
+	Path          string,
+	Dir           string,
+	IsTarget      bool,
+	TargetOI      int,
+	TargetUID     uint32,
+	IsBootstrap   bool,
+	Files         []checkallFileInfo,
+	Imports       []string,
+	HasDerive     bool,
+	AssetImps     []string,
+	EmbedAssets   string,
+	AssetKey      string,
+	CLinkKey      string,
+	LockKey       string,
+	Deps          []int,
+	MissingImps   []string,
+	DeriveDeps    []int,
+	DeriveMissing []string,
+}
+
+type checkallCtx {
+	Run          CheckRun,
+	Store        driver.PkgStore,
+	WorkDir      string,
+	StdDir       string,
+	ExternsKey   string,
+	Locks        front.LockedModules,
+	Nodes        []checkallNode,
+	TopoOrder    []int,
+	InCycle      []bool,
+	OutsideTexts Map[string, string],
+}
+
+type checkallState {
+	IfaceOf     []string,
+	CheckOf     []string,
+	Keys        []string,
+	Resolved    []bool,
+	Pending     []bool,
+	ReadyMiss   []bool,
+	NeedDiag    []bool,
+	Results     [][]modcheck.Finding,
+	ParsedCache Map[string, syntax.Parsed],
+	TargetHits  int,
+}
+
+type checkallWaveOut {
+	D         modcheck.Diagnosed,
+	Pkgs      []modcheck.Pkg,
+	Slot      []int,
+	Diag      []bool,
+	ExtraProg option.Option[load.Program],
+	MainBy    Map[string, int],
+	ExtraBy   Map[string, int],
+}
+
+type checkallGraphBuild {
+	Run          CheckRun,
+	Store        driver.PkgStore,
+	WorkDir      string,
+	StdDir       string,
+	Locks        front.LockedModules,
+	Nodes        []checkallNode,
+	ByPath       Map[string, int],
+	OutsideTexts Map[string, string],
+	OwnerMod     []option.Option[load.Module],
+	ExtraMappers [][]string,
+	ModCache     Map[string, option.Option[load.Module]],
+	AssetCache   Map[string, driver.AssetModule],
+	ParsedCache  Map[string, syntax.Parsed],
+}
+
+func checkallAbsPath(p string, workDir string) string {
+	if filepath.IsAbs(p) {
+		filepath.Clean(p)
+	} else {
+		filepath.Clean(filepath.Join([]string{workDir, p}))
+	}
+}
+
+func checkallIsStdRoot(dir string, stdDir string, workDir string) bool {
+	if stdDir == "" {
+		return false
+	}
+	checkallAbsPath(dir, workDir) == checkallAbsPath(stdDir, workDir)
+}
+
+func checkallDirUnderStd(dir string, stdDir string, workDir string) bool {
+	if stdDir == "" {
+		return false
+	}
+	let a = checkallAbsPath(dir, workDir)
+	let s = checkallAbsPath(stdDir, workDir)
+	a == s || strings.HasPrefix(a, s+"/")
+}
+
+func checkallIsBootstrap(path string) bool {
+	path == "collections" || path == "option" || path == "core" || path == "prelude"
+}
+
+func checkallExternsDigest(stdDir string) string needs fs.Files {
+	if stdDir == "" {
+		return ""
+	}
+	report.Revision(readOr(filepath.Join([]string{stdDir, externs.File})))
+}
+
+func checkallDigestFromHex(h string) option.Option[summary.Digest] {
+	if h.Len() != 64 {
+		return option.None
+	}
+	let raw = hex.Decode(h) catch { case hex.Malformed: return option.None }
+	summary.DigestFromRaw(raw)
+}
+
+func checkallIsSpace(b byte) bool {
+	b == byte(' ') || b == byte('\t') || b == byte('\n') || b == byte('\r')
+}
+
+// checkallScanEmbedPatterns extracts literal string arguments of
+// embed.File[T]("...") calls from src so embedded asset digests join the key.
+func checkallScanEmbedPatterns(src string) []string {
+	let n = src.Len()
+	let needle = ".File["
+	let mut out = []string{}
+	let mut at = 0
+	for at < n {
+		let rel = strings.Index(src[at:n], needle)
+		if rel < 0 {
+			break
+		}
+		let mut i = at + rel + needle.Len()
+		at = i
+		let mut depth = 1
+		for i < n && depth > 0 {
+			if src[i] == byte('[') {
+				depth = depth + 1
+			} else if src[i] == byte(']') {
+				depth = depth - 1
+			}
+			i = i + 1
+		}
+		if depth != 0 {
+			break
+		}
+		let (pat, nextAt, ok) = checkallReadCallLit(src, i)
+		if !ok {
+			continue
+		}
+		if !slices.Contains(out, pat) {
+			out = out.Append(pat)
+		}
+		at = nextAt
+	}
+	slices.Sort(out)
+}
+
+func checkallReadCallLit(src string, startAt int) (string, int, bool) {
+	let n = src.Len()
+	let mut i = startAt
+	for i < n && checkallIsSpace(src[i]) {
+		i = i + 1
+	}
+	if i >= n || src[i] != byte('(') {
+		return ("", startAt, false)
+	}
+	i = i + 1
+	for i < n && (checkallIsSpace(src[i]) || src[i] == byte('(')) {
+		i = i + 1
+	}
+	if i >= n || src[i] != byte('"') {
+		return ("", startAt, false)
+	}
+	let start = i
+	i = i + 1
+	for i < n && src[i] != byte('"') {
+		if src[i] == byte('\\') && i+1 < n {
+			i = i + 2
+			continue
+		}
+		i = i + 1
+	}
+	if i >= n {
+		return ("", n, false)
+	}
+	let pat = strconv.Unquote(src[start : i+1]) catch { case strconv.Malformed: return ("", i + 1, false) }
+	(pat, i + 1, true)
+}
+
+func checkallCollectEmbedTree(baseDir string, relDir string, out mut []string) bool needs fs.Files {
+	let dir = if relDir == "" { baseDir } else { filepath.Join([]string{baseDir, relDir}) }
+	let names = fs.Files.ReadDir(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	for name in slices.Sort(names) {
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		let full = filepath.Join([]string{dir, name})
+		let rel = if relDir == "" { name } else { relDir + "/" + name }
+		let st = fs.Files.Stat(full) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		if st.Dir {
+			if !checkallCollectEmbedTree(baseDir, rel, out) {
+				return false
+			}
+			continue
+		}
+		let txt = fs.Files.ReadFile(full) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		*out = (*out).Append(rel + "=" + report.Revision(txt))
+	}
+	true
+}
+
+func checkallEmbedKey(dir string, texts []string, imports []string) string needs fs.Files {
+	if !slices.Contains(imports, "embed") {
+		return ""
+	}
+	let mut pats = []string{}
+	for txt in texts {
+		for p in checkallScanEmbedPatterns(txt) {
+			if !slices.Contains(pats, p) {
+				pats = pats.Append(p)
+			}
+		}
+	}
+	if pats.Len() == 0 {
+		return ""
+	}
+	let mut parts = []string{}
+	for pat in slices.Sort(pats) {
+		if strings.Contains(pat, "*") {
+			continue
+		}
+		let af = load.ReadAsset(dir, dir, pat) catch {
+		case load.AssetIsDir:
+			let mut tf = []string{}
+			let ok = checkallCollectEmbedTree(filepath.Join([]string{dir, pat}), "", &tf)
+			parts = parts.Append("tree:" + pat + "=" + if ok { cachekey.Framed(tf) } else { "unreadable" })
+			continue
+		case load.AssetEscapes | load.AssetUnreadable:
+			parts = parts.Append("file:" + pat + "=missing")
+			continue
+		}
+		parts = parts.Append("file:" + pat + "=" + report.Revision(af.Bytes.Text()))
+	}
+	cachekey.Framed(parts)
+}
+
+func checkallNodeSourceDigest(nd checkallNode) string {
+	let mut parts = []string{}
+	for f in nd.Files {
+		parts = parts.Append(f.Base + "=" + f.Digest)
+	}
+	cachekey.Framed(parts)
+}
+
+func checkallOutsideFacts(gb mut checkallGraphBuild, path string, text string, digest string, counts mut CheckCounts) fileFacts {
+	let fk = fileKey((*gb).Run.Tool, digest)
+	let stored = match (*gb).Run.storedOf(fk) {
+	case option.Some{raw}:
+		decodeFacts(raw)
+	case option.None:
+		option.None
+	}
+	match stored {
+	case option.Some{f}:
+		f
+	case option.None:
+		let tree = syntax.Parse(text)
+		(*counts).Parsed = (*counts).Parsed + 1
+		(*gb).ParsedCache[path] = tree
+		let f = factsOf(tree, text, path)
+		(*gb).Run.Store.storeKeep(fk, f.encodeFacts())
+		f
+	}
+}
+
+func checkallOutsideFileNames(pkgPath string, dir string, isBootstrap bool) []string needs fs.Files {
+	if isBootstrap && pkgPath == "prelude" {
+		return []string{"builtin.ergo", "prelude.ergo"}
+	}
+	let entries = fs.Files.ReadDir(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: return []string{} }
+	let mut names = []string{}
+	for n in entries {
+		let keep = if isBootstrap { driver.AdmitSourceFile(n) } else { strings.HasSuffix(n, ".ergo") }
+		if keep {
+			names = names.Append(n)
+		}
+	}
+	slices.Sort(names)
+}
+
+func checkallAddOutsideNode(gb mut checkallGraphBuild, pkgPath string, dir string, owner option.Option[load.Module], counts mut CheckCounts) option.Option[int] needs fs.Files {
+	match (*gb).ByPath.Get(pkgPath) {
+	case option.Some{idx}:
+		return option.Some{idx}
+	case option.None:
+	}
+	let isBoot = checkallIsBootstrap(pkgPath) && checkallDirUnderStd(dir, (*gb).StdDir, (*gb).WorkDir)
+	let names = checkallOutsideFileNames(pkgPath, dir, isBoot)
+	if names.Len() == 0 {
+		return option.None
+	}
+	let mut files = []checkallFileInfo{}
+	let mut imps = []string{}
+	let mut hasDerive = false
+	for name in names {
+		let full = filepath.Join([]string{dir, name})
+		let text = fs.Files.ReadFile(full) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			if isBoot {
+				return option.None
+			}
+			continue
+		}
+		(*counts).Read = (*counts).Read + 1
+		let digest = report.Revision(text)
+		(*gb).OutsideTexts[full] = text
+		files = files.Append(checkallFileInfo{Path: full, Base: name, Digest: digest, SrcIdx: -1})
+		let f = gb.checkallOutsideFacts(full, text, digest, counts)
+		if f.HasDerive {
+			hasDerive = true
+		}
+		for imp in f.Imports {
+			if !slices.Contains(imps, imp) {
+				imps = imps.Append(imp)
+			}
+		}
+	}
+	if files.Len() == 0 {
+		return option.None
+	}
+	let idx = (*gb).Nodes.Len()
+	(*gb).Nodes = (*gb).Nodes.Append(checkallNode{
+		Path:          pkgPath,
+		Dir:           dir,
+		IsTarget:      false,
+		TargetOI:      -1,
+		TargetUID:     uint32(0),
+		IsBootstrap:   isBoot,
+		Files:         files,
+		Imports:       slices.Sort(imps),
+		HasDerive:     hasDerive,
+		AssetImps:     []string{},
+		EmbedAssets:   "",
+		AssetKey:      "",
+		CLinkKey:      "",
+		LockKey:       "",
+		Deps:          []int{},
+		MissingImps:   []string{},
+		DeriveDeps:    []int{},
+		DeriveMissing: []string{},
+	})
+	(*gb).ByPath[pkgPath] = idx
+	(*gb).OwnerMod = (*gb).OwnerMod.Append(owner)
+	(*gb).ExtraMappers = (*gb).ExtraMappers.Append([]string{})
+	option.Some{idx}
+}
+
+func checkallModuleFor(gb mut checkallGraphBuild, dir string) option.Option[load.Module] needs fs.Files {
+	match (*gb).ModCache.Get(dir) {
+	case option.Some{m}:
+		return m
+	case option.None:
+	}
+	let m = load.ModuleIn(dir, (*gb).Locks)
+	(*gb).ModCache[dir] = m
+	m
+}
+
+func checkallAssetModFor(gb mut checkallGraphBuild, dir string) driver.AssetModule needs fs.Files {
+	match (*gb).AssetCache.Get(dir) {
+	case option.Some{m}:
+		return m
+	case option.None:
+	}
+	let none = driver.AssetModule{Dir: "", Name: "", Maps: []driver.MapRule{}}
+	let m = driver.AssetModuleOf(dir) catch { case driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: none }
+	(*gb).AssetCache[dir] = m
+	m
+}
+
+func checkallDiscoverAssetsKey(nd checkallNode, mod driver.AssetModule) (string, []string) needs fs.Files {
+	if nd.AssetImps.Len() == 0 {
+		return ("", []string{})
+	}
+	let mut parts = []string{}
+	let mut mappers = []string{}
+	for imp in slices.Sort(slices.Clone(nd.AssetImps)) {
+		let found = driver.DiscoverAsset(driver.DiscoverRequest{
+			ModRoot:     mod.Dir,
+			ModName:     mod.Name,
+			PackageDir:  nd.Dir,
+			PackagePath: nd.Path,
+			ImportPath:  imp,
+			Rules:       mod.Maps,
+		}) catch {
+		case driver.DiscoveryProblem as problem:
+			parts = parts.Append("asset-err:" + imp + "=" + driver.FormatDiscoveryProblem(problem))
+			continue
+		}
+		let mut comps = []string{}
+		for c in found.Companions {
+			comps = comps.Append(c.Path + "=" + report.Revision(c.Bytes.Text()))
+		}
+		parts = parts.Append("asset:" + imp + "=" + found.CanonPath + ":" + found.Rule.MapperPkg + "." + found.Rule.MapperFunc + ":" + report.Revision(found.Bytes.Text()) + ":" + cachekey.Framed(comps))
+		for mp in []string{found.Rule.MapperPkg, "content", "strconv"} {
+			if !slices.Contains(mappers, mp) {
+				mappers = mappers.Append(mp)
+			}
+		}
+	}
+	(cachekey.Framed(parts), mappers)
+}
+
+func checkallResolveNodeImport(gb mut checkallGraphBuild, ni int, imp string, counts mut CheckCounts) option.Option[int] needs fs.Files {
+	let nd = (*gb).Nodes[ni]
+	if nd.IsTarget {
+		match driver.ResolveImportToPackage((*gb).Store, nd.TargetUID, imp) {
+		case option.Some{depUid}:
+			let depDir = driver.PackageDir((*gb).Store, depUid)
+			let depPath = if checkallIsStdRoot(depDir, (*gb).StdDir, (*gb).WorkDir) { "prelude" } else { driver.PackagePath((*gb).Store, depUid) }
+			match (*gb).ByPath.Get(depPath) {
+			case option.Some{idx}:
+				return option.Some{idx}
+			case option.None:
+			}
+		case option.None:
+		}
+	}
+	match (*gb).ByPath.Get(imp) {
+	case option.Some{idx}:
+		return option.Some{idx}
+	case option.None:
+	}
+	if (*gb).StdDir == "" {
+		return option.None
+	}
+	let owner = (*gb).OwnerMod[ni]
+	let folder = load.FolderOf(imp, owner, (*gb).StdDir)
+	gb.checkallAddOutsideNode(imp, folder, owner, counts)
+}
+
+func checkallWireBootstrap(gb mut checkallGraphBuild, ni int) {
+	if (*gb).StdDir == "" {
+		return
+	}
+	let nd = (*gb).Nodes[ni]
+	let bases = if !nd.IsBootstrap {
+		[]string{"collections", "option", "core", "prelude"}
+	} else if nd.Path == "prelude" {
+		[]string{"collections", "option", "core"}
+	} else {
+		[]string{}
+	}
+	let mut deps = nd.Deps
+	for b in bases {
+		match (*gb).ByPath.Get(b) {
+		case option.Some{bi}:
+			if bi != ni && !slices.Contains(deps, bi) {
+				deps = deps.Append(bi)
+			}
+		case option.None:
+		}
+	}
+	(*gb).Nodes[ni].Deps = deps
+}
+
+func checkallExpandDeriveReach(gb mut checkallGraphBuild, ni int, counts mut CheckCounts) needs fs.Files {
+	let nd = (*gb).Nodes[ni]
+	let extraRoots = (*gb).ExtraMappers[ni]
+	if !nd.HasDerive && extraRoots.Len() == 0 {
+		return
+	}
+	let mut queue = []string{}
+	for imp in nd.Imports {
+		if !slices.Contains(nd.AssetImps, imp) {
+			queue = queue.Append(imp)
+		}
+	}
+	for r in extraRoots {
+		if !slices.Contains(queue, r) {
+			queue = queue.Append(r)
+		}
+	}
+	let mut seen = []string{nd.Path}
+	let mut reach = []int{}
+	let mut missing = []string{}
+	let mut at = 0
+	for at < queue.Len() {
+		let imp = queue[at]
+		at = at + 1
+		if slices.Contains(seen, imp) {
+			continue
+		}
+		seen = seen.Append(imp)
+		match gb.checkallResolveNodeImport(ni, imp, counts) {
+		case option.Some{di}:
+			if !slices.Contains(reach, di) {
+				reach = reach.Append(di)
+			}
+			for q in (*gb).Nodes[di].Imports {
+				if !slices.Contains(seen, q) {
+					queue = queue.Append(q)
+				}
+			}
+		case option.None:
+			missing = missing.Append(imp)
+		}
+	}
+	let nodes = (*gb).Nodes
+	(*gb).Nodes[ni].DeriveDeps = slices.SortFunc(reach, func(a int, b int) int { strings.Compare(nodes[a].Path, nodes[b].Path) })
+	(*gb).Nodes[ni].DeriveMissing = slices.Sort(missing)
+}
+
+func checkallTopoSort(nodes []checkallNode) ([]int, []bool) {
+	let n = nodes.Len()
+	let mut indeg = slices.Repeat([]int{0}, n)
+	let mut rev = [][]int{}
+	for _ in 0..n {
+		rev = rev.Append([]int{})
+	}
+	for i, nd in nodes {
+		indeg[i] = nd.Deps.Len()
+		for d in nd.Deps {
+			rev[d] = rev[d].Append(i)
+		}
+	}
+	let mut ready = []int{}
+	for i in 0..n {
+		if indeg[i] == 0 {
+			ready = ready.Append(i)
+		}
+	}
+	let mut order = slices.WithCapacity[int](n)
+	for ready.Len() > 0 {
+		ready = slices.SortFunc(ready, func(a int, b int) int { strings.Compare(nodes[a].Path, nodes[b].Path) })
+		let cur = ready[0]
+		ready = ready[1:ready.Len()]
+		order = order.Append(cur)
+		for nxt in rev[cur] {
+			indeg[nxt] = indeg[nxt] - 1
+			if indeg[nxt] == 0 {
+				ready = ready.Append(nxt)
+			}
+		}
+	}
+	let mut inCycle = slices.Repeat([]bool{false}, n)
+	if order.Len() < n {
+		let mut rem = []int{}
+		for i in 0..n {
+			if indeg[i] > 0 {
+				inCycle[i] = true
+				rem = rem.Append(i)
+			}
+		}
+		rem = slices.SortFunc(rem, func(a int, b int) int { strings.Compare(nodes[a].Path, nodes[b].Path) })
+		for i in rem {
+			order = order.Append(i)
+		}
+	}
+	(order, inCycle)
+}
+
+func checkallAddTargetNode(gb mut checkallGraphBuild, oi int, uid uint32, fps []string, srcs []src, at Map[string, int]) needs fs.Files {
+	let dir = driver.PackageDir((*gb).Store, uid)
+	let isRoot = checkallIsStdRoot(dir, (*gb).StdDir, (*gb).WorkDir)
+	let canon = if isRoot { "prelude" } else { driver.PackagePath((*gb).Store, uid) }
+	let isBoot = (*gb).StdDir != "" && (isRoot || (checkallIsBootstrap(canon) && checkallDirUnderStd(dir, (*gb).StdDir, (*gb).WorkDir)))
+	let mut files = []checkallFileInfo{}
+	let mut texts = []string{}
+	let mut imps = []string{}
+	let mut hasDerive = false
+	for p in fps {
+		let si = maps.GetOr(at, p, 0)
+		let s = srcs[si]
+		files = files.Append(checkallFileInfo{Path: p, Base: filepath.Base(p), Digest: s.Digest, SrcIdx: si})
+		texts = texts.Append(s.Text)
+		if s.Facts.HasDerive {
+			hasDerive = true
+		}
+		for imp in s.Facts.Imports {
+			if !slices.Contains(imps, imp) {
+				imps = imps.Append(imp)
+			}
+		}
+	}
+	imps = slices.Sort(imps)
+	let assetMod = gb.checkallAssetModFor(dir)
+	let mut assetImps = []string{}
+	for imp in imps {
+		if driver.IsAssetImport(assetMod, imp) {
+			assetImps = assetImps.Append(imp)
+		}
+	}
+	let mut nd = checkallNode{
+		Path:          canon,
+		Dir:           dir,
+		IsTarget:      true,
+		TargetOI:      oi,
+		TargetUID:     uid,
+		IsBootstrap:   isBoot,
+		Files:         files,
+		Imports:       imps,
+		HasDerive:     hasDerive,
+		AssetImps:     assetImps,
+		EmbedAssets:   checkallEmbedKey(dir, texts, imps),
+		AssetKey:      "",
+		CLinkKey:      checkallCLinkKey((*gb).Store, uid),
+		LockKey:       checkallLockKey((*gb).Store, uid, (*gb).Locks),
+		Deps:          []int{},
+		MissingImps:   []string{},
+		DeriveDeps:    []int{},
+		DeriveMissing: []string{},
+	}
+	let (aKey, mappers) = nd.checkallDiscoverAssetsKey(assetMod)
+	nd.AssetKey = aKey
+	let ni = (*gb).Nodes.Len()
+	(*gb).Nodes = (*gb).Nodes.Append(nd)
+	(*gb).ByPath[canon] = ni
+	(*gb).OwnerMod = (*gb).OwnerMod.Append(gb.checkallModuleFor(dir))
+	(*gb).ExtraMappers = (*gb).ExtraMappers.Append(mappers)
+}
+
+func checkallWireAllNodes(gb mut checkallGraphBuild, counts mut CheckCounts) needs fs.Files {
+	if (*gb).StdDir != "" {
+		for bPath in []string{"collections", "option", "core", "prelude"} {
+			let bDir = if bPath == "prelude" { (*gb).StdDir } else { filepath.Join([]string{(*gb).StdDir, bPath}) }
+			let _ = gb.checkallAddOutsideNode(bPath, bDir, option.None, counts)
+		}
+	}
+	let mut ni = 0
+	for ni < (*gb).Nodes.Len() {
+		gb.checkallWireBootstrap(ni)
+		let imps = (*gb).Nodes[ni].Imports
+		let assetImps = (*gb).Nodes[ni].AssetImps
+		let mut deps = (*gb).Nodes[ni].Deps
+		let mut missing = []string{}
+		for imp in imps {
+			if slices.Contains(assetImps, imp) {
+				continue
+			}
+			match gb.checkallResolveNodeImport(ni, imp, counts) {
+			case option.Some{di}:
+				if di != ni && !slices.Contains(deps, di) {
+					deps = deps.Append(di)
+				}
+			case option.None:
+				missing = missing.Append(imp)
+			}
+		}
+		let nodesSnap = (*gb).Nodes
+		(*gb).Nodes[ni].Deps = slices.SortFunc(deps, func(a int, b int) int { strings.Compare(nodesSnap[a].Path, nodesSnap[b].Path) })
+		(*gb).Nodes[ni].MissingImps = slices.Sort(missing)
+		gb.checkallExpandDeriveReach(ni, counts)
+		ni = ni + 1
+	}
+}
+
+func checkallBuildCtx(gb mut checkallGraphBuild, sched driver.WaveSchedule, filesOf [][]string, at Map[string, int], srcs []src, counts mut CheckCounts) checkallCtx needs fs.Files {
+	for oi, uid in sched.Order {
+		gb.checkallAddTargetNode(oi, uid, filesOf[oi], srcs, at)
+	}
+	gb.checkallWireAllNodes(counts)
+	let (order, inCycle) = checkallTopoSort((*gb).Nodes)
+	checkallCtx{
+		Run:          (*gb).Run,
+		Store:        (*gb).Store,
+		WorkDir:      (*gb).WorkDir,
+		StdDir:       (*gb).StdDir,
+		ExternsKey:   checkallExternsDigest((*gb).StdDir),
+		Locks:        (*gb).Locks,
+		Nodes:        (*gb).Nodes,
+		TopoOrder:    order,
+		InCycle:      inCycle,
+		OutsideTexts: (*gb).OutsideTexts,
+	}
+}
+
+// checkallNodeKey computes the check store key for node ni from its own files,
+// non-body metadata (workdir, externs, root link c lines, ergo.lock, assets),
+// each dependency's InterfaceDigest (std included), and full source digests of
+// packages reached by inline derives or asset mappers.
+func checkallNodeKey(ctx checkallCtx, ni int, ifaceOf []string) string {
+	let nd = ctx.Nodes[ni]
+	let schema = if nd.IsTarget { CheckSchema } else { checkallIfaceSchema }
+	let mut depKeys = []string{"workdir:" + ctx.WorkDir, "externs:" + ctx.ExternsKey, nd.CLinkKey, nd.LockKey}
+	if nd.EmbedAssets != "" {
+		depKeys = depKeys.Append("embed:" + nd.EmbedAssets)
+	}
+	if nd.AssetKey != "" {
+		depKeys = depKeys.Append("assets:" + nd.AssetKey)
+	}
+	for d in nd.Deps {
+		let val = if ctx.InCycle[ni] && ctx.InCycle[d] { ctx.Nodes[d].checkallNodeSourceDigest() } else { ifaceOf[d] }
+		depKeys = depKeys.Append("dep:" + ctx.Nodes[d].Path + "=" + val)
+	}
+	for m in nd.MissingImps {
+		depKeys = depKeys.Append("missing:" + m)
+	}
+	for d in nd.DeriveDeps {
+		depKeys = depKeys.Append("derive-src:" + ctx.Nodes[d].Path + "=" + ctx.Nodes[d].checkallNodeSourceDigest())
+	}
+	for m in nd.DeriveMissing {
+		depKeys = depKeys.Append("derive-missing:" + m)
+	}
+	let pkgPath = if nd.IsTarget { driver.PackagePath(ctx.Store, nd.TargetUID) } else { nd.Path }
+	driver.PackageActionKey(driver.ActionInput{
+		Compiler:    ctx.Run.Tool,
+		Target:      schema,
+		PkgPath:     pkgPath,
+		Files:       slices.Transform(nd.Files, func(f checkallFileInfo) driver.FileDigest { driver.FileDigest{Path: f.Base, ContentDigest: f.Digest} }),
+		DepKeys:     depKeys,
+		Flags:       []string{},
+		Environ:     []string{},
+		Experiments: []string{},
+	})
+}
+
+func checkallDepsReady(ctx checkallCtx, st checkallState, ni int) bool {
+	for d in ctx.Nodes[ni].Deps {
+		if ctx.InCycle[ni] && ctx.InCycle[d] {
+			continue
+		}
+		if !st.Resolved[d] {
+			return false
+		}
+	}
+	true
+}
+
+func checkallProbeNode(ctx checkallCtx, st mut checkallState, ni int, counts mut CheckCounts) bool {
+	let nd = ctx.Nodes[ni]
+	let schema = if nd.IsTarget { CheckSchema } else { checkallIfaceSchema }
+	let key = ctx.checkallNodeKey(ni, (*st).IfaceOf)
+	(*st).Keys[ni] = key
+	let stored = match ctx.Run.storedOf(key) {
+	case option.Some{text}:
+		checkallDecodePkgEntry(schema, text)
+	case option.None:
+		option.None
+	}
+	match stored {
+	case option.Some{ent}:
+		if nd.IsTarget {
+			(*st).Results[nd.TargetOI] = ent.Findings
+			(*st).TargetHits = (*st).TargetHits + 1
+			(*counts).Hits = (*counts).Hits + 1
+		}
+		(*st).IfaceOf[ni] = ent.IfaceDigest
+		(*st).CheckOf[ni] = ent.CheckDigest
+		(*st).Resolved[ni] = true
+		(*st).Pending[ni] = false
+		(*st).ReadyMiss[ni] = false
+		true
+	case option.None:
+		if nd.IsTarget {
+			(*counts).Misses = (*counts).Misses + 1
+		}
+		(*st).Pending[ni] = false
+		(*st).ReadyMiss[ni] = true
+		false
+	}
+}
+
+func checkallProbePass(ctx checkallCtx, st mut checkallState, counts mut CheckCounts) {
+	for ni in ctx.TopoOrder {
+		if !ctx.checkallDepsReady(*st, ni) {
+			(*st).Pending[ni] = true
+			continue
+		}
+		let _ = ctx.checkallProbeNode(st, ni, counts)
+	}
+}
+
+func checkallProbePending(ctx checkallCtx, st mut checkallState, counts mut CheckCounts) {
+	for ni in ctx.TopoOrder {
+		if !(*st).Pending[ni] {
+			continue
+		}
+		if !ctx.checkallDepsReady(*st, ni) {
+			continue
+		}
+		let _ = ctx.checkallProbeNode(st, ni, counts)
+	}
+}
+
+func checkallLoadedByPath(prog load.Program) Map[string, int] {
+	let mut out = Map[string, int]{}
+	for i, d in prog.Loaded {
+		out[d.Path] = i
+	}
+	out
+}
+
+func checkallIsExportedName(name string) bool {
+	name.Len() > 0 && name[0] >= byte('A') && name[0] <= byte('Z')
+}
+
+// checkallHasExportedFuncAbsentFromExprFns reports whether k's parsed files
+// declare an exported KFuncDecl that expr.Load omitted from k.Fns (such as a
+// wired[T] function from expr/pkg.ergo:747 or a receiver declaration from
+// types/kinds.ergo:976-979).
+func checkallHasExportedFuncAbsentFromExprFns(k expr.Pkg) bool {
+	for fileIdx, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
+				continue
+			}
+			let fd = syntax.FuncDeclOf(p.Tree, d)
+			if !checkallIsExportedName(syntax.NameText(p, fd.Name)) {
+				continue
+			}
+			let mut found = false
+			for f in k.Fns {
+				if f.File == fileIdx && f.Decl == d {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// checkallRawIfaceKey is the conservative raw-source interface key used when
+// summary.Extract cannot summarize nd; any edit to nd's files moves this key.
+func checkallRawIfaceKey(nd checkallNode) string {
+	"raw:" + nd.checkallNodeSourceDigest()
+}
+
+func checkallExtractSummary(prog load.Program, loadedBy Map[string, int], pkgPath string, depChecks Map[string, summary.Digest]) option.Option[summary.Summary] {
+	let li = match loadedBy.Get(pkgPath) {
+	case option.Some{idx}:
+		idx
+	case option.None:
+		return option.None
+	}
+	let typed = load.TypeAt(prog, li)
+	// summary.Extract indexes Fns[-1] for an exported KFuncDecl absent from typed.K.Fns (wired[T] or receiver); the row that makes Extract total deletes this branch.
+	if checkallHasExportedFuncAbsentFromExprFns(typed.K) {
+		return option.None
+	}
+	let fp = footprint.Of(typed.S, typed.K, typed.T)
+	let iface = types.Interface(typed.S, typed.K.Parsed, typed.K.Kinds, typed.K.Ext, typed.K.Foreign, typed.K.Ifaces)
+	let rawImps = store.ImportPaths(typed.S)
+	let mut depStores = slices.WithCapacity[store.Frozen](rawImps.Len())
+	let mut depSums = []summary.Summary{}
+	for impPath in rawImps {
+		match loadedBy.Get(impPath) {
+		case option.Some{dli}:
+			depStores = depStores.Append(store.Freeze(prog.Loaded[dli].S))
+		case option.None:
+			depStores = depStores.Append(store.Freeze(store.New(impPath, []string{})))
+		}
+		match depChecks.Get(impPath) {
+		case option.Some{cd}:
+			let mut stub = summary.EmptySummary(impPath, modcheck.PkgName(impPath))
+			stub.Header.CheckDigest = cd
+			depSums = depSums.Append(stub)
+		case option.None:
+		}
+	}
+	let sum = summary.Extract(summary.CheckedUnit{
+		PkgPath:   pkgPath,
+		PkgName:   modcheck.PkgName(pkgPath),
+		IsPrelude: pkgPath == "prelude",
+		Store:     typed.S,
+		Iface:     iface,
+		Pkg:       typed.K,
+		Typer:     typed.T,
+		Footprint: fp,
+		Parsed:    typed.K.Parsed,
+		Deps:      depSums,
+		DepStores: depStores,
+		Lower:     []summary.LowerHint{},
+	})
+	option.Some{sum}
+}
+
+func checkallExtractNodeIface(ctx checkallCtx, st checkallState, ni int, prog load.Program, loadedBy Map[string, int]) (string, string) {
+	let nd = ctx.Nodes[ni]
+	let mut depChecks = Map[string, summary.Digest]{}
+	for d in nd.Deps {
+		match checkallDigestFromHex(st.CheckOf[d]) {
+		case option.Some{cd}:
+			depChecks[ctx.Nodes[d].Path] = cd
+		case option.None:
+		}
+	}
+	match checkallExtractSummary(prog, loadedBy, nd.Path, depChecks) {
+	case option.Some{sum}:
+		if sum.Header.Flags&summary.FlagParseFailed != uint32(0) {
+			return (nd.checkallRawIfaceKey(), "")
+		}
+		(summary.DigestHex(summary.InterfaceDigest(sum)), summary.DigestHex(sum.Header.CheckDigest))
+	case option.None:
+		(nd.checkallRawIfaceKey(), "")
+	}
+}
+
+func checkallSetNodeIface(ctx checkallCtx, st mut checkallState, ni int, curIface string, curCheck string) {
+	let prevIface = ctx.Run.checkallPrevIface(ctx.Nodes[ni].Path)
+	(*st).IfaceOf[ni] = curIface
+	(*st).CheckOf[ni] = curCheck
+	(*st).Resolved[ni] = true
+	if curIface != prevIface {
+		ctx.Run.Store.storeKeep(checkallPrevIfaceKey(ctx.Run.Tool, ctx.Nodes[ni].Path), curIface)
+	}
+}
+
+func checkallBuildPkgSources(ctx checkallCtx, nd checkallNode, srcs mut []src, parsedCache mut Map[string, syntax.Parsed], counts mut CheckCounts) []modcheck.Source {
+	let mut files = []modcheck.Source{}
+	for f in nd.Files {
+		if f.SrcIdx >= 0 {
+			let tree = match (*parsedCache).Get(f.Path) {
+			case option.Some{t}:
+				t
+			case option.None:
+				let t = treeOf(srcs, f.SrcIdx, counts)
+				(*srcs)[f.SrcIdx].Tree = option.None
+				(*parsedCache)[f.Path] = t
+				t
+			}
+			files = files.Append(modcheck.Source{Path: f.Path, Text: (*srcs)[f.SrcIdx].Text, Parsed: tree})
+		} else {
+			let text = maps.GetOr(ctx.OutsideTexts, f.Path, "")
+			let tree = match (*parsedCache).Get(f.Path) {
+			case option.Some{t}:
+				t
+			case option.None:
+				let t = syntax.Parse(text)
+				(*counts).Parsed = (*counts).Parsed + 1
+				(*parsedCache)[f.Path] = t
+				t
+			}
+			files = files.Append(modcheck.Source{Path: f.Path, Text: text, Parsed: tree})
+		}
+	}
+	files
+}
+
+func checkallExpandNeed(ctx checkallCtx, runSet []bool) []bool {
+	let mut need = slices.Clone(runSet)
+	let m = ctx.TopoOrder.Len()
+	for k in 0..m {
+		let ni = ctx.TopoOrder[m-1-k]
+		if !need[ni] {
+			continue
+		}
+		for d in ctx.Nodes[ni].Deps {
+			need[d] = true
+		}
+	}
+	need
+}
+
+func checkallDiagnose(ctx checkallCtx, pkgs []modcheck.Pkg, diag []bool) modcheck.Diagnosed needs fs.Files {
+	with context { modcheck.Expander: contentmap.Expanding } {
+		modcheck.DiagnoseLocked(pkgs, diag, ctx.WorkDir, ctx.StdDir, ctx.Run.Workers, false, ctx.Locks)
+	}
+}
+
+func checkallRunWave(ctx checkallCtx, runSet []bool, diagSet []bool, srcs mut []src, st mut checkallState, counts mut CheckCounts) checkallWaveOut needs fs.Files {
+	let need = ctx.checkallExpandNeed(runSet)
+	let mut pkgs = []modcheck.Pkg{}
+	let mut slot = []int{}
+	let mut diag = []bool{}
+	for ni in ctx.TopoOrder {
+		let nd = ctx.Nodes[ni]
+		if !need[ni] || !nd.IsTarget {
+			continue
+		}
+		if nd.IsBootstrap && !runSet[ni] && !diagSet[ni] {
+			continue
+		}
+		let files = ctx.checkallBuildPkgSources(nd, srcs, &(*st).ParsedCache, counts)
+		pkgs = pkgs.Append(modcheck.Pkg{Path: driver.PackagePath(ctx.Store, nd.TargetUID), Dir: nd.Dir, Files: files})
+		slot = slot.Append(ni)
+		diag = diag.Append(diagSet[ni])
+	}
+	if pkgs.Len() == 0 {
+		let mut outPkgs = []modcheck.Pkg{}
+		for ni in ctx.TopoOrder {
+			let nd = ctx.Nodes[ni]
+			if !need[ni] || nd.IsTarget || nd.IsBootstrap {
+				continue
+			}
+			let files = ctx.checkallBuildPkgSources(nd, srcs, &(*st).ParsedCache, counts)
+			outPkgs = outPkgs.Append(modcheck.Pkg{Path: nd.Path, Dir: nd.Dir, Files: files})
+		}
+		(*counts).Loaded = (*counts).Loaded + outPkgs.Len()
+		let d = ctx.checkallDiagnose(outPkgs, slices.Repeat([]bool{false}, outPkgs.Len()))
+		return checkallWaveOut{D: d, Pkgs: outPkgs, Slot: []int{}, Diag: []bool{}, ExtraProg: option.None, MainBy: checkallLoadedByPath(d.Prog), ExtraBy: Map[string, int]{}}
+	}
+	(*counts).Loaded = (*counts).Loaded + pkgs.Len()
+	let d = ctx.checkallDiagnose(pkgs, diag)
+	let mainBy = checkallLoadedByPath(d.Prog)
+	let mut missingOut = []modcheck.Pkg{}
+	for ni in ctx.TopoOrder {
+		let nd = ctx.Nodes[ni]
+		if !runSet[ni] || nd.IsTarget || nd.IsBootstrap || mainBy.Get(nd.Path) != option.None {
+			continue
+		}
+		let files = ctx.checkallBuildPkgSources(nd, srcs, &(*st).ParsedCache, counts)
+		missingOut = missingOut.Append(modcheck.Pkg{Path: nd.Path, Dir: nd.Dir, Files: files})
+	}
+	if missingOut.Len() > 0 {
+		let dExtra = ctx.checkallDiagnose(missingOut, slices.Repeat([]bool{false}, missingOut.Len()))
+		return checkallWaveOut{D: d, Pkgs: pkgs, Slot: slot, Diag: diag, ExtraProg: option.Some{dExtra.Prog}, MainBy: mainBy, ExtraBy: checkallLoadedByPath(dExtra.Prog)}
+	}
+	checkallWaveOut{D: d, Pkgs: pkgs, Slot: slot, Diag: diag, ExtraProg: option.None, MainBy: mainBy, ExtraBy: Map[string, int]{}}
+}
+
+func checkallNextWave(ctx checkallCtx, st checkallState, wave int, coldStart bool) ([]bool, []bool, bool) {
+	let n = ctx.Nodes.Len()
+	let mut runSet = slices.Repeat([]bool{false}, n)
+	let mut diagSet = slices.Repeat([]bool{false}, n)
+	if wave == 0 {
+		for ni in 0..n {
+			let want = if coldStart { st.ReadyMiss[ni] || st.Pending[ni] } else { st.ReadyMiss[ni] }
+			if want {
+				runSet[ni] = true
+				diagSet[ni] = ctx.Nodes[ni].IsTarget
+			}
+		}
+	} else if wave == 1 {
+		for ni in 0..n {
+			if st.ReadyMiss[ni] || st.Pending[ni] {
+				runSet[ni] = true
+				diagSet[ni] = ctx.Nodes[ni].IsTarget && st.ReadyMiss[ni]
+			}
+		}
+	} else {
+		for ni in 0..n {
+			if st.NeedDiag[ni] {
+				runSet[ni] = true
+				diagSet[ni] = true
+			}
+		}
+	}
+	(runSet, diagSet, !slices.Any(runSet, func(b bool) bool { b }))
+}
+
+func checkallExtractFromWave(ctx checkallCtx, st checkallState, ni int, w checkallWaveOut) (string, string) {
+	let path = ctx.Nodes[ni].Path
+	if w.MainBy.Get(path) != option.None {
+		return ctx.checkallExtractNodeIface(st, ni, w.D.Prog, w.MainBy)
+	}
+	match w.ExtraProg {
+	case option.Some{ep}:
+		ctx.checkallExtractNodeIface(st, ni, ep, w.ExtraBy)
+	case option.None:
+		(ctx.Nodes[ni].checkallRawIfaceKey(), "")
+	}
+}
+
+func checkallStoreEntry(ctx checkallCtx, st checkallState, ni int) {
+	let nd = ctx.Nodes[ni]
+	let schema = if nd.IsTarget { CheckSchema } else { checkallIfaceSchema }
+	let findings = if nd.IsTarget { st.Results[nd.TargetOI] } else { []modcheck.Finding{} }
+	let ent = checkallPkgEntry{Findings: findings, IfaceDigest: st.IfaceOf[ni], CheckDigest: st.CheckOf[ni]}
+	ctx.Run.Store.storeKeep(st.Keys[ni], ent.checkallEncodePkgEntry(schema))
+}
+
+func checkallAfterColdWave(ctx checkallCtx, st mut checkallState, w checkallWaveOut, counts mut CheckCounts) {
+	for ni in ctx.TopoOrder {
+		if (*st).Resolved[ni] {
+			continue
+		}
+		if (*st).Pending[ni] && ctx.Nodes[ni].IsTarget {
+			(*counts).Misses = (*counts).Misses + 1
+		}
+		let (curIface, curCheck) = ctx.checkallExtractFromWave(*st, ni, w)
+		ctx.checkallSetNodeIface(st, ni, curIface, curCheck)
+		(*st).Keys[ni] = ctx.checkallNodeKey(ni, (*st).IfaceOf)
+		ctx.checkallStoreEntry(*st, ni)
+		(*st).ReadyMiss[ni] = false
+		(*st).Pending[ni] = false
+	}
+}
+
+func checkallAfterWarmWave(ctx checkallCtx, st mut checkallState, w checkallWaveOut, wave int, counts mut CheckCounts) {
+	if wave == 2 {
+		for ni in ctx.TopoOrder {
+			if (*st).NeedDiag[ni] {
+				ctx.checkallStoreEntry(*st, ni)
+				(*st).NeedDiag[ni] = false
+			}
+		}
+		return
+	}
+	if wave == 0 {
+		for ni in ctx.TopoOrder {
+			if !(*st).ReadyMiss[ni] {
+				continue
+			}
+			let (curIface, curCheck) = ctx.checkallExtractFromWave(*st, ni, w)
+			ctx.checkallSetNodeIface(st, ni, curIface, curCheck)
+			ctx.checkallStoreEntry(*st, ni)
+			(*st).ReadyMiss[ni] = false
+		}
+		ctx.checkallProbePending(st, counts)
+		return
+	}
+	for ni in ctx.TopoOrder {
+		if (*st).ReadyMiss[ni] {
+			let (curIface, curCheck) = ctx.checkallExtractFromWave(*st, ni, w)
+			ctx.checkallSetNodeIface(st, ni, curIface, curCheck)
+			ctx.checkallStoreEntry(*st, ni)
+			(*st).ReadyMiss[ni] = false
+		} else if (*st).Pending[ni] && !ctx.checkallProbeNode(st, ni, counts) {
+			let (curIface, curCheck) = ctx.checkallExtractFromWave(*st, ni, w)
+			ctx.checkallSetNodeIface(st, ni, curIface, curCheck)
+			(*st).ReadyMiss[ni] = false
+			if ctx.Nodes[ni].IsTarget {
+				(*st).NeedDiag[ni] = true
+			} else {
+				ctx.checkallStoreEntry(*st, ni)
+			}
+		}
+	}
+}
+
 // typeCheck is the check request of each package of store: its result
-// from the store under its key (the package's files, its imports' keys,
-// std's key, the folder findings are displayed from, what its module's
-// ergo.lock pins), else computed for
-// every package that missed in one load of them and the packages they
-// read. A file that does not parse makes the run's findings the parse
-// failures alone, as a check from scratch reports them.
-func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mut []src, workDir string, stdDir string, std string, locks front.LockedModules, counts mut CheckCounts) CheckReport fails driver.CycleError needs fs.Files {
+// from the store under its key (the package's files, each imported
+// package's InterfaceDigest — std included — the folder findings are
+// displayed from, root link c lines, what its module's ergo.lock pins,
+// std/native.externs, embedded/mapped assets, and full source digests of
+// packages reached by inline derives), else computed with early cutoff
+// when an edited dependency's InterfaceDigest did not move. A file that
+// does not parse makes the run's findings the parse failures alone, as a
+// check from scratch reports them.
+func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mut []src, workDir string, stdDir string, locks front.LockedModules, counts mut CheckCounts) CheckReport fails driver.CycleError needs fs.Files {
 	let n = int(store.PkgCount)
-	let digests = slices.Transform(*srcs, func(s src) string { s.Digest })
 	let mut rawDeps = [][]uint32{}
 	for u in 0..n {
 		let uid = uint32(u)
@@ -585,7 +1758,7 @@ func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mu
 			modcheck.ProgramFileOf(p, if s.Text != "" {
 				s.Text
 			} else {
-				fs.Files.ReadFile(p) catch { case _: "" }
+				fs.Files.ReadFile(p) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
 			}, s.Facts.Imports)
 		})
 	})))
@@ -601,97 +1774,600 @@ func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mu
 	if failed.Len() > 0 {
 		return CheckReport{Checked: false, PolicyPassed: false, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: slices.Transform(sortedFindings(failed), checkFinding)}
 	}
-	let mut keyOf = slices.Repeat([]string{""}, n)
-	let mut keys = []string{}
-	let mut miss = []bool{}
-	let mut results = [][]modcheck.Finding{}
-	for oi, uid in sched.Order {
-		let mut depKeys = []string{"std:" + std, "workdir:" + workDir, checkallCLinkKey(store, uid), checkallLockKey(store, uid, locks)}
-		for d in rawDeps[int(uid)] {
-			depKeys = depKeys.Append(keyOf[int(d)])
-		}
-		let key = driver.PackageActionKey(driver.ActionInput{
-			Compiler:    run.Tool,
-			Target:      CheckSchema,
-			PkgPath:     names[oi],
-			Files:       slices.Transform(filesOf[oi], func(p string) driver.FileDigest { driver.FileDigest{Path: filepath.Base(p), ContentDigest: digests[maps.GetOr(at, p, 0)]} }),
-			DepKeys:     depKeys,
-			Flags:       []string{},
-			Environ:     []string{},
-			Experiments: []string{},
-		})
-		keyOf[int(uid)] = key
-		keys = keys.Append(key)
-		let stored = match storedOf(run, key) {
-		case option.Some{text}:
-			decodeFindings(CheckSchema, text)
-		case option.None:
-			option.None
-		}
-		match stored {
-		case option.Some{got}:
-			results = results.Append(got)
-			miss = miss.Append(false)
-			(*counts).Hits = (*counts).Hits + 1
-		case option.None:
-			results = results.Append([]modcheck.Finding{})
-			miss = miss.Append(true)
-			(*counts).Misses = (*counts).Misses + 1
+	let mut gb = checkallGraphBuild{
+		Run:          run,
+		Store:        store,
+		WorkDir:      workDir,
+		StdDir:       stdDir,
+		Locks:        locks,
+		Nodes:        []checkallNode{},
+		ByPath:       Map[string, int]{},
+		OutsideTexts: Map[string, string]{},
+		OwnerMod:     []option.Option[load.Module]{},
+		ExtraMappers: [][]string{},
+		ModCache:     Map[string, option.Option[load.Module]]{},
+		AssetCache:   Map[string, driver.AssetModule]{},
+		ParsedCache:  Map[string, syntax.Parsed]{},
+	}
+	let ctx = (&gb).checkallBuildCtx(sched, filesOf, at, *srcs, counts)
+	let total = ctx.Nodes.Len()
+	let mut st = checkallState{
+		IfaceOf:     slices.Repeat([]string{""}, total),
+		CheckOf:     slices.Repeat([]string{""}, total),
+		Keys:        slices.Repeat([]string{""}, total),
+		Resolved:    slices.Repeat([]bool{false}, total),
+		Pending:     slices.Repeat([]bool{false}, total),
+		ReadyMiss:   slices.Repeat([]bool{false}, total),
+		NeedDiag:    slices.Repeat([]bool{false}, total),
+		Results:     slices.Repeat([][]modcheck.Finding{[]modcheck.Finding{}}, n),
+		ParsedCache: gb.ParsedCache,
+		TargetHits:  0,
+	}
+	ctx.checkallProbePass(&st, counts)
+	let mut anyPrev = false
+	for ni in 0..total {
+		if st.ReadyMiss[ni] && run.checkallPrevIface(ctx.Nodes[ni].Path) != "" {
+			anyPrev = true
 		}
 	}
-	let mut need = slices.Clone(miss)
-	let mut posOf = Map[uint32, int]{}
-	for oi, uid in sched.Order {
-		posOf[uid] = oi
-	}
-	for oi in 0..need.Len() {
-		let k = need.Len() - 1 - oi
-		if !need[k] {
-			continue
+	let coldStart = run.Fresh || (!anyPrev && st.TargetHits == 0)
+	let mut wave = 0
+	for wave < 3 {
+		let (runSet, diagSet, done) = ctx.checkallNextWave(st, wave, coldStart)
+		if done {
+			break
 		}
-		for d in rawDeps[int(sched.Order[k])] {
-			need[maps.GetOr(posOf, d, 0)] = true
-		}
-	}
-	let mut pkgs = []modcheck.Pkg{}
-	let mut diagnose = []bool{}
-	let mut slot = []int{}
-	for oi, uid in sched.Order {
-		if !need[oi] {
-			continue
-		}
-		let mut files = []modcheck.Source{}
-		for p in filesOf[oi] {
-			let i = maps.GetOr(at, p, 0)
-			let tree = treeOf(srcs, i, counts)
-			// The type check holds the tree from here: the run lets its own
-			// go, so the two are never live at once.
-			(*srcs)[i].Tree = option.None
-			files = files.Append(modcheck.Source{Path: p, Text: (*srcs)[i].Text, Parsed: tree})
-		}
-		pkgs = pkgs.Append(modcheck.Pkg{Path: names[oi], Dir: driver.PackageDir(store, uid), Files: files})
-		diagnose = diagnose.Append(miss[oi])
-		slot = slot.Append(oi)
-	}
-	if pkgs.Len() > 0 {
-		(*counts).Loaded = (*counts).Loaded + pkgs.Len()
-		let d = with context { modcheck.Expander: contentmap.Expanding } { modcheck.DiagnoseLocked(pkgs, diagnose, workDir, stdDir, run.Workers, false, locks) }
-		for k, oi in slot {
-			if !diagnose[k] {
+		let w = ctx.checkallRunWave(runSet, diagSet, srcs, &st, counts)
+		let d = w.D
+		let pkgs = w.Pkgs
+		for k, ni in w.Slot {
+			if !w.Diag[k] {
 				continue
 			}
+			let oi = ctx.Nodes[ni].TargetOI
 			(*counts).Diagnosed = (*counts).Diagnosed + 1
 			let found = d.Findings[k].Concat(checkallCLinkFindings(store, sched.Order[oi], pkgs[k].Files, workDir))
-			results[oi] = found
-			storeKeep(run.Store, keys[oi], encodeFindings(CheckSchema, found))
+			st.Results[oi] = found
 		}
+		if wave == 0 && coldStart {
+			ctx.checkallAfterColdWave(&st, w, counts)
+		} else {
+			ctx.checkallAfterWarmWave(&st, w, wave, counts)
+		}
+		wave = wave + 1
 	}
 	let mut all = []modcheck.Finding{}
-	for r in results {
+	for r in st.Results {
 		all = all.Concat(r)
 	}
 	let sorted = sortedFindings(all)
 	CheckReport{Checked: sorted.Len() == 0, PolicyPassed: sorted.Len() == 0, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: slices.Transform(sorted, checkFinding)}
+}
+
+// checkallEditSpec describes one drawn tree and edit step for
+// CheckAfterAnEditEqualsAFreshCheck.
+type checkallEditSpec {
+	Kind              string,
+	WorkDir           string,
+	TreeDesc          string,
+	EditDesc          string,
+	Files             Map[string, string],
+	WriteEdits        Map[string, string],
+	DeleteEdits       []string,
+	ExpectedDiagnosed int,
+	ExpectFreshChange bool,
+}
+
+// checkallAbsMod returns n modulo m in [0, m).
+func checkallAbsMod(n int, m int) int {
+	((n % m) + m) % m
+}
+
+// checkallDiagLines is the sorted diagnostic lines of out's type check.
+func checkallDiagLines(out CheckOutcome) string {
+	let lines = slices.Transform(out.Report.Diagnostics, func(d CheckFinding) string {
+		d.File + ":" + strconv.Itoa(d.Line) + ":" + strconv.Itoa(d.Column) + ": " + d.Code + ": " + d.Message
+	})
+	strings.Join(slices.Sort(lines), "\n")
+}
+
+// checkallStandinStd builds a minimal stand-in std at /std in files:
+// bootstrap packages (prelude, option, core, collections) plus str, fmt
+// (importing str), and util (drawn by utilMode: 0 independent, 1 imports
+// str, 2 imports fmt).
+func checkallStandinStd(utilMode int, withContent bool) Map[string, string] {
+	let utilSrc = if utilMode == 0 {
+		"func Util(n int) int {\n\tn + 10\n}\n"
+	} else if utilMode == 1 {
+		"import str\n\nfunc Util(n int) int {\n\tstr.Clean(n) + 10\n}\n"
+	} else {
+		"import fmt\n\nfunc Util(n int) int {\n\tfmt.Format(n) + 10\n}\n"
+	}
+	let mut files = Map[string, string]{
+		"/std/ergo.mod":                     "module github.com/cevr/ergo/std\ntrust go github.com/cevr/ergo/std\n",
+		"/std/builtin.ergo":                 "extern go github.com/cevr/ergo/runtime/v1.StringsBytes func Bytes(s string) []byte\nextern go github.com/cevr/ergo/runtime/v1.StringsBuilderText func Text(bs []byte) string\n",
+		"/std/prelude.ergo":                 "type Closer {\n\town Close(),\n}\n",
+		"/std/option/option.ergo":           "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"/std/core/core.ergo":               "func CoreId(n int) int {\n\tn\n}\n",
+		"/std/collections/collections.ergo": "func CollId(n int) int {\n\tn\n}\n",
+		"/std/str/str.ergo":                 "func Clean(n int) int {\n\tn + 1\n}\n",
+		"/std/fmt/fmt.ergo":                 "import str\n\nfunc Format(n int) int {\n\tstr.Clean(n) + 1\n}\n",
+		"/std/util/util.ergo":               utilSrc,
+	}
+	if withContent {
+		files["/std/content/content.ergo"] = "type AssetOrigin =\n\t| FileAsset{Path string, Package string}\n\t| InlineDerive{Package string, File string, Target string, Line uint32, Col uint32}\n\ntype CompanionAsset { Path string, Bytes []byte }\n\ntype ContentInput { Target string, Origin AssetOrigin, MediaKind string, Bytes []byte, Companions []CompanionAsset }\n\ntype SourceSpan { Start uint32, End uint32 }\n\ntype SpanMapping { Generated SourceSpan, Companion Option[uint32], Source SourceSpan, Label string }\n\ntype SourceSpanMap { Entries []SpanMapping }\n\ntype DiagSeverity = Error{} | Warning{}\n\ntype MapperDiag { Severity DiagSeverity, Companion Option[uint32], Span SourceSpan, Code string, Message string, Hint string }\n\ntype MappedErgo { Source string, Spans SourceSpanMap, Diags []MapperDiag, Digest []byte }\n\ntype Plan { Mapper func(ContentInput) MappedErgo, MediaKind string, Bytes []byte, Companions []CompanionAsset }\n"
+	}
+	files
+}
+
+// checkallAddLocalTree adds the drawn local module /ws (base, mid, app, side)
+// to files and returns a human-readable description of the drawn edges.
+func checkallAddLocalTree(files mut Map[string, string], baseSrc string, midUsesStr bool, appUsesBase bool, appUsesStr bool, sideUsesStr bool, midExtraCall string, appExtra string) string {
+	(*files)["/ws/ergo.mod"] = "module sample\n"
+	(*files)["/ws/base/base.ergo"] = baseSrc
+	let mut midImps = "import sample/base\n"
+	if midUsesStr {
+		midImps = midImps + "import str\n"
+	}
+	let midBody = "base.Val(n)" + (if midUsesStr { " + str.Clean(n)" } else { "" }) + midExtraCall
+	(*files)["/ws/mid/mid.ergo"] = midImps + "\nfunc Mid(n int) int {\n\t" + midBody + "\n}\n"
+	let mut appImps = "import sample/mid\n"
+	if appUsesBase {
+		appImps = appImps + "import sample/base\n"
+	}
+	if appUsesStr {
+		appImps = appImps + "import str\n"
+	}
+	let appBody = "mid.Mid(n)" + (if appUsesBase { " + base.Val(n)" } else { "" }) + (if appUsesStr { " + str.Clean(n)" } else { "" })
+	(*files)["/ws/app/app.ergo"] = appImps + "\nfunc App(n int) int {\n\t" + appBody + "\n}\n" + appExtra
+	let sideSrc = if sideUsesStr {
+		"import str\n\nfunc Side(n int) int {\n\tstr.Clean(n) + 2\n}\n"
+	} else {
+		"func Side(n int) int {\n\tn + 2\n}\n"
+	}
+	(*files)["/ws/side/side.ergo"] = sideSrc
+	"midUsesStr=\(midUsesStr),appUsesBase=\(appUsesBase),appUsesStr=\(appUsesStr),sideUsesStr=\(sideUsesStr)"
+}
+
+// checkallDrawEdit draws one tree + edit scenario from seed across all 15
+// kinds (10 core kinds + 5 row-400 InterfaceDigest fact kinds).
+func checkallDrawEdit(seed int) checkallEditSpec {
+	let s = checkallAbsMod(seed, 1000000007)
+	let totalKinds = 15
+	let kindIdx = s % totalKinds
+	let r1 = s / totalKinds
+	let utilMode = r1 % 3
+	let r2 = r1 / 3
+	let mut midUsesStr = r2%2 == 1
+	let appUsesBase = (r2/2)%2 == 1
+	let appUsesStr = (r2/4)%2 == 1
+	let sideUsesStr = (r2/8)%2 == 1
+	let sub = (r2 / 16) % 2
+	let delta = 3 + (r2/32)%30
+	let plainBase = "func Val(n int) int {\n\tn * 2\n}\n"
+	if kindIdx == 0 {
+		let files = checkallStandinStd(utilMode, false)
+		return checkallEditSpec{
+			Kind:              "std-body-in-std",
+			WorkDir:           "/std",
+			TreeDesc:          "std(utilMode=\(utilMode))",
+			EditDesc:          "edit body of /std/str/str.ergo (delta=\(delta))",
+			Files:             files,
+			WriteEdits:        Map[string, string]{"/std/str/str.ergo": "func Clean(n int) int {\n\tn + \(delta)\n}\n"},
+			DeleteEdits:       []string{},
+			ExpectedDiagnosed: 1,
+			ExpectFreshChange: false,
+		}
+	}
+	if kindIdx == 1 {
+		if !midUsesStr && !appUsesStr && !sideUsesStr {
+			midUsesStr = true
+		}
+		let mut files = checkallStandinStd(utilMode, false)
+		let desc = checkallAddLocalTree(&files, plainBase, midUsesStr, appUsesBase, appUsesStr, sideUsesStr, "", "")
+		return checkallEditSpec{
+			Kind:              "std-body-in-ws",
+			WorkDir:           "/ws",
+			TreeDesc:          "ws(" + desc + ")",
+			EditDesc:          "edit body of /std/str/str.ergo (delta=\(delta))",
+			Files:             files,
+			WriteEdits:        Map[string, string]{"/std/str/str.ergo": "func Clean(n int) int {\n\tn + \(delta)\n}\n"},
+			DeleteEdits:       []string{},
+			ExpectedDiagnosed: 0,
+			ExpectFreshChange: false,
+		}
+	}
+	if kindIdx == 2 {
+		let files = checkallStandinStd(utilMode, false)
+		let expected = if utilMode == 0 { 2 } else { 3 }
+		return checkallEditSpec{
+			Kind:              "std-sig-in-std",
+			WorkDir:           "/std",
+			TreeDesc:          "std(utilMode=\(utilMode))",
+			EditDesc:          "edit signature of /std/str/str.ergo (int -> string)",
+			Files:             files,
+			WriteEdits:        Map[string, string]{"/std/str/str.ergo": "func Clean(n int) string {\n\t\"x\"\n}\n"},
+			DeleteEdits:       []string{},
+			ExpectedDiagnosed: expected,
+			ExpectFreshChange: true,
+		}
+	}
+	if kindIdx == 3 {
+		if !midUsesStr && !appUsesStr && !sideUsesStr {
+			midUsesStr = true
+		}
+		let mut files = checkallStandinStd(utilMode, false)
+		let desc = checkallAddLocalTree(&files, plainBase, midUsesStr, appUsesBase, appUsesStr, sideUsesStr, "", "")
+		let expected = (if midUsesStr { 1 } else { 0 }) + (if midUsesStr || appUsesStr { 1 } else { 0 }) + (if sideUsesStr { 1 } else { 0 })
+		return checkallEditSpec{
+			Kind:              "std-sig-in-ws",
+			WorkDir:           "/ws",
+			TreeDesc:          "ws(" + desc + ")",
+			EditDesc:          "edit signature of /std/str/str.ergo (int -> string)",
+			Files:             files,
+			WriteEdits:        Map[string, string]{"/std/str/str.ergo": "func Clean(n int) string {\n\t\"x\"\n}\n"},
+			DeleteEdits:       []string{},
+			ExpectedDiagnosed: expected,
+			ExpectFreshChange: true,
+		}
+	}
+	if kindIdx == 4 {
+		let mut files = checkallStandinStd(utilMode, false)
+		let desc = checkallAddLocalTree(&files, plainBase, midUsesStr, appUsesBase, appUsesStr, sideUsesStr, "", "")
+		return checkallEditSpec{
+			Kind:              "local-body",
+			WorkDir:           "/ws",
+			TreeDesc:          "ws(" + desc + ")",
+			EditDesc:          "edit body of /ws/base/base.ergo (delta=\(delta))",
+			Files:             files,
+			WriteEdits:        Map[string, string]{"/ws/base/base.ergo": "func Val(n int) int {\n\tn * \(delta)\n}\n"},
+			DeleteEdits:       []string{},
+			ExpectedDiagnosed: 1,
+			ExpectFreshChange: false,
+		}
+	}
+	if kindIdx == 5 {
+		let mut files = checkallStandinStd(utilMode, false)
+		let desc = checkallAddLocalTree(&files, plainBase, midUsesStr, appUsesBase, appUsesStr, sideUsesStr, "", "")
+		return checkallEditSpec{
+			Kind:              "local-sig",
+			WorkDir:           "/ws",
+			TreeDesc:          "ws(" + desc + ")",
+			EditDesc:          "edit signature of /ws/base/base.ergo (int -> string)",
+			Files:             files,
+			WriteEdits:        Map[string, string]{"/ws/base/base.ergo": "func Val(n int) string {\n\t\"s\"\n}\n"},
+			DeleteEdits:       []string{},
+			ExpectedDiagnosed: 3,
+			ExpectFreshChange: true,
+		}
+	}
+	if kindIdx == 6 {
+		let mut files = checkallStandinStd(utilMode, false)
+		let desc = checkallAddLocalTree(&files, plainBase, midUsesStr, appUsesBase, appUsesStr, sideUsesStr, "", "")
+		let sideEdit = if sideUsesStr {
+			"import str\n\nfunc Side(n int) int {\n\tstr.Clean(n) + \(delta)\n}\n"
+		} else {
+			"func Side(n int) int {\n\tn + \(delta)\n}\n"
+		}
+		return checkallEditSpec{
+			Kind:              "local-body-and-sig",
+			WorkDir:           "/ws",
+			TreeDesc:          "ws(" + desc + ")",
+			EditDesc:          "edit body of /ws/side/side.ergo and signature of /ws/base/base.ergo",
+			Files:             files,
+			WriteEdits:        Map[string, string]{"/ws/side/side.ergo": sideEdit, "/ws/base/base.ergo": "func Val(n int) string {\n\t\"s\"\n}\n"},
+			DeleteEdits:       []string{},
+			ExpectedDiagnosed: 4,
+			ExpectFreshChange: true,
+		}
+	}
+	if kindIdx == 7 {
+		let mut files = checkallStandinStd(utilMode, false)
+		if sub == 0 {
+			let desc = checkallAddLocalTree(&files, plainBase, midUsesStr, true, appUsesStr, sideUsesStr, "", "\nfunc UseAdded(n int) int {\n\tbase.Added(n)\n}\n")
+			return checkallEditSpec{
+				Kind:              "new-exported-name-resolves",
+				WorkDir:           "/ws",
+				TreeDesc:          "ws(" + desc + ")",
+				EditDesc:          "add exported func Added to /ws/base/base.ergo",
+				Files:             files,
+				WriteEdits:        Map[string, string]{"/ws/base/base.ergo": plainBase + "\nfunc Added(n int) int {\n\tn + \(delta)\n}\n"},
+				DeleteEdits:       []string{},
+				ExpectedDiagnosed: 3,
+				ExpectFreshChange: true,
+			}
+		}
+		let recBase = plainBase + "\ntype Rec { A int }\n"
+		let appTag = "\nfunc Tag(r base.Rec) int {\n\tr.A\n}\n\nfunc UseTag(r base.Rec) int {\n\tr.Tag()\n}\n"
+		let desc = checkallAddLocalTree(&files, recBase, midUsesStr, true, appUsesStr, sideUsesStr, "", appTag)
+		return checkallEditSpec{
+			Kind:              "new-exported-name-hides",
+			WorkDir:           "/ws",
+			TreeDesc:          "ws(" + desc + ")",
+			EditDesc:          "add exported func Tag(r Rec) string to /ws/base/base.ergo hiding app.Tag",
+			Files:             files,
+			WriteEdits:        Map[string, string]{"/ws/base/base.ergo": recBase + "\nfunc Tag(r Rec) string {\n\t\"x\"\n}\n"},
+			DeleteEdits:       []string{},
+			ExpectedDiagnosed: 3,
+			ExpectFreshChange: true,
+		}
+	}
+	if kindIdx == 8 {
+		let mut files = checkallStandinStd(utilMode, false)
+		if sub == 0 {
+			let desc = checkallAddLocalTree(&files, plainBase, midUsesStr, appUsesBase, appUsesStr, sideUsesStr, "", "")
+			files["/ws/base/extra.ergo"] = "func helper(n int) int {\n\tn + 1\n}\n"
+			return checkallEditSpec{
+				Kind:              "deleted-private-file",
+				WorkDir:           "/ws",
+				TreeDesc:          "ws(" + desc + ",extra=private)",
+				EditDesc:          "delete /ws/base/extra.ergo (private helper)",
+				Files:             files,
+				WriteEdits:        Map[string, string]{},
+				DeleteEdits:       []string{"/ws/base/extra.ergo"},
+				ExpectedDiagnosed: 1,
+				ExpectFreshChange: false,
+			}
+		}
+		let desc = checkallAddLocalTree(&files, plainBase, midUsesStr, appUsesBase, appUsesStr, sideUsesStr, " + base.Extra(n)", "")
+		files["/ws/base/extra.ergo"] = "func Extra(n int) int {\n\tn + 1\n}\n"
+		return checkallEditSpec{
+			Kind:              "deleted-exported-file",
+			WorkDir:           "/ws",
+			TreeDesc:          "ws(" + desc + ",extra=exported)",
+			EditDesc:          "delete /ws/base/extra.ergo (exported Extra)",
+			Files:             files,
+			WriteEdits:        Map[string, string]{},
+			DeleteEdits:       []string{"/ws/base/extra.ergo"},
+			ExpectedDiagnosed: 3,
+			ExpectFreshChange: true,
+		}
+	}
+	if kindIdx == 9 {
+		let mut files = checkallStandinStd(utilMode, true)
+		let mapperOf = func(fieldType string) string {
+			"import content\n\nfunc Rec(field string) content.Plan {\n\tcontent.Plan{Mapper: mapRec, MediaKind: \"rec\", Bytes: field.Bytes(), Companions: []content.CompanionAsset{}}\n}\n\nfunc mapRec(input content.ContentInput) content.MappedErgo {\n\tlet src = \"type \" + input.Target + \" { \" + input.Bytes.Text() + \" " + fieldType + " }\\n\"\n\tlet none = content.SourceSpanMap{Entries: []content.SpanMapping{}}\n\tcontent.MappedErgo{Source: src, Spans: none, Diags: []content.MapperDiag{}, Digest: []byte{}}\n}\n"
+		}
+		files["/ws/ergo.mod"] = "module sample\n"
+		files["/ws/mapper/mapper.ergo"] = mapperOf("string")
+		files["/ws/derived/derived.ergo"] = "import sample/mapper\n\ntype User derive mapper.Rec(\"Name\")\n\nfunc Read(u User) string {\n\tu.Name\n}\n"
+		files["/ws/side/side.ergo"] = "func Side(n int) int {\n\tn + 2\n}\n"
+		return checkallEditSpec{
+			Kind:              "inline-derive-body",
+			WorkDir:           "/ws",
+			TreeDesc:          "ws(mapper,derived,side)",
+			EditDesc:          "edit body of private mapRec in /ws/mapper/mapper.ergo (string -> int)",
+			Files:             files,
+			WriteEdits:        Map[string, string]{"/ws/mapper/mapper.ergo": mapperOf("int")},
+			DeleteEdits:       []string{},
+			ExpectedDiagnosed: 2,
+			ExpectFreshChange: true,
+		}
+	}
+	// Row-400 gap kinds (10..14): each edits a dependency fact that an
+	// importer's check findings read and that summary.InterfaceDigest omits
+	// until WIDTH-1220 row 400 lands.
+	if kindIdx == 10 {
+		let mut files = checkallStandinStd(utilMode, false)
+		let head = plainBase + "\ntype Log {\n\tPut(s string),\n}\n\ntype Quiet {} implements Log\n\nfunc Put(_ Quiet, s string) {}\n\n"
+		let desc = checkallAddLocalTree(&files, head+"let Ctx = context { Log: Quiet }\n", midUsesStr, true, appUsesStr, sideUsesStr, "", "\nfunc UseCtx() {\n\twith base.Ctx {\n\t\tbase.Log.Put(\"hi\")\n\t}\n}\n")
+		return checkallEditSpec{
+			Kind:              "gap-context-body",
+			WorkDir:           "/ws",
+			TreeDesc:          "ws(" + desc + ")",
+			EditDesc:          "edit exported ContextDecl body in /ws/base/base.ergo (drop Log: Quiet)",
+			Files:             files,
+			WriteEdits:        Map[string, string]{"/ws/base/base.ergo": head + "let Ctx = context {}\n"},
+			DeleteEdits:       []string{},
+			ExpectedDiagnosed: 3,
+			ExpectFreshChange: true,
+		}
+	}
+	if kindIdx == 11 {
+		let mut files = checkallStandinStd(utilMode, false)
+		let head = plainBase + "\ntype Tok { id int } implements Closer\n\nfunc Close(t own Tok) {}\n\n"
+		let before = head + "type Handle { raw int }\n\nfunc MakeHandle() Handle {\n\tHandle{raw: 1}\n}\n"
+		let after = head + "type Handle { raw Tok }\n\nfunc MakeHandle() Handle {\n\tHandle{raw: Tok{id: 1}}\n}\n"
+		let desc = checkallAddLocalTree(&files, before, midUsesStr, true, appUsesStr, sideUsesStr, "", "\nfunc UseHandle() int {\n\tbase.MakeHandle()\n\t1\n}\n")
+		return checkallEditSpec{
+			Kind:              "gap-unexported-resource",
+			WorkDir:           "/ws",
+			TreeDesc:          "ws(" + desc + ")",
+			EditDesc:          "edit unexported Handle.raw in /ws/base/base.ergo (int -> Tok resource)",
+			Files:             files,
+			WriteEdits:        Map[string, string]{"/ws/base/base.ergo": after},
+			DeleteEdits:       []string{},
+			ExpectedDiagnosed: 3,
+			ExpectFreshChange: true,
+		}
+	}
+	if kindIdx == 12 {
+		let mut files = checkallStandinStd(utilMode, false)
+		let before = plainBase + "\ntype Bag {\n\tmut seal(),\n}\n"
+		let after = before + "\ntype box { n int }\n\nfunc seal(b mut box) {}\n"
+		let appCell = "\nfunc keep(f own func()) {\n\tf()\n}\n\nfunc UseBag(b base.Bag) {\n\tkeep(func() {\n\t\tlet _ = b\n\t})\n}\n"
+		let desc = checkallAddLocalTree(&files, before, midUsesStr, true, appUsesStr, sideUsesStr, "", appCell)
+		return checkallEditSpec{
+			Kind:              "gap-provider-cell",
+			WorkDir:           "/ws",
+			TreeDesc:          "ws(" + desc + ")",
+			EditDesc:          "add private mut provider for sealed Bag in /ws/base/base.ergo",
+			Files:             files,
+			WriteEdits:        Map[string, string]{"/ws/base/base.ergo": after},
+			DeleteEdits:       []string{},
+			ExpectedDiagnosed: 3,
+			ExpectFreshChange: true,
+		}
+	}
+	if kindIdx == 13 {
+		let mut files = checkallStandinStd(utilMode, false)
+		let head = plainBase + "\ntype Task { N int } implements Closer\n\nfunc Close(t own Task) {}\n\n"
+		let before = head + "extern go example.com/other.Launch func Launch(f own func() int) Task\n"
+		let after = head + "extern go github.com/cevr/ergo/runtime/v1.Go func Launch(f own func() int) Task\n"
+		let appLend = "\ntype Res { N int } implements Closer\n\nfunc Close(r own Res) {}\n\nfunc UseTask(r Res) {\n\tlet t = base.Launch(func() int {\n\t\tlet _ = r\n\t\t1\n\t})\n\tt.Close()\n}\n"
+		let desc = checkallAddLocalTree(&files, before, midUsesStr, true, appUsesStr, sideUsesStr, "", appLend)
+		files["/ws/ergo.mod"] = "module sample\ntrust go sample\n"
+		return checkallEditSpec{
+			Kind:              "gap-extern-target",
+			WorkDir:           "/ws",
+			TreeDesc:          "ws(" + desc + ")",
+			EditDesc:          "edit extern target of Launch in /ws/base/base.ergo (other.Launch -> runtime/v1.Go)",
+			Files:             files,
+			WriteEdits:        Map[string, string]{"/ws/base/base.ergo": after},
+			DeleteEdits:       []string{},
+			ExpectedDiagnosed: 3,
+			ExpectFreshChange: true,
+		}
+	}
+	let mut files = checkallStandinStd(utilMode, false)
+	let before = plainBase + "\ntype Box { other int }\n\nfunc MakeBox() Box {\n\tBox{other: 1}\n}\n"
+	let after = plainBase + "\ntype Box { secret int }\n\nfunc MakeBox() Box {\n\tBox{secret: 1}\n}\n"
+	let appField = "\nfunc UseBox() int {\n\tlet b = base.MakeBox()\n\tb.secret\n}\n"
+	let desc = checkallAddLocalTree(&files, before, midUsesStr, true, appUsesStr, sideUsesStr, "", appField)
+	checkallEditSpec{
+		Kind:              "gap-unexported-field-name",
+		WorkDir:           "/ws",
+		TreeDesc:          "ws(" + desc + ")",
+		EditDesc:          "rename unexported Box.other to Box.secret in /ws/base/base.ergo",
+		Files:             files,
+		WriteEdits:        Map[string, string]{"/ws/base/base.ergo": after},
+		DeleteEdits:       []string{},
+		ExpectedDiagnosed: 3,
+		ExpectFreshChange: true,
+	}
+}
+
+// checkallRunTypes runs CheckAll (Types only) at workDir over mem with ERGO_STD=/std.
+func checkallRunTypes(mem fstest.Memory, workDir string, store CheckStore, fresh bool) CheckOutcome {
+	let opts = ParseCheckOptions([]string{"./..."}) catch {
+	case FlagError:
+		return failedOutcome("options")
+	}
+	let run = CheckRun{Store: store, Copies: copystore.None(), Tool: "process:editlaw", Workers: 1, Write: false, Fresh: fresh, Select: Selection{Format: false, Lint: false, Types: true}}
+	with context { fs.Files: mem, fs.Writes: mem, io.Stderr: io.NewRecorder() } {
+		opts.CheckAll(workDir, []string{"ERGO_STD=/std"}, run) catch {
+		case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed | lintConfigFail:
+			failedOutcome("check")
+		}
+	}
+}
+
+// checkallEditMismatch runs the drawn scenario for seed across all 15 kinds
+// and returns "" when warm matches fresh and counts match what the edit
+// implies, else a failure report naming seed, tree and edits.
+func checkallEditMismatch(seed int) string {
+	let spec = checkallDrawEdit(seed)
+	let mem = memoryOf(spec.Files)
+	let store = MemoryCheckStore()
+	let first = checkallRunTypes(mem, spec.WorkDir, store, false)
+	let unchanged = checkallRunTypes(mem, spec.WorkDir, store, false)
+	let ctx = "seed=\(seed) kind=\(spec.Kind) tree=\(spec.TreeDesc) edit=\(spec.EditDesc)"
+	if unchanged.Counts.Parsed != 0 || unchanged.Counts.Loaded != 0 || unchanged.Counts.Diagnosed != 0 || unchanged.checkallDiagLines() != first.checkallDiagLines() || unchanged.Passed != first.Passed {
+		return ctx + " | unchanged warm run repeated work or disagreed: counts=(parsed=\(unchanged.Counts.Parsed),loaded=\(unchanged.Counts.Loaded),diagnosed=\(unchanged.Counts.Diagnosed))"
+	}
+	for path, text in spec.WriteEdits {
+		mem.WriteFile(path, text) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return ctx + " | write edit failed: " + path
+		}
+	}
+	for path in spec.DeleteEdits {
+		mem.Remove(path) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return ctx + " | delete edit failed: " + path
+		}
+	}
+	let warm = checkallRunTypes(mem, spec.WorkDir, store, false)
+	let fresh = checkallRunTypes(mem, spec.WorkDir, MemoryCheckStore(), true)
+	let wLines = warm.checkallDiagLines()
+	let fLines = fresh.checkallDiagLines()
+	if spec.ExpectFreshChange && fLines == first.checkallDiagLines() {
+		return ctx + " | fixture error: edit did not move fresh findings (\(fLines))"
+	}
+	if wLines != fLines || warm.Passed != fresh.Passed {
+		return ctx + " | warm != fresh | warm(passed=\(warm.Passed),diag=\(warm.Counts.Diagnosed)): [\(wLines)] | fresh(passed=\(fresh.Passed),diag=\(fresh.Counts.Diagnosed)): [\(fLines)]"
+	}
+	if warm.Counts.Diagnosed != spec.ExpectedDiagnosed {
+		return ctx + " | diagnosed count mismatch: got \(warm.Counts.Diagnosed), want \(spec.ExpectedDiagnosed)"
+	}
+	""
+}
+
+// CheckAfterAnEditEqualsAFreshCheck: over a drawn tree of packages with a
+// stand-in std in a memory file system and drawn edits (body and signature
+// edits in std and local packages, a new exported name resolving or hiding an
+// importer's use, a deleted file, an inline derive mapper body edit, and the
+// five WIDTH-1220 row-400 InterfaceDigest gap edits), a warm check's findings
+// equal a --fresh check's and CheckCounts.Diagnosed equals what the edit
+// implies (a body edit: 1; unchanged warm run: 0). A failure prints the seed,
+// tree, edit and warm vs fresh findings/counts.
+law CheckAfterAnEditEqualsAFreshCheck(seed int) {
+	let mismatch = checkallEditMismatch(seed)
+	assert mismatch == ""
+	true
+}
+
+// checkallWiredFallbackCheck verifies that checking files with a body edit in
+// /ws/dep/dep.ergo does not panic, equals a --fresh check, and diagnoses
+// exactly wantDiag packages.
+func checkallWiredFallbackCheck(label string, seed int, files Map[string, string], afterDep string, wantDiag int) string {
+	let mem = memoryOf(files)
+	let store = MemoryCheckStore()
+	let first = checkallRunTypes(mem, "/ws", store, false)
+	let unchanged = checkallRunTypes(mem, "/ws", store, false)
+	let ctx = "seed=\(seed) case=" + label
+	if unchanged.Counts.Parsed != 0 || unchanged.Counts.Loaded != 0 || unchanged.Counts.Diagnosed != 0 || unchanged.checkallDiagLines() != first.checkallDiagLines() || unchanged.Passed != first.Passed {
+		return ctx + " | unchanged warm run repeated work or disagreed"
+	}
+	mem.WriteFile("/ws/dep/dep.ergo", afterDep) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ctx + " | write edit failed"
+	}
+	let warm = checkallRunTypes(mem, "/ws", store, false)
+	let fresh = checkallRunTypes(mem, "/ws", MemoryCheckStore(), true)
+	if warm.checkallDiagLines() != fresh.checkallDiagLines() || warm.Passed != fresh.Passed {
+		return ctx + " | warm != fresh | warm=[\(warm.checkallDiagLines())] fresh=[\(fresh.checkallDiagLines())]"
+	}
+	if warm.Counts.Diagnosed != wantDiag {
+		return ctx + " | diagnosed count mismatch: got \(warm.Counts.Diagnosed), want \(wantDiag)"
+	}
+	""
+}
+
+// CheckWiredFuncFallbackMovesImportersKey: for a package with an exported
+// KFuncDecl absent from expr.Pkg.Fns (an exported generic wired[Box[T]]
+// function or a receiver extern declaration), check does not end by a defect,
+// and any edit of that package (a body edit included) moves its importers'
+// key; for a package with no such function, a body edit leaves its importers'
+// key unchanged.
+law CheckWiredFuncFallbackMovesImportersKey(seed int) {
+	let s = checkallAbsMod(seed, 60)
+	let delta = 3 + (s % 30)
+	let useRecv = (s/30)%2 == 1
+	let appSrc = "import sample/dep\n\nfunc Use(n int) int {\n\tdep.Helper(n)\n}\n"
+	let sideSrc = "func Side(n int) int {\n\tn + 1\n}\n"
+	let extra = if useRecv {
+		"type Box { V int }\n\nextern go example.com/dep.Box.Get func (b Box) Get() int\n"
+	} else {
+		"type Box[T] { V T }\n\nfunc Wrap[T](x Box[T]) int needs wired[Box[T]] {\n\tlet _ = x\n\t1\n}\n"
+	}
+	let mut omitFiles = checkallStandinStd(0, false)
+	omitFiles["/ws/ergo.mod"] = "module sample\ntrust go sample\n"
+	omitFiles["/ws/dep/dep.ergo"] = "func Helper(n int) int {\n\tn + 1\n}\n\n" + extra
+	omitFiles["/ws/app/app.ergo"] = appSrc
+	omitFiles["/ws/side/side.ergo"] = sideSrc
+	let afterOmit = "func Helper(n int) int {\n\tn + \(delta)\n}\n\n" + extra
+	let m1 = checkallWiredFallbackCheck(if useRecv { "receiver" } else { "wired" }, seed, omitFiles, afterOmit, 2)
+	assert m1 == ""
+	let mut plainFiles = checkallStandinStd(0, false)
+	plainFiles["/ws/ergo.mod"] = "module sample\ntrust go sample\n"
+	plainFiles["/ws/dep/dep.ergo"] = "func Helper(n int) int {\n\tn + 1\n}\n"
+	plainFiles["/ws/app/app.ergo"] = appSrc
+	plainFiles["/ws/side/side.ergo"] = sideSrc
+	let afterPlain = "func Helper(n int) int {\n\tn + \(delta)\n}\n"
+	let m2 = checkallWiredFallbackCheck("plain", seed, plainFiles, afterPlain, 1)
+	assert m2 == ""
+	true
 }
 
 // checkallCLinkKey is the part of package uid's check key its root link c
@@ -1233,7 +2909,7 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 	for i, p in paths {
 		at[p] = i
 	}
-	let std = if run.Select.Types || run.Select.Lint { stdKey(stdDir, &counts) } else { "" }
+	let std = if run.Select.Lint { stdKey(stdDir, &counts) } else { "" }
 	let key = if run.Select.Lint { lintKey(run, lintStore, at, srcs, workDir, opts.Paths, glossaries, std, &counts) } else { "" }
 	let stored = if run.Select.Lint { lintStoredOf(run, key) } else { option.None }
 	let lintReads = run.Select.Lint && match stored {
@@ -1348,7 +3024,7 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 	}
 	done = Map[string, lintPackageRead]{}
 	let rep = if run.Select.Types {
-		stdMissing(try typeCheck(run, store, at, &srcs, workDir, stdDir, std, locks, &counts), stdDir, opts.SelfExe)
+		stdMissing(try typeCheck(run, store, at, &srcs, workDir, stdDir, locks, &counts), stdDir, opts.SelfExe)
 	} else {
 		CheckReport{Checked: true, PolicyPassed: true, Packages: []string{}, WaveCount: uint32(0), Revision: "", Diagnostics: []CheckFinding{}}
 	}
@@ -1665,40 +3341,6 @@ law CheckInCIReportsInsteadOfWriting(seed int) {
 	}
 	let reported = slices.Transform(slices.Filter(out.Remaining, func(r Remaining) bool { r.Code == "FMT" }), func(r Remaining) string { r.File })
 	filesOf(mem, paths) == before && out.Rewritten.Len() == 0 && strings.Join(reported, ",") == strings.Join(dirty, ",") && (dirty.Len() == 0 || !out.Passed)
-}
-
-// A warm run does no work; an edit of a body in c (imported by no one)
-// parses that file and the files c's check loads (a and b), checks c
-// alone; an edit in a checks a and both packages that import it.
-test CheckAllCountsTheWorkAnEditReaches {
-	let state = editsOf(0, 0)[0]
-	let mem = memoryOf(state)
-	let store = MemoryCheckStore()
-	let first = runMemory(mem, store, 2, true)
-	assert first.Passed
-	assert first.Counts.Diagnosed == 3
-	assert first.Counts.Parsed == 3
-	let warm = runMemory(mem, store, 2, true)
-	assert warm.Counts.Parsed == 0
-	assert warm.Counts.Loaded == 0
-	assert warm.Counts.Diagnosed == 0
-	assert warm.Counts.Linted == 0
-	mem.WriteFile(checkPath("c"), strings.ReplaceAll(checkVariant("c", 0), "* 2", "* 3")) catch {
-	case fs.NotFound | fs.Denied | fs.Failed:
-		assert false
-	}
-	let leaf = runMemory(mem, store, 2, true)
-	assert leaf.Counts.Diagnosed == 1
-	assert leaf.Counts.Loaded == 3
-	assert leaf.Counts.Parsed == 3
-	mem.WriteFile(checkPath("a"), strings.ReplaceAll(checkVariant("a", 0), "* 2", "* 4")) catch {
-	case fs.NotFound | fs.Denied | fs.Failed:
-		assert false
-	}
-	let root = runMemory(mem, store, 2, true)
-	assert root.Counts.Diagnosed == 3
-	assert root.Counts.Loaded == 3
-	assert root.Counts.Parsed == 3
 }
 
 // CheckAllLintParsesOnlyWhatAnEditReaches: with lint reading only copies
