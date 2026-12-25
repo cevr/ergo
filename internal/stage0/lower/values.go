@@ -100,7 +100,8 @@ import (
 //     (slices.Slice(r.stack, i, j)) is the result, which is copied instead
 //     of the argument, for a pure std body as for an Ergo one (alias.go),
 //     when the copy of the result covers every part a write can reach
-//     (copyCovers). The copy costs the window, not the field;
+//     (copyCovers) and no write through the argument reaches an entry of a
+//     Map in it (entriesShare). The copy costs the window, not the field;
 //   - a call's result used only by a read that runs at once (len, an index
 //     read, a comparison) copies nothing (readonly.go);
 //   - Append, Delete and Put on the result of another such call
@@ -2600,6 +2601,12 @@ func (w *valueWalk) classify(vv *vvar, o *vocc) {
 			w.readAtOnce(o, p)
 		}
 	}
+	if o.result && w.l.entriesShare(w.typeOf(o.call), t) {
+		// A copy of the result copies a Map's table, not its entries, and
+		// the argument has a write path to what they hold: the argument
+		// is copied (let m = keep(xs); xs[0].L[0] = 23).
+		o.result = false
+	}
 }
 
 // writtenOperand is the operand of the Go call x that Go writes in place
@@ -2706,6 +2713,63 @@ func (l *lowerer) entryShared(t check.Type) bool {
 		return false
 	}
 	return walk(t, map[check.Type]bool{})
+}
+
+// entriesShare reports whether an entry of a Map in a call's result can hold
+// a Map or slice that a write through the call's argument reaches, by their
+// types. The entries have no write path of their own (V8), so a copy of the
+// result shares them (cloneValue), and it stands for a copy of the argument
+// only when no part of the argument that can be written is one of theirs. A
+// Map in the argument is itself such a part and its entries are not, so a
+// lookup and a Map passed on answer no; an entry-written Map (V9) is the
+// exception on both sides, since its copy copies the entries and a write
+// reaches them.
+func (l *lowerer) entriesShare(result, arg check.Type) bool {
+	held, hidden := map[string]bool{}, false
+	l.valueParts(result, map[check.Type]bool{}, func(t check.Type) {
+		if m, ok := underEqual(t).(*check.Map); ok && !l.entryWritten(t) {
+			hidden = l.reaches(m.Elem, held) || hidden
+		}
+	})
+	if len(held) == 0 && !hidden {
+		return false
+	}
+	share := false
+	l.valueParts(arg, map[check.Type]bool{}, func(t check.Type) {
+		share = share || hidden || held[l.typeKey(underEqual(t))]
+	})
+	return share
+}
+
+// valueParts calls f on each Map and slice type that a write path into a
+// value of type t reaches: through fields, tuple parts and elements, and into
+// a Map's entries only when the program writes them in place (V9). They are
+// the parts cloneValue copies.
+func (l *lowerer) valueParts(t check.Type, seen map[check.Type]bool, f func(check.Type)) {
+	if t == nil || seen[t] {
+		return
+	}
+	seen[t] = true
+	switch u := underEqual(t).(type) {
+	case *check.Map:
+		f(t)
+		if l.entryWritten(t) {
+			l.valueParts(u.Elem, seen, f)
+		}
+	case *check.Slice:
+		f(t)
+		l.valueParts(u.Elem, seen, f)
+	case *check.Array:
+		l.valueParts(u.Elem, seen, f)
+	case *check.Tuple:
+		for _, e := range u.Types {
+			l.valueParts(e, seen, f)
+		}
+	case *check.Struct:
+		for _, p := range u.Fields {
+			l.valueParts(p.Type, seen, f)
+		}
+	}
 }
 
 // copyCovers reports whether cloneValue's copy of a value of type t copies
