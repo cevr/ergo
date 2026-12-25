@@ -1529,8 +1529,8 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 		} else if op == mir.OMove {
 			ls[ins.D] = ls[ins.A]
 		} else if op == mir.OBin {
-			let ba = if ins.C == mir.BEq || ins.C == mir.BNe { m.interpMaterializeMut(ls[ins.A]) } else { ls[ins.A] }
-			let bb = if ins.C == mir.BEq || ins.C == mir.BNe { m.interpMaterializeMut(ls[ins.B]) } else { ls[ins.B] }
+			let ba = if ins.C == mir.BEq || ins.C == mir.BNe { interpMaterialize(*m, ls[ins.A]) } else { ls[ins.A] }
+			let bb = if ins.C == mir.BEq || ins.C == mir.BNe { interpMaterialize(*m, ls[ins.B]) } else { ls[ins.B] }
 			let (r, berr) = binary(m.P.Types, f.Locals[ins.A], ins.C, ba, bb)
 			if berr != "" {
 				return defect(berr)
@@ -1619,7 +1619,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				continue
 			}
 			if kx == kTransform && vs.Len() > 2 {
-				vs[2] = m.interpMaterializeMut(vs[2])
+				vs[2] = interpMaterialize(*m, vs[2])
 			}
 			if fb.sched && kx == kTransform {
 				// The calls run on fibers of their own, up to the limit at
@@ -1709,7 +1709,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			} else {
 				if strings.HasPrefix(ins.S, "ergo_slots_") {
 					for i, x in vs {
-						vs[i] = m.interpMaterializeMut(x)
+						vs[i] = interpMaterialize(*m, x)
 					}
 				}
 				external(m, ins.S, vs) catch {
@@ -1880,7 +1880,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 		} else if isCoreOp(op) {
 			stepCore(m, &ls, ins)
 		} else if op == mir.OMapGet {
-			match mapFind(ls[ins.A], m.interpMaterializeMut(ls[ins.B])) {
+			match mapFind(ls[ins.A], interpMaterialize(*m, ls[ins.B])) {
 			case option.Some as v:
 				ls[ins.D] = v.Value
 			case option.None:
@@ -2390,7 +2390,7 @@ func firingExtern(m mut Machine, name string) V fails Defect {
 // external runs the extern or builtin name on args.
 func external(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_hash" {
-		let hargs = if args.Len() == 2 { []V{args[0], m.interpMaterializeMut(args[1])} } else { args }
+		let hargs = if args.Len() == 2 { []V{args[0], interpMaterialize(*m, args[1])} } else { args }
 		return try hashExtern(m.P.Types, hargs)
 	}
 	if strings.HasPrefix(name, "ergo_ref_") {
