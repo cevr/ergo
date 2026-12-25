@@ -2495,7 +2495,7 @@ law LiteralFailsRowHoldsItsWiths(tail int) {
 	case _:
 		("try with L { ok(1) }", "")
 	}
-	let src = "type E {}\ntype D {}\ntype St { Get() int }\ntype Mem {} implements St\nfunc Get(_ Mem) int { 1 }\nlet L = context { St: Mem }\nlet B = context fails E { St: try mk() }\nfunc mk() Mem fails E { Mem }\nfunc e(n int) int fails E { n }\nfunc d(n int) int fails D { n }\nfunc ok(n int) int { n }\nfunc g() int {\n\tlet k = func() int { \(body) }\n\tk()\n}\n"
+	let src = "type E {}\ntype D {}\ntype St { Get() int }\ntype Mem {} implements St\nfunc Get(_ Mem) int { 1 }\nlet L = context { St: Mem }\nlet B = context fails E { St: try mem() }\nfunc mem() Mem fails E { Mem }\nfunc e(n int) int fails E { n }\nfunc d(n int) int fails D { n }\nfunc ok(n int) int { n }\nfunc g() int {\n\tlet k = func() int { \(body) }\n\tk()\n}\n"
 	probeEntry(src, "k()", false) == "func() int\(row)"
 }
 
