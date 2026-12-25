@@ -478,15 +478,18 @@ law HasherAgreesWithGo(a string, b string, c string, k int) {
 type nativeAllocs {
 	nativePerRun(runs int, f func()) int,
 
-	// SumAllocatesNoCopyOfItsInput: sum256(b) allocates exactly the hasher's
-	// own fixed-state floor and Sum(s) allocates exactly floor + 1 (the
-	// 32-byte digest string returned by strings.FromBytes(d[:])) across
-	// inputs of n, 2n and 4n bytes (including one- and two-block tails),
-	// with matching digests and no copy buffer of the input. The floor is
-	// measured on whichever route runs the law as making a hasher, writing
-	// one 64-byte block through the same unexported write, and finishing
-	// with nativeDigestBytes: the hasher's buf, its copy and out. A block
-	// itself allocates nothing.
+	// SumAllocatesNoCopyOfItsInput: across inputs of n, 2n and 4n bytes
+	// (including one- and two-block tails), sum256(b) allocates exactly
+	// what hashing one 64-byte block does, and Sum(s) exactly what hashing
+	// one block to a digest text does, with matching digests: no copy
+	// buffer of the input, and a block itself allocates nothing. Both
+	// baselines are measured on the route that runs the law, through the
+	// same unexported steps: floor makes a hasher, writes the block and
+	// finishes with nativeDigestBytes (natively the hasher's buf, its copy
+	// and out; nothing on the Go route); textFloor finishes with digest,
+	// whose strings.FromBytes(d[:]) copies the 32 bytes on the Go route and
+	// takes them over natively, so the text costs at most one allocation
+	// more.
 	law SumAllocatesNoCopyOfItsInput(k uint8) {
 		let n = 128 + int(k%uint8(4))*64 + int((k/uint8(4))%uint8(64))
 		let oneBlock = strings.Repeat("x", 64)
@@ -495,6 +498,12 @@ type nativeAllocs {
 			let mut h = newHasher()
 			h.write(oneBlock)
 			df = h.nativeDigestBytes()
+		})
+		let mut tf = ""
+		let textFloor = nativePerRun(10, func() {
+			let mut h = newHasher()
+			h.write(oneBlock)
+			tf = h.digest()
 		})
 		let s1 = strings.Repeat("a", n)
 		let s2 = strings.Repeat("b", 2*n)
@@ -514,8 +523,8 @@ type nativeAllocs {
 		let c1 = nativePerRun(10, func() { r1 = Sum(s1) })
 		let c2 = nativePerRun(10, func() { r2 = Sum(s2) })
 		let c4 = nativePerRun(10, func() { r4 = Sum(s4) })
-		let digestsOk = df[0] == sum256(strings.Bytes(oneBlock))[0] && r1 == strings.FromBytes(d1[:]) && r2 == strings.FromBytes(d2[:]) && r4 == strings.FromBytes(d4[:])
-		digestsOk && a1 == floor && a2 == floor && a4 == floor && c1 == floor+1 && c2 == floor+1 && c4 == floor+1
+		let digestsOk = df[0] == sum256(strings.Bytes(oneBlock))[0] && tf == strings.FromBytes(df[:]) && r1 == strings.FromBytes(d1[:]) && r2 == strings.FromBytes(d2[:]) && r4 == strings.FromBytes(d4[:])
+		digestsOk && a1 == floor && a2 == floor && a4 == floor && textFloor <= floor+1 && c1 == textFloor && c2 == textFloor && c4 == textFloor
 	},
 }
 
