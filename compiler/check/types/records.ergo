@@ -202,7 +202,7 @@ func lastPkgSeg(path string) string {
 // inline variant): R must be a record declared in this package with at
 // least one field, and may not include itself (types.md, Structs 7;
 // Stage 0 include.go).
-func IncludeIssues(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface, roles []Role, externalKind func(store.Store, dense.ID[store.TKey]) string) []TypeDiag {
+func IncludeIssues(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface, roles []Role, externalKind func(mut store.Store, dense.ID[store.TKey]) string) []TypeDiag {
 	let nDecls = store.NumDecls(*s)
 	let mut isRecord = slices.Repeat([]bool{false}, nDecls)
 	let mut isAlias = slices.Repeat([]bool{false}, nDecls)
@@ -349,7 +349,7 @@ func IncludeIssues(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []
 				match dense.Unpack(fd.Type) {
 				case option.Some{ft}:
 					let ty = resolveIncludeType(s, files, kinds, ext, foreign, deps, isAlias, aliasExpr, fileOf, paramsOf, env, ft)
-					if isSome(RoleAt(*s, roles, deps, ty)) || isForeignRoleType(*s, deps, foreign, ty) || externalKind(*s, ty) == "an operation type" {
+					if isSome(RoleAt(*s, roles, deps, ty)) || isForeignRoleType(*s, deps, foreign, ty) || externalKind(s, ty) == "an operation type" {
 						anyOp = true
 					} else {
 						match Nominal(*s, ty) {
@@ -620,7 +620,7 @@ test IncludeRefusesNonRecords {
 		let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
 		let kinds = SolveKinds(s, files, []Ext{})
 		let roles = Roles(&s, NewEnv(s, files, p, []string{}, kinds, []Ext{}, []Foreign{}, []Iface{}))
-		let ds = IncludeIssues(&s, files, kinds, []Ext{}, []Foreign{}, []Iface{}, roles, func(_ store.Store, _ dense.ID[store.TKey]) string { "" })
+		let ds = IncludeIssues(&s, files, kinds, []Ext{}, []Foreign{}, []Iface{}, roles, func(_ mut store.Store, _ dense.ID[store.TKey]) string { "" })
 		let mut out = []string{}
 		for d in ds {
 			out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")

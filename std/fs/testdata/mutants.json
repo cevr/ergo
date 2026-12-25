@@ -8,11 +8,10 @@
       "decl": "rootFails",
       "from": "reason == \"path escapes from parent\"",
       "to": "reason == \"path escapes\"",
-      "rule": "A step out of the root is Escapes, read from the primitive's os.Root text as runtime/v1's rootErr reads it. (law RootAgreesWithGo; nb2agree's fsroot.)",
+      "rule": "A step out of the root is Escapes, read from the primitive's os.Root text as runtime/v1's rootErr reads it. (law RootReadCases; nb2agree's fsroot.)",
       "killers": [
-        "std/fs:law:rootAgreement.RootAgreesWithGo"
-      ],
-      "gap": "not-run-crunch"
+        "std/fs:law:rootsReadCases.RootReadCases"
+      ]
     },
     {
       "name": "fs-root-open-failure-at-nothing",
@@ -21,11 +20,10 @@
       "decl": "openRootOf",
       "from": "\ttry rawFails(dir, e, reason)\n\tr",
       "to": "\ttry rawFails(\"\", e, reason)\n\tr",
-      "rule": "OpenRoot's failure names the folder it was given, as Go's fsErr(dir). (law RootAgreesWithGo; nb2agree's fsroot.)",
+      "rule": "OpenRoot's failure names the folder it was given, as Go's fsErr(dir). (law RootReadCases; nb2agree's fsroot.)",
       "killers": [
-        "std/fs:law:rootAgreement.RootAgreesWithGo"
-      ],
-      "gap": "not-run-crunch"
+        "std/fs:law:rootsReadCases.RootReadCases"
+      ]
     },
     {
       "name": "fs-root-stat-name-is-dot",
@@ -34,11 +32,10 @@
       "decl": "rootStat",
       "from": "\ttry statOf(path, size, mode, 0)",
       "to": "\ttry statOf(\".\", size, mode, 0)",
-      "rule": "A root's Stat names the last element of the path given, as os.Root.Stat's FileInfo. (law RootAgreesWithGo; nb2agree's fsroot.)",
+      "rule": "A root's Stat names the last element of the path given, as os.Root.Stat's FileInfo. (law RootReadCases; nb2agree's fsroot.)",
       "killers": [
-        "std/fs:law:rootAgreement.RootAgreesWithGo"
-      ],
-      "gap": "not-run-crunch"
+        "std/fs:law:rootsReadCases.RootReadCases"
+      ]
     },
     {
       "name": "fs-locks-gate-failure-at-path",
@@ -151,8 +148,7 @@
       "rule": "IsDir is false at a file: only a directory is one.",
       "killers": [
         "std/fstest:law:IsDirOnlyForDirectories"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "ldf-isdir-missing-is-true",
@@ -164,8 +160,7 @@
       "rule": "Nothing at a path is no directory.",
       "killers": [
         "std/fstest:law:IsDirOnlyForDirectories"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "hen-statname-root-is-empty",
@@ -342,9 +337,9 @@
       "decl": "rootLstat",
       "from": "rawRootStat(r, path, false)",
       "to": "rawRootStat(r, path, true)",
-      "rule": "A root's Lstat describes a link that is the path's last element itself, as os.Root.Lstat; it never follows it. (law RootAgreesWithGo.)",
+      "rule": "A root's Lstat describes a link that is the path's last element itself, as os.Root.Lstat; it never follows it. (law RootReadCases.)",
       "killers": [
-        "std/fs:law:rootAgreement.RootAgreesWithGo"
+        "std/fs:law:rootsReadCases.RootReadCases"
       ]
     },
     {
@@ -354,9 +349,9 @@
       "decl": "rootRemove",
       "from": "\tlet (e, reason) = rawRootRemove(r, path)\n\ttry rootFails(path, e, reason)",
       "to": "\tlet (e, reason) = rawRootRemove(r, path)\n\ttry rawFails(path, e, reason)",
-      "rule": "A Remove that steps out of the root is Escapes, as os.Root.Remove's errPathEscapes. (law RootAgreesWithGo.)",
+      "rule": "A Remove that steps out of the root is Escapes, as os.Root.Remove's errPathEscapes. (law RootReadCases.)",
       "killers": [
-        "std/fs:law:rootAgreement.RootAgreesWithGo"
+        "std/fs:law:rootsReadCases.RootReadCases"
       ]
     },
     {
@@ -366,9 +361,9 @@
       "decl": "rootRemoveAll",
       "from": "\tcase Escapes as x:\n\t\treturn x",
       "to": "\tcase Escapes as x:\n\t\treturn Failed{Path: x.Path, Reason: \"escapes\"}",
-      "rule": "A RemoveAll that steps out of the root is Escapes, as os.Root.RemoveAll's errPathEscapes. (law RootAgreesWithGo.)",
+      "rule": "A RemoveAll that steps out of the root is Escapes, as os.Root.RemoveAll's errPathEscapes. (law RootReadCases.)",
       "killers": [
-        "std/fs:law:rootAgreement.RootAgreesWithGo"
+        "std/fs:law:rootsReadCases.RootReadCases"
       ]
     },
     {
@@ -378,9 +373,9 @@
       "decl": "rootRemoveAll",
       "from": "rawRootRemoveAll(r, path)",
       "to": "rawRootRemove(r, path)",
-      "rule": "A root's RemoveAll removes a folder with everything below it and is no failure at nothing, as os.Root.RemoveAll. (law RootAgreesWithGo.)",
+      "rule": "A root's RemoveAll removes a folder with everything below it and is no failure at nothing, as os.Root.RemoveAll. (law RootReadCases.)",
       "killers": [
-        "std/fs:law:rootAgreement.RootAgreesWithGo"
+        "std/fs:law:rootsReadCases.RootReadCases"
       ]
     },
     {
@@ -708,6 +703,7 @@
       ]
     },
     {"name":"th1-fs-unconfined","origin":"wf10 TH1","file":"std/fs/confined.ergo","from":"string fails Denied {\n\tif h.root == \"\" {\n\t\treturn path\n\t}\n\ttry confine(h, path)","to":"string fails Denied {\n\tif true {\n\t\treturn path\n\t}\n\ttry confine(h, path)","rule":"fs.NewTestHost's Host refuses a path out of the folder.","killers":["examples:kvstore"]},
-    {"name":"fs-shm-write-after-close","origin":"wf10 STD-FS-A-WRITE-TO-A-CLOSED-SHM-FAILS-BY-A-LAW-WHERE-ITS-GUARD-IS-HELD-BY-NONE r1","file":"std/fs/shm.ergo","decl":"write","from":"func write(b mut shmBody, off int, src string) fails ShmFailed {\n\tif b.closed {\n","to":"func write(b mut shmBody, off int, src string) fails ShmFailed {\n\tif false {\n","rule":"Write to a closed Shm fails ShmFailed by its own guard, before it reaches the host.","killers":["std/fs:law:ClosedShmRefusesEachOperation"]}
+    {"name":"fs-shm-write-after-close","origin":"wf10 STD-FS-A-WRITE-TO-A-CLOSED-SHM-FAILS-BY-A-LAW-WHERE-ITS-GUARD-IS-HELD-BY-NONE r1","file":"std/fs/shm.ergo","decl":"write","from":"func write(b mut shmBody, off int, src string) fails ShmFailed {\n\tif b.closed {\n","to":"func write(b mut shmBody, off int, src string) fails ShmFailed {\n\tif false {\n","rule":"Write to a closed Shm fails ShmFailed by its own guard, before it reaches the host.","killers":["std/fs:law:ClosedShmRefusesEachOperation"]},
+    {"name":"fs-tally-joins-every-child","origin":"wf10 STD-FS-TALLYTREE-JOINS-A-PATH-ONLY-FOR-THE-CHILD-THAT-NEEDS-ONE-WHERE-IT-JOINS-ONE-FOR-EVERY-FILE r1","file":"std/fs/tally.ergo","decl":"TallyTree","from":"\t\t\tlet e = c.Entry\n","to":"\t\t\tlet e = c.Entry\n\t\t\tlet _ = filepath.Join([]string{at.dir, c.Name})\n","rule":"A tally builds no path for a file it only counts.","killers":["std/fs:TallyTreeMakesNoPathForAPlainFile"]}
   ]
 }

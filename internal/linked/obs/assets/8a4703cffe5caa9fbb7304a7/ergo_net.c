@@ -165,20 +165,24 @@ int64_t ergo_net_connect(int64_t fd, const uint8_t *sa, int64_t n) {
     return err_of(r);
 }
 
+/* An answer that gives no bytes: the empty text is a block of its own, so
+   it is made only where it is returned. */
+static ErgoNetText read_failed(int64_t err) {
+    ErgoNetText out;
+    out.v = ergo_host_text((const uint8_t *)"", 0);
+    out.err = err;
+    return out;
+}
+
 /* One read of at most max bytes (max in 1..64 KiB, else EINVAL), into a
    block of the allocator: the bytes, "" at the end. */
 ErgoNetText ergo_net_read(int64_t fd, int64_t max) {
-    ErgoNetText out;
-    out.v = ergo_host_text((const uint8_t *)"", 0);
-    out.err = 0;
     if (max <= 0 || max > NET_READ_MAX) {
-        out.err = NET_EINVAL;
-        return out;
+        return read_failed(NET_EINVAL);
     }
     uint8_t *p = (uint8_t *)ergo_alloc((size_t)max);
     if (p == NULL) {
-        out.err = NET_ENOMEM;
-        return out;
+        return read_failed(NET_ENOMEM);
     }
     int64_t r;
     if (!(on_fiber() && ergo_io_read != NULL && reactor(ergo_io_read((int32_t)fd, p, (uint32_t)max, -1), &r))) {
@@ -187,11 +191,9 @@ ErgoNetText ergo_net_read(int64_t fd, int64_t max) {
             r = ergo_sys_call6(N_READ, fd, (int64_t)(uintptr_t)p, max, 0, 0, 0);
         } while (r == -NET_EINTR);
     }
-    if (r < 0) {
-        out.err = -r;
-    } else if (r > 0) {
-        out.v = ergo_host_text(p, r);
-    }
+    ErgoNetText out;
+    out.v = ergo_host_text(p, r > 0 ? r : 0);
+    out.err = err_of(r);
     ergo_free(p);
     return out;
 }
@@ -349,25 +351,27 @@ ErgoNetFD ergo_net_send_fds(int64_t fd, const uint8_t *p, int64_t n, const uint8
     return fd_result(r);
 }
 
+static ErgoNetMsg recv_failed(int64_t err) {
+    ErgoNetMsg out;
+    out.data = ergo_host_text((const uint8_t *)"", 0);
+    out.fds = ergo_host_text((const uint8_t *)"", 0);
+    out.flags = 0;
+    out.err = err;
+    return out;
+}
+
 /* One recvmsg of at most max bytes (1..64 KiB, else EINVAL) with room
    for maxfds descriptors (at least one, at most 64; MSG_CMSG_CLOEXEC):
    the bytes ("" at the end), the descriptors received (4 bytes each,
    little-endian), the message's flags (MSG_CTRUNC when more came than
    the room) and the errno. */
 ErgoNetMsg ergo_net_recv_fds(int64_t fd, int64_t max, int64_t maxfds) {
-    ErgoNetMsg out;
-    out.data = ergo_host_text((const uint8_t *)"", 0);
-    out.fds = ergo_host_text((const uint8_t *)"", 0);
-    out.flags = 0;
-    out.err = 0;
     if (max <= 0 || max > NET_READ_MAX || maxfds < 0 || maxfds > NET_FDS_MAX) {
-        out.err = NET_EINVAL;
-        return out;
+        return recv_failed(NET_EINVAL);
     }
     uint8_t *p = (uint8_t *)ergo_alloc((size_t)max);
     if (p == NULL) {
-        out.err = NET_ENOMEM;
-        return out;
+        return recv_failed(NET_ENOMEM);
     }
     uint64_t control[(sizeof(NetCmsg) + NET_FDS_MAX * 4) / 8];
     __builtin_memset(control, 0, sizeof control);
@@ -386,15 +390,14 @@ ErgoNetMsg ergo_net_recv_fds(int64_t fd, int64_t max, int64_t maxfds) {
         } while (r == -NET_EINTR);
     }
     if (r < 0) {
-        out.err = -r;
         ergo_free(p);
-        return out;
+        return recv_failed(-r);
     }
-    if (r > 0) {
-        out.data = ergo_host_text(p, r);
-    }
-    ergo_free(p);
+    ErgoNetMsg out;
+    out.data = ergo_host_text(p, r);
     out.flags = msg.flags;
+    out.err = 0;
+    ergo_free(p);
     uint8_t got[NET_FDS_MAX * 4];
     int64_t n = 0;
     uint64_t off = 0;
@@ -412,8 +415,6 @@ ErgoNetMsg ergo_net_recv_fds(int64_t fd, int64_t max, int64_t maxfds) {
         }
         off += cmsg_space(h->len - sizeof(NetCmsg));
     }
-    if (n > 0) {
-        out.fds = ergo_host_text(got, n);
-    }
+    out.fds = ergo_host_text(got, n);
     return out;
 }

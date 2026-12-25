@@ -76,6 +76,61 @@ func fetchnativeHopAt(origins []string, anyOrigin bool, current fetchURL, bound 
 	fetchnativeHop{origin: origin, path: fetchDecodedPath(rawPath), rawPath: rawPath, query: query, fields: fields}
 }
 
+// fetchnativeTrace is what each hop received, in order, when a buffered
+// (or streamed) fetch of first's /start answers status to second's /hop
+// and that answers status back to first's /end: a line per hop with its
+// origin and every header field, or the failure that ended the fetch.
+func fetchnativeTrace(first string, second string, status int, credentials []Field, streamed bool) string {
+	let seen = sync.NewRef[string]("")
+	let handle = func(origin string, _ string, path string, _ string, _ []Field, header []Field, _ string) Response {
+		seen.Update(func(s string) string { s + origin + fieldsText(header) + "\n" })
+		if path == "/start" {
+			Response{Status: status, Header: []Field{Field{Name: "Location", Value: second + "/hop"}}, Body: ""}
+		} else if path == "/hop" {
+			Response{Status: status, Header: []Field{Field{Name: "Location", Value: first + "/end"}}, Body: ""}
+		} else {
+			Response{Status: 200, Header: []Field{}, Body: ""}
+		}
+	}
+	let limits = Limits{MaxBodyBytes: 16, MaxHeaderBytes: 1 << 16, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}
+	let owners = []string{first, second}
+	if streamed {
+		let _ = fetchnativeLocalInto([]string{}, true, limits, 2, "GET", first+"/start", []Field{}, owners, credentials, "", func(got int) bool { got == 200 }, func(_ string) fails SinkFailed {}, handle) catch {
+		case SendFailed, OriginRefused, RedirectLimit, StatusRefused, SinkFailed:
+			return "failed"
+		}
+	} else {
+		let _ = fetchnativeLocal([]string{}, true, limits, 2, "GET", first+"/start", []Field{}, owners, credentials, "", handle) catch {
+		case SendFailed, OriginRefused, RedirectLimit:
+			return "failed"
+		}
+	}
+	seen.Get()
+}
+
+// ACredentialNeverFollowsACrossOriginRedirect: over a redirect from one
+// origin to another and back, each hop receives its own origin's
+// credential and never the other's, for the buffered and the streamed
+// fetch. The origins differ in one drawn part (scheme, host, a subdomain
+// or port), the redirect's status and both header names are drawn, and
+// the two names may be the same. It states what each origin receives, so
+// it holds without Go's route to compare with.
+law ACredentialNeverFollowsACrossOriginRedirect(partPick uint8, back bool, statusPick uint8, firstName uint8, secondName uint8) {
+	let others = []string{"https://a.test", "http://b.test", "http://sub.a.test", "http://a.test:8080"}
+	let other = others[int(partPick)%others.Len()]
+	let first = if back { other } else { "http://a.test" }
+	let second = if back { "http://a.test" } else { other }
+	let statuses = []int{301, 302, 303, 307, 308}
+	let status = statuses[int(statusPick)%statuses.Len()]
+	let names = []string{"Authorization", "Cookie", "Proxy-Authorization", "X-Api-Key"}
+	let ofFirst = Field{Name: names[int(firstName)%names.Len()], Value: "secret-first"}
+	let ofSecond = Field{Name: names[int(secondName)%names.Len()], Value: "secret-second"}
+	let credentials = []Field{ofFirst, ofSecond}
+	let atFirst = first + fieldsText([]Field{ofFirst}) + "\n"
+	let want = atFirst + second + fieldsText([]Field{ofSecond}) + "\n" + atFirst
+	fetchnativeTrace(first, second, status, credentials, false) == want && fetchnativeTrace(first, second, status, credentials, true) == want
+}
+
 // fetchnativeClean is one answered response as the buffered fetch reads
 // it: no body on HEAD, 204 or 304, and a body over MaxBodyBytes fails
 // TooLarge.

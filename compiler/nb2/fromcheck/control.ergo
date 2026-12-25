@@ -438,6 +438,9 @@ func closerClose(pb mut Pb, t int) option.Option[closerCall] fails Refused {
 		}
 		return option.None
 	}
+	if tt.Kind == mir.KUnion {
+		return try controlUnionClose(pb, t)
+	}
 	if tt.Kind != mir.KRecord {
 		return option.None
 	}
@@ -464,6 +467,223 @@ func closerClose(pb mut Pb, t int) option.Option[closerCall] fails Refused {
 		}
 	}
 	option.None
+}
+
+// controlUnionClose is the release of the union t: a func(t) that reads the
+// tag and releases the resource the variant it holds then is or has in its
+// fields (controlUnionHolds), and does nothing for a plain variant, as the
+// Go route's generated release does (stage 0 check/drop.go Drop.Variants,
+// lower/ir_drop.go variants). None for a union no variant of which holds a
+// resource, and for one whose release this lowering cannot write: a leak,
+// never a second release. pb.byKey keeps the answer, -1 for none; a union
+// that holds itself releases through its own function.
+func controlUnionClose(pb mut Pb, t int) option.Option[closerCall] fails Refused {
+	let key = "nb2.closeUnion[" + pb.tab.Types[t].Key + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return if i.Value < 0 { option.None } else { option.Some{Value: closerCall{pkg: -1, fn: -1, op: "", cell: i}} }
+	case option.None:
+	}
+	let (holds, known) = try controlUnionHolds(pb, t, []int{})
+	if !holds || !known {
+		pb.byKey = pb.byKey.Put(key, -1)
+		return option.None
+	}
+	let mut af = try newFb(pb, 0, 0, []int{}, 1)
+	let u = newLocal(&af, t)
+	af.result = mir.TUnit
+	let i = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.NewFunc(key, 1, af.locals, mir.TUnit, []int{}, af.code, af.labels))
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, i)
+	let tag = newLocal(&af, mir.TInt)
+	emit(&af, ins(mir.OTag, tag, u, -1, -1))
+	for j, v in pb.tab.Types[t].Variants {
+		let c = try closerClose(pb, v)
+		let parts = c == option.None && pb.tab.Types[v].Kind == mir.KRecord && (try controlHoldsParts(pb, v, 0))
+		let sym = try controlHandleCloser(pb, v)
+		if c == option.None && !parts && sym == "" {
+			continue
+		}
+		let is = newLabel(&af)
+		let next = newLabel(&af)
+		emit(&af, ins(mir.OBranch, -1, cmpTo(&af, tag, constInt(&af, mir.TInt, j), mir.BEq), is, next))
+		label(&af, is)
+		let x = newLocal(&af, v)
+		emit(&af, ins(mir.OPayload, x, u, -1, -1))
+		match c {
+		case option.Some as own:
+			try callClose(pb, &af, own.Value, x)
+		case option.None:
+			if parts {
+				emit(&af, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_enter"})
+				try controlCloseParts(pb, &af, x)
+				emit(&af, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_leave"})
+			} else {
+				emit(&af, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{x}, S: sym})
+			}
+		}
+		emit(&af, ins(mir.ORet, -1, -1, -1, -1))
+		label(&af, next)
+	}
+	emit(&af, ins(mir.ORet, -1, -1, -1, -1))
+	pb.funcs[i] = mir.Func{..mir.NewFunc(key, 1, af.locals, mir.TUnit, []int{}, af.code, af.labels), MutArgs: []bool{false}, Pos: af.pos}
+	option.Some{Value: closerCall{pkg: -1, fn: -1, op: "", cell: option.Some{Value: i}}}
+}
+
+// controlUnionHolds is whether a value of type t, a variant of a union or
+// a part of one, is or has in its fields a resource controlUnionClose
+// releases. known is false when it holds one whose release that function
+// cannot run: an instance of a generic type with a Close of its own, or a
+// Close that needs a capability, which an exit action over the union alone
+// does not hold. over is the types being read.
+func controlUnionHolds(pb mut Pb, t int, over []int) (bool, bool) fails Refused {
+	if t < 0 || slices.Contains(over, t) {
+		return (false, true)
+	}
+	let tt = pb.tab.Types[t]
+	if tt.Kind != mir.KUnion {
+		match try closerClose(pb, t) {
+		case option.Some as c:
+			if c.Value.fn < 0 {
+				return (true, true)
+			}
+			let d = try typedAt(pb, c.Value.pkg)
+			let ops = store.OperandsOf(d.S, d.K.Fns[c.Value.fn].Sig)
+			return (true, emptyRow(d.S, ops[ops.Len()-1]))
+		case option.None:
+		}
+		if try controlHandleCloser(pb, t) != "" {
+			return (true, true)
+		}
+		if tt.Kind != mir.KRecord {
+			return (false, true)
+		}
+		if try methodvaluesInstanceCloses(pb, tt.Key) {
+			return (true, false)
+		}
+	}
+	let on = over.Append(t)
+	let mut parts = tt.Variants
+	for f in tt.Fields {
+		parts = parts.Append(f.T)
+	}
+	let mut holds = false
+	let mut known = true
+	for p in parts {
+		let (h, k) = try controlUnionHolds(pb, p, on)
+		holds = holds || h
+		known = known && k
+	}
+	(holds, known)
+}
+
+// controlMatchLends is whether the match ts only reads its subject, the
+// name x of a union: no pattern binds a part that holds a resource, so the
+// union stays whole with its owner, whose end closes it once. An arm that
+// binds one may take it over: a no, as is a pattern this cannot read.
+func controlMatchLends(pb mut Pb, fb mut Fb, ts syntax.TypeSwitchStmt, x dense.ID[syntax.Node]) bool fails Refused {
+	if ts.Subject != x {
+		return false
+	}
+	let t = typeOf(pb, fb, x) catch {
+	case Refused:
+		return false
+	}
+	if pb.tab.Types[t].Kind != mir.KUnion {
+		return false
+	}
+	let tr = (try parsedOf(pb, fb)).Tree
+	for i in 0..syntax.Len(ts.Clauses) {
+		match syntax.ViewOf(tr, syntax.Item(tr, ts.Clauses, i)) {
+		case syntax.CaseClause as c:
+			for j in 0..syntax.Len(c.List) {
+				if !(try controlPatternLends(pb, fb, syntax.Item(tr, c.List, j), t)) {
+					return false
+				}
+			}
+		case _:
+			return false
+		}
+	}
+	true
+}
+
+// controlPatternLends is whether the pattern p on a union of type t binds
+// nothing that holds a resource: a variant's name, a wildcard, or a variant
+// that holds none bound whole.
+func controlPatternLends(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], t int) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, p) {
+	case syntax.OrPattern as op:
+		for i in 0..syntax.Len(op.Alts) {
+			if !(try controlPatternLends(pb, fb, syntax.Item(tr, op.Alts, i), t)) {
+				return false
+			}
+		}
+		true
+	case syntax.AsPattern as ap:
+		let v = variantIndex(pb, t, try patName(pb, fb, ap.X))
+		if v < 0 {
+			return false
+		}
+		let (holds, known) = try controlUnionHolds(pb, pb.tab.Types[t].Variants[v], []int{})
+		known && !holds
+	case _:
+		let name = try patName(pb, fb, p)
+		name == "_" || variantIndex(pb, t, name) >= 0
+	}
+}
+
+// controlUnionDecls is the union of AUnionsResourceIsClosedOnceAtItsOwnersEnd:
+// res is a Closer, holder a record with no Close that holds one, plain
+// neither. Each Close pushes its id on the log. Box's field is the union.
+let controlUnionDecls = "import sync\n\ntype res { Id int, Log sync.Ref[int] } implements Closer\n\nfunc Close(r res) { r.Log.Update(func(v int) int { v*100 + r.Id }) }\n\ntype holder { H res }\n\ntype plain { N int }\n\ntype held = res | holder | plain\n\ntype Box { U held } implements Closer\n\nfunc Close(b Box) {}\n\nfunc mk(log sync.Ref[int], v int, id int) held {\n\tif v == 0 {\n\t\treturn res{Id: id, Log: log}\n\t}\n\tif v == 1 {\n\t\treturn holder{H: res{Id: id, Log: log}}\n\t}\n\tplain{N: id}\n}\n"
+
+// controlUnionReads is each way a function a union is lent to matches it:
+// its arms bind the resource (a lend: the subject is not the function's),
+// bind none, or leave variants to a wildcard. Each gives the log so far,
+// which a Close run before the owner's end would have written.
+let controlUnionReads = []string{
+	"\tmatch u {\n\tcase res as r:\n\t\tr.Log.Get()\n\tcase holder as h:\n\t\th.H.Log.Get()\n\tcase plain:\n\t\tlog.Get()\n\t}\n",
+	"\tmatch u {\n\tcase res:\n\t\tlog.Get()\n\tcase holder:\n\t\tlog.Get()\n\tcase plain as p:\n\t\tlog.Get() + p.N - p.N\n\t}\n",
+	"\tmatch u {\n\tcase plain:\n\t\tlog.Get()\n\tcase _:\n\t\tlog.Get()\n\t}\n",
+}
+
+// controlUnionOwners is each owner of the union: a let, a let left by a
+// return, an own parameter, the field of a record with a Close, a let of a
+// union another frame made and gave back, and a let its own frame matches
+// in arms that bind no resource.
+let controlUnionOwners = []string{
+	"\tlet u = mk(log, v, id)\n\tread(u, log)\n",
+	"\tlet u = mk(log, v, id)\n\tif id > 0 {\n\t\treturn read(u, log)\n\t}\n\t0\n",
+	"\ttake(mk(log, v, id), log)\n",
+	"\tlet b = Box{U: mk(log, v, id)}\n\tread(b.U, log)\n",
+	"\tlet u = give(log, v, id)\n\tread(u, log)\n",
+	"\tlet u = mk(log, v, id)\n" + controlUnionReads[1],
+	"\tlet u = mk(log, v, id)\n" + controlUnionReads[2],
+}
+
+// AUnionsResourceIsClosedOnceAtItsOwnersEnd: the resource the variant of a
+// union holds, itself a Closer or a field of a record, is closed once, at
+// the end of the union's owner and not before, whatever the arms of a
+// function the union is lent to bind; a plain variant closes nothing. The
+// model is the log: the drawn id once for a variant that holds a resource,
+// 0 for plain, and 0 while the owner still runs.
+// compiler/nb2/testdata/unionofcloserscloses.ergo holds the emitted image
+// to the Go route's answer.
+//
+// Kills 'fromcheck-union-variant-close-left-out'.
+law AUnionsResourceIsClosedOnceAtItsOwnersEnd(owner uint8, variant uint8, reads uint8, x uint8) {
+	let v = int(variant) % 3
+	let id = 1 + int(x)%90
+	let read = "\nfunc read(u held, log sync.Ref[int]) int {\n" + controlUnionReads[int(reads)%controlUnionReads.Len()] + "}\n"
+	let rest = "\nfunc take(u own held, log sync.Ref[int]) int { read(u, log) }\n\nfunc give(log sync.Ref[int], v int, id int) held {\n\tlet u = mk(log, v, id)\n\tu\n}\n"
+	let run = "\nfunc run(log sync.Ref[int], v int, id int) int {\n" + controlUnionOwners[int(owner)%controlUnionOwners.Len()] + "}\n\nfunc Main(n int) int {\n\tlet log = sync.NewRef[int](0)\n\tlet early = run(log, \(v), \(id))\n\tlog.Get()*10000 + early\n}\n"
+	let files = tasksStopStd[0 : tasksStopStd.Len()-1].Append(controlUnionDecls + read + rest + run)
+	let got = tasksStdRun(files, 1)
+	assert got == "\(if v == 2 { 0 } else { id * 10000 })"
+	true
 }
 
 // closerIncludes is whether the extern type hd declares includes
@@ -1641,6 +1861,8 @@ func readOnlyUse(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refus
 		s
 	case syntax.CallExpr as ce:
 		return try controlLentArg(pb, fb, par, ce, x)
+	case syntax.TypeSwitchStmt as ts:
+		return try controlMatchLends(pb, fb, ts, x)
 	case _:
 		return false
 	}
@@ -5109,7 +5331,7 @@ func afterCall(fb mut Fb, mark int) {
 	}
 	let at = fb.code.Len() - 1
 	let c = fb.code[at]
-	if c.Op != mir.OCall && c.Op != mir.OCallClo || c.B < 0 {
+	if c.Op != mir.OCall && c.Op != mir.OCallClo && c.Op != mir.OIfaceCall || c.B < 0 {
 		storeBacks(fb, mark)
 		return
 	}

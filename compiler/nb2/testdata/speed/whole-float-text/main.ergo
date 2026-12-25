@@ -1,0 +1,18 @@
+// whole-float-text writes n whole floats of three digits with
+// strconv.FormatFloat, format 'f' and the shortest precision: int-text's
+// numbers, for a count of instructions a call beside it.
+import io
+import os
+import strconv
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let mut total = 0
+		for i in 0..n { total = total + strconv.FormatFloat(float64(100+i%900), 'f', -1).Len() }
+		io.Stdout.Print("\(total)\n")
+	}
+}

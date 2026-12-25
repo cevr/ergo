@@ -368,7 +368,8 @@ func capType(pb mut Pb, c capRef) int fails Refused {
 }
 
 // opType is the function type of an operation's signature t (of package
-// at's pool, its type parameters standing for sub).
+// at's pool, its type parameters standing for sub): a mut parameter is a ref
+// to the caller's place, as a function value's is (sigParam).
 func opType(pb mut Pb, at int, t dense.ID[store.TKey], sub []int) int fails Refused {
 	let d = try typedAt(pb, at)
 	let sg = try sigOf(d.S, d.K, t)
@@ -379,9 +380,53 @@ func opType(pb mut Pb, at int, t dense.ID[store.TKey], sub []int) int fails Refu
 	}
 	let mut ps = []int{}
 	for i in 0..np {
-		ps = ps.Append(try typeIn(pb, at, ops[i], sub))
+		ps = ps.Append(try sigParam(pb, at, d.S, ops[i], sub))
 	}
 	mir.FuncFails(&pb.tab, ps, try typeIn(pb, at, ops[np], sub), try failsOf(pb, at, ops[np+1], sub))
+}
+
+// OperationMutArgumentIsItsPlace: a mut argument of a call through an
+// operation type is its place, as it is in a direct call. For drawn values a
+// and b, a drawn n and a drawn index i, one program (testdata/ifacemut.ergo's
+// forms) runs on the interpreter and its caller reads every write: a local, an
+// element, two fields of one local, a mut parameter lent on, a call in a
+// closure and under a context, a generic operation, a slice written whole, an
+// operation that fails after its write, and an operation whose receiver is mut
+// too. Each equals Go's arithmetic on the drawn values. Kills
+// fromcheck-operation-mut-argument-is-a-copy,
+// fromcheck-operation-write-copied-back-only-on-success,
+// fromcheck-slot-entry-mut-receiver-not-copied-out and
+// fromcheck-lazy-slot-holds-the-value-taking-function.
+law OperationMutArgumentIsItsPlace(x int, y int, z int, w bool) {
+	let a = (x%50 + 50) % 50
+	let b = (y%50 + 50) % 50
+	let n = (z%9 + 9) % 9
+	let i = if w { 1 } else { 0 }
+	let got = closureLoopRun(capsMutOperationSrc + "func Main(argc int) string {\n\tlet _ = argc\n\tforms(\(a), \(b), \(n), \(i))\n}\n")
+	assert got == capsMutOperationWant(a, b, n, i)
+	true
+}
+
+// capsMutOperationSrc is OperationMutArgumentIsItsPlace's program but Main:
+// testdata/ifacemut.ergo's with slice literals in place of Append, which the
+// law's empty std does not declare.
+let capsMutOperationSrc = "type Box { s string, v int }\n\ntype Duo { l Box, r Box }\n\ntype Odd { n int }\n\ntype Keep {\n\tAdd(x mut Box, n int),\n\tMix(x mut Box, y mut Box) int,\n\tTry(x mut Box, n int) int fails Odd,\n}\n\ntype Impl { k int } implements Keep\n\nfunc Add(i Impl, x mut Box, n int) {\n\tx.v = x.v*3 + n + i.k\n\tx.s = x.s + \"!\"\n}\n\nfunc Mix(i Impl, x mut Box, y mut Box) int {\n\tx.v = x.v + 1\n\ty.v = y.v * 2\n\tx.v = x.v + y.v\n\tx.s = x.s + y.s\n\tx.v + i.k\n}\n\nfunc Try(i Impl, x mut Box, n int) int fails Odd {\n\tx.v = x.v*3 + n + i.k\n\tx.s = x.s + \"?\"\n\tif n % 2 == 1 {\n\t\treturn Odd{n: n}\n\t}\n\tx.v\n}\n\ntype Count {\n\tmut Tick(x mut Box, n int),\n\tmut Take(x mut Box, n int) int fails Odd,\n\tTotal() int,\n\tsealed(),\n}\n\ntype Acc { sum int, log string } implements Count\n\nfunc Tick(a mut Acc, x mut Box, n int) {\n\tx.v = x.v*2 + n + a.sum\n\ta.sum = a.sum + x.v\n\ta.log = x.s\n}\n\nfunc Take(a mut Acc, x mut Box, n int) int fails Odd {\n\tTick(a, x, n)\n\tif n % 2 == 1 {\n\t\treturn Odd{n: n}\n\t}\n\tx.v\n}\n\nfunc Total(a Acc) int { a.sum }\n\nfunc sealed(a Acc) { let _ = a }\n\ntype Put[T] { Put(xs mut []T, v T) }\n\ntype Twice[T] { last T } implements Put[T]\n\nfunc Put[T](t Twice[T], xs mut []T, v T) { *xs = []T{(*xs)[0], v, t.last} }\n\ntype Ints { Push(xs mut []int, v int) }\n\ntype Plain { k int } implements Ints\n\nfunc Push(p Plain, xs mut []int, v int) { *xs = []int{(*xs)[0], v + p.k} }\n\nfunc again(a Keep, x mut Box, n int) {\n\ta.Add(x, n)\n\ta.Add(x, n + 1)\n}\n\nfunc each(body func()) { body() }\n\nfunc inRow(x mut Box, n int) needs Keep { Keep.Add(x, n) }\n\nfunc boxText(b Box) string { \"\\(b.v)\\(b.s)\" }\n\nfunc trying(a Keep, x mut Box, n int) int { a.Try(x, n) catch { case Odd as o: 0 - o.n } }\n\n// forms is each form of a mut parameter of an operation at a, b, n and the\n// place i, called through the operation type; every caller reads the write.\nfunc forms(a int, b int, n int, i int) string {\n\tlet k Keep = Impl{k: 1}\n\tlet mut x = Box{s: \"x\", v: a}\n\tk.Add(&x, n)\n\tlet mut xs = []Box{Box{s: \"p\", v: a}, Box{s: \"q\", v: b}}\n\tk.Add(&xs[i], n)\n\tlet mut d = Duo{l: Box{s: \"l\", v: a}, r: Box{s: \"r\", v: b}}\n\tlet m = k.Mix(&d.l, &d.r)\n\tlet mut y = Box{s: \"y\", v: a}\n\tlet y0 = trying(k, &y, n)\n\tlet y1 = trying(k, &y, n + 1)\n\tlet e = k.Try(&xs[i], n) catch { case Odd as o: 0 - o.n }\n\tlet mut z = Box{s: \"z\", v: b}\n\tagain(k, &z, n)\n\tlet c Count = Acc{sum: 1, log: \"\"}\n\tlet mut t = Box{s: \"t\", v: a}\n\tc.Tick(&t, n)\n\tlet t0 = c.Take(&t, n) catch { case Odd as o: 0 - o.n }\n\tlet t1 = c.Take(&t, n + 1) catch { case Odd as o: 0 - o.n }\n\tlet g Put[string] = Twice[string]{last: \"e\"}\n\tlet mut ss = []string{\"h\"}\n\tg.Put(&ss, \"v\\(n)\")\n\tlet p Ints = Plain{k: b}\n\tlet mut ns = []int{a}\n\tp.Push(&ns, n)\n\tlet mut w = Box{s: \"w\", v: b}\n\teach(func() { k.Add(&w, n) })\n\tlet mut u = Box{s: \"u\", v: a}\n\twith context { Keep: Impl{k: 2} } { inRow(&u, n) }\n\tlet head = \"\\(boxText(x))|\\(boxText(xs[0])) \\(boxText(xs[1])) \\(e)|\\(boxText(d.l)) \\(boxText(d.r)) \\(m)|\\(boxText(y)) \\(y0) \\(y1)|\\(boxText(z))\"\n\tlet tail = \"\\(boxText(t)) \\(t0) \\(t1) \\(c.Total())|\\(ss[0])\\(ss[1])\\(ss[2])|\\(ns[1])|\\(boxText(w))|\\(boxText(u))\"\n\t\"\\(head)|\\(tail)\"\n}\n\n"
+
+// capsMutOperationWant is what Go prints for forms(a, b, n, i).
+func capsMutOperationWant(a int, b int, n int, i int) string {
+	let odd = n%2 == 1
+	let mut xs = []string{"\(a)p", "\(b)q"}
+	let el = ((if i == 0 { a } else { b })*3+n+1)*3 + n + 1
+	xs[i] = "\(el)\(if i == 0 { "p" } else { "q" })!?"
+	let y0 = a*3 + n + 1
+	let y1 = y0*3 + n + 2
+	let t0 = a*2 + n + 1
+	let t1 = t0*2 + n + 1 + t0
+	let t2 = t1*2 + n + 2 + t0 + t1
+	let l = a + 1 + 2*b
+	let head = "\(a*3 + n + 1)x!|\(xs[0]) \(xs[1]) \(if odd { 0 - n } else { el })|\(l)lr \(2 * b)r \(l + 1)|\(y1)y?? \(if odd { 0 - n } else { y0 }) \(if odd { y1 } else { 0 - n - 1 })|\((b*3+n+1)*3 + n + 2)z!!"
+	let tail = "\(t2)t \(if odd { 0 - n } else { t1 }) \(if odd { t2 } else { 0 - n - 1 }) \(1 + t0 + t1 + t2)|hv\(n)e|\(n + b)|\(b*3 + n + 1)w!|\(a*3 + n + 2)u!"
+	head + "|" + tail
 }
 
 // rowMembers is the members of the needs row (of package at's pool) but
@@ -645,6 +690,11 @@ func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int, own 
 	if store.KindOfType(s, row) != store.KRow {
 		return
 	}
+	// Every parameter has its place before a bundle is read: a part is a
+	// local of the body, and one made between two parameters would take the
+	// second's place.
+	let mut bundles = [](int, int){}
+	let mut named = [](string, int){}
 	for t in rowMembers(pb, fb.pkg, s, row) {
 		// wired[P] of a concrete P is no parameter: a call of the literal
 		// passes nothing for it (wiredBound).
@@ -663,16 +713,19 @@ func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int, own 
 				return refuse("capability: a closure over a callee row parameter with no row argument")
 			}
 			let l = newLocal(fb, try capType(pb, c))
-			fb.caps = fb.caps.Put(c.key, l)
+			named = named.Append((c.key, l))
 			fb.params = fb.params + 1
 			continue
 		}
-		// The bundle is the signature's row variable's (sub's frame); its
-		// key, row:P<i>, names the literal's own frame (fb.subst) in the
-		// body, so only its capabilities are bound here (ownBundles).
-		let l = newLocal(fb, b)
+		bundles = bundles.Append((b, newLocal(fb, b)))
 		fb.params = fb.params + 1
-		for k, f in pb.tab.Types[b].Fields {
+	}
+	// A bundle is the signature's row variable's (sub's frame); its key,
+	// row:P<i>, names the literal's own frame (fb.subst) in the body, so
+	// only its capabilities are bound here (ownBundles).
+	for p in bundles {
+		let (bt, l) = p
+		for k, f in pb.tab.Types[bt].Fields {
 			let key = pb.tab.Types[f.T].Key
 			if !strings.HasPrefix(key, "cap:") {
 				return refuse("capability: a bundle field of type \(pb.tab.Types[f.T].Name)")
@@ -682,7 +735,63 @@ func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int, own 
 			fb.caps = fb.caps.Put(key[4:key.Len()], part)
 		}
 	}
+	// A capability the signature names is its caller's to bind (grammar.md,
+	// Expressions 9), so it wins over the same one of a bundle.
+	for p in named {
+		let (key, l) = p
+		fb.caps = fb.caps.Put(key, l)
+	}
 	ownBundles(pb, fb, fb.subst)
+}
+
+// closureCapsSrc passes trailing blocks to generic callees that provide
+// one or two capabilities beside their row variable R, as sql.Transaction
+// provides Tx and DB: each block reads those and one or two of R's.
+let closureCapsSrc = "type Outer {\n\tName() string,\n}\n\ntype Second {\n\tNum() int,\n}\n\ntype Extra {\n\tTag() string,\n}\n\ntype Other {\n\tMark() string,\n}\n\ntype O { n string } implements Outer\n\nfunc Name(o O) string { o.n }\n\ntype S2 { k int } implements Second\n\nfunc Num(s S2) int { s.k }\n\ntype E { t string } implements Extra\n\nfunc Tag(e E) string { e.t }\n\ntype M { m string } implements Other\n\nfunc Mark(m M) string { m.m }\n\nfunc one[R](t string, block func() string needs R | Extra) string needs R {\n\twith context { Extra: E{t: t} } { block() }\n}\n\nfunc two[R](t string, block func() string needs R | Extra | Other) string needs R {\n\twith context { Extra: E{t: t + \"e\"}, Other: M{m: t + \"m\"} } { block() }\n}\n\nfunc Main(n int, p string) string {\n\twith context { Outer: O{n: p}, Second: S2{k: n * 3} } {\n\t\tlet a = one(\"a\") { Outer.Name() + Extra.Tag() }\n\t\tlet b = two(\"b\") { Outer.Name() + Extra.Tag() + Other.Mark() }\n\t\tlet c = two(\"c\") { \"\\(Second.Num())\" + Other.Mark() + Outer.Name() + Extra.Tag() }\n\t\ta + \"|\" + b + \"|\" + c\n\t}\n}\n"
+
+// ABlocksNamedCapabilitiesFollowItsRowBundle: a block typed by a callee's
+// signature that needs R and capabilities beside it takes R's bundle and
+// then each of those, as its caller passes them: every capability the
+// block reads is its own provider's, to Go's text for any argument. (std
+// sqltest's RollsBackOnInterrupt: with a clock in R, Transaction's block
+// read DB from Tx's provider and Tx from none.)
+//
+// Kills mutant 'fromcheck-closure-row-bundle-parts-between-parameters'
+// (R's capabilities are read from the bundle before the parameters after
+// it have their places, so each of those is read from another's place).
+law ABlocksNamedCapabilitiesFollowItsRowBundle(n int, prefix string) {
+	let k = n % 1000
+	let (out, err) = closureCapsRun(closureCapsSrc, k, prefix)
+	assert err == ""
+	assert out == prefix+"a|"+prefix+"bebm|\(k * 3)cm"+prefix+"ce"
+	true
+}
+
+// closureCapsRun is mixedRowRun in a module named z: the callee's
+// capabilities (z.Extra) come after its row variable (row:P0) in
+// rowMembers' order, as sql.DB does. In module m they come before it.
+func closureCapsRun(src string, k int, prefix string) (string, string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return ("", "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module z\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return ("", "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return ("", "src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return ("", "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return ("", "check") }
+		if !r.Checked {
+			return ("", "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "z", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return ("", "refused: " + rf.Why)
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(k), interp.V{..interp.IntV(0), S: prefix}})
+		if res.Kind != interp.RValue {
+			return ("", "run \(res.Kind): " + res.Msg)
+		}
+		(res.V.S, "")
+	}
 }
 
 // ownBundles binds, under row:P<i>, the bundle of each of fb's own row
@@ -1247,8 +1356,11 @@ func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fa
 }
 
 // contextEntryReplacedKeys adds to skip the capability keys bound by
-// replace entries of entries, so included contexts skip building
-// overridden providers.
+// replace entries of entries: true where the included context skips
+// building the provider replaced, false where it builds it for the
+// replacement alone (capsHeldKey), which uses the capability while it is
+// built (capsWraps; rows.md, Context 7). Only a named context wraps: a
+// literal's provider sees the capabilities around it (Context 3).
 func contextEntryReplacedKeys(pb mut Pb, fb mut Fb, tr syntax.Tree, entries syntax.List, named bool, skip Map[string, bool]) Map[string, bool] fails Refused {
 	let mut out = skip
 	for i in 0..syntax.Len(entries) {
@@ -1268,9 +1380,16 @@ func contextEntryReplacedKeys(pb mut Pb, fb mut Fb, tr syntax.Tree, entries synt
 			continue
 		}
 		if named {
+			let mut cs = []capRef{}
+			let mut built = false
 			for t in try providesAt(pb, fb, e.Key) {
 				let c = try capOfIn(pb, fb.pkg, t, fb.subst)
-				out = out.Put(c.key, true)
+				cs = cs.Append(c)
+				built = built || skip.Get(c.key) != option.Some{true}
+			}
+			let wraps = if built { try capsWraps(pb, fb, tr, entries, v, cs) } else { []string{} }
+			for c in cs {
+				out = out.Put(c.key, !slices.Contains(wraps, c.key))
 			}
 			continue
 		}
@@ -1287,6 +1406,74 @@ func contextEntryReplacedKeys(pb mut Pb, fb mut Fb, tr syntax.Tree, entries synt
 			out = out.Put(pb.tab.Types[vt].Key[4:pb.tab.Types[vt].Key.Len()], true)
 		}
 	}
+	out
+}
+
+// capsHeldKey is the key a context's build hands up the provider of the
+// capability key under, when a replace of an embedding context is built
+// over it: no other entry finds it by the capability's own key.
+func capsHeldKey(key string) string { "replaced " + key }
+
+// capsWraps is the keys of cs, the capabilities a replace entry of the
+// named context of entries binds, that its provider v uses while it is
+// built. v is lowered with every other capability the context binds in
+// scope and none of cs, each of which is put in scope once it is asked
+// for; fb is then as it was. A refusal for another reason is the real
+// build's to give.
+func capsWraps(pb mut Pb, fb mut Fb, tr syntax.Tree, entries syntax.List, v dense.ID[syntax.Node], cs []capRef) []string fails Refused {
+	let snap = *fb
+	let mut all = fb.caps
+	for i in 0..syntax.Len(entries) {
+		let e = match syntax.ViewOf(tr, syntax.Item(tr, entries, i)) {
+		case syntax.ContextEntry as x:
+			x
+		case _:
+			continue
+		}
+		let mut bound = []capRef{}
+		if dense.Unpack(e.Value) != option.None {
+			for t in try providesAt(pb, fb, e.Key) {
+				bound = bound.Append(try capOfIn(pb, fb.pkg, t, fb.subst))
+			}
+		} else if syntax.KindOf(tr, e.Key) == syntax.KIdent {
+			bound = try lawcontextInstances(pb, fb, try text(pb, fb, e.Key), "", []string{})
+			fb.file = snap.file
+		}
+		for c in bound {
+			all = all.Put(c.key, newLocal(fb, try capType(pb, c)))
+		}
+	}
+	let mut caps = all
+	for c in cs {
+		caps = caps.Delete(c.key)
+	}
+	let start = *fb
+	let mut out = []string{}
+	let mut more = true
+	for more {
+		more = false
+		*fb = start
+		fb.caps = caps
+		let mut why = ""
+		let _ = lowerExpr(pb, fb, v, -1) catch {
+		case Refused as r:
+			why = r.Why
+			-1
+		}
+		for c in cs {
+			if slices.Contains(out, c.key) || !strings.Contains(why, " "+c.key+" is not in scope") {
+				continue
+			}
+			match all.Get(c.key) {
+			case option.Some as l:
+				caps = caps.Put(c.key, l.Value)
+				out = out.Append(c.key)
+				more = true
+			case option.None:
+			}
+		}
+	}
+	*fb = snap
 	out
 }
 
@@ -1335,7 +1522,9 @@ func provideContextIncludes(pb mut Pb, fb mut Fb, tr syntax.Tree, entries syntax
 
 // provideContextBody builds the capability map for a context body:
 // included contexts' un-replaced entries first in order, then this
-// body's own un-skipped entries in order.
+// body's own un-skipped entries in order. A capability skip holds as false
+// is bound under capsHeldKey: the replace that is built over it, in a
+// context that embeds this one, is all that sees it.
 func provideContextBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool, skip Map[string, bool], seen []string) Map[string, int] fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
 	let entries = match syntax.ViewOf(tr, body) {
@@ -1395,17 +1584,29 @@ func provideContextBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named 
 			[]dense.ID[store.TKey]{(try convAt(pb, fb, v)).To}
 		}
 		let mut needed = []capRef{}
+		let mut held = []string{}
+		let mut over = Map[string, int]{}
 		for t in keys {
 			let c = try capOfIn(pb, fb.pkg, t, fb.subst)
-			if skip.Get(c.key) == option.None {
+			if skip.Get(c.key) != (option.Some{true}) {
 				needed = needed.Append(c)
+			}
+			if skip.Get(c.key) == (option.Some{false}) {
+				held = held.Append(c.key)
+			}
+			if e.Replace >= 0 {
+				match inc.Get(capsHeldKey(c.key)) {
+				case option.Some as l:
+					over = over.Put(c.key, l.Value)
+				case option.None:
+				}
 			}
 		}
 		if needed.Len() == 0 {
 			continue
 		}
 		if named {
-			own = own.Append(capsEntry{v: v, needed: needed})
+			own = own.Append(capsEntry{v: v, needed: needed, held: held, over: over})
 			continue
 		}
 		let prov = try lowerExpr(pb, fb, v, -1)
@@ -1414,15 +1615,33 @@ func provideContextBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named 
 			add = add.Put(c.key, try provide(pb, fb, c, prov))
 		}
 	}
-	if named {
-		return try capsBuildNamed(pb, fb, own, add)
+	if !named {
+		return add
 	}
-	add
+	for k, _ in innerSkip {
+		add = add.Delete(capsHeldKey(k))
+	}
+	let mut out = try capsBuildNamed(pb, fb, own, add)
+	// What a context embedded here holds for one that embeds this one.
+	for k, dropped in skip {
+		let held = capsHeldKey(k)
+		if dropped || out.Get(held) != option.None {
+			continue
+		}
+		match inc.Get(held) {
+		case option.Some as l:
+			out = out.Put(held, l.Value)
+		case option.None:
+		}
+	}
+	out
 }
 
 // capsEntry is an entry of a named context still to build: its provider
-// and the capabilities it binds.
-type capsEntry { v dense.ID[syntax.Node], needed []capRef }
+// and the capabilities it binds: those of held under capsHeldKey, for a
+// replace of an embedding context alone. over is, for a replace entry, the
+// providers it is built over, which it alone sees.
+type capsEntry { v dense.ID[syntax.Node], needed []capRef, held []string, over Map[string, int] }
 
 // capsBuildNamed builds the own entries es of a named context over add,
 // what its embedded contexts bind, as the Go route's builder does (rows.md,
@@ -1435,6 +1654,7 @@ type capsEntry { v dense.ID[syntax.Node], needed []capRef }
 func capsBuildNamed(pb mut Pb, fb mut Fb, es []capsEntry, add Map[string, int]) Map[string, int] fails Refused {
 	let outer = fb.caps
 	let mut built = add
+	let mut held = Map[string, int]{}
 	let mut done = slices.Repeat([]bool{false}, es.Len())
 	let mut left = es.Len()
 	for left > 0 {
@@ -1444,11 +1664,17 @@ func capsBuildNamed(pb mut Pb, fb mut Fb, es []capsEntry, add Map[string, int]) 
 				continue
 			}
 			fb.caps = capsWithin(outer, built)
+			fb.caps = capsWithin(fb.caps, es[i].over)
 			match try capsTryProvider(pb, fb, es[i].v, capsWaits(es, done, i)) {
 			case option.Some as p:
 				try capsOwn(pb, fb, es[i].v, p.Value)
 				for c in es[i].needed {
-					built = built.Put(c.key, try provide(pb, fb, c, p.Value))
+					let l = try provide(pb, fb, c, p.Value)
+					if slices.Contains(es[i].held, c.key) {
+						held = held.Put(capsHeldKey(c.key), l)
+					} else {
+						built = built.Put(c.key, l)
+					}
 				}
 				done[i] = true
 				next = i
@@ -1461,11 +1687,7 @@ func capsBuildNamed(pb mut Pb, fb mut Fb, es []capsEntry, add Map[string, int]) 
 		}
 		left = left - 1
 	}
-	let mut out = add
-	for k, l in built {
-		out = out.Put(k, l)
-	}
-	out
+	capsWithin(built, held)
 }
 
 // capsWithin is the capabilities outer with built's put over them.
@@ -1574,6 +1796,77 @@ law NamedContextEntriesSeeTheirSiblings(n int, k int) {
 	lawOk && r.Kind == interp.RValue && r.V.N == 7*(v+1)
 }
 
+// capsOverSrc is a package whose contexts c0, c1 … replace Meter in the one
+// before, level by level: kind 0 by a provider that needs nothing, 1 by one
+// that reads the Meter it replaces, 2 by one that reads it and Extra, which
+// c0 binds. A provider no level above reads divides by zero, so building it
+// ends the run. Tail, in the last context, stands after the replace and
+// reads Meter. The int is Main's value by rows.md, Context 7.
+func capsOverSrc(kinds []int, n int) (string, int) {
+	let mut src = "type Meter {\n\tRead() int,\n\n\tlaw Above(k int) { Read() > k },\n}\n\ntype Extra { More() int }\n\ntype Tail { Last() int }\n\ntype gauge { n int } implements Meter\n\ntype extra { n int } implements Extra\n\ntype tail { n int } implements Tail\n\nfunc Read(g gauge) int { g.n }\n\nfunc More(e extra) int { e.n }\n\nfunc Last(t tail) int { t.n }\n\nfunc flat(k int, d int) gauge { gauge{n: k / d} }\n\nfunc wrap(k int, d int) gauge needs Meter { gauge{n: Meter.Read()*2 + k/d} }\n\nfunc both(k int, d int) gauge needs Meter | Extra { gauge{n: Meter.Read()*2 + Extra.More() + k/d} }\n\nfunc end() tail needs Meter { tail{n: Meter.Read() + 1} }\n"
+	let mut want = 0
+	for i, kind in kinds {
+		let used = i+1 == kinds.Len() || kinds[i+1] != 0
+		let args = "(\(n + i), \(if used { 1 } else { 0 }))"
+		let call = (if kind == 0 { "flat" } else if kind == 1 { "wrap" } else { "both" }) + args
+		want = (if kind == 0 { 0 } else if kind == 1 { want * 2 } else { want*2 + 5 }) + n + i
+		let tail = if i+1 == kinds.Len() { ", Tail: end()" } else { "" }
+		src = src + (if i == 0 { "\nlet c0 = context { Meter: \(call), Extra: extra{n: 5}\(tail) }\n" } else { "\nlet c\(i) = context { c\(i - 1), replace Meter: \(call)\(tail) }\n" })
+	}
+	let main = "\nfunc Main() int {\n\twith context { Meter: gauge{n: 70000} } {\n\t\twith c\(kinds.Len() - 1) { Meter.Read()*1000 + Tail.Last() + Extra.More() }\n\t}\n}\n"
+	(src + main, want*1000 + want + 1 + 5)
+}
+
+// AReplaceIsBuiltOverTheProviderItReplaces: a named context's replace whose
+// provider uses the capability while it is built reads the embedded
+// context's provider, never the one of the with around it, every other
+// entry reads the replacement, and a replaced provider no replacement uses
+// is not built (rows.md, Context 7): for each chain of one to four
+// contexts, a with of the last in a function body gives the model's value
+// and a member law under it holds by its body.
+//
+// Kills mutant 'fromcheck-replaced-provider-not-built' (the replacement
+// reads the Meter of the with around it, and under a member law is refused,
+// "capability: m.Meter is not in scope") and
+// 'fromcheck-replaced-provider-always-built' (a provider nothing uses is
+// built, and divides by zero).
+law AReplaceIsBuiltOverTheProviderItReplaces(shape int, seed int, k int) {
+	let mut left = (shape%27 + 27) % 27
+	// n is small, so the last context's reading stays under 1000 and Main's
+	// value splits into its parts.
+	let n = (seed%20+20)%20 + 1
+	let mut kinds = []int{0}
+	for left > 0 {
+		kinds = kinds.Append(left % 3)
+		left = left / 3
+	}
+	let (src, want) = capsOverSrc(kinds, n)
+	let (mp, err) = contextIncludeProg(src)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut m = interp.New(prog, 100000)
+	let r = interp.Call(&m, prog.Entry, []interp.V{})
+	assert r.Kind == interp.RValue
+	assert r.V.N == want
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let pkgs = []modcheck.Pkg{modcheck.Pkg{Path: "m", Dir: "/m", Files: []modcheck.Source{modcheck.Source{Path: "/m/p.ergo", Text: src, Parsed: syntax.Parse(src)}}}}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let res = modcheck.Diagnose(pkgs, []bool{true}, "/m", "/std", 1, false)
+		let read = want / 1000
+		let above = read - (k%2+2)%2
+		let lr = lawcontextRun(res.Prog, "c\(kinds.Len() - 1)", above) catch { case Refused: return false }
+		lr.Kind == interp.RValue && (lr.V.N != 0) == (read > above)
+	}
+}
+
 func contextIncludeProg(src string) (option.Option[mir.Program], string) {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
@@ -1671,7 +1964,8 @@ func convAt(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node]) expr.Conv fails Refus
 // mut, its function's MutArgs fact: types.md, Interface assignability 6;
 // OIfaceMake and OIfaceCall keep the cell) and, for each of c's operations, the
 // provider's function of its name whose first parameter is the provider's
-// type (slotRef: lowered once a call names the operation).
+// type (slotRef: lowered once a call names the operation; slotEntry: which
+// of its entries the interface calls).
 func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	let pt = fb.locals[prov]
 	if try derivedProviderRec(pb, pt) != option.None {
@@ -1697,7 +1991,7 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	let mut fs = []int{}
 	for k, op in ops {
 		let (at, fi, targs) = try methodOf(pb, pkgs, op.Name, pt)
-		let r = if targs.Len() > 0 { try funcRef(pb, at, fi, targs) } else { try slotRef(pb, "cap:"+c.key+"\t"+op.Name, at, fi) }
+		let r = if targs.Len() > 0 { try slotEntry(pb, at, fi, targs) } else { try slotRef(pb, "cap:"+c.key+"\t"+op.Name, at, fi) }
 		let f = newLocal(fb, pb.tab.Types[ct].Fields[k].T)
 		emit(fb, ins(mir.OFuncRef, f, r, -1, -1))
 		fs = fs.Append(f)
@@ -1764,7 +2058,7 @@ func capHandleSlotOp(pb mut Pb, fb mut Fb, pt int, c capRef, op capOp, ct int, k
 			return refuse("capability: handle operation \(op.Name) of \(pb.tab.Types[pt].Name) result does not match \(pb.paths[at]).\(fname)")
 		}
 		if targs.Len() > 0 {
-			return try funcRef(pb, at, fi, targs)
+			return try slotEntry(pb, at, fi, targs)
 		}
 		return try slotRef(pb, "cap:"+c.key+"\t"+op.Name, at, fi)
 	}
@@ -2293,7 +2587,7 @@ func provideOps(pb mut Pb, fb mut Fb, c capRef, prov int, ops Map[string, OpImpl
 		case option.None:
 			return refuse("capability: the provider has no operation \(op.Name) of \(c.key)")
 		}
-		let r = if impl.Targs.Len() > 0 { try funcRef(pb, impl.Pkg, impl.Fn, impl.Targs) } else { try slotRef(pb, "cap:"+c.key+"\t"+op.Name, impl.Pkg, impl.Fn) }
+		let r = if impl.Targs.Len() > 0 { try slotEntry(pb, impl.Pkg, impl.Fn, impl.Targs) } else { try slotRef(pb, "cap:"+c.key+"\t"+op.Name, impl.Pkg, impl.Fn) }
 		let f = newLocal(fb, pb.tab.Types[ct].Fields[k].T)
 		emit(fb, ins(mir.OFuncRef, f, r, -1, -1))
 		fs = fs.Append(f)
@@ -2518,10 +2812,66 @@ func ifaceCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr
 // dropUncalled settles.
 func slotRef(pb mut Pb, op string, pkg int, fn int) int fails Refused {
 	if !pb.lazy || pb.called.Get(op) != option.None {
-		return try funcRef(pb, pkg, fn, []int{})
+		return try slotEntry(pb, pkg, fn, []int{})
 	}
 	pb.slots = pb.slots.Append(slot{op: op, pkg: pkg, fn: fn})
 	-1 - pb.slots.Len()
+}
+
+// slotEntry is the function an interface value holds for its provider's
+// function fn of package pkg at targs: every parameter after the receiver as
+// the operation's type passes it (opType: a mut one is a ref to the caller's
+// place), and a mut receiver as the interface's cell gives it, a value it
+// takes back (MutArgs; OIfaceMake). With no mut parameter but the receiver it
+// is the function itself (funcRef), with a receiver that is not mut its
+// by-place twin (callRef), and with both the twin under a receiver copied
+// out (slotCellEntry). Every reader of a slot names its function here.
+func slotEntry(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
+	let muts = try sigMuts(pb, pkg, fn)
+	if muts.Len() == 0 || !anyMut(muts[1:muts.Len()]) {
+		return try funcRef(pb, pkg, fn, targs)
+	}
+	if !muts[0] {
+		return try callRef(pb, pkg, fn, targs)
+	}
+	try slotCellEntry(pb, pkg, fn, targs, muts)
+}
+
+// slotCellEntry is slotEntry of a function whose receiver and another
+// parameter are mut (muts): the receiver is a value written back at both
+// exits of the call (lendSlot, MutArgs), each other parameter is passed on
+// to the by-place twin as it came.
+func slotCellEntry(pb mut Pb, pkg int, fn int, targs []int, muts []bool) int fails Refused {
+	let key = (try refKey(pb, pkg, fn, targs)) + "#cell"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let twin = try callRef(pb, pkg, fn, targs)
+	let (ps, result, failset) = try signatureOf(pb, pkg, fn, targs)
+	let d = try typedAt(pb, pkg)
+	let f = d.K.Fns[fn]
+	let name = pb.paths[pkg] + "." + syntax.NameText(d.K.Parsed[f.File], f.Name)
+	let mut af = try newFb(pb, pkg, f.File, targs, ps.Len())
+	af.pos = try declPos(pb, pkg, f.File, f.Decl, name)
+	af.result = result
+	af.failset = failset
+	let mut args = []int{}
+	let mut lent = []bool{}
+	for i, p in ps {
+		args = args.Append(newLocal(&af, if i > 0 && muts[i] { mir.RefOf(&pb.tab, p) } else { p }))
+		lent = lent.Append(i == 0)
+	}
+	args[0] = lendSlot(pb, &af, 0)
+	let v = newLocal(&af, result)
+	try entryCall(pb, &af, mir.Ins{..ins(mir.OCall, v, twin, -1, -1), Xs: args}, failset, 0)
+	emit(&af, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { v }, -1, -1))
+	let at = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(name+"#cell", ps.Len(), af.locals, result, failset, af.code, af.labels), MutArgs: lent, Pos: af.pos, CodePos: af.codePos, ByLayout: targs.Len() > 0})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, at)
+	at
 }
 
 // opUnheld refuses the operation op ("cap:<key>\t<op>") with the reason
@@ -2544,7 +2894,7 @@ func callOp(pb mut Pb, op string) fails Refused {
 	pb.called = pb.called.Put(op, true)
 	for s in pb.slots {
 		if s.op == op {
-			let _ = try funcRef(pb, s.pkg, s.fn, []int{})
+			let _ = try slotEntry(pb, s.pkg, s.fn, []int{})
 		}
 	}
 }
