@@ -1,14 +1,5 @@
 {
   "about": "compiler/hygiene: the repository's own rules written in Ergo, each the twin of a rule of internal/residue; a row names the rule's function it mutates.",
-  "commands": {
-    "verify-hygiene": [
-      "{bin:ergo}",
-      "run",
-      "./compiler/cmd/hygienecheck",
-      "--",
-      "{root}"
-    ]
-  },
   "mutants": [
     {
       "name": "hygiene-spec-prose-fence-never-closes",
@@ -505,12 +496,13 @@
     {
       "name": "core-imports-collections-directly",
       "origin": "wf10 NO-PRELUDE STD-ROLES",
-      "file": "std/core/core.ergo",
-      "from": "import option\n\n// Lengthed",
-      "to": "import collections\nimport option\n\ntype leakedSeq[T own] { s collections.Seq[T] }\n\n// Lengthed",
-      "rule": "Package graph is core -> option -> collections with no direct core -> collections edge (STD-ROLES): a core that imports collections breaks the bootstrap layering, which compiler/hygiene/std_imports.ergo holds.",
+      "file": "compiler/hygiene/std_imports.ergo",
+      "decl": "stdImportGraph",
+      "from": "\t\t\t\tedges = edges.Append(StdImportEdge{From: name, To: to})",
+      "to": "\t\t\t\tif name != \"core\" || to != \"collections\" {\n\t\t\t\t\tedges = edges.Append(StdImportEdge{From: name, To: to})\n\t\t\t\t}",
+      "rule": "Package graph is core -> option -> collections with no direct core -> collections edge (STD-ROLES): the graph compiler/hygiene/std_imports.ergo reads from a tree holds a core that imports collections, so the rule names it.",
       "killers": [
-        "command:verify-hygiene"
+        "compiler/hygiene:law:ACoreThatImportsCollectionsIsFound"
       ]
     },
     {

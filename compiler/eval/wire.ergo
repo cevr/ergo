@@ -315,6 +315,42 @@ func wireLeaves(tp TypePool, vs []uint32, seen mut Map[uint32, bool], out mut []
 	}
 }
 
+// wireDrawn is the entries of vs whose bit in mask is set, in order.
+func wireDrawn(vs []uint32, mask uint8) []uint32 {
+	let mut out = []uint32{}
+	let mut bit = uint8(1)
+	for v in vs {
+		if mask&bit != uint8(0) {
+			out = out.Append(v)
+		}
+		bit = bit << 1
+	}
+	out
+}
+
+// EvalWireListsASharedVariantOnce: a union that lists two unions has the
+// first one's variants, then those of the second that the first does not
+// list (types.md, Unions 1). l and r draw the variants each one lists.
+// Mutants: eval-wire-union-diamond-listed-twice.
+law EvalWireListsASharedVariantOnce(l uint8, r uint8) {
+	let mut tp = NewTypePool()
+	let mut leaves = []uint32{}
+	for name in []string{"A", "B", "C", "D"} {
+		leaves = leaves.Append(AllocNamedType(&tp, KindRecord, uint32(1), name, uint32(0)))
+	}
+	let left = AllocNamedType(&tp, KindUnion, uint32(1), "Left", uint32(0))
+	SetUnionVariants(&tp, left, wireDrawn(leaves, l))
+	let right = AllocNamedType(&tp, KindUnion, uint32(1), "Right", uint32(0))
+	SetUnionVariants(&tp, right, wireDrawn(leaves, r))
+	let diamond = AllocNamedType(&tp, KindUnion, uint32(1), "Diamond", uint32(0))
+	SetUnionVariants(&tp, diamond, []uint32{left, right})
+	let mut want = wireDrawn(leaves, l)
+	for v in wireDrawn(leaves, r&(l^uint8(255))) {
+		want = want.Append(v)
+	}
+	wireVariants(tp, diamond) == want
+}
+
 // wireListed is the entries of the union under r as its declaration lists
 // them: a variant, or a union that stands for its variants.
 func wireListed(tp TypePool, r uint32) []uint32 {
