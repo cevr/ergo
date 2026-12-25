@@ -131,6 +131,76 @@ func copiesRunHostInPlace(m mut Machine) Result {
 	}
 }
 
+// copiesMaterializeKinds names the callers of interpMaterializeMut, one
+// program of copiesMaterializeProg each: a frame's compare, Map get, slots
+// row and transform, stepSeq's four Map instructions, external's hash, a
+// replay's extern and a signal watch's.
+let copiesMaterializeKinds = []string{"eq", "mapget", "slots", "transform", "maplit", "maphas", "mapput", "mapdelete", "hash", "replay", "watch"}
+
+// copiesMaterializeProg builds a program whose Main() int reaches the caller
+// named kind nCalls times, over a slice that a call returned to its frame,
+// and returns 1. It holds extraFuncs functions that nothing calls, so a deep
+// copy of the Machine allocates in proportion to extraFuncs. (A growing
+// mir.Table would also count the Table external hands to hashExtern.)
+func copiesMaterializeProg(kind string, nCalls int, extraFuncs int) mir.Program {
+	let mut t = mir.NewTable()
+	let strsTy = mir.SliceOf(&t, mir.TString)
+	let intsTy = mir.SliceOf(&t, mir.TInt)
+	let mapTy = mir.MapOf(&t, mir.TString, mir.TInt)
+	let ins = func(op uint8, d int, a int, b int, c int, k int, xs []int, s string) mir.Ins {
+		mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: s}
+	}
+	let ext = func(d int, xs []int, s string) mir.Ins { ins(mir.OExt, d, -1, -1, -1, 0, xs, s) }
+	let mut code = []mir.Ins{
+		ins(mir.OStr, 0, 0, -1, -1, 0, []int{}, ""),
+		ins(mir.OConst, 1, -1, -1, -1, 1, []int{}, ""),
+		ins(mir.OConst, 2, -1, -1, -1, mir.TString, []int{}, ""),
+		ins(mir.OSlice, 3, -1, -1, -1, 0, []int{1, 1}, ""),
+		ins(mir.OMapLit, 4, -1, -1, -1, 0, []int{}, ""),
+		ins(mir.OSlice, 9, -1, -1, -1, 0, []int{}, ""),
+	}
+	for _ in 0..nCalls {
+		code = code.Append(ins(mir.OCall, 5, 1, -1, -1, 0, []int{}, ""))
+		if kind == "eq" {
+			code = code.Append(ins(mir.OBin, 6, 5, 5, mir.BEq, 0, []int{}, ""))
+		} else if kind == "mapget" {
+			code = code.Append(ins(mir.OMapGet, 7, 4, 0, -1, 0, []int{}, ""))
+		} else if kind == "slots" {
+			code = code.Append(ext(7, []int{}, "ergo_slots_new"))
+			code = code.Append(ext(8, []int{7, 2, 0}, "ergo_slots_put"))
+		} else if kind == "transform" {
+			code = code.Append(ext(-1, []int{2, 2, 9, 1, 1}, "ergo_tasks_transform"))
+		} else if kind == "maplit" {
+			code = code.Append(ins(mir.OMapLit, 10, -1, -1, -1, 0, []int{0, 1}, ""))
+		} else if kind == "maphas" {
+			code = code.Append(ins(mir.OMapHas, 6, 4, 0, -1, 0, []int{}, ""))
+		} else if kind == "mapput" {
+			code = code.Append(ins(mir.OMapPut, 10, 4, 0, 1, 0, []int{}, ""))
+		} else if kind == "mapdelete" {
+			code = code.Append(ins(mir.OMapDelete, 10, 4, 0, -1, 0, []int{}, ""))
+		} else if kind == "hash" {
+			code = code.Append(ext(7, []int{2, 0}, "ergo_hash"))
+		} else if kind == "replay" {
+			code = code.Append(ext(7, []int{5, 3, 1, 1}, execreplayNew))
+		} else {
+			code = code.Append(ext(7, []int{1, 3}, "ergo_signal_watch"))
+		}
+	}
+	code = code.Append(ins(mir.ORet, -1, 1, -1, -1, 0, []int{}, ""))
+	let locals = []int{mir.TString, mir.TInt, mir.TInt, intsTy, mapTy, strsTy, mir.TBool, mir.TInt, mir.TInt, strsTy, mapTy}
+	let mainFn = mir.NewFunc("Main", 0, locals, mir.TInt, []int{}, code, 0)
+	let words = mir.NewFunc("Words", 0, []int{mir.TString, strsTy}, strsTy, []int{}, []mir.Ins{
+		ins(mir.OStr, 0, 0, -1, -1, 0, []int{}, ""),
+		ins(mir.OSlice, 1, -1, -1, -1, 0, []int{0, 0}, ""),
+		ins(mir.ORet, -1, 1, -1, -1, 0, []int{}, ""),
+	}, 0)
+	let mut funcs = []mir.Func{mainFn, words}
+	for _ in 0..extraFuncs {
+		funcs = funcs.Append(words)
+	}
+	mir.Program{Types: t, Funcs: funcs, Strs: []string{"k"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
 // copiesHostReplayAt returns a hosttapeReplay positioned at index k of the
 // entry fiber's tape (the start of a new case after k earlier entries).
 func copiesHostReplayAt(k int, recLen int) hosttapeReplay {
@@ -346,6 +416,51 @@ type copiesCount {
 		}
 		assert ok
 		assert large <= small+4
+		true
+	},
+
+	// MaterializeReadsTheMachineInPlace: each caller of interpMaterializeMut
+	// hands it the Machine it holds, so no call of one copies the Machine.
+	// For each of copiesMaterializeKinds, across a small and a large
+	// Machine.P.Funcs (0 and 64 functions nothing calls), reaching the caller
+	// 8 times allocates no more as the program grows; over names the kinds
+	// that do.
+	law MaterializeReadsTheMachineInPlace() {
+		let mut wrong = ""
+		let mut over = ""
+		for kind in copiesMaterializeKinds {
+			let mut m0 = New(copiesMaterializeProg(kind, 8, 0), 10000)
+			let mut m1 = New(copiesMaterializeProg(kind, 8, 64), 10000)
+			let mut ok = true
+			let mut grown = 1000000
+			for _ in 0..3 {
+				let a0 = perRun(5, func() {
+					m0.Steps = 10000
+					let r = Call(&m0, 0, []V{})
+					if r.Kind != RValue || r.V.N != 1 {
+						ok = false
+					}
+				})
+				let a1 = perRun(5, func() {
+					m1.Steps = 10000
+					let r = Call(&m1, 0, []V{})
+					if r.Kind != RValue || r.V.N != 1 {
+						ok = false
+					}
+				})
+				if a1-a0 < grown {
+					grown = a1 - a0
+				}
+			}
+			if !ok {
+				wrong = wrong + " " + kind
+			}
+			if grown > 4 {
+				over = over + " \(kind):\(grown)"
+			}
+		}
+		assert wrong == ""
+		assert over == ""
 		true
 	},
 }
