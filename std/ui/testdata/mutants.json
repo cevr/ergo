@@ -83,8 +83,7 @@
       "rule": "A part that left the view is printed gone.",
       "killers": [
         "std/ui:law:ChangesShowsNewLinesAndGoneParts"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "sh2-changes-reprints-kept-lines",
@@ -96,8 +95,7 @@
       "rule": "An unchanged view prints nothing.",
       "killers": [
         "std/ui:law:ChangesShowsNewLinesAndGoneParts"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "ui-boxstyle-drops-grow",

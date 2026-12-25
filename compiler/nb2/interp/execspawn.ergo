@@ -294,36 +294,35 @@ for (;;) {
 type execspawnRow { shape string, gives string, asks string }
 
 func execspawnRowOf(name string) option.Option[execspawnRow] {
-	let row = func(shape string, gives string, asks string) option.Option[execspawnRow] { option.Some{execspawnRow{shape: shape, gives: gives, asks: asks}} }
 	match name {
 	case "ergo_exec_spawn":
-		row("s", "iiiii", "spawn")
+		option.Some{execspawnRow{shape: "s", gives: "iiiii", asks: "spawn"}}
 	case "ergo_exec_wait_detached":
-		row("nn", "iiiis", "wait")
+		option.Some{execspawnRow{shape: "nn", gives: "iiiis", asks: "wait"}}
 	case "ergo_exec_replace":
-		row("s", "ii", "replace")
+		option.Some{execspawnRow{shape: "s", gives: "ii", asks: "replace"}}
 	case "ergo_exec_pipe_open":
-		row("", "iii", "pipe")
+		option.Some{execspawnRow{shape: "", gives: "iii", asks: "pipe"}}
 	case "ergo_exec_pipe_dup" | "ergo_exec_fd_dup":
-		row("n", "ii", "dup")
+		option.Some{execspawnRow{shape: "n", gives: "ii", asks: "dup"}}
 	case "ergo_exec_pipe_read" | "ergo_exec_fd_read":
-		row("nn", "si", "read")
+		option.Some{execspawnRow{shape: "nn", gives: "si", asks: "read"}}
 	case "ergo_exec_pipe_write":
-		row("ns", "ii", "write")
+		option.Some{execspawnRow{shape: "ns", gives: "ii", asks: "write"}}
 	case "ergo_exec_fd_write":
-		row("ns", "i", "write")
+		option.Some{execspawnRow{shape: "ns", gives: "i", asks: "write"}}
 	case "ergo_exec_fd_close":
-		row("n", "i", "close")
+		option.Some{execspawnRow{shape: "n", gives: "i", asks: "close"}}
 	case "ergo_exec_pty_open":
-		row("", "iisi", "pty")
+		option.Some{execspawnRow{shape: "", gives: "iisi", asks: "pty"}}
 	case "ergo_exec_pty_size":
-		row("n", "iiiii", "size")
+		option.Some{execspawnRow{shape: "n", gives: "iiiii", asks: "size"}}
 	case "ergo_exec_pty_resize":
-		row("nnnnn", "i", "resize")
+		option.Some{execspawnRow{shape: "nnnnn", gives: "i", asks: "resize"}}
 	case "ergo_exec_spawn_pty":
-		row("nsns", "iii", "terminal")
+		option.Some{execspawnRow{shape: "nsns", gives: "iii", asks: "terminal"}}
 	case "ergo_exec_pty_spawn":
-		row("nss", "(iis)ii", "terminal")
+		option.Some{execspawnRow{shape: "nss", gives: "(iis)ii", asks: "terminal"}}
 	case _:
 		option.None
 	}

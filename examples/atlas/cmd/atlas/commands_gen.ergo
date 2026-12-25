@@ -30,6 +30,7 @@ func Commands() []Command {
 		serveCommand(),
 		serveDrillCommand(),
 		servedCellDrillCommand(),
+		serviceCommand(),
 		spillDrillCommand(),
 		steerDrillCommand(),
 		tuiCommand(),
