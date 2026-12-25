@@ -83,7 +83,7 @@ func mapFind(mp V, k V) option.Option[V] {
 	option.None
 }
 
-func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
+func stepSeq(m mut Machine, f mir.Func, ls mut []V, ins mir.Ins) V fails Defect {
 	let op = ins.Op
 	if op == mir.ODup || op == mir.ODrop || op == mir.OShare {
 		return unit()
@@ -95,14 +95,14 @@ func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		let mut mp = V{..unit(), Xs: []V{}}
 		let mut i = 0
 		for i+1 < ins.Xs.Len() {
-			mp = mapPutV(mp, m.interpMaterializeMut(ls[ins.Xs[i]]), ls[ins.Xs[i+1]])
+			mp = mapPutV(mp, m.interpMaterializeMut((*ls)[ins.Xs[i]]), (*ls)[ins.Xs[i+1]])
 			i = i + 2
 		}
 		return mp
 	}
 	if op == mir.OMapHas {
-		let mp = ls[ins.A]
-		let k = m.interpMaterializeMut(ls[ins.B])
+		let mp = (*ls)[ins.A]
+		let k = m.interpMaterializeMut((*ls)[ins.B])
 		for e in xsOf(mp) {
 			if deepEq(xsOf(e)[0], k) {
 				return boolV(true)
@@ -111,14 +111,14 @@ func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		return boolV(false)
 	}
 	if op == mir.OMapPut {
-		return mapPutV(ls[ins.A], m.interpMaterializeMut(ls[ins.B]), ls[ins.C])
+		return mapPutV((*ls)[ins.A], m.interpMaterializeMut((*ls)[ins.B]), (*ls)[ins.C])
 	}
 	if op == mir.OMapDelete {
-		return mapDeleteV(ls[ins.A], m.interpMaterializeMut(ls[ins.B]))
+		return mapDeleteV((*ls)[ins.A], m.interpMaterializeMut((*ls)[ins.B]))
 	}
 	if op == mir.OMapNext {
-		let mp = ls[ins.A]
-		let i = ls[ins.B].N
+		let mp = (*ls)[ins.A]
+		let i = (*ls)[ins.B].N
 		let start = if i < 0 { 0 } else { i }
 		if start >= xsOf(mp).Len() {
 			return IntV(-1)
@@ -126,24 +126,24 @@ func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		return IntV(start)
 	}
 	if op == mir.OMapKeyAt {
-		let mp = ls[ins.A]
-		let i = ls[ins.B].N
+		let mp = (*ls)[ins.A]
+		let i = (*ls)[ins.B].N
 		if i < 0 || i >= xsOf(mp).Len() {
 			return Defect{Msg: indexDefect(i, xsOf(mp).Len())}
 		}
 		return xsOf(xsOf(mp)[i])[0]
 	}
 	if op == mir.OMapValAt {
-		let mp = ls[ins.A]
-		let i = ls[ins.B].N
+		let mp = (*ls)[ins.A]
+		let i = (*ls)[ins.B].N
 		if i < 0 || i >= xsOf(mp).Len() {
 			return Defect{Msg: indexDefect(i, xsOf(mp).Len())}
 		}
 		return xsOf(xsOf(mp)[i])[1]
 	}
 	if op == mir.OSliceRepeat {
-		let xs = interpSliceElems(*m, ls[ins.A])
-		let n = ls[ins.B].N
+		let xs = interpSliceElems(*m, (*ls)[ins.A])
+		let n = (*ls)[ins.B].N
 		if n < 0 {
 			return Defect{Msg: "panic: slices.Repeat: count cannot be negative"}
 		}
@@ -154,18 +154,18 @@ func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		return sharedV(out, 0)
 	}
 	if op == mir.OSliceClone {
-		return sharedV(slices.Clone(interpSliceElems(*m, ls[ins.A])), 0)
+		return sharedV(slices.Clone(interpSliceElems(*m, (*ls)[ins.A])), 0)
 	}
 	if op == mir.OSliceMake {
-		let n = ls[ins.A].N
+		let n = (*ls)[ins.A].N
 		if n < 0 {
 			return Defect{Msg: "panic: runtime error: makeslice: cap out of range"}
 		}
 		return interpNewSliceBuf(m, []V{}, n)
 	}
 	if op == mir.OSliceTakeAt {
-		let xs = interpSliceElems(*m, ls[ins.A])
-		let i = ls[ins.B].N
+		let xs = interpSliceElems(*m, (*ls)[ins.A])
+		let i = (*ls)[ins.B].N
 		if i < 0 || i >= xs.Len() {
 			return Defect{Msg: indexDefect(i, xs.Len())}
 		}
@@ -173,7 +173,7 @@ func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		return V{..unit(), Xs: []V{xs[i], sharedV(rest, 0)}}
 	}
 	if op == mir.OStringBytes {
-		let s = ls[ins.A].S
+		let s = (*ls)[ins.A].S
 		let mut out = MakeSlice[V](s.Len())
 		for i in 0..s.Len() {
 			out = out.Append(IntV(int(s[i])))
@@ -181,20 +181,20 @@ func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		return interpNewSliceBuf(m, out, 0)
 	}
 	if op == mir.OBytesText {
-		return interpBytesText(*m, ls[ins.A])
+		return interpBytesText(*m, (*ls)[ins.A])
 	}
 	if op == mir.OBytesAppendStr {
-		return interpBytesAppendStr(m, ls[ins.A], ls[ins.B].S)
+		return interpBytesAppendStr(m, (*ls)[ins.A], (*ls)[ins.B].S)
 	}
 	if op == mir.OBytesAppendFrom {
-		return try interpBytesAppendFrom(m, ls[ins.A], ls[ins.B].N, ls[ins.C].N)
+		return try interpBytesAppendFrom(m, (*ls)[ins.A], (*ls)[ins.B].N, (*ls)[ins.C].N)
 	}
 	if op == mir.OSliceGrow {
-		let n = ls[ins.B].N
+		let n = (*ls)[ins.B].N
 		if n < 0 {
 			return Defect{Msg: "panic: strings.Builder.Grow: negative count"}
 		}
-		return ls[ins.A]
+		return (*ls)[ins.A]
 	}
 	Defect{Msg: "nb2 interp: unknown seq op \(op)"}
 }
@@ -1792,7 +1792,7 @@ func takeRC(h mut rcHeap, f mir.Func, fi int, ins mir.Ins, at int, k0 int, kfn i
 	if k0 == kIns && ins.Op == mir.OCall {
 		writeMutOuts(h.p.Funcs[ins.A], ins, mir.OutsAt(f, at), ls, counted, lrefs, r.muts)
 	}
-	if k0 == kIns && ins.Op == mir.OIfaceCall && mutRecv(h.p.Funcs, kfn) && r.muts.Len() > 0 {
+	if k0 == kIns && ins.Op == mir.OIfaceCall && mutRecv(&h.p.Funcs, kfn) && r.muts.Len() > 0 {
 		// The receiver the callee ended with goes back into the interface
 		// value's cell (calleeRC moved it out).
 		let c = (*ls)[ins.A].cell
@@ -1812,7 +1812,7 @@ func takeRC(h mut rcHeap, f mir.Func, fi int, ins mir.Ins, at int, k0 int, kfn i
 		let tag = if ins.Op == mir.OCall {
 			r.fail
 		} else {
-			failTag(h.p, f, ins, kfn, r.fail) catch { case Defect as d: return rcDefect(d.Msg) }
+			failTag(&h.p, f, ins, kfn, r.fail) catch { case Defect as d: return rcDefect(d.Msg) }
 		}
 		(*ls)[ins.C] = rv{..rvZero(), n: tag, xs: []rv{r.v}}
 		if counted[ins.C] {
@@ -1986,7 +1986,7 @@ func calleeRC(h mut rcHeap, f mir.Func, ins mir.Ins, ls mut []rv, counted []bool
 		fnIdx = cc.elems[methodIdx+1].n
 		// A cell receiver (mut, takesCell) moves to the callee, which
 		// writes it back (takeRC); any other is lent a count.
-		vs = vs.Append(if mutRecv(h.p.Funcs, fnIdx) { cc.elems[0] } else { dupVal(h, cc.elemTy, cc.elems[0], ctx) })
+		vs = vs.Append(if mutRecv(&h.p.Funcs, fnIdx) { cc.elems[0] } else { dupVal(h, cc.elemTy, cc.elems[0], ctx) })
 	}
 	for x in ins.Xs {
 		if counted[x] {
