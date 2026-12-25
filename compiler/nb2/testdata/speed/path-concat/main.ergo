@@ -1,0 +1,18 @@
+// path-concat: the same path by interpolation. The first argument is N.
+
+import io
+import os
+import strconv
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let mut sum = 0
+		let dir = "/Users/someone/project/node_modules"
+		for i in 0..n { sum = sum + i%2 + "\(dir)/package".Len() }
+		io.Stdout.Print("\(sum)\n")
+	}
+}
