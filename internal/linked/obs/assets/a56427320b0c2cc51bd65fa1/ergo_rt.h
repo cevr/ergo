@@ -489,6 +489,8 @@ void *ergo_task_alarm_arm(void *alarms, void *task, int64_t d);
 int64_t ergo_task_alarm_cancel(void *h);
 int64_t ergo_task_alarm_settle(void *tl, int64_t now);
 int ergo_task_alarm_next(void *tl, int64_t *at);
+void ergo_timeline_alarm_armed(void *tl);
+void ergo_timeline_alarm_left(void *tl);
 void ergo_task_alarm_settle_ended(void);
 int64_t ergo_queue_len(void *h);
 void ergo_queue_drain(ErgoSlice *out, void *h);

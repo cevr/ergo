@@ -4,7 +4,7 @@ import slices
 import strings
 
 // FormatVersion identifies the canonical binary summary wire format.
-let FormatVersion = uint32(5)
+let FormatVersion = uint32(6)
 
 // NoIdx is the unsigned 32-bit sentinel representing an absent index or ID.
 let NoIdx = uint32(4294967295)
@@ -370,9 +370,18 @@ type CheckSection {
 	CtxNeedTypes   []uint32,
 	// CtxBindTypes is the sorted capabilities each context binds, those of
 	// the contexts it includes too.
-	CtxFlags       []uint32,
-	CtxBindStarts  []uint32,
-	CtxBindTypes   []uint32,
+	CtxFlags      []uint32,
+	CtxBindStarts []uint32,
+	CtxBindTypes  []uint32,
+	// The CtxEntry columns are each context's entries in source order, since
+	// a with fact names an entry by its position. A key is a row of its type,
+	// an include a row of the name of its context ("path.Name" for an
+	// import's) with that context's rows after it; CtxEntrySpans is how many
+	// rows are left of the entry, its own too.
+	CtxEntryStarts []uint32,
+	CtxEntryNames  []uint32,
+	CtxEntryTypes  []uint32,
+	CtxEntrySpans  []uint32,
 	LawNames       []uint32,
 	LawTParamStart []uint32,
 	LawParamStart  []uint32,
@@ -750,6 +759,10 @@ func EmptyCheckSection() CheckSection {
 		CtxFlags:             []uint32{},
 		CtxBindStarts:        []uint32{uint32(0)},
 		CtxBindTypes:         []uint32{},
+		CtxEntryStarts:       []uint32{uint32(0)},
+		CtxEntryNames:        []uint32{},
+		CtxEntryTypes:        []uint32{},
+		CtxEntrySpans:        []uint32{},
 		LawNames:             []uint32{},
 		LawTParamStart:       []uint32{uint32(0)},
 		LawParamStart:        []uint32{uint32(0)},
