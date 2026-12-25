@@ -1,0 +1,117 @@
+import slices
+
+// The call protocol of std workflow's engine (engine.ergo, Run and
+// Perform): a run of two calls of one operation, each recorded as asked,
+// sent with its key, and its answer recorded. The process ends anywhere
+// (Die) and another starts from the journal. The second call is refused, so
+// a recorded failure is replayed too.
+
+// Mark is an event of the run's journal.
+type Mark = Asked{N int} | Replied{N int, Ok bool}
+
+// Line is the journal, the process and the receiver. Up: a process runs.
+// Got is the answer it holds and has not recorded (0 none, 1 done, 2
+// refused). Seen is the receiver's stored answer per call, Done its effects
+// per call, capped at 2.
+type Line { Marks []Mark, Up bool, Got int, Seen []int, Done []int, Bare bool }
+
+type Move = Ask{} | Send{} | Record{} | Die{} | Start{}
+
+let NoSlip = 0
+let AnswerOnlySlip = 1
+let KeyNotPassedSlip = 2
+
+func callsOpening() Line { Line{Marks: []Mark{}, Up: true, Got: 0, Seen: []int{0, 0}, Done: []int{0, 0}, Bare: false} }
+
+func callsReplies(ms []Mark) int {
+	let mut n = 0
+	for m in ms {
+		match m {
+		case Replied:
+			n = n + 1
+		case Asked:
+		}
+	}
+	n
+}
+
+func callsAsks(ms []Mark) int { ms.Len() - callsReplies(ms) }
+
+func callsMoved(slip int, l Line, a Move) Option[Line] {
+	let i = callsReplies(l.Marks)
+	let asked = callsAsks(l.Marks) > i
+	match a {
+	case Die:
+		if !l.Up { return None }
+		Some[Line]{Value: Line{..l, Up: false, Got: 0}}
+	case Start:
+		if l.Up { return None }
+		Some[Line]{Value: Line{..l, Up: true}}
+	case Ask:
+		if !l.Up || i >= 2 || asked || slip == AnswerOnlySlip { return None }
+		Some[Line]{Value: Line{..l, Marks: l.Marks.Append(Asked{N: i})}}
+	case Send:
+		if !l.Up || i >= 2 || l.Got != 0 || (!asked && slip != AnswerOnlySlip) { return None }
+		let known = slip != KeyNotPassedSlip && l.Seen[i] != 0
+		let out = if known { l.Seen[i] } else { i + 1 }
+		let done = if known || l.Done[i] == 2 { l.Done } else { slices.With(l.Done, i, l.Done[i]+1) }
+		Some[Line]{Value: Line{..l, Got: out, Seen: slices.With(l.Seen, i, out), Done: done, Bare: l.Bare || !asked}}
+	case Record:
+		if !l.Up || l.Got == 0 { return None }
+		Some[Line]{Value: Line{..l, Marks: l.Marks.Append(Replied{N: i, Ok: l.Got == 1}), Got: 0}}
+	}
+}
+
+func callsAskedBeforeSent(l Line) bool { !l.Bare }
+func callsSentBare(l Line) bool        { l.Bare }
+func callsOnceByKey(l Line) bool       { l.Done[0] <= 1 && l.Done[1] <= 1 }
+func callsTwice(l Line) bool           { !callsOnceByKey(l) }
+func callsFailureKept(l Line) bool {
+	for m in l.Marks {
+		match m {
+		case Replied as r:
+			if r.Ok != (r.N == 0) { return false }
+		case Asked:
+		}
+	}
+	true
+}
+func callsBothReplied(l Line) bool { callsReplies(l.Marks) == 2 }
+func callsLostAnswer(l Line) bool  { !l.Up && callsAsks(l.Marks) > callsReplies(l.Marks) && l.Seen[callsReplies(l.Marks)] != 0 }
+
+func callsLineStep(slip int, l Line, a Move) Decision[Line, string] {
+	match callsMoved(slip, l, a) {
+	case None:
+		Ignore
+	case Some[Line] as n:
+		Enter[Line]{Next: n.Value}
+	}
+}
+func callsStep(l Line, a Move) Decision[Line, string]             { callsLineStep(NoSlip, l, a) }
+func callsStepAnswerOnly(l Line, a Move) Decision[Line, string]   { callsLineStep(AnswerOnlySlip, l, a) }
+func callsStepKeyNotPassed(l Line, a Move) Decision[Line, string] { callsLineStep(KeyNotPassedSlip, l, a) }
+
+type Calls machine[Line, Move] {
+	initial: callsOpening(),
+	step:    callsStep,
+
+	law AskedBeforeSent always callsAskedBeforeSent,
+	law NoEffectTwiceByKey always callsOnceByKey,
+	law ARecordedFailureStays always callsFailureKept,
+	law BothCallsReplied sometimes callsBothReplied,
+	law AnAnswerIsLost sometimes callsLostAnswer,
+}
+
+type AnswerOnlyJournal machine[Line, Move] {
+	initial: callsOpening(),
+	step:    callsStepAnswerOnly,
+
+	law Breaks sometimes callsSentBare,
+}
+
+type KeyNotPassed machine[Line, Move] {
+	initial: callsOpening(),
+	step:    callsStepKeyNotPassed,
+
+	law Breaks sometimes callsTwice,
+}
