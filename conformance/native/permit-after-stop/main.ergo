@@ -1,0 +1,45 @@
+import io
+import queue
+import strconv
+import sync
+import task
+
+// permits is what a semaphore of one permit has left once its holder ended
+// and a waiter, granted the permit and stopped before it ran, ended too.
+func permits() int {
+	let s = sync.NewSemaphore(1)
+	let q = queue.New[int](0)
+	let a = task.Go() {
+		sync.With(s) {
+			let _ = q.Pop() catch {
+			case queue.Closed:
+				0
+			}
+		}
+	}
+	turn()
+	let b = task.Go() { sync.With(s) {} }
+	turn()
+	q.End()
+	b.Stop()
+	a.Wait()
+	sync.Available(s)
+}
+
+// turn lets every other task run until it waits.
+func turn() {
+	let q = queue.NewOpen[int](1)
+	for _ in 0..2 {
+		let t = task.Go() { q.Push(1) }
+		t.Wait()
+		let _ = q.Poll()
+	}
+}
+
+law APermitComesBack(x bool) { permits() == 1 }
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Println("permits: " + strconv.Itoa(permits()))
+	}
+}
