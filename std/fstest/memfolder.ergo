@@ -1,0 +1,462 @@
+// MemoryFolder is the fs.Folder of tests over a Memory: one opened folder
+// of its tree, held by its inode number. It keeps no path. Each operation
+// is one change of the Memory's Ref, and inside it finds the path the
+// folder has at that moment, then looks up the one name below it, so a
+// rename by another task never falls between the two. Memory keeps its
+// tree by path, so finding a folder reads the tree, as a memFile's Write
+// does.
+//
+// Memory has no symbolic links, so what fs.Folder says of a link is held
+// by the laws of the host's folder, not here. It also keeps no entry that
+// has no path: Self of a removed folder is NotFound.
+
+import fs
+import maps
+import option
+import strings
+import sync
+import task
+import time
+
+// MemoryFolder is the folder of m with inode number ino. mark is the one
+// m's folders are known by. OpenFolder is its one constructor.
+type MemoryFolder { m Memory, mark fs.FolderMark, ino uint64 } implements fs.Folder
+
+// inMemoryFolder runs the laws of fs.Folder on a fresh Memory.
+let inMemoryFolder = context fails fs.NotFound | fs.Denied | fs.Failed { fs.Folder: try NewMemory().OpenFolder(".") }
+
+// OpenFolder opens the folder dir of m: NotFound for nothing at dir,
+// Failed "not a directory" for a file.
+func OpenFolder(m Memory, dir string) fs.Folder fails fs.NotFound | fs.Denied | fs.Failed {
+	match m.look(dir) {
+	case NoParent | Free:
+		return fs.NotFound{dir}
+	case UnderFile:
+		return fs.Failed{Path: dir, Reason: "not a directory"}
+	case Taken as p:
+		if !p.At.Dir {
+			return fs.Failed{Path: dir, Reason: "not a directory"}
+		}
+		return MemoryFolder{m: m, mark: m.memfolderMark(), ino: p.At.Ino}
+	}
+}
+
+// memfolderMarks is the mark of each Memory a folder was opened of, by the
+// Memory's number.
+let memfolderMarks = sync.NewRef[Map[uint64, fs.FolderMark]](Map[uint64, fs.FolderMark]{})
+
+// memfolderMark is the one mark of m. m's number stands in its table of
+// open files under 0, which is no file's (the first is 1).
+func memfolderMark(m Memory) fs.FolderMark {
+	let known = m.state.Modify(func(s memState) (option.Option[openEntry], memState) { (s.openFiles.Get(uint64(0)), s) })
+	match known {
+	case option.Some[openEntry] as e:
+		return maps.GetOr(memfolderMarks.Get(), e.Value.Ino, fs.NewFolderMark())
+	case option.None:
+	}
+	let fresh = fs.NewFolderMark()
+	let next = sync.Modify(memfolderMarks, func(marks Map[uint64, fs.FolderMark]) (uint64, Map[uint64, fs.FolderMark]) {
+		let n = uint64(marks.Len())
+		let mut all = marks
+		all[n] = fresh
+		(n, all)
+	})
+	// Another task may have numbered m since: its number stands.
+	let number = m.state.Modify(func(s memState) (uint64, memState) {
+		match s.openFiles.Get(uint64(0)) {
+		case option.Some[openEntry] as e:
+			return (e.Value.Ino, s)
+		case option.None:
+		}
+		let mut opens = s.openFiles
+		opens[uint64(0)] = openEntry{Ino: next, Path: ""}
+		(next, memState{..s, openFiles: opens})
+	})
+	maps.GetOr(memfolderMarks.Get(), number, fresh)
+}
+
+// memfolderDesk is the tree one operation works on and the names it has
+// looked up there: at most two, whatever the depth of the folder
+// (MemoryFolderLooksUpTwoNames).
+type memfolderDesk { s memState, looked int }
+
+// memfolderAnswer is how an operation ended: done, with the folder's or a
+// name's entry or the names, or one of fs.Folder's failures.
+type memfolderAnswer = FolderDone{} | FolderHolds{Key string, At entry} | FolderLists{Names []string} | FolderMissing{Path string} | FolderBroken{Path string, Reason string} | FolderTaken{Path string} | FolderApart{From string, To string}
+
+// memfolderPlace is where a name of a folder is: in a folder that was
+// removed, or at Key in the tree, with the entry there, if any.
+type memfolderPlace = FolderGone{} | FolderAt{Key string, Held option.Option[entry]}
+
+// memfolderKey is the path the folder of inode ino has in d's tree now, if
+// it is still there.
+func memfolderKey(d mut memfolderDesk, ino uint64) option.Option[string] {
+	for k, e in d.s.tree {
+		if e.Ino == ino {
+			return option.Some[string]{k}
+		}
+	}
+	option.None
+}
+
+// memfolderLook looks up name in the folder of inode ino.
+func memfolderLook(d mut memfolderDesk, ino uint64, name string) memfolderPlace {
+	d.looked = d.looked + 1
+	match d.memfolderKey(ino) {
+	case option.None:
+		FolderGone
+	case option.Some[string] as dir:
+		let key = childPath(dir.Value, name)
+		FolderAt{Key: key, Held: d.s.tree.Get(key)}
+	}
+}
+
+// memfolderStep runs one operation as one change of f's Memory.
+func memfolderStep(f MemoryFolder, step func(d mut memfolderDesk) memfolderAnswer) memfolderAnswer {
+	f.m.state.Modify(func(s memState) (memfolderAnswer, memState) {
+		let mut d = memfolderDesk{s: s, looked: 0}
+		let answer = step(&d)
+		(answer, d.s)
+	})
+}
+
+// memfolderHolding is the entry at name in the folder of inode ino, a
+// file's appended parts joined and the join kept, as read keeps it.
+func memfolderHolding(d mut memfolderDesk, ino uint64, name string) memfolderAnswer {
+	match d.memfolderLook(ino, name) {
+	case FolderGone:
+		FolderMissing{name}
+	case FolderAt as p:
+		match p.Held {
+		case option.None:
+			FolderMissing{name}
+		case option.Some[entry] as e:
+			let whole = entry{..e.Value, Text: joined(e.Value.Text, e.Value.More), More: NoParts}
+			if e.Value.More != NoParts {
+				d.s.tree[p.Key] = whole
+			}
+			FolderHolds{Key: p.Key, At: whole}
+		}
+	}
+}
+
+// memfolderListing is the names in the folder of inode ino, sorted.
+func memfolderListing(d mut memfolderDesk, ino uint64) memfolderAnswer {
+	match d.memfolderKey(ino) {
+	case option.None:
+		FolderMissing{"."}
+	case option.Some[string] as dir:
+		FolderLists{children(d.s.tree, dir.Value)}
+	}
+}
+
+// memfolderOwn is the folder's own entry.
+func memfolderOwn(d mut memfolderDesk, ino uint64) memfolderAnswer {
+	match d.memfolderKey(ino) {
+	case option.None:
+		FolderMissing{"."}
+	case option.Some[string] as dir:
+		match d.s.tree.Get(dir.Value) {
+		case option.None:
+			FolderMissing{"."}
+		case option.Some[entry] as e:
+			FolderHolds{Key: dir.Value, At: e.Value}
+		}
+	}
+}
+
+// memfolderMaking makes a directory of permission bits perm at name.
+func memfolderMaking(d mut memfolderDesk, ino uint64, name string, perm int) memfolderAnswer {
+	match d.memfolderLook(ino, name) {
+	case FolderGone:
+		FolderMissing{name}
+	case FolderAt as p:
+		if p.Held != option.None {
+			return FolderTaken{name}
+		}
+		let made = d.s.nextIno
+		d.s.tree[p.Key] = entry{Dir: true, Text: "", More: NoParts, Perm: perm, Ino: made, ModSec: d.s.tick, AccessSec: d.s.tick}
+		d.s.durableInodes[made] = durableInode{Dir: true, Text: "", Perm: perm}
+		d.s.nextIno = made + uint64(1)
+		d.s.tick = d.s.tick + int64(1)
+		FolderDone
+	}
+}
+
+// memfolderRemoving removes the file or the empty directory at name.
+func memfolderRemoving(d mut memfolderDesk, ino uint64, name string) memfolderAnswer {
+	match d.memfolderLook(ino, name) {
+	case FolderGone:
+		FolderMissing{name}
+	case FolderAt as p:
+		match p.Held {
+		case option.None:
+			FolderMissing{name}
+		case option.Some[entry] as e:
+			if e.Value.Dir && children(d.s.tree, p.Key).Len() > 0 {
+				return FolderBroken{Path: name, Reason: "directory not empty"}
+			}
+			d.s.tree = d.s.tree.Delete(p.Key)
+			d.s = d.s.leave(e.Value.Ino)
+			FolderDone
+		}
+	}
+}
+
+// memfolderMoving moves the entry at name in the folder of inode ino to
+// newName in the one of inode to, in the host's order of failures: another
+// volume, a missing name, a taken newName, a directory into itself.
+func memfolderMoving(d mut memfolderDesk, mounts []string, ino uint64, name string, to uint64, newName string) memfolderAnswer {
+	let source = d.memfolderLook(ino, name)
+	let target = d.memfolderLook(to, newName)
+	match (source, target) {
+	case (FolderAt as p, FolderAt as q):
+		if volumeOf(mounts, p.Key) != volumeOf(mounts, q.Key) {
+			return FolderApart{From: name, To: newName}
+		}
+		match p.Held {
+		case option.None:
+			return FolderMissing{name}
+		case option.Some[entry]:
+		}
+		if q.Held != option.None {
+			return FolderTaken{newName}
+		}
+		if strings.HasPrefix(q.Key, p.Key+"/") {
+			return FolderBroken{Path: name, Reason: "invalid argument"}
+		}
+		d.s.tree = move(d.s.tree, p.Key, q.Key)
+		FolderDone
+	case _:
+		FolderMissing{name}
+	}
+}
+
+// memfolderRaise fails with the failure a names, if any.
+func memfolderRaise(a memfolderAnswer) fails fs.NotFound | fs.Failed | fs.Exists | fs.CrossDevice {
+	match a {
+	case FolderDone | FolderHolds | FolderLists:
+	case FolderMissing as x:
+		return fs.NotFound{x.Path}
+	case FolderBroken as x:
+		return fs.Failed{Path: x.Path, Reason: x.Reason}
+	case FolderTaken as x:
+		return fs.Exists{x.Path}
+	case FolderApart as x:
+		return fs.CrossDevice{From: x.From, To: x.To}
+	}
+}
+
+// memfolderEntry is a's entry as fs.Folder gives it, on the volume its
+// path is on, or a's failure.
+func memfolderEntry(f MemoryFolder, a memfolderAnswer) fs.FolderEntry fails fs.NotFound | fs.Failed {
+	match a {
+	case FolderHolds as h:
+		let size = joined(h.At.Text, h.At.More).Len()
+		return fs.FolderEntry{
+			Entry: fs.Entry{
+				Kind:           if h.At.Dir { fs.DirEntry } else { fs.FileEntry },
+				Size:           size,
+				AllocatedBytes: allocated(size),
+				ModTime:        time.Unix(h.At.ModSec, int64(0)),
+				AccessTime:     time.Unix(h.At.AccessSec, int64(0)),
+				Nlink:          1,
+				ID:             fs.NewFileID(volumeDev(f.m.mounts, h.Key), h.At.Ino),
+			},
+			Perm: h.At.Perm,
+		}
+	case FolderMissing as x:
+		return fs.NotFound{x.Path}
+	case _:
+		return fs.Failed{Path: ".", Reason: "no entry"}
+	}
+}
+
+// Open opens the directory at name.
+func Open(f MemoryFolder, name string) fs.Folder fails fs.NotFound | fs.Denied | fs.Failed {
+	try fs.OneName(name)
+	match f.memfolderStep(func(d mut memfolderDesk) memfolderAnswer { d.memfolderHolding(f.ino, name) }) {
+	case FolderHolds as h:
+		if !h.At.Dir {
+			return fs.Failed{Path: name, Reason: "not a directory"}
+		}
+		return MemoryFolder{m: f.m, mark: f.mark, ino: h.At.Ino}
+	case _:
+		return fs.NotFound{name}
+	}
+}
+
+// Self is the entry of f itself.
+func Self(f MemoryFolder) fs.FolderEntry fails fs.NotFound | fs.Denied | fs.Failed {
+	try f.memfolderEntry(f.memfolderStep(func(d mut memfolderDesk) memfolderAnswer { d.memfolderOwn(f.ino) }))
+}
+
+// Entry is the entry at name.
+func Entry(f MemoryFolder, name string) fs.FolderEntry fails fs.NotFound | fs.Denied | fs.Failed {
+	try fs.OneName(name)
+	try f.memfolderEntry(f.memfolderStep(func(d mut memfolderDesk) memfolderAnswer { d.memfolderHolding(f.ino, name) }))
+}
+
+// Names is the names in f, sorted.
+func Names(f MemoryFolder) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	match f.memfolderStep(func(d mut memfolderDesk) memfolderAnswer { d.memfolderListing(f.ino) }) {
+	case FolderLists as l:
+		return l.Names
+	case _:
+		return fs.NotFound{"."}
+	}
+}
+
+// Read is the text of the file at name.
+func Read(f MemoryFolder, name string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	try fs.OneName(name)
+	match f.memfolderStep(func(d mut memfolderDesk) memfolderAnswer { d.memfolderHolding(f.ino, name) }) {
+	case FolderHolds as h:
+		if h.At.Dir {
+			return fs.Failed{Path: name, Reason: "not a regular file"}
+		}
+		return h.At.Text
+	case _:
+		return fs.NotFound{name}
+	}
+}
+
+// Move moves the entry at name to newName in other, when other is a folder
+// of the same Memory and volume.
+func Move(f MemoryFolder, name string, other fs.Folder, newName string) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice {
+	try fs.OneName(name)
+	try fs.OneName(newName)
+	match f.mark.Number(other.Key()) {
+	case option.None:
+		return fs.CrossDevice{From: name, To: newName}
+	case option.Some[uint64] as to:
+		try f.memfolderStep(func(d mut memfolderDesk) memfolderAnswer { d.memfolderMoving(f.m.mounts, f.ino, name, to.Value, newName) }).memfolderRaise()
+	}
+}
+
+// Remove removes the file or the empty directory at name.
+func Remove(f MemoryFolder, name string) fails fs.NotFound | fs.Denied | fs.Failed {
+	try fs.OneName(name)
+	match f.memfolderStep(func(d mut memfolderDesk) memfolderAnswer { d.memfolderRemoving(f.ino, name) }) {
+	case FolderBroken as x:
+		return fs.Failed{Path: x.Path, Reason: x.Reason}
+	case FolderMissing as x:
+		return fs.NotFound{x.Path}
+	case _:
+	}
+}
+
+// Make makes a directory at name with exactly mode.
+func Make(f MemoryFolder, name string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {
+	try fs.OneName(name)
+	let perm = mode.Perm()
+	match f.memfolderStep(func(d mut memfolderDesk) memfolderAnswer { d.memfolderMaking(f.ino, name, perm) }) {
+	case FolderTaken as x:
+		return fs.Exists{x.Path}
+	case FolderMissing as x:
+		return fs.NotFound{x.Path}
+	case _:
+	}
+}
+
+// Key is f's inode number under the mark of f's Memory.
+func Key(f MemoryFolder) fs.FolderKey { f.mark.NewFolderKey(f.ino) }
+
+// Close ends f. A Memory keeps nothing for an open folder.
+func Close(_ own MemoryFolder) {}
+
+// MemoryFolderReadsWhatMemoryHolds: a file below an opened folder has the
+// text and the entry the Memory gives at its path, appends included, and
+// is no folder.
+law MemoryFolderReadsWhatMemoryHolds(text string, more string) {
+	let m = NewMemory()
+	try m.MkdirAll("d/e")
+	try m.WriteFile("d/e/f", text)
+	try m.AppendFile("d/e/f", more)
+	let f = try m.OpenFolder("d/e")
+	assert (try f.Entry("f")).Entry == (try m.ReadEntry("d/e/f"))
+	try m.AppendFile("d/e/f", text)
+	assert (try f.Read("f")) == text+more+text
+	assert (try f.Self()).Entry == (try m.ReadEntry("d/e"))
+	let g = f.Open("f") catch {
+	case fs.Failed as x:
+		return x.Path == "f" && x.Reason == "not a directory"
+	case fs.NotFound | fs.Denied:
+		return false
+	}
+	g.Close()
+	false
+}
+
+// MoveIntoAnotherMemoryIsCrossDevice: a Move into a folder of another
+// Memory, though it has the inode number of a folder of this one, or into
+// one of another volume, is CrossDevice and changes neither side.
+law MoveIntoAnotherMemoryIsCrossDevice(text string) {
+	let here = NewVolumes([]string{"v"})
+	let there = NewVolumes([]string{"v"})
+	for m in []Memory{here, there} {
+		try m.MkdirAll("d")
+		try m.MkdirAll("e")
+	}
+	try here.WriteFile("d/f", text)
+	let from = try here.OpenFolder("d")
+	let twin = try there.OpenFolder("e")
+	let volume = try here.OpenFolder("v")
+	assert (try twin.Self()).Entry.ID == (try here.ReadEntry("e")).ID
+	assert from.memfolderCrosses(twin) && from.memfolderCrosses(volume)
+	for dir in []string{"e", "v"} {
+		assert (try here.ReadDir(dir)) == []string{} && (try there.ReadDir(dir)) == []string{}
+	}
+	(try from.Read("f")) == text
+}
+
+// memfolderCrosses reports whether a Move of f's entry "f" into to is
+// CrossDevice.
+func memfolderCrosses(f fs.Folder, to fs.Folder) bool {
+	f.Move("f", to, "g") catch {
+	case fs.CrossDevice as x:
+		return x.From == "f" && x.To == "g"
+	case fs.NotFound | fs.Denied | fs.Failed | fs.Exists:
+		return false
+	}
+	false
+}
+
+// MemoryFolderLooksUpTwoNames: at any depth an operation on one name looks
+// up one name, and a Move two.
+law MemoryFolderLooksUpTwoNames(depth uint8) {
+	let m = NewMemory()
+	let mut dir = "d"
+	for _ in 0..int(depth%8) {
+		dir = dir + "/d"
+	}
+	try m.MkdirAll(dir)
+	try m.WriteFile(dir+"/f", "")
+	let ino = (try m.ReadEntry(dir)).ID.Ino()
+	let looked = func(step func(d mut memfolderDesk) memfolderAnswer) int {
+		let mut d = memfolderDesk{s: m.state.Get(), looked: 0}
+		let _ = step(&d)
+		d.looked
+	}
+	looked(func(d mut memfolderDesk) memfolderAnswer { d.memfolderHolding(ino, "f") }) == 1 && looked(func(d mut memfolderDesk) memfolderAnswer { d.memfolderMaking(ino, "g", 0) }) == 1 && looked(func(d mut memfolderDesk) memfolderAnswer { d.memfolderRemoving(ino, "f") }) == 1 && looked(func(d mut memfolderDesk) memfolderAnswer { d.memfolderMoving([]string{}, ino, "f", ino, "g") }) == 2
+}
+
+// RenamesNeverFallInsideAnOperation: while another task renames an opened
+// folder back and forth, each Make in it succeeds and is there at the end.
+law RenamesNeverFallInsideAnOperation(count uint8) {
+	let n = 8 + int(count%8)
+	let m = NewMemory()
+	try m.MkdirAll("d")
+	let f = try m.OpenFolder("d")
+	let renamer = task.Go() {
+		for _ in 0..n {
+			try m.Rename("d", "e")
+			try m.Rename("e", "d")
+		}
+	}
+	for i in 0..n {
+		try f.Make("n\(i)", fs.PrivateDir())
+	}
+	try renamer.Wait()
+	(try m.ReadDir("d")).Len() == n && (try m.ReadDir(".")) == []string{"d"}
+}
