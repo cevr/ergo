@@ -80,8 +80,9 @@ func declIsExtern(metas []declMeta, metaByKey Map[string, int], dKey string) boo
 }
 
 // globalsRefusal places p's globals as the emitter's newCtx does
-// (emit.PlaceGlobals) and is its refusal, which newCtx swallows.
-func globalsRefusal(p mir.Program) []Refusal {
+// (emit.PlaceGlobals) and is its refusal, which newCtx swallows. It only
+// reads p, and borrows it because a by-value p is cloned at score's call.
+func globalsRefusal(p mut mir.Program) []Refusal {
 	let mut specs = []emit.GlobalSpec{}
 	for i, g in p.Globals {
 		let gt = p.Types.Types[g]

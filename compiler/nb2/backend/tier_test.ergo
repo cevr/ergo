@@ -76,11 +76,11 @@ test GlobalPlacementRefusalIsARow {
 	let mut t = mir.NewTable()
 	let g = mir.Int(&t, 8, false)
 	t.Types[g] = mir.Type{..t.Types[g], Align: 3}
-	let p = mir.Program{Types: t, Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{g}, Inits: []int{}}
-	let rs = globalsRefusal(p)
+	let mut p = mir.Program{Types: t, Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{g}, Inits: []int{}}
+	let rs = globalsRefusal(&p)
 	assert rs.Len() == 1 && rs[0].Stage == "globals" && strings.Contains(rs[0].Why, "alignment 3")
-	let ok = mir.Program{..p, Types: mir.NewTable(), Globals: []int{}}
-	assert globalsRefusal(ok).Len() == 0
+	let mut ok = mir.Program{..p, Types: mir.NewTable(), Globals: []int{}}
+	assert globalsRefusal(&ok).Len() == 0
 }
 
 // CountedPassRefusesWhatUncountedTakes: a function holding a value of a

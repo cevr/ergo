@@ -756,8 +756,7 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 					bodies = bodies.Put(key, f)
 				}
 			}
-			// Read before the call below borrows linkSnap, so it is not cloned.
-			let globals = globalsRefusal(linkSnap)
+			let globals = globalsRefusal(&linkSnap)
 			build = Scoreboard{..build, Tier: wholeTier(p, root, externsText, &linkSnap, bodies, build.Refusals.Len(), build.Reach, globals, buildCounted, scoreHiddenDecls(metas, outcomes))}
 			return (build, Scoreboard{..wide, Tier: wideTier})
 		}
