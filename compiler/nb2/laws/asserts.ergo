@@ -144,7 +144,7 @@ func runOneAssert(pb mut fromcheck.Pb, c assertCandidate, steps int, folder stri
 	let ssaR = assertsReplay(ssa, args, tape, steps, host)
 	let preFail = if preR.Kind == interp.RFail { assertFailValueText(prog, preR) } else { preR.Msg }
 	let ssaFail = if ssaR.Kind == interp.RFail { assertFailValueText(ssa, ssaR) } else { ssaR.Msg }
-	if ssaR.Kind != preR.Kind || ssaFail != preFail {
+	if !assertsAgree(ssaR, ssaFail, preR, preFail) {
 		return AssertResult{
 			Pkg:    c.pkg,
 			Name:   c.name,
@@ -261,12 +261,49 @@ func assertsReplay(ssa mir.Program, args []interp.V, tape []interp.HostOp, steps
 	interp.Result{..r, Msg: assertsBudgetWhy(r, steps, steps-m.Steps)}
 }
 
+// assertsSpent is whether r ended because it spent the interpreter's step
+// budget: no verdict of its body.
+func assertsSpent(r interp.Result) bool { r.Kind == interp.RDefect && strings.HasPrefix(r.Msg, "nb2 interp: step budget spent") }
+
+// assertsAgree is whether the SSA replay ssa of a test ended as its pre-SSA
+// run pre did, each with its message. Two runs that spent the step budget
+// agree, however many steps each counted.
+func assertsAgree(ssa interp.Result, ssaWhy string, pre interp.Result, preWhy string) bool {
+	assertsSpent(ssa) && assertsSpent(pre) || ssa.Kind == pre.Kind && ssaWhy == preWhy
+}
+
+// TwoSpentBudgetsAreNoDisagreement: a replay and a run that both spent the
+// step budget agree, whatever each counted, and the test goes on to its
+// refusal; one that spent it against one that ended (a value, a failure, a
+// panic) disagrees, either way round. Mutant:
+// laws-two-spent-budgets-disagree.
+law TwoSpentBudgetsAreNoDisagreement(a uint32, b uint32, end uint8) {
+	let value = interp.Result{Kind: interp.RValue, V: interp.IntV(1), Fail: -1, Msg: "", Muts: []interp.V{}}
+	let spent = interp.Result{..value, Kind: interp.RDefect, Msg: "nb2 interp: step budget spent"}
+	let one = interp.Result{..spent, Msg: assertsBudgetWhy(spent, int(a), int(a)+1)}
+	let two = interp.Result{..spent, Msg: assertsBudgetWhy(spent, int(b), int(b)+1)}
+	let k = int(end) % 3
+	let ended = if k == 0 {
+		value
+	} else if k == 1 {
+		interp.Result{..value, Kind: interp.RFail, Fail: 0}
+	} else {
+		interp.Result{..value, Kind: interp.RDefect, Msg: "panic: b"}
+	}
+	let refused = match assertsVerdict(assertCandidate{pkg: "p", name: "Drawn", fn: 0}, ambientBody(), one, "").Status {
+	case AssertRefused:
+		true
+	case AssertPass | AssertFail | AssertDisagree:
+		false
+	}
+	assertsAgree(one, one.Msg, two, two.Msg) && refused && !assertsAgree(one, one.Msg, ended, ended.Msg) && !assertsAgree(ended, ended.Msg, two, two.Msg)
+}
+
 // assertsBudgetWhy is r's message, with the steps a run that spent the
 // interpreter's step budget used: the refusal names the budget and its
-// count (the same text on the pre-SSA run and the SSA replay, which both
-// stop at steps+1 instructions), never a bare line.
+// count, never a bare line.
 func assertsBudgetWhy(r interp.Result, steps int, used int) string {
-	if r.Kind == interp.RDefect && strings.HasPrefix(r.Msg, "nb2 interp: step budget spent") {
+	if assertsSpent(r) {
 		return r.Msg + " (budget " + strconv.Itoa(steps) + " steps; used " + strconv.Itoa(used) + ")"
 	}
 	r.Msg
