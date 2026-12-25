@@ -292,8 +292,19 @@ func TestPureRunnerAnyPackage(t *testing.T) {
 // row is accepted. Mutant pure-kind-unchecked: the second is. Mutant
 // pure-value-taken (no refusal of a use that is no call): the row value
 // is accepted, and its call through a passes any function.
+//
+// The last three rows hold the parameter's row (docs/spec/rows.md,
+// Footprints 6). Mutant pure-row-ignored (every row is empty): "function
+// within its row" is refused. Mutant pure-row-admits-all (a row with an
+// element admits any capability): "function outside its row" is accepted,
+// where the body provides the capability outside it itself, so the
+// function type's assignability cannot refuse it first; the text names the
+// row and passes over the call inside it. Mutant pure-row-uninstantiated
+// (the declared row is read, not the call's instance): "a generic row
+// instantiated" is refused.
 func TestPureClauseRefusals(t *testing.T) {
 	const apply = "func apply(f pure func(x int) int, x int) int { f(x) }\n\nfunc twice(x int) int { x * 2 }\n\nfunc loud(x int) int {\n\tlet g = twice\n\tg(x)\n}\n\n"
+	const clock = "type Clock {\n\tNow() string,\n}\n\nfunc run(body pure func() string needs Clock) string needs Clock { body() }\n\n"
 	for _, c := range []struct{ name, src, want string }{
 		{"literal", "func run() {\n\tlet g = func(m pure func() int) int { m() }\n\tlet _ = g\n}\n", "S108@2:17 pure is written on a parameter of a function declaration, which its callers' arguments must meet (rows.md, Footprints 6)"},
 		{"kind", "func f(n pure int) int { n }\n", "S108@1:10 pure requires a function the checker sees, so it is written before a function type or a machine, not int (rows.md, Footprints 6)"},
@@ -301,6 +312,9 @@ func TestPureClauseRefusals(t *testing.T) {
 		{"value", apply + "func run() int {\n\tlet a = apply\n\ta(twice, 1)\n}\n", "S108@11:10 apply has a pure parameter, so it is only called: a call checks its argument, and a call of a value could not (rows.md, Footprints 6)"},
 		{"function impure", apply + "func run() int { apply(loud, 1) }\n", "S108@10:24 apply requires its parameter f to be pure: function loud calls a function value at 7:2 (rows.md, Footprints 6)"},
 		{"function unseen", apply + "func run() int { apply(func(x int) int { x }, 1) }\n", "S108@10:24 apply requires its parameter f to be pure, so the checker must see its function: pass a function's name, a call of a function whose body is one, or a parameter written pure (rows.md, Footprints 6)"},
+		{"function within its row", clock + "func stamp() string needs Clock { Clock.Now() }\n\nfunc once() string needs Clock { run(stamp) }\n", ""},
+		{"function outside its row", clock + "type Zone {\n\tName() string,\n}\n\ntype fixed {} implements Zone\n\nfunc Name(_ fixed) string { \"utc\" }\n\nfunc stamp() string needs Clock {\n\tlet now = Clock.Now()\n\twith context { Zone: fixed } { now + Zone.Name() }\n}\n\nfunc once() string needs Clock { run(stamp) }\n", "S108@20:38 run requires its parameter body to be pure within Clock: function stamp calls a with, which runs its providers at 17:2 (rows.md, Footprints 6)"},
+		{"a generic row instantiated", "type Clock {\n\tNow() string,\n}\n\nfunc run[R](body pure func() string needs R) string needs R { body() }\n\nfunc stamp() string needs Clock { Clock.Now() }\n\nfunc once() string needs Clock { run(stamp) }\n", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, ds := check.CheckSource(c.src)
