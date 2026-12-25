@@ -172,7 +172,12 @@ func loadOne(u Unit, arts Map[string, option.Option[Art]], have0 []types.Iface, 
 	let held = slices.Any(have0, func(d types.Iface) bool { d.Path == "prelude" }) || isSome(arts.Get("prelude"))
 	let ifs = ifacesOf(loadPaths(u.Path, store.ImportPaths(bound), held), arts, have0)
 	let mut s = bound
-	let k = expr.Load(&s, u.Files, c.Uses, c.Parents, u.Tab.Ext, u.Tab.Foreign, ifs, u.Tab.PkgName == "")
+	// Load takes its ext and foreign over. Bound by a let, the unit's are
+	// copied here by themselves; read in place, they make loadOne own u, and
+	// Step clones the whole unit, its files included, to call it.
+	let ext = u.Tab.Ext
+	let foreign = u.Tab.Foreign
+	let k = expr.Load(&s, u.Files, c.Uses, c.Parents, ext, foreign, ifs, u.Tab.PkgName == "")
 	loaded{c: c, bound: bound, s: s, k: k, ifs: ifs}
 }
 
@@ -181,7 +186,9 @@ func loadOne(u Unit, arts Map[string, option.Option[Art]], have0 []types.Iface, 
 func artOf(u Unit, l loaded) Art {
 	let mut at = l.bound
 	store.SetPath(&at, u.Path)
-	let iface = types.Interface(at, l.k.Parsed, l.k.Kinds, l.k.Ext, u.Tab.Foreign, l.ifs)
+	// As in loadOne: Interface takes its foreign over, not u.
+	let foreign = u.Tab.Foreign
+	let iface = types.Interface(at, l.k.Parsed, l.k.Kinds, l.k.Ext, foreign, l.ifs)
 	// Its lets are typed while it holds its syntax: an importer reads
 	// them (conf.Total), and Exported drops what typing them reads.
 	let mut ls = l.s

@@ -215,7 +215,6 @@
       "from": "\t\t\tcase gone as g:\n\t\t\t\tweb.Reply{Status: 410, Page: html.Text(g.Slug)}\n",
       "to": "\t\t\tcase _:\n\t\t\t\tweb.Reply{Status: 410, Page: html.Text(\"\")}\n",
       "rule": "A status table answers each failure by name, so a new variant does not compile until it has a page (the want fixture testdata/diagnostics/web-failure-without-status).",
-      "gap": "Judged by hand, killed by its command: ergo verify mutants refuses the row as 'target file not in package' until VERIFY-MUTANTS-JUDGES-A-ROW-WHOSE-FILE-IS-NOT-ERGO-BY-ITS-COMMAND-KILLER loads a command row's file from disk.",
       "killers": [
         "command:want-web-failure-without-status"
       ]

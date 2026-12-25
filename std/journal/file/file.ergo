@@ -3,18 +3,25 @@
 // line per entry: `s "…"` for the snapshot (the first line, when there is
 // one) and `e "…"` for each signal after it, each value the Go-quoted text
 // its codec gives. Each Append adds its one line at the end of the file
-// with fs.AppendFile; a crash inside it can leave a part of that line,
-// which Open drops and writes the file back without. A Snapshot writes the
-// whole file through fs.WriteFile, which writes a new file and renames it
-// over the old one: a crash leaves the old journal or the new one, never a
-// part. Snapshots keep the file short, since they drop the signals before
-// them.
+// and syncs it (fileKeep) before it returns, so a power loss keeps every
+// entry that was acknowledged; a crash inside it can leave a part of that
+// line, which Open drops and writes the file back without. A Snapshot
+// writes the whole file through fs.Durable's WriteDurable, which syncs a
+// new file, renames it over the old one and syncs the folder: a crash
+// leaves the old journal or the new one, never a part, and the new one once
+// Snapshot has returned. Snapshots keep the file short, since they drop the
+// signals before them.
+//
+// What it costs: one open, one write and one data sync (fdatasync on
+// Linux) for each committed signal, and one sync of the folder for each
+// journal opened, at its first Append.
 //
 // Effect: effect-machine's cluster journal (an append per accepted event)
 // over a store the program picks. Go control: an O_APPEND write of one
-// line per entry; os.WriteFile of a temporary file and os.Rename, the
-// atomic replace of one file, for a snapshot.
+// line per entry and File.Sync; a synced temporary file, os.Rename and a
+// sync of the folder, the durable replace of one file, for a snapshot.
 
+import filepath
 import fs
 import fstest
 import journal
@@ -42,8 +49,9 @@ func Open[S, E](host fs.Host, path string, states journal.Codec[S], signals jour
 }
 
 // OpenWith is Open over files and writes: the same journal over a disk the
-// program picks, such as fstest.NewMemory, with no host.
-func OpenWith[S, E](files fs.Files, writes fs.Writes, path string, states journal.Codec[S], signals journal.Codec[E]) Journal[S, E] fails journal.Failed {
+// program picks, such as fstest.NewMemory, with no host. The writes are
+// fs.Durable: a disk that cannot sync cannot keep a journal.
+func OpenWith[S, E](files fs.Files, writes fs.Durable, path string, states journal.Codec[S], signals journal.Codec[E]) Journal[S, E] fails journal.Failed {
 	let text = files.ReadFile(path) catch {
 	case fs.NotFound:
 		""
@@ -59,26 +67,42 @@ func OpenWith[S, E](files fs.Files, writes fs.Writes, path string, states journa
 	// The functions share the log, which outlives Open: a Ref, since a let
 	// mut they captured would be a copy (types.md, Function values 3).
 	let kept = sync.NewRef(log)
+	// foldered is whether this journal has synced the file's folder. Open
+	// cannot tell whether the folder's entry for a file it found was ever
+	// synced (a crash of the program or a failed sync may have come before),
+	// so the first Append of each journal syncs it.
+	let foldered = sync.NewRef(false)
+	// ended is whether a write or a sync failed: the file may then hold an
+	// entry that kept does not.
+	let ended = sync.NewRef(false)
 	Journal[S, E]{
 		append: func(e E, expected int) fails journal.Stale | journal.Failed {
+			if ended.Get() {
+				return fileEnded(path)
+			}
 			let actual = kept.Get().Signals.Len()
 			if actual != expected {
 				return journal.Stale{Expected: expected, Actual: actual}
 			}
-			writes.AppendFile(path, "e "+strconv.Quote(signals.Encode(e))+"\n") catch {
-			case fs.NotFound:
-				return journal.Failed{Reason: "\(path): no such directory"}
-			case fs.Denied:
-				return journal.Failed{Reason: "\(path): permission denied"}
-			case fs.Failed as f:
-				return journal.Failed{Reason: "\(path): \(f.Reason)"}
+			fileKeep(writes, path, "e "+strconv.Quote(signals.Encode(e))+"\n", !foldered.Get()) catch {
+			case journal.Failed as f:
+				ended.Set(true)
+				return f
 			}
+			foldered.Set(true)
 			kept.Update(func(l journal.Log[S, E]) journal.Log[S, E] {
 				journal.Log[S, E]{Snapshot: l.Snapshot, Signals: l.Signals.Append(e)}
 			})
 		},
 		snapshot: func(s S) fails journal.Failed {
-			try write(writes, path, "s "+strconv.Quote(states.Encode(s))+"\n")
+			if ended.Get() {
+				return fileEnded(path)
+			}
+			write(writes, path, "s "+strconv.Quote(states.Encode(s))+"\n") catch {
+			case journal.Failed as f:
+				ended.Set(true)
+				return f
+			}
 			kept.Set(journal.Log[S, E]{Snapshot: option.Some[S]{Value: s}, Signals: []E{}})
 		},
 		load: func() journal.Log[S, E] { kept.Get() },
@@ -86,10 +110,18 @@ func OpenWith[S, E](files fs.Files, writes fs.Writes, path string, states journa
 }
 
 // Append writes e as one line after the expected signals kept before it,
-// else it is Stale.
+// else it is Stale. Once it returns, e survives a power loss: the line is
+// synced, and so is the file's folder on the first Append after an Open. A
+// write or a sync that fails is journal.Failed: e is not acknowledged and
+// Load does not give it, but the file may hold it. So that no entry is
+// written behind it, the journal has ended: each later Append and Snapshot
+// is Failed until the file is opened again, and that Open reads what the
+// file holds.
 func Append[S, E](j Journal[S, E], e E, expected int) fails journal.Stale | journal.Failed { try j.append(e, expected) }
 
-// Snapshot writes the file anew with s as its only entry.
+// Snapshot writes the file anew with s as its only entry, which survives a
+// power loss once Snapshot returns. One that fails ends the journal, as a
+// failed Append does: the file may be the old one or the new one.
 func Snapshot[S, E](j Journal[S, E], s S) fails journal.Failed { try j.snapshot(s) }
 
 // Load is the last snapshot and the signals after it, as written. It
@@ -97,9 +129,42 @@ func Snapshot[S, E](j Journal[S, E], s S) fails journal.Failed { try j.snapshot(
 // this journal writes it.
 func Load[S, E](j Journal[S, E]) journal.Log[S, E] fails journal.Failed { j.load() }
 
-// write makes the file at path hold text.
-func write(writes fs.Writes, path string, text string) fails journal.Failed {
-	writes.WriteFile(path, text) catch {
+// fileKeep adds line at the end of the file at path and returns once it
+// survives a power loss: the one place an entry is written and synced.
+// folder is whether to sync the file's folder too, which a file needs once
+// before its name survives.
+func fileKeep(writes fs.Durable, path string, line string, folder bool) fails journal.Failed {
+	fileAddSynced(writes, path, line, folder) catch {
+	case fs.NotFound:
+		return journal.Failed{Reason: "\(path): no such directory"}
+	case fs.Denied:
+		return journal.Failed{Reason: "\(path): permission denied"}
+	case fs.Failed as f:
+		return journal.Failed{Reason: "\(path): \(f.Reason)"}
+	}
+}
+
+// fileAddSynced is fileKeep's steps with the disk's own failures. Its scope
+// owns the open file, so a step that fails closes it too.
+func fileAddSynced(writes fs.Durable, path string, line string, folder bool) fails fs.NotFound | fs.Denied | fs.Failed {
+	let f = try writes.OpenAppend(path, fs.Shared())
+	try f.Write(line)
+	try f.SyncData()
+	f.Close()
+	if folder {
+		try writes.SyncDir(filepath.Dir(path))
+	}
+}
+
+// fileEnded is the failure of a journal at path that an earlier failure
+// ended.
+func fileEnded(path string) journal.Failed {
+	journal.Failed{Reason: "\(path): an earlier write failed; open the journal again"}
+}
+
+// write makes the file at path hold text, durably.
+func write(writes fs.Durable, path string, text string) fails journal.Failed {
+	writes.WriteDurable(path, text) catch {
 	case fs.NotFound:
 		return journal.Failed{Reason: "\(path): no such directory"}
 	case fs.Denied:
@@ -190,11 +255,223 @@ law FileIsMemory(ops []int, torn string) {
 	try again.Load() == try want.Load()
 }
 
-// stale is whether j's Append of v under expected was Stale (a failure
-// counts as stale too, and neither journal here fails).
+// stale is whether j's Append of v under expected was Stale or Failed: j
+// did not acknowledge v.
 func stale(j journal.Journal[string, string], v string, expected int) bool {
 	j.Append(v, expected) catch {
 	case journal.Stale, journal.Failed:
+		return true
+	}
+	false
+}
+
+// fileFault is the step of the next write that a fileFaulty fails.
+type fileFault = fileNoFault{} | fileWriteFault{} | fileDataFault{} | fileFolderFault{}
+
+// fileFaulty is a disk in memory whose next write fails at the step fault
+// names, as a full or a broken disk does: a line is cut in half, or its
+// data, or its folder, is not synced. A program killed before the folder's
+// sync leaves the same disk.
+type fileFaulty { disk fstest.Memory, fault sync.Ref[fileFault] } implements fs.Durable
+
+// fileFaultyFile is a file of a fileFaulty opened for appending.
+type fileFaultyFile { on fileFaulty, path string } implements fs.File
+
+// broken is the failure of a step at path.
+func broken(_ fileFaulty, path string) fs.Failed { fs.Failed{Path: path, Reason: "input/output error"} }
+
+func ReadFile(d fileFaulty, path string) string fails fs.NotFound | fs.Denied | fs.Failed { try d.disk.ReadFile(path) }
+
+func ReadDir(d fileFaulty, path string) []string fails fs.NotFound | fs.Denied | fs.Failed { try d.disk.ReadDir(path) }
+
+func Stat(d fileFaulty, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed { try d.disk.Stat(path) }
+
+func Lstat(d fileFaulty, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed { try d.disk.Lstat(path) }
+
+func WriteFile(d fileFaulty, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed { try d.disk.WriteFile(path, text) }
+
+func WriteFileMode(d fileFaulty, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed { try d.disk.WriteFileMode(path, text, mode) }
+
+func AppendFile(d fileFaulty, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed { try d.disk.AppendFile(path, text) }
+
+func MkdirAll(d fileFaulty, path string) fails fs.Denied | fs.Failed { try d.disk.MkdirAll(path) }
+
+func MkdirAllMode(d fileFaulty, path string, mode fs.Mode) fails fs.Denied | fs.Failed { try d.disk.MkdirAllMode(path, mode) }
+
+func Chmod(d fileFaulty, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed { try d.disk.Chmod(path, mode) }
+
+func Rename(d fileFaulty, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice { try d.disk.Rename(from, to) }
+
+func Remove(d fileFaulty, path string) fails fs.NotFound | fs.Denied | fs.Failed { try d.disk.Remove(path) }
+
+func Mkdir(d fileFaulty, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists { try d.disk.Mkdir(path, mode) }
+
+func CreateNew(d fileFaulty, path string, mode fs.Mode) fs.File fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists { try d.disk.CreateNew(path, mode) }
+
+func OpenExisting(d fileFaulty, path string) fs.File fails fs.NotFound | fs.Denied | fs.Failed { try d.disk.OpenExisting(path) }
+
+func WriteNewFile(d fileFaulty, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists { try d.disk.WriteNewFile(path, text, mode) }
+
+func WriteDurableMode(d fileFaulty, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed { try d.disk.WriteDurableMode(path, text, mode) }
+
+func SyncFile(d fileFaulty, path string) fails fs.NotFound | fs.Denied | fs.Failed { try d.disk.SyncFile(path) }
+
+func OpenAppend(d fileFaulty, path string, _ fs.Mode) fs.File fails fs.NotFound | fs.Denied | fs.Failed {
+	try d.disk.AppendFile(path, "")
+	fileFaultyFile{on: d, path: path}
+}
+
+func WriteDurable(d fileFaulty, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {
+	if d.fault.Get() != fileNoFault {
+		return d.broken(path)
+	}
+	try d.disk.WriteDurable(path, text)
+}
+
+func SyncDir(d fileFaulty, path string) fails fs.NotFound | fs.Denied | fs.Failed {
+	if d.fault.Get() == fileFolderFault {
+		return d.broken(path)
+	}
+	try d.disk.SyncDir(path)
+}
+
+func Write(f fileFaultyFile, text string) fails fs.Denied | fs.Failed {
+	let cut = f.on.fault.Get() == fileWriteFault
+	try f.on.disk.AppendFile(f.path, if cut { strings.Slice(text, 0, text.Len()/2) } else { text }) catch {
+	case fs.NotFound:
+		return f.on.broken(f.path)
+	}
+	if cut {
+		return f.on.broken(f.path)
+	}
+}
+
+func Sync(f fileFaultyFile) fails fs.Denied | fs.Failed { try f.SyncData() }
+
+func SyncData(f fileFaultyFile) fails fs.Denied | fs.Failed {
+	if f.on.fault.Get() == fileDataFault {
+		return f.on.broken(f.path)
+	}
+	try f.on.disk.SyncFile(f.path) catch {
+	case fs.NotFound:
+		return f.on.broken(f.path)
+	}
+}
+
+func Close(_ own fileFaultyFile) {}
+
+// fileFaultOf is the fault n draws.
+func fileFaultOf(n int) fileFault {
+	match ((n % 3) + 3) % 3 {
+	case 0:
+		fileFolderFault
+	case 1:
+		fileDataFault
+	case _:
+		fileWriteFault
+	}
+}
+
+// fileHolds is whether now, read from a file, has the snapshot of acked and
+// its signals, then none or more of those written, which begins with acked's
+// and goes on with the entries that no Append acknowledged.
+func fileHolds(now journal.Log[string, string], acked journal.Log[string, string], written []string) bool {
+	let n = now.Signals.Len()
+	now.Snapshot == acked.Snapshot && n >= acked.Signals.Len() && n <= written.Len() && now.Signals == written[:n]
+}
+
+// AcknowledgedEntriesSurviveACrash: over a script of appends, snapshots,
+// reopens, power losses and appends that fail at a step (the first append
+// among them, and each followed by a reopen, as after a kill at that step),
+// a reopen finds every entry whose Append returned and the last snapshot,
+// and past them only entries that were written and not acknowledged.
+law AcknowledgedEntriesSurviveACrash(first int, ops []int, cut int) {
+	let disk = fstest.NewMemory()
+	let fault = sync.NewRef[fileFault](fileNoFault)
+	let faulty = fileFaulty{disk: disk, fault: fault}
+	let mut acked = journal.Log[string, string]{Snapshot: option.None, Signals: []string{}}
+	let mut written = []string{}
+	let mut j = try OpenWith(disk, faulty, "j.log", texts, texts)
+	// The script ends with an append, a snapshot and an append, each before
+	// the harshest power loss, which keeps nothing that was not synced.
+	let script = []int{if first%2 == 0 { 3 } else { 4 }}.Concat(ops).Concat([]int{4, 1, 0, 1, 4, 1})
+	for i, op in script {
+		let v = "v\t\"\n\(i)"
+		match ((op % 6) + 6) % 6 {
+		case 0:
+			try j.Snapshot(v)
+			acked = journal.Log[string, string]{Snapshot: option.Some[string]{Value: v}, Signals: []string{}}
+			written = []string{}
+		case 1:
+			disk.Crash(if i > ops.Len() { 0 } else { cut })
+			j = try OpenWith(disk, faulty, "j.log", texts, texts)
+		case 2:
+			j = try OpenWith(disk, faulty, "j.log", texts, texts)
+		case 3:
+			let before = (try j.Load()).Signals
+			fault.Set(fileFaultOf(if i == 0 { 0 } else { op / 6 }))
+			let lost = stale(j, v, before.Len())
+			fault.Set(fileNoFault)
+			written = before.Append(v)
+			if !lost {
+				// The folder was synced before, so no step failed.
+				acked = journal.Log[string, string]{Snapshot: acked.Snapshot, Signals: written}
+			}
+			j = try OpenWith(disk, faulty, "j.log", texts, texts)
+		case _:
+			let before = (try j.Load()).Signals
+			try j.Append(v, before.Len())
+			written = before.Append(v)
+			acked = journal.Log[string, string]{Snapshot: acked.Snapshot, Signals: written}
+		}
+		if !fileHolds(try j.Load(), acked, written) {
+			return false
+		}
+	}
+	true
+}
+
+// AFailedSyncEndsTheJournal: an append whose write, data sync or folder sync
+// fails, and a snapshot that fails, is Failed and changes nothing in Load;
+// then the journal writes nothing more, though the disk is well again. A
+// reopen holds the entries kept before, at most the failed one after them,
+// and goes on.
+law AFailedSyncEndsTheJournal(n uint8, v string, step int, snapshot bool) {
+	let disk = fstest.NewMemory()
+	let fault = sync.NewRef[fileFault](fileNoFault)
+	let faulty = fileFaulty{disk: disk, fault: fault}
+	let first = try OpenWith(disk, faulty, "j.log", texts, texts)
+	for i in 0..int(n%4) {
+		try first.Append("\(i)", i)
+	}
+	let j = try OpenWith(disk, faulty, "j.log", texts, texts)
+	let before = try j.Load()
+	let at = before.Signals.Len()
+	fault.Set(fileFaultOf(step))
+	if !(if snapshot { fileRefuses(j, v) } else { stale(j, v, at) }) {
+		return false
+	}
+	fault.Set(fileNoFault)
+	let left = try disk.ReadFile("j.log") catch {
+	case fs.NotFound:
+		""
+	}
+	if !stale(j, "later", at) || !fileRefuses(j, "later") || try j.Load() != before {
+		return false
+	}
+	let after = try disk.ReadFile("j.log") catch {
+	case fs.NotFound:
+		""
+	}
+	let back = try OpenWith(disk, faulty, "j.log", texts, texts)
+	let now = try back.Load()
+	after == left && fileHolds(now, before, before.Signals.Append(v)) && !stale(back, "later", now.Signals.Len())
+}
+
+// fileRefuses is whether j's Snapshot of v failed.
+func fileRefuses(j journal.Journal[string, string], v string) bool {
+	j.Snapshot(v) catch {
+	case journal.Failed:
 		return true
 	}
 	false

@@ -5,9 +5,9 @@
       "name": "clean-dotdot-keeps-element",
       "origin": "wf10 NB2-FRONT-POLY r3",
       "file": "std/filepath/native.ergo",
-      "decl": "clean",
-      "from": "\t\t\t\tout = out[0:w]\n",
-      "to": "\t\t\t\tout = out[0:out.Len()]\n",
+      "decl": "nativeCompact",
+      "from": "\t\t\t\tw = cut\n",
+      "to": "\t\t\t\tw = w\n",
       "rule": "x/.. removes the element x, as Go's Clean.",
       "killers": [
         "std/filepath:law:AgreesWithGo"
@@ -145,6 +145,10 @@
         "std/filepath:law:AgreesWithRecordedGo"
       ]
     },
-    {"name":"m1p2-split-swaps-parts","origin":"wf10 M1 part 2 (laws in place)","file":"std/filepath/filepath.ergo", "decl": "Split","from":"\tParts{Dir: dir, File: file}","to":"\tParts{Dir: file, File: dir}","rule":"stdlib.md Std laws: Split's Dir + File is the path (law SplitRebuilds, run in place).","killers":["std/filepath:law:SplitRebuilds"]}
+    {"name":"m1p2-split-swaps-parts","origin":"wf10 M1 part 2 (laws in place)","file":"std/filepath/filepath.ergo", "decl": "Split","from":"\tParts{Dir: dir, File: file}","to":"\tParts{Dir: file, File: dir}","rule":"stdlib.md Std laws: Split's Dir + File is the path (law SplitRebuilds, run in place).","killers":["std/filepath:law:SplitRebuilds"]},
+    {"name":"filepath-join-cleans-a-clean-path","origin":"STD-FILEPATH-JOIN-OF-CLEAN-PARTS-MAKES-ONE-TEXT-WHERE-IT-MAKES-A-LIST-A-JOINED-TEXT-AND-A-SECOND-ONE-BYTE-BY-BYTE r1","file":"std/filepath/native.ergo","decl":"join","from":"\t\treturn out.Text()\n","to":"\t\treturn nativeCompact(strings.Bytes(out.Text()))\n","rule":"A join of parts whose joined text is clean allocates its text and nothing else, never a second buffer to clean it.","killers":["std/filepath:law:nativeAllocs.JoinOfCleanPartsAllocatesItsResult"]},
+    {"name":"filepath-scan-misses-a-dot-across-parts","origin":"STD-FILEPATH-JOIN-OF-CLEAN-PARTS-MAKES-ONE-TEXT-WHERE-IT-MAKES-A-LIST-A-JOINED-TEXT-AND-A-SECOND-ONE-BYTE-BY-BYTE r1","file":"std/filepath/native.ergo","decl":"nativeScan","from":"\t\tif part[r] == '.' && (r+1 == n || part[r+1] == '/') {\n\t\t\treturn -1\n","to":"\t\tif part[r] == '.' && (r+1 == n || part[r+1] == '/') {\n\t\t\treturn 1\n","rule":"A \".\" that is a whole part is an element of the joined path, so the path is not clean.","killers":["std/filepath:law:AgreesWithGo"]},
+    {"name":"filepath-clean-copies-a-clean-path","origin":"STD-FILEPATH-JOIN-OF-CLEAN-PARTS-MAKES-ONE-TEXT-WHERE-IT-MAKES-A-LIST-A-JOINED-TEXT-AND-A-SECOND-ONE-BYTE-BY-BYTE r1","file":"std/filepath/native.ergo","decl":"clean","from":"path == \".\" || nativeScan(path, 0) > 0 {","to":"path == \".\" {","rule":"Clean of a clean path is that path and allocates nothing.","killers":["std/filepath:law:nativeAllocs.JoinOfCleanPartsAllocatesItsResult"]},
+    {"name":"filepath-join-compacts-a-second-buffer","origin":"STD-FILEPATH-JOIN-OF-CLEAN-PARTS-MAKES-ONE-TEXT-WHERE-IT-MAKES-A-LIST-A-JOINED-TEXT-AND-A-SECOND-ONE-BYTE-BY-BYTE r1","file":"std/filepath/native.ergo","decl":"join","from":"\tnativeCompact(out)\n","to":"\tclean(out.Text())\n","rule":"A join of parts that are not clean compacts them in the buffer they were written to.","killers":["std/filepath:law:nativeAllocs.JoinOfCleanPartsAllocatesItsResult"]}
   ]
 }
