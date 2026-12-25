@@ -2758,7 +2758,7 @@ func callArgName(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node],
 	let p = k.Parsed[t.file]
 	let env = envOf(*s, k, *t)
 	if isRow {
-		let set = assignTypeSetName(s, k, *t, p, env, ownParams(k, *t), x)
+		let set = assignTypeSetName(s, k, t, p, env, ownParams(k, *t), x)
 		if set != "" {
 			let why = if isUses { "a capability: a capability is a named interface with methods (rows.md, Capability rows 3)" } else { "an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)" }
 			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S104", Message: "\(set) is not \(why)"})
@@ -5198,8 +5198,9 @@ func inferred(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], g 
 	}
 }
 
-// callUnknownFieldLiteral refuses x, the value of a field its record does not
-// have, where x is a literal with its type elided ({…}): no field gives it a
+// callUnknownFieldLiteral refuses x, a value of a record literal that no field
+// takes (an unknown field, a key that is no name, a positional value too
+// many), where x is a literal with its type elided ({…}): no field gives it a
 // type (the Go checker's strayValue, expr.go). What it holds is not typed.
 func callUnknownFieldLiteral(k Pkg, t mut Typer, x dense.ID[syntax.Node]) bool {
 	match syntax.ViewOf(tree(k, t.file), x) {
@@ -5226,6 +5227,61 @@ law AnUnknownFieldsLiteralWritesItsType(which uint8) {
 	let key = "\(head.Len()) S104 P has no field Y"
 	let want = if startsWith(value, "S") { key } else { "\(key)\n\(head.Len() + 3) S108 a composite literal without a type needs one from its context" }
 	typerDiags(head+"Y: "+value+"} }\n") == want
+}
+
+// callBadKeyRecord reports a type whose literal's keys and extra values are
+// judged: a record whose fields the package reads.
+func callBadKeyRecord(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	!outsideRec(s, k, ty) && !hasInvalidT(s, ty, 0) && (isKnownRecord(s, k, ty) || foreignRecord(s, k, ty))
+}
+
+// callBadKeyIn reports a key of the record literal cl that is no name. Such
+// a literal is refused at the key, not for the fields it leaves out.
+func callBadKeyIn(tr syntax.Tree, cl syntax.CompositeLit) bool {
+	for i in 0..syntax.Len(cl.Elts) {
+		match syntax.ViewOf(tr, syntax.Item(tr, cl.Elts, i)) {
+		case syntax.KeyValueExpr as kv:
+			if syntax.KindOf(tr, kv.Key) != syntax.KIdent {
+				return true
+			}
+		case _:
+		}
+	}
+	false
+}
+
+// callBadKeyRefused refuses the key of kv, an element of a record literal,
+// that is no name (the Go checker's structLit, expr.go). It reports whether
+// the value is refused too: a literal with its type elided.
+func callBadKeyRefused(k Pkg, t mut Typer, kv syntax.KeyValueExpr) bool {
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: kv.Key, Code: "S108", Message: "a struct literal's key is a field name"})
+	markBadNode(k, t, kv.Key, uint8(1))
+	callUnknownFieldLiteral(k, t, kv.Value)
+}
+
+// ARecordLiteralsKeyIsAFieldName: a key that is no name is S108 at the key,
+// an unknown name is S104 there, and a positional value too many is S108 at
+// the literal; under each, a literal with its type elided is S108 as well,
+// and the fields left out are not reported. The draws are the key and the
+// value (types.md, Structs 2).
+law ARecordLiteralsKeyIsAFieldName(which uint8, elided bool) {
+	let head = "type S { A int }\ntype P { X int }\nfunc f() P { "
+	let key = []string{"X", "Y", "1", "\"k\"", ""}[int(which)%5]
+	let value = if key == "X" { "1" } else if elided { "{A: 1}" } else { "S{A: 1}" }
+	let open = if key == "" { "P{1, " } else { "P{\(key): " }
+	let at = head.Len()
+	let refused = match key {
+	case "X":
+		""
+	case "Y":
+		"\(at + 2) S104 P has no field Y"
+	case "":
+		"\(at) S108 a positional literal of P lists all 1 fields, not 2 (types.md, Structs 2)"
+	case _:
+		"\(at + 2) S108 a struct literal's key is a field name"
+	}
+	let under = if key != "X" && elided { "\n\(at + open.Len()) S108 a composite literal without a type needs one from its context" } else { "" }
+	typerDiags(head+open+value+"} }\n") == refused+under
 }
 
 // callOpenArgRefuses refuses the literal x of the bare generic name tx whose
@@ -5626,7 +5682,7 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 			markBadNode(k, t, x, uint8(1))
 		}
 		if cl.Base == dense.NoID[syntax.Node]() && !outsideRec(*s, k, rt.Value) && !hasInvalidT(*s, rt.Value, 0) {
-			let repeatedField = callFieldKeysRepeat(p, cl)
+			let repeatedField = callFieldKeysRepeat(p, cl) || callBadKeyIn(tr, cl)
 			let (r, targs) = recordOf(*s, k, rt.Value)
 			if r >= 0 && targs.Len() == k.Recs[r].Params.Len() && !k.Recs[r].Op && !k.Recs[r].Derived {
 				let nElts = syntax.Len(cl.Elts)
@@ -5722,6 +5778,8 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 						}
 						unread(*s, k, t, rt.Value, kv.Value)
 					}
+				} else if callBadKeyRecord(*s, k, rt.Value) {
+					done = callBadKeyRefused(k, t, kv)
 				}
 			case _:
 				if kind == store.KSlice || kind == store.KArray {
@@ -5742,6 +5800,9 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 						t.what = prevWhat
 						done = true
 					case option.None:
+						if callBadKeyRecord(*s, k, rt.Value) && syntax.KindOf(tr, syntax.Item(tr, cl.Elts, 0)) != syntax.KKeyValueExpr {
+							done = callUnknownFieldLiteral(k, t, e)
+						}
 						unread(*s, k, t, rt.Value, e)
 					}
 				}
