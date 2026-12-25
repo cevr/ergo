@@ -53,6 +53,29 @@ type machinelawsOutcome {
 
 type machinelawsAbort { Why string }
 
+// machinelawsWalks is what one run over a package's laws keeps of its
+// machine-law searches, so a machine's graph is walked once for all its
+// invariant (always) laws: Want the laws the run wants, Walked the machines
+// walked for them, Answers each law's answer by its name, and Edges the
+// edges those walks took. It holds one package at one budget of states.
+type machinelawsWalks {
+	Want    []string,
+	Walked  Map[string, bool],
+	Answers Map[string, machinelawsAnswer],
+	Edges   int,
+}
+
+// machinelawsAnswer is a law's answer from a walk: the walk's Result and
+// Found, the first state it met that decides the law, -1 when it met none;
+// or Why the search for this law did not complete.
+type machinelawsAnswer =
+	| machinelawsSearched{Result explore.Result, Found int}
+	| machinelawsStopped{Why string}
+
+func machinelawsWalksOf(want []string) machinelawsWalks {
+	machinelawsWalks{Want: want, Walked: Map[string, bool]{}, Answers: Map[string, machinelawsAnswer]{}, Edges: 0}
+}
+
 func machinelawsRefused(why string) machinelawsOutcome {
 	machinelawsOutcome{Decided: false, Failed: false, Text: "", Why: why, States: 0, PeakArena: uint64(0)}
 }
@@ -745,8 +768,8 @@ law MachineStartsAtItsInitialCall(n uint8) {
 		return false
 	}
 	let mut prog = prog0
-	let starts = machinelawsDecide(&prog, uint32(at), "law Ring.Starts", "", TestBudget(), 100, uint64(1))
-	let stays = machinelawsDecide(&prog, uint32(at), "law Ring.Stays", "", TestBudget(), 100, uint64(1))
+	let starts = machinelawsAlone(&prog, uint32(at), "law Ring.Starts", "", TestBudget(), 100, uint64(1))
+	let stays = machinelawsAlone(&prog, uint32(at), "law Ring.Stays", "", TestBudget(), 100, uint64(1))
 	let size = strconv.Itoa(m)
 		starts.Decided && !starts.Failed && strings.HasPrefix(starts.Text, "ok law Ring.Starts (proved by the run from Pos{N: \(k)} with []Tick{})") &&
 		stays.Decided && !stays.Failed && strings.HasPrefix(stays.Text, "ok law Ring.Stays (proved: "+size+" states, "+size+" edges")
@@ -760,8 +783,10 @@ law MachineStartsAtItsInitialCall(n uint8) {
 // generators draw from seed (machinelawsRunTraces). A liveness law
 // (leadsto, never leadsto) is decided on the whole graph only, by
 // explore.Leadsto with the machine's declared fairness, as $ExploreLive
-// does. source names the package in its replay line.
-func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source string, budget eval.Budget, states int, seed uint64) machinelawsOutcome {
+// does. source names the package in its replay line. An invariant is
+// answered from the machine's one walk in walks (machinelawsInvariant), with
+// the verdict a walk for that law alone gives.
+func machinelawsDecide(prog mut eval.Program, walks mut machinelawsWalks, pkgIdx uint32, name string, source string, budget eval.Budget, states int, seed uint64) machinelawsOutcome {
 	let title = strings.TrimPrefix(name, "law ")
 	let dot = strings.Index(title, ".")
 	if !strings.HasPrefix(name, "law ") || dot < 0 {
@@ -986,6 +1011,7 @@ func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source
 			let reaches = d.Kind == "reaches" || d.Kind == "sometimes"
 			let goal = machinelawsGoal(d)
 			let first = if d.Targets.Len() > 0 { d.Targets[0] } else { "" }
+			let invariant = d.Kind == "always" && d.Pred != ""
 			let targetFn = func(p mut eval.Program, s []uint64) bool fails machinelawsAbort {
 				if d.Pred == "" {
 					return machinelawsBase(p.Types.Name[int(machinelawsStateType(s))]) == first
@@ -999,16 +1025,25 @@ func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source
 				if !machinelawsCompleted(ctl) {
 					return machinelawsAbort{"the predicate did not complete: " + why}
 				}
-				let holds = out.Data != uint64(0)
-				if d.Kind == "always" {
-					return !holds
-				}
-				holds
+				out.Data != uint64(0)
 			}
-			let r = explore.SearchWith(startStates, sigIds, prog, stepFn, targetFn, states) catch { case machinelawsAbort as ab: return machinelawsFinish(prog, lawMark, peak, visited, machinelawsRefused(ab.Why)) }
-			visited = r.Stats.States
-			if r.Found >= 0 {
-				let run = explore.RunTo(r, r.Found)
+			let answer = if invariant {
+				machinelawsInvariant(prog, walks, pkgIdx, name, mname, startStates, sigIds, stepFn, peak, budget, states)
+			} else {
+				let one = explore.SearchWith(startStates, sigIds, prog, stepFn, targetFn, states) catch { case machinelawsAbort as ab: return machinelawsFinish(prog, lawMark, peak, visited, machinelawsRefused(ab.Why)) }
+				machinelawsSearched{Result: one, Found: one.Found}
+			}
+			let (r, found) = match answer {
+			case machinelawsStopped as stopped:
+				return machinelawsFinish(prog, lawMark, peak, visited, machinelawsRefused(stopped.Why))
+			case machinelawsSearched as searched:
+				(searched.Result, searched.Found)
+			}
+			// A walk for several laws goes on past this law's state: alone,
+			// the search ends at it, the last state it saw.
+			visited = if found >= 0 { found + 1 } else { r.Stats.States }
+			if found >= 0 {
+				let run = explore.RunTo(r, found)
 				let m = starts.Machines[run.Start]
 				if reaches {
 					let witness = if d.Pred != "" { machinelawsTestBlock(*prog, "Witness", m, starts.Vals[run.Start], sigsOf(run), []string{"assert " + d.Pred + "(r.State)"}, []string{"assert false"}, c) } else { "" }
@@ -1021,7 +1056,7 @@ func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source
 				let endText = eval.FormatArgument(*prog, prog.Arena, stateT, endVal)
 				eval.RewindValArena(&prog.Arena, fmtMark)
 				let block = machinelawsTestBlock(*prog, "Counterexample", m, starts.Vals[run.Start], sigsOf(run), machinelawsCheck(d), []string{}, c)
-				return machinelawsFinish(prog, lawMark, peak, visited, machinelawsFail(strconv.Itoa(r.Stats.States)+" states, "+strconv.Itoa(run.Signals.Len())+" signals", "the run "+runText(run)+" reaches "+endText+machinelawsBroken(d)+block+"\n"+replay(r.Stats.States), c))
+				return machinelawsFinish(prog, lawMark, peak, visited, machinelawsFail(strconv.Itoa(visited)+" states, "+strconv.Itoa(run.Signals.Len())+" signals", "the run "+runText(run)+" reaches "+endText+machinelawsBroken(d)+block+"\n"+replay(visited), c))
 			}
 			if r.Stats.Complete {
 				if reaches {
@@ -1046,6 +1081,91 @@ func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source
 	let flags = if graphed { "--states " + strconv.Itoa(states) + " " } else { "" }
 	let tr = machinelawsTrace{Step: stepIdx, Pred: predIdx, Walk: keyless == "" && listed, Listed: listed, Flags: flags, Note: note, Bounded: bounded}
 	machinelawsFinish(prog, lawMark, peak, visited, machinelawsRunTraces(prog, d, starts, sigVals, tr, budget, seed, c))
+}
+
+// machinelawsInvariant is the answer of the invariant law name of the
+// machine mname. The machine's first walk asks, at each state it meets, the
+// predicate of every invariant of it that walks wants and that has no
+// answer yet; it ends when each has one, or as a search for one law ends.
+// So a law's answer is the one its own walk gives: the states come in the
+// same order, and a predicate that does not complete refuses its law alone.
+// A step that does not complete ends the walk and refuses the laws still
+// open; one answered before it drops out and walks again alone, which ends
+// at its state, before that step.
+func machinelawsInvariant(prog mut eval.Program, walks mut machinelawsWalks, pkgIdx uint32, name string, mname string, starts [][]uint64, sigIds []int, step func(p mut eval.Program, s []uint64, e int) option.Option[[]uint64] fails machinelawsAbort, peak sync.Ref[uint64], budget eval.Budget, states int) machinelawsAnswer {
+	for {
+		match walks.Answers.Get(name) {
+		case option.Some{Value: a}:
+			return a
+		case option.None:
+		}
+		let mut names = []string{name}
+		if walks.Walked.Get(mname) == option.None {
+			for w in walks.Want {
+				if w != name && strings.HasPrefix(w, "law "+mname+".") {
+					names = names.Append(w)
+				}
+			}
+		}
+		walks.Walked[mname] = true
+		let mut laws = []string{}
+		let mut preds = []uint32{}
+		for w in names {
+			let d = machinelawsFind(*prog, pkgIdx, mname, strings.TrimPrefix(w, "law "+mname+"."))
+			if d.Why != "" || d.Kind != "always" || d.Pred == "" {
+				continue
+			}
+			match prog.FnByKey.Get("\(pkgIdx):\(d.Pred)") {
+			case option.Some{Value: i}:
+				laws = laws.Append(w)
+				preds = preds.Append(i)
+			case option.None:
+			}
+		}
+		let mut found = []int{}
+		let mut whys = []string{}
+		for _ in laws {
+			found = found.Append(-1)
+			whys = whys.Append("")
+		}
+		let mut met = 0
+		let mut open = laws.Len()
+		let target = func(p mut eval.Program, s []uint64) bool fails machinelawsAbort {
+			for i in 0..preds.Len() {
+				if found[i] >= 0 || whys[i] != "" {
+					continue
+				}
+				let m = eval.MarkValArenaRef(&p.Arena)
+				let mut pos = 0
+				let sv = machinelawsDecodeVal(&p.Arena, s, &pos)
+				let (out, ctl, why) = machinelawsCall(p, preds[i], []eval.Val{sv}, budget)
+				machinelawsRecordArena(peak, &p.Arena)
+				eval.RewindValArena(&p.Arena, m)
+				if !machinelawsCompleted(ctl) {
+					whys[i] = "the predicate did not complete: " + why
+					open = open - 1
+				} else if out.Data == uint64(0) {
+					found[i] = met
+					open = open - 1
+				}
+			}
+			met = met + 1
+			open == 0
+		}
+		let r = explore.SearchWith(starts, sigIds, prog, step, target, states) catch {
+		case machinelawsAbort as ab:
+			for i, w in laws {
+				if found[i] < 0 {
+					walks.Answers[w] = machinelawsStopped{Why: if whys[i] != "" { whys[i] } else { ab.Why }}
+				}
+			}
+			continue
+		}
+		walks.Edges = walks.Edges + r.Stats.Edges
+		for i, w in laws {
+			walks.Answers[w] = if whys[i] != "" { machinelawsStopped{Why: whys[i]} } else { machinelawsSearched{Result: r, Found: found[i]} }
+		}
+	}
 }
 
 // machinelawsTexts is what a machine law's lines are written with: its
@@ -1675,6 +1795,60 @@ func machinelawsCompiled(src string) (eval.Program, int) {
 	(prog, pkgIndexOf(prog, "main"))
 }
 
+// machinelawsAlone decides one machine law with no other law's walk: the
+// verdict each law of a machine must keep when they share one.
+func machinelawsAlone(prog mut eval.Program, pkgIdx uint32, name string, source string, budget eval.Budget, states int, seed uint64) machinelawsOutcome {
+	let mut walks = machinelawsWalksOf([]string{name})
+	machinelawsDecide(prog, &walks, pkgIdx, name, source, budget, states, seed)
+}
+
+// OneWalkJudgesEveryInvariant: a machine on a ring of m states, whose Inc
+// goes on by one and whose Reset goes back to the start, with four
+// invariants: Holds and Stays hold, AvoidsJ and AvoidsK are false at the
+// states j and k. Judged in one run, each law has the outcome it has judged
+// alone (its text with its shortest run and replay line, the states it
+// counts, why it is refused): also when the predicate Stays asks does not
+// complete at the state j, when the step does not complete at the state
+// k (Holds is refused, a law false before k still refuted), and when the
+// budget stops the walk. And the four laws walk the edges one of them
+// walks: Holds alone meets the whole graph.
+// Mutant: testexec-machinelaws-walks-once-a-law.
+law OneWalkJudgesEveryInvariant(n uint8, a uint8, b uint8, predStops bool, stepStops bool, short bool) {
+	let m = int(n%uint8(6)) + 2
+	let j = int(a) % m
+	let k = int(b) % m
+	let none = m + 1
+	let src = "type Tick = Inc{} | Reset{}\n\ntype Pos { N int }\n\ntype Decision = Enter{Next Pos} | Ignore{}\n\n" +
+		"func at(xs []int, i int) int { xs[i] }\n\n" +
+		"func step(s Pos, e Tick) Decision {\n\tif s.N == \(if stepStops { k } else { none }) && at([]int{}, s.N) == 0 {\n\t\treturn Ignore\n\t}\n\tmatch e {\n\tcase Inc:\n\t\tEnter{Next: Pos{N: (s.N + 1) % \(m)}}\n\tcase Reset:\n\t\tEnter{Next: Pos{N: 0}}\n\t}\n}\n\n" +
+		"func holds(s Pos) bool { s.N < \(m) }\n\nfunc avoidsJ(s Pos) bool { s.N != \(j) }\n\nfunc avoidsK(s Pos) bool { s.N != \(k) }\n\n" +
+		"func stays(s Pos) bool { s.N != \(if predStops { j } else { none }) || at([]int{}, s.N) == 0 }\n\n" +
+		"type Ring machine[Pos, Tick] {\n\tinitial: Pos{N: 0},\n\tstep:    step,\n\n\tlaw AvoidsK always avoidsK,\n\tlaw Holds always holds,\n\tlaw AvoidsJ always avoidsJ,\n\tlaw Stays always stays,\n}\n"
+	let (prog0, pkg) = machinelawsCompiled(src)
+	if pkg < 0 {
+		return false
+	}
+	let mut prog = prog0
+	let states = if short { m - 1 } else { 100 }
+	let laws = []string{"law Ring.AvoidsK", "law Ring.Holds", "law Ring.AvoidsJ", "law Ring.Stays"}
+	let mut walks = machinelawsWalksOf(laws)
+	for w in laws {
+		let shared = machinelawsDecide(&prog, &walks, uint32(pkg), w, "", TestBudget(), states, uint64(1))
+		let alone = machinelawsAlone(&prog, uint32(pkg), w, "", TestBudget(), states, uint64(1))
+		assert shared.Decided == alone.Decided && shared.Failed == alone.Failed
+		assert shared.Text == alone.Text
+		assert shared.Why == alone.Why
+		assert shared.States == alone.States
+	}
+	let mut one = machinelawsWalksOf([]string{"law Ring.Holds"})
+	let holds = machinelawsDecide(&prog, &one, uint32(pkg), "law Ring.Holds", "", TestBudget(), states, uint64(1))
+	if stepStops {
+		return !holds.Decided || short
+	}
+	assert holds.Decided && !holds.Failed && one.Edges > 0
+	walks.Edges == one.Edges
+}
+
 // MachineLawsPastTheBudgetRunTraces: a counter of unbounded int state,
 // one signal adding one, under a budget of b states: its search stops at
 // the budget having seen the counts 0 to b-1, so an always law false at
@@ -1696,8 +1870,8 @@ law MachineLawsPastTheBudgetRunTraces(n uint8, seed uint64) {
 		return false
 	}
 	let mut prog = prog0
-	let below = machinelawsDecide(&prog, uint32(at), "law Count.Below", "", TestBudget(), b, seed)
-	let counts = machinelawsDecide(&prog, uint32(at), "law Count.Counts", "", TestBudget(), b, seed)
+	let below = machinelawsAlone(&prog, uint32(at), "law Count.Below", "", TestBudget(), b, seed)
+	let counts = machinelawsAlone(&prog, uint32(at), "law Count.Counts", "", TestBudget(), b, seed)
 	let mut r = eval.NewGenStream(seed, "law Count.Below", uint64(0))
 	let mut first = 0
 	for i in 1..101 {
@@ -1751,9 +1925,9 @@ law MachineLawSearchVisitsOnlyUntilVerdictAndRewindsArena(wide bool, deeper bool
 	}
 	let mut progA = progA0
 	let beforeA = eval.ArenaBytes(progA.Arena)
-	let hits = machinelawsDecide(&progA, uint32(atA), "law Unbounded.Hits", "", TestBudget(), bud, uint64(1))
+	let hits = machinelawsAlone(&progA, uint32(atA), "law Unbounded.Hits", "", TestBudget(), bud, uint64(1))
 	let afterHits = eval.ArenaBytes(progA.Arena)
-	let avoids = machinelawsDecide(&progA, uint32(atA), "law Unbounded.Avoids", "", TestBudget(), bud, uint64(1))
+	let avoids = machinelawsAlone(&progA, uint32(atA), "law Unbounded.Avoids", "", TestBudget(), bud, uint64(1))
 	let afterAvoids = eval.ArenaBytes(progA.Arena)
 	let partA = hits.Decided && !hits.Failed && hits.States == k+1 &&
 		strings.HasPrefix(hits.Text, "ok law Unbounded.Hits (proved by the run ") &&
@@ -1775,9 +1949,9 @@ law MachineLawSearchVisitsOnlyUntilVerdictAndRewindsArena(wide bool, deeper bool
 	}
 	let mut progB = progB0
 	let beforeB = eval.ArenaBytes(progB.Arena)
-	let r1 = machinelawsDecide(&progB, uint32(atB), "law Walk.Safe", "", TestBudget(), s1, uint64(1))
+	let r1 = machinelawsAlone(&progB, uint32(atB), "law Walk.Safe", "", TestBudget(), s1, uint64(1))
 	let after1 = eval.ArenaBytes(progB.Arena)
-	let r2 = machinelawsDecide(&progB, uint32(atB), "law Walk.Safe", "", TestBudget(), s2, uint64(1))
+	let r2 = machinelawsAlone(&progB, uint32(atB), "law Walk.Safe", "", TestBudget(), s2, uint64(1))
 	let after2 = eval.ArenaBytes(progB.Arena)
 	let peak1 = if r1.PeakArena >= beforeB { r1.PeakArena - beforeB } else { uint64(0) }
 	let peak2 = if r2.PeakArena >= beforeB { r2.PeakArena - beforeB } else { uint64(0) }
@@ -1837,13 +2011,13 @@ type machinelawsStepAllocs {
 		let mut bestDiff = 1000000
 		for _ in 0..3 {
 			let small = machinelawsPerRun(5, func() {
-				let r = machinelawsDecide(&progSmall, uint32(at), "law Count.Safe", "", TestBudget(), 32, uint64(1))
+				let r = machinelawsAlone(&progSmall, uint32(at), "law Count.Safe", "", TestBudget(), 32, uint64(1))
 				if !r.Decided || r.Failed || r.States != 5 {
 					ok = false
 				}
 			})
 			let big = machinelawsPerRun(5, func() {
-				let r = machinelawsDecide(&progBig, uint32(at), "law Count.Safe", "", TestBudget(), 32, uint64(1))
+				let r = machinelawsAlone(&progBig, uint32(at), "law Count.Safe", "", TestBudget(), 32, uint64(1))
 				if !r.Decided || r.Failed || r.States != 5 {
 					ok = false
 				}
