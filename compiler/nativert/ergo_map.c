@@ -194,6 +194,15 @@ void *ergo_map_find(const ErgoMap *m, const void *key) {
     return i < 0 ? NULL : map_val(m, i);
 }
 
+/* Marks entry i's key and value shared when m is: a share walk stops at a
+   map already marked, so what is stored into one is marked at the store. */
+static void map_share_stored(ErgoMap *m, int64_t i) {
+    if ((ergo_rc_flags(m) & ERGO_RC_FLAG_SHARED) != 0u) {
+        (void)ergo_desc_share(m->key, map_key(m, i));
+        (void)ergo_desc_share(m->val, map_val(m, i));
+    }
+}
+
 ErgoMap *ergo_map_put(ErgoMap *m, const ErgoTypeDesc *key_desc, const ErgoTypeDesc *val_desc, const void *key, const void *val) {
     m = m == NULL ? ergo_map_make(key_desc, val_desc, 0) : map_unique(m);
     uint64_t h = ergo_desc_hash(m->key, key, map_seed);
@@ -202,6 +211,7 @@ ErgoMap *ergo_map_put(ErgoMap *m, const ErgoTypeDesc *key_desc, const ErgoTypeDe
         ergo_desc_drop(m->key, (void *)(uintptr_t)key);
         ergo_desc_drop(m->val, map_val(m, i));
         __builtin_memcpy(map_val(m, i), val, m->val->size);
+        map_share_stored(m, i);
         return m;
     }
     if (m->used == m->cap) {
@@ -211,6 +221,7 @@ ErgoMap *ergo_map_put(ErgoMap *m, const ErgoTypeDesc *key_desc, const ErgoTypeDe
         map_rebuild(m, map_need(m->len + 1), false);
     }
     map_append(m, h, key, val);
+    map_share_stored(m, m->used - 1);
     return m;
 }
 
