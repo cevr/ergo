@@ -108,6 +108,18 @@
       "killers": [
         "compiler/unitjudge:law:UnitAcceptJudgesDiffAndReceiptsAsGo"
       ]
+    },
+    {
+      "name": "unitjudge-gap-only-receipt-unnamed",
+      "origin": "UNITJUDGE-A-RECEIPT-OF-A-UNIT-THAT-TOUCHES-ONLY-GAP-ROWS-IS-JUDGED-BY-A-STATED-RULE",
+      "file": "compiler/unitjudge/accept.ergo",
+      "decl": "acceptVerifyMutantsReceipt",
+      "from": "\tif onlyGap {",
+      "to": "\tif false && onlyGap {",
+      "rule": "A receipt whose rows are all gap rows judges nothing: it is refused by that name, not as a missing receipt.",
+      "killers": [
+        "compiler/unitjudge:law:AReceiptOfOnlyGapRowsIsRefusedByName"
+      ]
     }
   ]
 }

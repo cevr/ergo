@@ -1,0 +1,194 @@
+import option
+import strings
+
+// machoForeignMain is a darwin/arm64 object whose main calls each of
+// names, undefined Mach-O symbols, in order.
+func machoForeignMain(names []string) []byte fails UndefinedLabel | Unencodable | ObjError {
+	let mut o = NewObject(ArchARM64)
+	let mut a = NewArm64Asm()
+	a.a64Put(A64Inst{Form: A64StpPre, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: -16, Imm2: 0, Cond: uint8(0)})
+	for n in names {
+		a.Call(o.EnsureUndefSym(n))
+	}
+	a.a64Put(A64Inst{Form: A64LdpPost, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: 16, Imm2: 0, Cond: uint8(0)})
+	a.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	let _ = try EmitFunc(&o, "main", BindGlobal, &a)
+	try WriteMachO64(o)
+}
+
+// machoForeignText is the NUL-terminated text of img at at.
+func machoForeignText(img []byte, at int) string {
+	let mut end = at
+	for end < img.Len() && img[end] != byte(0) {
+		end = end + 1
+	}
+	img[at:end].Text()
+}
+
+// machoForeignUleb is the ULEB128 number of img at at, and the place after it.
+func machoForeignUleb(img []byte, at int) (uint64, int) {
+	let mut v = uint64(0)
+	let mut p = at
+	let mut sh = uint64(0)
+	for p < img.Len() && sh < uint64(63) {
+		let b = img[p]
+		v = v | uint64(b&byte(0x7f))<<sh
+		sh = sh + uint64(7)
+		p = p + 1
+		if b < byte(0x80) {
+			break
+		}
+	}
+	(v, p)
+}
+
+// machoForeignBinds is what dyld reads of img: the install name each bound
+// symbol resolves in, by the bind opcodes' ordinals into the image's
+// LC_LOAD_DYLIB commands, and the number of those commands. A symbol whose
+// LC_SYMTAB entry names another ordinal, or an opcode this does not know,
+// is bound from "?".
+func machoForeignBinds(img []byte) (Map[string, string], int) {
+	let mut out = Map[string, string]{}
+	let mut dylibs = []string{}
+	let mut bindAt = 0
+	let mut bindEnd = 0
+	let mut symAt = 0
+	let mut nSyms = 0
+	let mut strAt = 0
+	let (ncmds, _) = machoExecU32(img, 16)
+	let mut off = 32
+	for _ in 0..int(ncmds) {
+		let (cmd, _) = machoExecU32(img, off)
+		let (size, _) = machoExecU32(img, off+4)
+		let (w8, _) = machoExecU32(img, off+8)
+		if cmd == uint32(0x0c) {
+			dylibs = dylibs.Append(machoForeignText(img, off+int(w8)))
+		} else if cmd == uint32(0x80000022) {
+			let (at, _) = machoExecU32(img, off+16)
+			let (n, _) = machoExecU32(img, off+20)
+			bindAt = int(at)
+			bindEnd = int(at) + int(n)
+		} else if cmd == uint32(0x02) {
+			let (n, _) = machoExecU32(img, off+12)
+			let (s, _) = machoExecU32(img, off+16)
+			symAt = int(w8)
+			nSyms = int(n)
+			strAt = int(s)
+		}
+		off = off + int(size)
+	}
+	let mut ord = 0
+	let mut name = ""
+	let mut p = bindAt
+	for p < bindEnd {
+		let op = int(img[p]) & 0xf0
+		let imm = int(img[p]) & 0x0f
+		p = p + 1
+		if op == 0x00 {
+			break
+		} else if op == 0x10 {
+			ord = imm
+		} else if op == 0x20 {
+			let (v, next) = machoForeignUleb(img, p)
+			ord = int(v)
+			p = next
+		} else if op == 0x40 {
+			name = machoForeignText(img, p)
+			p = p + name.Len() + 1
+		} else if op == 0x50 {
+			continue
+		} else if op == 0x70 {
+			let (_, next) = machoForeignUleb(img, p)
+			p = next
+		} else if op == 0x90 {
+			out[name] = if ord >= 1 && ord <= dylibs.Len() { dylibs[ord-1] } else { "?" }
+		} else {
+			out[name] = "?"
+			break
+		}
+	}
+	for k in 0..nSyms {
+		let (strx, _) = machoExecU32(img, symAt+16*k)
+		let sym = machoForeignText(img, strAt+int(strx))
+		let at = int(img[symAt+16*k+7])
+		if at < 1 || at > dylibs.Len() || out.Get(sym) != (option.Some{Value: dylibs[at-1]}) {
+			out[sym] = "?"
+		}
+	}
+	(out, dylibs.Len())
+}
+
+// AForeignSymbolBindsFromItsOwnLibrary: a program calling _exit and a
+// symbol of each of 1 to 40 declared libraries (some under libSystem's own
+// install name, some two link names of one library; past 25 the ordinals
+// outgrow the 4 bits of the immediate form) links into a
+// well-formed signed image in which dyld resolves each symbol in the
+// library that declares it and _exit in libSystem, and which loads each
+// library once. So do strlen and bcopy, which c.Text calls and no program
+// need declare.
+law AForeignSymbolBindsFromItsOwnLibrary(seed uint32) {
+	let n = 1 + int(seed%uint32(40))
+	let mut libs = []MachOLib{}
+	let mut calls = []string{"_exit", "_strlen", "_bcopy"}
+	let mut want = []string{machoLibSystem, machoLibSystem, machoLibSystem}
+	let mut foreign = []string{}
+	let mut distinct = []string{machoLibSystem}
+	for i in 0..n {
+		let pick = int((seed/uint32(40))%uint32(97)) + 7*i
+		let install = if pick%5 == 0 { machoLibSystem } else if pick%5 == 1 && i > 0 { libs[i-1].Install } else { "/usr/lib/libf\(i).dylib" }
+		libs = libs.Append(MachOLib{Install: install, Symbols: []string{"f\(i)", "unused\(i)"}})
+		calls = calls.Append("_f\(i)")
+		foreign = foreign.Append("_f\(i)")
+		want = want.Append(install)
+		if machoImpIndex(distinct, install) < 0 {
+			distinct = distinct.Append(install)
+		}
+	}
+	let raw = machoForeignMain(calls) catch {
+	case UndefinedLabel | Unencodable | ObjError:
+		return false
+	}
+	let l = linkMachOBinding([][]byte{raw}, "main", libs) catch {
+	case NotLinked:
+		return false
+	}
+	let (_, ok) = machoImageLayoutBinding(l.Image, l.Entry, foreign)
+	let (binds, loaded) = machoForeignBinds(l.Image)
+	let mut right = ok && loaded == distinct.Len()
+	for i, c in calls {
+		right = right && binds.Get(c) == option.Some{Value: want[i]}
+	}
+	right
+}
+
+// machoForeignWhy is why the program calling names does not link with
+// libs, or "".
+func machoForeignWhy(names []string, libs []MachOLib) string {
+	let raw = machoForeignMain(names) catch {
+	case UndefinedLabel | Unencodable | ObjError:
+		return "no object"
+	}
+	let _ = linkMachOBinding([][]byte{raw}, "main", libs) catch {
+	case NotLinked as n:
+		return n.Op + ": " + n.Reason
+	}
+	""
+}
+
+// AForeignImportThatNamesNoOneLibraryIsRefused: beside a declared symbol
+// that links, an undefined name the program does not declare is refused at
+// the link by name, and so are a symbol declared in two libraries, a name
+// the runtime binds from libSystem declared in another library, and a
+// library named by its Linux soname.
+law AForeignImportThatNamesNoOneLibraryIsRefused(k uint8) {
+	let f = "f\(k)"
+	let z = MachOLib{Install: "/usr/lib/libz.1.dylib", Symbols: []string{f}}
+	let y = MachOLib{Install: "/usr/lib/liby.dylib", Symbols: []string{f}}
+	let w = MachOLib{Install: "/usr/lib/liby.dylib", Symbols: []string{"write"}}
+	let so = MachOLib{Install: "libz.so.1", Symbols: []string{f}}
+		machoForeignWhy([]string{"_" + f}, []MachOLib{z}) == "" &&
+		strings.HasPrefix(machoForeignWhy([]string{"_" + f, "_wirte\(k)"}, []MachOLib{z}), "import: input 0: undefined symbol _wirte\(k) ") &&
+		strings.HasPrefix(machoForeignWhy([]string{"_" + f}, []MachOLib{z, y}), "import: symbol \(f) is bound from /usr/lib/libz.1.dylib and from /usr/lib/liby.dylib") &&
+		strings.HasPrefix(machoForeignWhy([]string{"_write"}, []MachOLib{w}), "import: symbol write is bound from /usr/lib/libSystem.B.dylib and from /usr/lib/liby.dylib") &&
+		strings.HasPrefix(machoForeignWhy([]string{"_" + f}, []MachOLib{so}), "import: library libz.so.1 is not a darwin install name")
+}
