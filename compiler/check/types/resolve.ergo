@@ -547,7 +547,8 @@ law GoImportQualifierNamesGoTypes(n int) {
 	}
 }
 
-func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
+func headOf(s store.Store, e Env, written dense.ID[syntax.Node]) head {
+	let x = unparen(e.p, written)
 	let k = syntax.KindOf(e.p.Tree, x)
 	if k == syntax.KIdent {
 		let t = nameText(e.p, x)
@@ -650,9 +651,6 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 		}
 		let f = foreignIndex(e, q, nameText(e.p, se.Sel))
 		return if f >= 0 { HForeign{At: f, Text: q + "." + nameText(e.p, se.Sel)} } else { HNone }
-	}
-	if k == syntax.KParenExpr {
-		return headOf(s, e, syntax.ParenExprOf(e.p.Tree, x).X)
 	}
 	HNone
 }
@@ -897,7 +895,7 @@ func row(s mut store.Store, e Env, xs []dense.ID[syntax.Node], uses bool) dense.
 func rowElems(s mut store.Store, e Env, xs []dense.ID[syntax.Node], uses bool) []dense.ID[store.TKey] {
 	let mut ts = []dense.ID[store.TKey]{}
 	for x in xs {
-		match wiredParams(*s, e, x) {
+		match wiredParams(s, e, x) {
 		case option.Some[wireReached] as ps:
 			// The row of decode[X] (wirecall.go wireRow): WireWrongKind
 			// for any value read, WireMissingField and WireUnknownTag
@@ -956,13 +954,13 @@ func rowValue(s mut store.Store, e Env, xs []dense.ID[syntax.Node]) dense.ID[sto
 // the row is resolveWiredRow's. wired[T] of a T that reaches an import's
 // type, an instance of a generic type of the package, or a type with no
 // wire form is not resolved (invalid).
-func wiredParams(s store.Store, e Env, x dense.ID[syntax.Node]) option.Option[wireReached] {
+func wiredParams(s mut store.Store, e Env, x dense.ID[syntax.Node]) option.Option[wireReached] {
 	match syntax.ViewOf(e.p.Tree, unparen(e.p, x)) {
 	case syntax.IndexExpr as ix:
 		if nameText(e.p, ix.X) != "wired" {
 			return option.None
 		}
-		match store.Lookup(s, "wired") {
+		match store.Lookup(*s, "wired") {
 		case option.Some[dense.ID[store.Decl]]:
 			return option.None
 		case option.None:
@@ -984,12 +982,12 @@ func wiredParams(s store.Store, e Env, x dense.ID[syntax.Node]) option.Option[wi
 // parameters, and whether it reaches the prelude's Option.
 type wireReached { params []int, union bool }
 
-func wireReach(s store.Store, e Env, x dense.ID[syntax.Node]) option.Option[wireReached] {
+func wireReach(s mut store.Store, e Env, x dense.ID[syntax.Node]) option.Option[wireReached] {
 	match syntax.ViewOf(e.p.Tree, unparen(e.p, x)) {
 	case syntax.ArrayType as a:
 		wireReach(s, e, a.Elt)
 	case syntax.MapType as m:
-		if !resolveWiredKey(s, e, m.Key) {
+		if !resolveWiredKey(*s, e, m.Key) {
 			return option.None
 		}
 		wireReach(s, e, m.Value)
@@ -1006,7 +1004,7 @@ func wireReach(s store.Store, e Env, x dense.ID[syntax.Node]) option.Option[wire
 		option.Some[wireReached]{Value: out}
 	case syntax.IndexExpr as ix:
 		let is = listIDs(e.p, ix.Indices)
-		if is.Len() != 1 || !namesOption(s, e, ix.X) {
+		if is.Len() != 1 || !namesOption(*s, e, ix.X) {
 			return option.None
 		}
 		match wireReach(s, e, is[0]) {
@@ -1016,7 +1014,7 @@ func wireReach(s store.Store, e Env, x dense.ID[syntax.Node]) option.Option[wire
 			option.None
 		}
 	case _:
-		match headOf(s, e, x) {
+		match headOf(*s, e, x) {
 		case HParam as p:
 			option.Some[wireReached]{Value: wireReached{params: []int{p.At}, union: false}}
 		case HBasic as b:
@@ -1071,7 +1069,7 @@ type resolveWiredAt { e Env, x dense.ID[syntax.Node] }
 // resolveWiredForms walks what the wire form of the type x reaches through
 // the package's declarations, each once (wirecall.go wireEach and wireRow):
 // none when it meets a form wired cannot resolve.
-func resolveWiredForms(s store.Store, e Env, x dense.ID[syntax.Node]) option.Option[resolveWiredForm] {
+func resolveWiredForms(s mut store.Store, e Env, x dense.ID[syntax.Node]) option.Option[resolveWiredForm] {
 	let mut form = resolveWiredForm{record: false, union: false, refined: false, fns: []resolveWiredFn{}}
 	let mut todo = []resolveWiredAt{resolveWiredAt{e: e, x: x}}
 	let mut seen = []dense.ID[store.Decl]{}
@@ -1104,7 +1102,7 @@ func resolveWiredForms(s store.Store, e Env, x dense.ID[syntax.Node]) option.Opt
 // resolveWiredLocals is the package's types the type x names where its wire
 // form reads them: x itself, or an element of a slice, a map, a tuple or an
 // Option.
-func resolveWiredLocals(s store.Store, e Env, x dense.ID[syntax.Node]) []HLocal {
+func resolveWiredLocals(s mut store.Store, e Env, x dense.ID[syntax.Node]) []HLocal {
 	let ux = unparen(e.p, x)
 	let mut parts = []dense.ID[syntax.Node]{}
 	match syntax.ViewOf(e.p.Tree, ux) {
@@ -1117,7 +1115,7 @@ func resolveWiredLocals(s store.Store, e Env, x dense.ID[syntax.Node]) []HLocal 
 	case syntax.IndexExpr as ix:
 		parts = listIDs(e.p, ix.Indices)
 	case _:
-		match headOf(s, e, ux) {
+		match headOf(*s, e, ux) {
 		case HLocal as l:
 			return []HLocal{l}
 		case _:
@@ -1133,13 +1131,13 @@ func resolveWiredLocals(s store.Store, e Env, x dense.ID[syntax.Node]) []HLocal 
 // resolveWiredDecl adds to form what the wire form of the declared type l
 // adds itself, and is the types that form reaches next: none when l has no
 // wire form read here.
-func resolveWiredDecl(s store.Store, e Env, l HLocal, form mut resolveWiredForm) option.Option[[]resolveWiredAt] {
-	match aliasTarget(s, l.Decl, e.files) {
+func resolveWiredDecl(s mut store.Store, e Env, l HLocal, form mut resolveWiredForm) option.Option[[]resolveWiredAt] {
+	match aliasTarget(*s, l.Decl, e.files) {
 	case option.Some[AliasOf] as a:
 		return option.Some{Value: []resolveWiredAt{resolveWiredAt{e: inFile(e, a.Value.p, e.depth), x: a.Value.x}}}
 	case option.None:
 	}
-	let file = int(store.DeclOf(s, l.Decl).File)
+	let file = int(store.DeclOf(*s, l.Decl).File)
 	if file >= e.files.Len() {
 		return option.None
 	}
@@ -1159,13 +1157,13 @@ func resolveWiredDecl(s store.Store, e Env, l HLocal, form mut resolveWiredForm)
 	for f in resolveWiredFns(e, "WireRead", l.Name) {
 		form.fns = form.fns.Append(resolveWiredFn{..f, uses: false})
 	}
-	for r in Records(p, store.PathOf(s) == "prelude") {
+	for r in Records(p, store.PathOf(*s) == "prelude") {
 		if r.Name == l.Name {
 			form.record = form.record || fieldCount(p, r.Fields) > 0
 			return resolveWiredFields(inner, r.Fields)
 		}
 	}
-	match unionMembers(s, e.files, l.Decl) {
+	match unionMembers(*s, e.files, l.Decl) {
 	case option.Some{Value: u}:
 		form.union = true
 		let mut out = []resolveWiredAt{}
@@ -1333,7 +1331,7 @@ func resolveWiredTypes(p syntax.Parsed, l dense.ID[syntax.Node]) []dense.ID[synt
 func resolveWiredRow(s mut store.Store, e Env, x dense.ID[syntax.Node], uses bool) []dense.ID[store.TKey] {
 	let mut ts = []dense.ID[store.TKey]{}
 	let ix = syntax.IndexExprOf(e.p.Tree, unparen(e.p, x))
-	match resolveWiredForms(*s, e, syntax.Item(e.p.Tree, ix.Indices, 0)) {
+	match resolveWiredForms(s, e, syntax.Item(e.p.Tree, ix.Indices, 0)) {
 	case option.Some{Value: form}:
 		if !uses {
 			let mut names = []string{}
@@ -1418,9 +1416,9 @@ law WiredConcreteTypeIsItsParameterInstance(n int, w int) {
 	let defs = Defined(p)
 	assert !dp.Failed && !p.Failed && defs.Len() == 2
 	if errs == []string{"-"} {
-		return WiredOfType(s, env, defs[0].Base)
+		return WiredOfType(&s, env, defs[0].Base)
 	}
-	assert !WiredOfType(s, env, defs[0].Base) && !WiredOfType(s, envT, defs[1].Base)
+	assert !WiredOfType(&s, env, defs[0].Base) && !WiredOfType(&s, envT, defs[1].Base)
 	let names = Names{Params: []string{"T"}, Foreign: foreign, Pkg: "main", Deps: deps}
 	let c = Resolve(&s, env, defs[0].Base)
 	let g = Resolve(&s, envT, defs[1].Base)
@@ -1468,7 +1466,7 @@ func namesOption(s store.Store, e Env, x dense.ID[syntax.Node]) bool {
 
 // WiredOfType reports whether the type expression x writes a wired[T] the
 // package's declarations do not resolve (wiredParams).
-func WiredOfType(s store.Store, e Env, x dense.ID[syntax.Node]) bool {
+func WiredOfType(s mut store.Store, e Env, x dense.ID[syntax.Node]) bool {
 	match syntax.ViewOf(e.p.Tree, x) {
 	case syntax.IndexExpr as ix:
 		if nameText(e.p, ix.X) == "wired" {
@@ -1537,13 +1535,13 @@ func WiredOfType(s store.Store, e Env, x dense.ID[syntax.Node]) bool {
 test WiredOfConcreteTypeIsUnresolved {
 	let p = syntax.Parse("type W wired[func()]\ntype X wired[T]\n")
 	let files = []syntax.Parsed{p}
-	let s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
 	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
 	let envT = NewEnv(s, files, p, []string{"T"}, SolveKinds(s, files, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
 	let defs = Defined(p)
 	assert defs.Len() == 2
-	assert WiredOfType(s, env, defs[0].Base)
-	assert !WiredOfType(s, envT, defs[1].Base)
+	assert WiredOfType(&s, env, defs[0].Base)
+	assert !WiredOfType(&s, envT, defs[1].Base)
 }
 
 // WiredOptionTypeParamAdmitsAndLowers: a signature's wired[Option[T]]
@@ -1570,7 +1568,7 @@ law WiredOptionTypeParamAdmitsAndLowers(n int) {
 	let envT = NewEnv(s, files, p, []string{"T"}, kinds, ExtOf(s, deps), foreign, deps)
 	let env = NewEnv(s, files, p, []string{}, kinds, ExtOf(s, deps), foreign, deps)
 	let defs = Defined(p)
-	if defs.Len() != 2 || WiredOfType(s, envT, defs[0].Base) || !WiredOfType(s, env, defs[1].Base) {
+	if defs.Len() != 2 || WiredOfType(&s, envT, defs[0].Base) || !WiredOfType(&s, env, defs[1].Base) {
 		return false
 	}
 	let sig = Resolve(&s, envT, defs[0].Base)
@@ -1590,7 +1588,7 @@ law WiredOptionTypeParamAdmitsAndLowers(n int) {
 	slices.Sort(got) == []string{"WireMissingField", "WireUnknownTag", "WireWrongKind", "wired[T]"} && uses == []string{"wired[T]"}
 }
 
-func wiredFields(s store.Store, e Env, l dense.ID[syntax.Node]) bool {
+func wiredFields(s mut store.Store, e Env, l dense.ID[syntax.Node]) bool {
 	match syntax.ViewOf(e.p.Tree, l) {
 	case syntax.FieldList as fl:
 		let mut any = false
@@ -2424,7 +2422,7 @@ func callsInstanceType(s mut store.Store, e Env, head dense.ID[syntax.Node], ind
 		return option.None
 	}
 	let x = Resolve(s, e, syntax.Item(e.p.Tree, indices, 0))
-	match CallsTypeText(*s, e.deps, e.foreign, x) {
+	match CallsTypeText(s, e.deps, e.foreign, x) {
 	case option.Some{Value: xt}:
 		match store.Lookup(*s, CallsInstanceName(name, xt.Text)) {
 		case option.Some{Value: d}:
@@ -2506,19 +2504,19 @@ type CallsText { Text string, Imports []string }
 // it: a basic, a package type, an import's (by its path's last element),
 // a slice, a map, a tuple or an instance of these; none for any other
 // type (a function, a borrow, a type parameter).
-func CallsTypeText(s store.Store, deps []Iface, foreign []Foreign, t dense.ID[store.TKey]) option.Option[CallsText] {
-	let kind = store.KindOfType(s, t)
+func CallsTypeText(s mut store.Store, deps []Iface, foreign []Foreign, t dense.ID[store.TKey]) option.Option[CallsText] {
+	let kind = store.KindOfType(*s, t)
 	if kind == store.KBasic {
-		return if store.ArgOf(s, t) == 0 { option.None } else { option.Some{Value: CallsText{Text: BasicName(store.ArgOf(s, t)), Imports: []string{}}} }
+		return if store.ArgOf(*s, t) == 0 { option.None } else { option.Some{Value: CallsText{Text: BasicName(store.ArgOf(*s, t)), Imports: []string{}}} }
 	}
 	if kind == store.KNamed {
-		return option.Some{Value: CallsText{Text: store.TypeNameText(s, store.ArgOf(s, t)), Imports: []string{}}}
+		return option.Some{Value: CallsText{Text: store.TypeNameText(*s, store.ArgOf(*s, t)), Imports: []string{}}}
 	}
 	if kind == store.KSlice || kind == store.KMap || kind == store.KTuple || kind == store.KInstance {
 		let mut parts = []string{}
 		let mut imps = []string{}
-		for o in store.OperandsOf(s, t) {
-			match CallsTypeText(s, deps, foreign, o) {
+		for i in 0..store.OperandsOf(*s, t).Len() {
+			match CallsTypeText(s, deps, foreign, store.OperandsOf(*s, t)[i]) {
 			case option.Some{Value: ot}:
 				parts = parts.Append(ot.Text)
 				imps = imps.Concat(ot.Imports)
@@ -2535,10 +2533,10 @@ func CallsTypeText(s store.Store, deps []Iface, foreign []Foreign, t dense.ID[st
 		if kind == store.KTuple {
 			return option.Some{Value: CallsText{Text: "(" + strings.Join(parts, ", ") + ")", Imports: imps}}
 		}
-		let o = store.OriginOfType(s, t)
+		let o = store.OriginOfType(*s, t)
 		let args = if parts.Len() == 0 { "" } else { "[" + strings.Join(parts, ", ") + "]" }
 		if int(o.Import) == 0 {
-			return option.Some{Value: CallsText{Text: store.DeclText(s, int(o.Decl)) + args, Imports: imps}}
+			return option.Some{Value: CallsText{Text: store.DeclText(*s, int(o.Decl)) + args, Imports: imps}}
 		}
 		if int(o.Import) == store.ForeignBit {
 			if int(o.Decl) >= foreign.Len() {
@@ -2552,8 +2550,8 @@ func CallsTypeText(s store.Store, deps []Iface, foreign []Foreign, t dense.ID[st
 		let d = deps[int(o.Import)-1]
 		return option.Some{Value: CallsText{Text: callsQualifier(d.Path) + "." + d.Decls[int(o.Decl)].Name + args, Imports: imps.Append(d.Path)}}
 	}
-	if kind == store.KForeign && store.ArgOf(s, t) < foreign.Len() {
-		return callsForeignText(foreign[store.ArgOf(s, t)], "", []string{})
+	if kind == store.KForeign && store.ArgOf(*s, t) < foreign.Len() {
+		return callsForeignText(foreign[store.ArgOf(*s, t)], "", []string{})
 	}
 	option.None
 }
@@ -3437,7 +3435,7 @@ func isInterfaceUnionOrOp(p syntax.Parsed, it syntax.InterfaceType, di int, role
 // record type (types.md, Defined types 1; Stage 0 shapes.go definedType).
 // Any other base is one S108 at Base, and a defined type over a refused
 // type is refused silently without adding a diagnostic.
-func DefinedBaseCheck(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface, roles []Role, externalKind func(store.Store, dense.ID[store.TKey]) string) DefinedBaseResult {
+func DefinedBaseCheck(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface, roles []Role, externalKind func(mut store.Store, dense.ID[store.TKey]) string) DefinedBaseResult {
 	let nDecls = store.NumDecls(*s)
 	let mut isDef = slices.Repeat([]bool{false}, nDecls)
 	let mut isAlias = slices.Repeat([]bool{false}, nDecls)
@@ -3655,7 +3653,7 @@ func DefinedBaseCheck(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext
 				state[di] = 3
 				continue
 			}
-			let noun = definedBaseNoun(*s, deps, foreign, roles, isUnion, isOp, isMachine, isStruct, externalKind, cur)
+			let noun = definedBaseNoun(s, deps, foreign, roles, isUnion, isOp, isMachine, isStruct, externalKind, cur)
 			if noun != "" {
 				let p = files[fileOf[di]]
 				let txt = Text(*s, Names{Params: paramsOf[di], Foreign: foreign, Pkg: "", Deps: deps}, base)
@@ -3678,10 +3676,10 @@ func DefinedBaseCheck(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext
 	DefinedBaseResult{Diags: diags, Refused: refused}
 }
 
-func definedBaseNoun(s store.Store, deps []Iface, foreign []Foreign, roles []Role, isUnion []bool, isOp []bool, isMachine []bool, isStruct []bool, externalKind func(store.Store, dense.ID[store.TKey]) string, u dense.ID[store.TKey]) string {
-	let k = store.KindOfType(s, u)
+func definedBaseNoun(s mut store.Store, deps []Iface, foreign []Foreign, roles []Role, isUnion []bool, isOp []bool, isMachine []bool, isStruct []bool, externalKind func(mut store.Store, dense.ID[store.TKey]) string, u dense.ID[store.TKey]) string {
+	let k = store.KindOfType(*s, u)
 	if k == store.KBasic {
-		return if store.ArgOf(s, u) > 0 { "" } else { "not one of them" }
+		return if store.ArgOf(*s, u) > 0 { "" } else { "not one of them" }
 	}
 	if k == store.KSlice || k == store.KArray || k == store.KMap || k == store.KSig || k == store.KTuple {
 		return ""
@@ -3689,20 +3687,20 @@ func definedBaseNoun(s store.Store, deps []Iface, foreign []Foreign, roles []Rol
 	if k == store.KPointer {
 		return "a pointer type"
 	}
-	if isSome(RoleAt(s, roles, deps, u)) || isForeignRoleType(s, deps, foreign, u) {
+	if isSome(RoleAt(*s, roles, deps, u)) || isForeignRoleType(*s, deps, foreign, u) {
 		return "an operation type"
 	}
-	if isForeignUnionType(s, deps, foreign, u) {
+	if isForeignUnionType(*s, deps, foreign, u) {
 		return "a union"
 	}
-	if isForeignMachineType(s, foreign, u) {
+	if isForeignMachineType(*s, foreign, u) {
 		return "a machine"
 	}
 	let extN = externalKind(s, u)
 	if extN != "" {
 		return extN
 	}
-	match Nominal(s, u) {
+	match Nominal(*s, u) {
 	case option.Some{ref}:
 		if ref.Import == uint32(0) {
 			let dj = int(ref.Decl)
@@ -3749,7 +3747,7 @@ test DefinedTypeBaseRefusesNonBases {
 		let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
 		let kinds = SolveKinds(s, files, []Ext{})
 		let roles = Roles(&s, NewEnv(s, files, p, []string{}, kinds, []Ext{}, []Foreign{}, []Iface{}))
-		let res = DefinedBaseCheck(&s, files, kinds, []Ext{}, []Foreign{}, []Iface{}, roles, func(_ store.Store, _ dense.ID[store.TKey]) string { "" })
+		let res = DefinedBaseCheck(&s, files, kinds, []Ext{}, []Foreign{}, []Iface{}, roles, func(_ mut store.Store, _ dense.ID[store.TKey]) string { "" })
 		let mut out = []string{}
 		for d in res.Diags {
 			out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
