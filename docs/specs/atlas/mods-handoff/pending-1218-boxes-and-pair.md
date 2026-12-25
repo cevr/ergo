@@ -55,3 +55,8 @@
 - **What failed:** the boxes were made with no idle pause and hit the plan's limit of 200 running: 193 ran, 108 of them idle, and 19 heads got no box. A loop that pauses a box under its lane's lock after 15 idle minutes fixed it: 210 pauses, and later 79 busy against 7 idle. A paused box woke in 10 s.
 - **Still open:** no lane box is in the per-box record, so the largest cost has no size, CPU or memory figures.
 - **For Atlas:** a pool of machines needs its idle rule, its limit and its cost record before the first machine is made.
+
+## Dec 25: the lane boxes are gone, and the bill's rise halved
+
+- **What we measured:** the bill rose $49.08 in the day, against $99.54 the day before. 446 recorded boxes, 73 at once at the peak. A new purpose, the checks after a landing, took 127.9 of the 153 recorded box-hours and keeps no CPU, memory or disk figures. Check lines used 14% median CPU and 2.8 GB median memory on 8 vCPU and 16 GB, but one reached 15.7 GB.
+- **For Atlas:** give every purpose the same record from its first box, and size by the peak of each line, not by the median of all.
