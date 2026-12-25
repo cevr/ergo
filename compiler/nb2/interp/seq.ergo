@@ -789,9 +789,19 @@ func strOfRC(h mut rcHeap, v rv, ctx string) string {
 	if !checkCellLive(h, v.cell, ctx) {
 		return ""
 	}
-	let s = h.cells[v.cell].str
-	// A view (a lent OSub) is slen bytes of its source's cell from n.
-	if v.slen > 0 { s[v.n : v.n+v.slen] } else { s }
+	let c = h.cells[v.cell]
+	// A lent OBytesText is the first slen elements of its []byte's cell; a
+	// lent OSub is slen bytes from n of whichever cell its source stands in.
+	if c.kind == rcKindSlice {
+		let mut raw = MakeSlice[uint8](v.slen)
+		for i in v.n..v.n+v.slen {
+			if i < c.elems.Len() {
+				raw = raw.Append(uint8(c.elems[i].n))
+			}
+		}
+		return raw.Text()
+	}
+	if v.slen > 0 { c.str[v.n : v.n+v.slen] } else { c.str }
 }
 
 func deepEqRC(h mut rcHeap, ty int, a rv, b rv) bool {
@@ -3281,8 +3291,27 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			continue
 		}
 		if op == mir.OBytesText {
+			if mir.LentLocal(f, ins.D) {
+				if counted[ins.A] {
+					if lrefs[ins.A] < 0 { rcErr(h, "bytestext-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+				}
+				let bs = ls[ins.A]
+				if bs.slen == 0 {
+					ls[ins.D] = rvZero()
+				} else {
+					let _ = checkCellLive(h, bs.cell, ctx)
+					ls[ins.D] = rv{..rvZero(), cell: bs.cell, slen: bs.slen}
+				}
+				continue
+			}
 			if counted[ins.A] {
-				if lrefs[ins.A] < 0 { rcErr(h, "bytestext-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "bytestext-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 { lrefs[ins.A] = -1 }
+				}
 			}
 			let bs = ls[ins.A]
 			let mut raw = MakeSlice[uint8](bs.slen)
@@ -3294,7 +3323,21 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
-			ls[ins.D] = allocStr(h, raw.Text())
+			if bs.slen == 0 {
+				if bs.cell != 0 {
+					dropCell(h, bs.cell, ctx)
+				}
+				ls[ins.D] = rvZero()
+			} else if bs.cell != 0 && isUniqueCell(*h, bs.cell) {
+				h.cells[bs.cell] = rcCell{..h.cells[bs.cell], kind: rcKindStr, str: raw.Text(), elems: []rv{}, elemTy: -1}
+				h.inPlace = h.inPlace + 1
+				ls[ins.D] = rv{..rvZero(), cell: bs.cell}
+			} else {
+				ls[ins.D] = allocStr(h, raw.Text())
+				if bs.cell != 0 {
+					dropCell(h, bs.cell, ctx)
+				}
+			}
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}
