@@ -2055,6 +2055,18 @@
       "killers": [
         "modules/orchestrate/orchestrate:HostTelemetryQueriesAndErrors"
       ]
+    },
+    {
+      "name": "orch-sqlite-runs-miss-logged-runs",
+      "origin": "wf10 CLIMB-ORCHESTRATE-OPUS",
+      "file": "modules/orchestrate/sqlite/project.ergo",
+      "decl": "queryRunsTx",
+      "from": " UNION SELECT repo, run FROM logged WHERE run IS NOT NULL",
+      "to": "",
+      "rule": "Runs names every run the store holds a row of, also a run that has only event log rows.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:orchestrate.Store.NarrowReadsMatchSnapshot"
+      ]
     }
   ]
 }

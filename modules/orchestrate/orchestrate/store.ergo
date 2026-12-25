@@ -1,5 +1,7 @@
+import cmp
 import json
 import option
+import slices
 
 // StoredEvent is one persisted event in the global ordered log with its monotonic 1-based sequence number.
 type StoredEvent { Seq int, Event Event }
@@ -30,6 +32,18 @@ type Store {
 
 	// Events returns all persisted events with Seq strictly greater than fromSeq in ascending Seq order.
 	Events(fromSeq int) []StoredEvent fails StoreFailed,
+
+	// LastSeq is the largest Seq of the stored events, 0 when there are none.
+	LastSeq() int fails StoreFailed,
+
+	// CommandEvents returns the events the command id appended, in ascending order; none when no such command was accepted.
+	CommandEvents(id CommandID) []Event fails StoreFailed,
+
+	// CommandRows returns the rows env's command reads and writes, as they stand now, in a State that may lack every other row: what a resent command answers with, without a whole Snapshot.
+	CommandRows(env Envelope) State fails StoreFailed,
+
+	// Runs returns every run the store holds a row of, sorted by repo then run.
+	Runs() []RunKey fails StoreFailed,
 
 	// Unit looks up one unit projection by key.
 	Unit(key UnitKey) option.Option[Unit] fails StoreFailed,
@@ -173,6 +187,44 @@ type Store {
 		let stored = Events(0) catch { case StoreFailed: return true }
 		let snap = Snapshot() catch { case StoreFailed: return true }
 		denseStoredEvents(stored) && Fold(EventList(stored)) == snap
+	},
+
+	// NarrowReadsMatchSnapshot verifies that the reads that take no whole Snapshot (LastSeq, CommandEvents, CommandRows, Runs) answer what the whole log and Snapshot hold.
+	law NarrowReadsMatchSnapshot(tag int) {
+		let start = RecordStart{CallID: "nr-call-\(tag)", Session: "ses-root", Child: option.None, Agent: "implementor", Asked: option.None, Model: option.None, Outcome: StartStarted, Why: option.None, Until: option.None}
+		let cmds = []Command{
+			OpenUnit{Key: UnitKey{Repo: "repo", Run: "nr-\(tag)", ID: "u"}, Title: "U", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None},
+			RecordRunReceipt{Repo: "repo", Run: "nr-\(tag)", Kind: "acceptance", Command: "gate", Head: "h", ExitCode: 0, ExitLines: "ok", Tree: json.Absent, DurationMs: json.Absent},
+			RecordLedgerEvent{Repo: "repo", Run: "nr-log-\(tag)", Kind: "k", UnitID: option.None, Summary: "s", SourceKey: option.Some{"sk"}, CreatedAt: option.None},
+			start,
+			RecordStart{..start, Outcome: StartHeld, Why: option.Some{"pace"}},
+			RecordStart{..start, CallID: "nr-other-\(tag)"},
+		}
+		let mut envs = []Envelope{}
+		let mut made = [][]Event{}
+		for i, c in cmds {
+			let env = Envelope{ID: CommandID("nr-\(tag)-\(i)"), Actor: "root", At: lawAt(i), Command: c}
+			let done = Execute(env) catch {
+			case StoreFailed:
+				return true
+			case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease:
+				return false
+			}
+			envs = envs.Append(env)
+			made = made.Append(done.Events)
+		}
+		let snap = Snapshot() catch { case StoreFailed: return true }
+		let stored = Events(0) catch { case StoreFailed: return true }
+		let mut ok = made[0].Len() > 0
+		for i, env in envs {
+			let evs = CommandEvents(env.ID) catch { case StoreFailed: return true }
+			let rows = CommandRows(env) catch { case StoreFailed: return true }
+			ok = ok && evs == made[i] && evs == EventsOfCommand(stored, env.ID) && commandRowsAgree(rows, snap, env)
+		}
+		let none = CommandEvents(CommandID("nr-none-\(tag)")) catch { case StoreFailed: return true }
+		let last = LastSeq() catch { case StoreFailed: return true }
+		let runs = Runs() catch { case StoreFailed: return true }
+		ok && none.Len() == 0 && last == stored.Len() && runs == RunsOf(snap)
 	},
 
 	// StoreIdempotentExecute verifies that resending an accepted Envelope is a duplicate no-op while reusing its CommandID with a different payload fails CommandReused.
@@ -359,6 +411,66 @@ func queriesMatchSnapshot(
 		qs == ListQueue(snap, option.Some{"open"}) &&
 		q1 == QuestionByID(snap, 1) &&
 		qlist == ListQuestions(snap, true)
+}
+
+func commandRowsAgree(rows State, snap State, env Envelope) bool {
+	match env.Command {
+	case OpenUnit as c:
+		rows.Units.Get(c.Key) == snap.Units.Get(c.Key)
+	case RecordRunReceipt:
+		rows.Receipts.Get(string(env.ID)) == snap.Receipts.Get(string(env.ID))
+	case RecordStart as c:
+		rows.Starts.Get(c.CallID) == snap.Starts.Get(c.CallID)
+	case _:
+		true
+	}
+}
+
+// EventsOfCommand returns the events of stored that the command id appended: those after its CommandAccepted, up to the next one.
+func EventsOfCommand(stored []StoredEvent, id CommandID) []Event {
+	let mut out = []Event{}
+	let mut of = false
+	for item in stored {
+		match item.Event {
+		case CommandAccepted as e:
+			of = e.ID == id
+		case _:
+		}
+		if of {
+			out = out.Append(item.Event)
+		}
+	}
+	out
+}
+
+// RunsOf returns every run state holds a row of, sorted by repo then run.
+func RunsOf(state State) []RunKey {
+	let mut seen = Map[RunKey, bool]{}
+	for k, _ in state.RunMetas {
+		seen = seen.Put(k, true)
+	}
+	for k, _ in state.Units {
+		seen = seen.Put(RunKey{Repo: k.Repo, Run: k.Run}, true)
+	}
+	for k, _ in state.Decisions {
+		seen = seen.Put(RunKey{Repo: k.Repo, Run: k.Run}, true)
+	}
+	for k, _ in state.Landings {
+		seen = seen.Put(RunKey{Repo: k.Repo, Run: k.Run}, true)
+	}
+	for ev in state.EventLog {
+		seen = seen.Put(RunKey{Repo: ev.Repo, Run: ev.Run}, true)
+	}
+	let mut out = []RunKey{}
+	for k, _ in seen {
+		out = out.Append(k)
+	}
+	slices.SortFunc(out, func(a RunKey, b RunKey) int {
+		if a.Repo != b.Repo {
+			return cmp.Compare(a.Repo, b.Repo)
+		}
+		cmp.Compare(a.Run, b.Run)
+	})
 }
 
 func denseStoredEvents(stored []StoredEvent) bool {

@@ -907,7 +907,8 @@ func ReviewSet(s Service, req ReviewSetInput) Review fails NotFound | AlreadyExi
 	if !slices.Contains(ThingKinds, req.Kind) {
 		return InvalidInput{Field: "kind", Why: "must be one of " + strings.Join(ThingKinds, ", ")}
 	}
-	let done = try execute(s, envelope(s, req.CommandID, req.Actor, SetReview{Thing: thing, Owner: json.OptionOf(req.Owner), ReviewBy: req.ReviewBy, Why: req.Why}))
+	let env = envelope(s, req.CommandID, req.Actor, SetReview{Thing: thing, Owner: json.OptionOf(req.Owner), ReviewBy: req.ReviewBy, Why: req.Why})
+	let done = try execute(s, env)
 	for ev in done.Events {
 		match ev {
 		case ReviewWasSet as e:
@@ -915,7 +916,7 @@ func ReviewSet(s Service, req ReviewSetInput) Review fails NotFound | AlreadyExi
 		case _:
 		}
 	}
-	match (try s.store.Snapshot()).Reviews.Get(thing) {
+	match (try s.store.CommandRows(env)).Reviews.Get(thing) {
 	case option.Some[Review] as r:
 		r.Value
 	case option.None:
@@ -932,7 +933,8 @@ func RunClose(s Service, req RunCloseInput) Closed fails NotFound | AlreadyExist
 		return InvalidInput{Field: "close", Why: "must be done, covered, superseded, duplicate or dropped"}
 	}
 	let thing = RunThing(req.Repo, req.Run)
-	let done = try execute(s, envelope(s, req.CommandID, req.Actor, CloseRun{Repo: req.Repo, Run: req.Run, Kind: kind, Reason: req.Reason}))
+	let env = envelope(s, req.CommandID, req.Actor, CloseRun{Repo: req.Repo, Run: req.Run, Kind: kind, Reason: req.Reason})
+	let done = try execute(s, env)
 	for ev in done.Events {
 		match ev {
 		case ThingWasClosed as e:
@@ -940,7 +942,7 @@ func RunClose(s Service, req RunCloseInput) Closed fails NotFound | AlreadyExist
 		case _:
 		}
 	}
-	match (try s.store.Snapshot()).Closes.Get(thing) {
+	match (try s.store.CommandRows(env)).Closes.Get(thing) {
 	case option.Some[Closed] as c:
 		c.Value
 	case option.None:
@@ -952,7 +954,8 @@ func RunClose(s Service, req RunCloseInput) Closed fails NotFound | AlreadyExist
 func LaneReport(s Service, req LaneReportInput) Lane fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let at = s.clock.Now().Format(time.RFC3339)
 	let cmd = ReportLane{Host: req.Host, Path: req.Path, Repo: req.Repo, Branch: req.Branch, Head: req.Head, Ahead: req.Ahead, Uncommitted: req.Uncommitted, Run: json.OptionOf(req.Run), Unit: json.OptionOf(req.Unit), Session: json.OptionOf(req.Session), Activity: optionalOr(req.Activity, at)}
-	let done = try execute(s, Envelope{ID: req.CommandID, Actor: req.Actor, At: at, Command: cmd})
+	let env = Envelope{ID: req.CommandID, Actor: req.Actor, At: at, Command: cmd}
+	let done = try execute(s, env)
 	for ev in done.Events {
 		match ev {
 		case LaneReported as e:
@@ -960,7 +963,7 @@ func LaneReport(s Service, req LaneReportInput) Lane fails NotFound | AlreadyExi
 		case _:
 		}
 	}
-	match (try s.store.Snapshot()).Lanes.Get(LaneKey{Host: req.Host, Path: req.Path}) {
+	match (try s.store.CommandRows(env)).Lanes.Get(LaneKey{Host: req.Host, Path: req.Path}) {
 	case option.Some[Lane] as l:
 		l.Value
 	case option.None:

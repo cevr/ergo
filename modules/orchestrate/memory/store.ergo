@@ -109,6 +109,27 @@ func Events(s Store, fromSeq int) []orchestrate.StoredEvent fails orchestrate.St
 	out
 }
 
+// LastSeq is the largest Seq of the log.
+func LastSeq(s Store) int fails orchestrate.StoreFailed {
+	let log = s.cell.Get().log
+	if log.Len() == 0 { 0 } else { log[log.Len()-1].Seq }
+}
+
+// CommandEvents returns the events the command id appended.
+func CommandEvents(s Store, id orchestrate.CommandID) []orchestrate.Event fails orchestrate.StoreFailed {
+	orchestrate.EventsOfCommand(s.cell.Get().log, id)
+}
+
+// CommandRows is the whole State: the memory store holds it already.
+func CommandRows(s Store, _ orchestrate.Envelope) orchestrate.State fails orchestrate.StoreFailed {
+	s.cell.Get().state
+}
+
+// Runs returns every run the State holds a row of.
+func Runs(s Store) []orchestrate.RunKey fails orchestrate.StoreFailed {
+	orchestrate.RunsOf(s.cell.Get().state)
+}
+
 // Unit looks up one unit by key.
 func Unit(s Store, key orchestrate.UnitKey) option.Option[orchestrate.Unit] fails orchestrate.StoreFailed {
 	orchestrate.UnitByKey(s.cell.Get().state, key)

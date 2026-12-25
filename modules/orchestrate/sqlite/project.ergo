@@ -662,6 +662,44 @@ func queryEventsTx(fromSeq int) []orchestrate.StoredEvent fails orchestrate.Stor
 	out
 }
 
+func queryCommandEventsTx(id orchestrate.CommandID) []orchestrate.Event fails orchestrate.StoreFailed needs sql.Tx {
+	let mut out = []orchestrate.Event{}
+	for row in try queryTx("SELECT event_json FROM events WHERE command_id = ? ORDER BY seq ASC", []sql.Value{sql.Text{string(id)}}) {
+		match try knownEvent(try textAt(row, 0, "event_json")) {
+		case option.Some[orchestrate.Event] as ev:
+			out = out.Append(ev.Value)
+		case option.None:
+		}
+	}
+	out
+}
+
+// commandRowsTx is loadScopeTx and the rows a command writes without reading them first: its start, its receipt.
+func commandRowsTx(env orchestrate.Envelope) orchestrate.State fails orchestrate.StoreFailed needs sql.Tx {
+	let out = try loadScopeTx(env)
+	match env.Command {
+	case orchestrate.RecordStart as c:
+		orchestrate.State{..out, Starts: try startsWhereTx(" WHERE call_id = ?", []sql.Value{sql.Text{c.CallID}})}
+	case orchestrate.RecordRunReceipt | orchestrate.RecordReceipt:
+		let mut receipts = out.Receipts
+		for row in try queryTx(receiptColumns+" WHERE id = ?", []sql.Value{sql.Text{string(env.ID)}}) {
+			receipts = receipts.Put(string(env.ID), try scanReceipt(row))
+		}
+		orchestrate.State{..out, Receipts: receipts}
+	case _:
+		out
+	}
+}
+
+// queryRunsTx reads the runs through each table's index or key. The event log holds many rows a run, so its runs are found one index seek each: every repo by the smallest one past the last, and within it every run the same way.
+func queryRunsTx() []orchestrate.RunKey fails orchestrate.StoreFailed needs sql.Tx {
+	let mut out = []orchestrate.RunKey{}
+	for row in try queryTx("WITH RECURSIVE repos(repo) AS (SELECT MIN(repo) FROM event_log UNION ALL SELECT (SELECT MIN(e.repo) FROM event_log AS e WHERE e.repo > r.repo) FROM repos AS r WHERE r.repo IS NOT NULL), logged(repo, run) AS (SELECT r.repo, (SELECT MIN(e.run) FROM event_log AS e WHERE e.repo = r.repo) FROM repos AS r WHERE r.repo IS NOT NULL UNION ALL SELECT l.repo, (SELECT MIN(e.run) FROM event_log AS e WHERE e.repo = l.repo AND e.run > l.run) FROM logged AS l WHERE l.run IS NOT NULL) SELECT repo, run FROM run_meta UNION SELECT repo, run FROM units UNION SELECT repo, run FROM decisions UNION SELECT repo, run FROM landings UNION SELECT repo, run FROM logged WHERE run IS NOT NULL ORDER BY repo, run", []sql.Value{}) {
+		out = out.Append(orchestrate.RunKey{Repo: try textAt(row, 0, "repo"), Run: try textAt(row, 1, "run")})
+	}
+	out
+}
+
 func queryUnitTx(key orchestrate.UnitKey) option.Option[orchestrate.Unit] fails orchestrate.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
 		unitColumns+" WHERE repo = ? AND run = ? AND id = ?",

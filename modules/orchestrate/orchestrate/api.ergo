@@ -981,12 +981,12 @@ type Service { store Store, clock time.Clock, host host.System, git Git, caller 
 
 // NewService constructs an Api Service backed by store and clock, with host telemetry and git unconfigured.
 func NewService(store Store, clock time.Clock) Service {
-	Service{store: store, clock: clock, host: unconfiguredHost, git: unconfiguredGit, caller: Caller{Dir: "", Explicit: false, AllProjects: false}}
+	Service{store: store, clock: clock, host: unconfiguredHost, git: unconfiguredGit, caller: Caller{Dir: "", Explicit: false, AllProjects: false, Project: option.None}}
 }
 
 // NewServiceWithHost constructs an Api Service backed by store, clock, and sys, with git unconfigured.
 func NewServiceWithHost(store Store, clock time.Clock, sys host.System) Service {
-	Service{store: store, clock: clock, host: sys, git: unconfiguredGit, caller: Caller{Dir: "", Explicit: false, AllProjects: false}}
+	Service{store: store, clock: clock, host: sys, git: unconfiguredGit, caller: Caller{Dir: "", Explicit: false, AllProjects: false, Project: option.None}}
 }
 
 func envelope(s Service, id CommandID, actor string, cmd Command) Envelope {
@@ -1146,18 +1146,11 @@ func QueueUpsert(s Service, req QueueUpsertInput) QueueItem fails NotFound | Alr
 		case _:
 		}
 	}
-	let mut matched = false
-	for stored in try s.store.Events(0) {
-		match stored.Event {
-		case CommandAccepted as e:
-			matched = e.ID == req.CommandID
+	for ev in try s.store.CommandEvents(req.CommandID) {
+		match ev {
 		case QueueUpserted as e:
-			if matched {
-				return e.Item
-			}
-			matched = false
+			return e.Item
 		case _:
-			matched = false
 		}
 	}
 	StoreFailed{"queue item missing after execute"}
