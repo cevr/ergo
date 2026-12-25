@@ -6195,7 +6195,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 			// type position's, and one refused is the call's only report
 			// (methods.ergo methodsReceiverOf; decl.go instantiateExprs).
 			let recv = unparenExpr(tr, se.X)
-			if syntax.KindOf(tr, recv) == syntax.KIndexExpr && isSome(methodsGenericOp(*s, k, *t, unparenExpr(tr, syntax.IndexExprOf(tr, recv).X))) {
+			if syntax.KindOf(tr, recv) == syntax.KIndexExpr && isSome(methodsGenericOp(s, k, t, unparenExpr(tr, syntax.IndexExprOf(tr, recv).X))) {
 				let before = t.LookupDiags.Len()
 				walkTypeAstMode(s, k, t, p, pnames, ownMap, env, pcons, recv, astModeType)
 				if t.LookupDiags.Len() > before {
