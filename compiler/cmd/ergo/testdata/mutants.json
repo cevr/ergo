@@ -546,19 +546,17 @@
       "from": "\tif run.Fresh {\n\t\treturn option.None\n\t}\n\tstoreGet(run.Store, key)",
       "to": "\tif true || run.Fresh {\n\t\treturn option.None\n\t}\n\tstoreGet(run.Store, key)",
       "rule": "A run with no edit answers every request from the store: it parses, loads and diagnoses nothing.",
-      "killers": ["compiler/cmd/ergo:CheckAllCountsTheWorkAnEditReaches"],
-      "gap": "not-run-crunch"
+      "killers": ["compiler/cmd/ergo:law:CheckAfterAnEditEqualsAFreshCheck"]
     },
     {
       "name": "cai-check-key-without-imports",
       "origin": "wf10 CHECK-ALL-IN-ONE r1",
       "file": "compiler/cmd/ergo/checkall.ergo",
-      "decl": "typeCheck",
-      "from": "\t\t\tdepKeys = depKeys.Append(keyOf[int(d)])\n",
-      "to": "\t\t\tdepKeys = depKeys.Append(driver.PackagePath(store, d))\n",
-      "rule": "A package's check key holds its imports' keys: an edit in a checks every package that imports it.",
-      "killers": ["compiler/cmd/ergo:CheckAllCountsTheWorkAnEditReaches", "compiler/cmd/ergo:law:CheckAllAgreesWithParts"],
-      "gap": "not-run-crunch"
+      "decl": "checkallNodeKey",
+      "from": "\t\tdepKeys = depKeys.Append(\"dep:\" + ctx.Nodes[d].Path + \"=\" + val)\n",
+      "to": "\t\tdepKeys = depKeys.Append(\"dep:\" + ctx.Nodes[d].Path + \"=\" + if d == nd.Deps[nd.Deps.Len()-1] { \"\" } else { val })\n",
+      "rule": "A package's check key holds each import's InterfaceDigest (std included): dropping even one import's InterfaceDigest fails to invalidate its importer after a signature edit.",
+      "killers": ["compiler/cmd/ergo:law:CheckAfterAnEditEqualsAFreshCheck", "compiler/cmd/ergo:law:CheckAllAgreesWithParts"]
     },
     {
       "name": "cai-stale-file-rewritten",
@@ -601,8 +599,7 @@
       "from": "\t\tif keep.Get(d.S.Path) == option.None {\n",
       "to": "\t\tif true || keep.Get(d.S.Path) == option.None {\n",
       "rule": "A file of the type-checked packages keeps its text and tree for the type check.",
-      "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts", "compiler/cmd/ergo:CheckAllCountsTheWorkAnEditReaches"],
-      "gap": "not-run-crunch"
+      "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts", "compiler/cmd/ergo:law:CheckAfterAnEditEqualsAFreshCheck"]
     },
     {
       "name": "cai-silent-lint-fix-not-applied",
@@ -1726,9 +1723,9 @@
       "name": "externc-check-key-misses-root-link-lines",
       "origin": "wf10 EXTERNC-CHECK-REPORTS-A-LIB-WITH-NO-ROOT-LINK-LINE r1",
       "file": "compiler/cmd/ergo/checkall.ergo",
-      "decl": "typeCheck",
-      "from": "\t\tlet mut depKeys = []string{\"std:\" + std, \"workdir:\" + workDir, checkallCLinkKey(store, uid), checkallLockKey(store, uid, locks)}\n",
-      "to": "\t\tlet mut depKeys = []string{\"std:\" + std, \"workdir:\" + workDir, checkallLockKey(store, uid, locks)}\n",
+      "decl": "checkallNodeKey",
+      "from": "\tlet mut depKeys = []string{\"workdir:\" + ctx.WorkDir, \"externs:\" + ctx.ExternsKey, nd.CLinkKey, nd.LockKey}\n",
+      "to": "\tlet mut depKeys = []string{\"workdir:\" + ctx.WorkDir, \"externs:\" + ctx.ExternsKey, nd.LockKey}\n",
       "rule": "a link c line added to the root ergo.mod checks the package again: the stored findings are keyed by the root lines.",
       "killers": ["compiler/cmd/ergo:ExternCWithNoRootLinkLineIsS108ThroughCheck"]
     },
@@ -1942,6 +1939,9 @@
     {"name":"cmd-ergo-shared-runtime-without-the-lock-unit","origin":"wf10 CMD-ERGO-BUILD-SHARED-LINKS-THE-LOCK-ITS-ALLOCATOR-CALLS-WHERE-THE-TS-BINDING-LAW-IS-REFUTED-SINCE-THE-LARGE-BLOCK-HEAD r2","file":"compiler/cmd/ergo/build_cmd.ergo","decl":"buildCmdSharedObjects","from":"\t\tif unit == \"hosted_main.c\" {\n","to":"\t\tif unit == \"hosted_main.c\" || unit == \"ergo_thread.c\" {\n","rule":"A shared library links every hosted unit its closure reaches; one left out (ergo_thread.c, the lock the allocator calls) is a runtime name nothing defines, and build --lib --shared does not link.","killers":["compiler/cmd/ergo:law:TheTsBindingNamesEachExportedSymbol"]},
     {"name":"cmd-ergo-shared-init-does-not-set-the-sched-offset","origin":"wf10 CMD-ERGO-BUILD-SHARED-LINKS-THE-LOCK-ITS-ALLOCATOR-CALLS-WHERE-THE-TS-BINDING-LAW-IS-REFUTED-SINCE-THE-LARGE-BLOCK-HEAD r2","file":"compiler/cmd/ergo/build_cmd.ergo","decl":"buildCmdSharedInit","from":"\ta.StoreMem(objfmt.X64Rax, objfmt.X64Rcx, 0)\n","to":"","rule":"A shared library's DT_INIT function stores the scheduler word's thread-pointer offset in ergo_linux_sched_offset, which lowered prologues read; unset, the library links and its first call reads the wrong word.","killers":["compiler/cmd/ergo:law:ASharedLibraryHoldsItsRuntimeAndStartsIt"]},
     {"name":"cmd-ergo-shared-another-platform-is-not-refused","origin":"wf10 CMD-ERGO-BUILD-SHARED-LINKS-THE-LOCK-ITS-ALLOCATOR-CALLS-WHERE-THE-TS-BINDING-LAW-IS-REFUTED-SINCE-THE-LARGE-BLOCK-HEAD r2","file":"compiler/cmd/ergo/build_cmd.ergo","decl":"buildCmdSharedLibrary","from":"\tif platform != \"linux/amd64\" {\n","to":"\tif false && platform != \"linux/amd64\" {\n","rule":"ergo build --lib --shared for a platform other than linux/amd64 is refused by name before any object is taken; it does not write a linux/amd64 library there.","killers":["compiler/cmd/ergo:SharedLibraryRefusesAnotherPlatform"]},
+    {"name":"checkall-key-reads-stale-dep-iface","origin":"wf10 CHECK-KEYS-A-PACKAGE-BY-THE-INTERFACES-IT-IMPORTS-WHERE-ONE-STD-EDIT-EMPTIES-THE-CHECK-STORE r1","file":"compiler/cmd/ergo/checkall.ergo","decl":"checkallSetNodeIface","from":"\t(*st).IfaceOf[ni] = curIface\n","to":"\t(*st).IfaceOf[ni] = if prevIface != \"\" { prevIface } else { curIface }\n","rule":"After re-extracting an edited dependency, downstream package keys read its freshly computed InterfaceDigest rather than a stale map entry from before the edit.","killers":["compiler/cmd/ergo:law:CheckAfterAnEditEqualsAFreshCheck"]},
+    {"name":"checkall-wired-fallback-predicate-false","origin":"wf10 CHECK-KEYS-A-PACKAGE-BY-THE-INTERFACES-IT-IMPORTS-WHERE-ONE-STD-EDIT-EMPTIES-THE-CHECK-STORE r1","file":"compiler/cmd/ergo/checkall.ergo","decl":"checkallHasExportedFuncAbsentFromExprFns","from":"\t\t\tif !found {\n\t\t\t\treturn true\n\t\t\t}\n","to":"\t\t\tif !found {\n\t\t\t\treturn false\n\t\t\t}\n","rule":"A package declaring an exported KFuncDecl absent from expr.Pkg.Fns (wired[T] or receiver) takes the raw-source fallback before summary.Extract so check does not panic on Fns[-1].","killers":["compiler/cmd/ergo:law:CheckWiredFuncFallbackMovesImportersKey"]},
+    {"name":"checkall-wired-fallback-key-constant","origin":"wf10 CHECK-KEYS-A-PACKAGE-BY-THE-INTERFACES-IT-IMPORTS-WHERE-ONE-STD-EDIT-EMPTIES-THE-CHECK-STORE r1","file":"compiler/cmd/ergo/checkall.ergo","decl":"checkallRawIfaceKey","from":"\t\"raw:\" + nd.checkallNodeSourceDigest()\n","to":"\t\"raw:\" + nd.Path\n","rule":"The raw-source fallback key for a package omitted from summary.Extract hashes its source files so any edit, including a body edit, invalidates its importers.","killers":["compiler/cmd/ergo:law:CheckWiredFuncFallbackMovesImportersKey"]},
     {"name":"cmd-ergo-check-want-passes-over-a-marked-data-file","origin":"CHECKER-CORPUS-JUDGES-THE-MAPPED-ASSET-CASES-WITH-THEIR-DATA-FILES r1","file":"compiler/cmd/ergo/want.ergo","decl":"RunCheckWant","from":"\t\twantCaseData(abs, &judged)\n","to":"","rule":"ergo check --want judges a module case's data file that holds a // want marker (a mapped asset or a companion) by the marker, as it judges a .ergo file; a finding in one with no marker is in a file the case does not judge","killers":["compiler/cmd/ergo:law:CheckWantJudgesAMarkedDataFileOfAModuleCase"]},
     {"name":"cmd-ergo-past-the-budget-reruns-judge-native","origin":"wf10 NB2-LAWS-AND-CMD-ERGO-SKIP-DUPLICATE-COLLECT-AND-INTERP-WHEN-HANDING-ON-TO-JUDGENATIVE r1","file":"compiler/cmd/ergo/test_cmd.ergo","decl":"testCmdPastTheBudget","from":"\tlet native = laws.JudgeHandedOnNative(runner, prog, root, handOn)\n","to":"\tlet native = laws.JudgeNative(runner, prog, root, \"\", spent) catch {\n\tcase backend.Refused:\n\t\ttestCmdRemoveWork(dir, false)\n\t\treturn cases\n\t}\n","rule":"testCmdPastTheBudget passes the already-lowered HandedOn batch straight to laws.JudgeHandedOnNative instead of calling laws.JudgeNative, so Tier-3 native judging never re-runs collectCandidates, lowerLaw, or judgeInterp from prog.","killers":["compiler/cmd/ergo:law:PastTheBudgetJudgesHandedOnEntriesDirectly"]},
     {"name":"cli-verify-cases-failed-setup-passes","origin":"wf10 VERIFY-CASES-RUNS-AN-EXAMPLES-SETUP-SCRIPT-WHERE-TEN-PROGRAMS-FAIL-THEIR-RECORDED-CASES-WITHOUT-IT","file":"compiler/cmd/ergo/cases_cmd.ergo","decl":"runVerifyCases","from":"\t\t\trefused = true\n","to":"\t\t\trefused = false\n","rule":"ergo verify cases exits 2 when a case's setup.sh failed and no case did, never 0: the program was not judged there.","killers":["compiler/cmd/ergo:law:VerifyCasesRefusesAFailingSetup"]},
