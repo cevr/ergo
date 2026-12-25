@@ -6,9 +6,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
-import os
 import strings
-import testing
 
 // CodeEntry is the code of main's rules (rows.md, Capability rows 4).
 let CodeEntry = "S113"
@@ -283,34 +281,45 @@ law MainNeedsOnlyTheHostsCapabilities(n int) {
 	EntryNeeds(&t.S, t.K) == want
 }
 
-// entryAllocs is the heap allocation counter read by
-// PassesCloneNoStore, provided under os.TestAmbient.
-type entryAllocs {
-	entryPerRun(runs int, f func()) int,
+// entryLoaded is the one-file package src loaded, its store as Load left
+// it: the typer's result is made in a copy.
+func entryLoaded(src string) load.Typed {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut typing = s
+	load.Typed{S: s, K: k, T: expr.Check(&typing, k)}
+}
 
-	// PassesCloneNoStore: EntryNeeds, Cells and authorityDiags make their
-	// types in the store they are given. Over one package, a store that
-	// holds 64 more claim layouts (a list each, which a copy of the store
-	// copies one by one) costs none of them more allocations.
-	law PassesCloneNoStore(pass uint8) {
-		let src = "type A { Run() int }\n\nfunc main() needs Ambient | A {}\n"
-		let mut plain = diag9Typed([]bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}})
-		let mut grown = plain
-		for i in 0..64 {
-			let at = store.XRef{Import: uint32(9), Decl: uint32(i)}
-			store.AddClaimLayout(&grown.S, at, store.ClaimLayout{Op: at, Positions: []int{0, 1}})
-		}
-		let want = entryPassFindings(&plain, pass)
-		let mut same = entryPassFindings(&grown, pass) == want
-		let few = entryPerRun(5, func() {
-			same = entryPassFindings(&plain, pass) == want && same
-		})
-		let many = entryPerRun(5, func() {
-			same = entryPassFindings(&grown, pass) == want && same
-		})
-		assert many <= few+16
-		same
-	},
+// entryPassCase is a package for the pass numbered pass, with a store that
+// lacks a type the pass makes: for EntryNeeds, the store of the same
+// package with another capability in main's row; for Cells, a union's
+// variants, which its walk of a type argument makes; for authorityDiags,
+// a local's type, which Load does not read.
+func entryPassCase(pass uint8) load.Typed {
+	match int(pass) % 3 {
+	case 0:
+		let decl = "type A[T] { Run() T }\n\nfunc main() needs "
+		load.Typed{..entryLoaded(decl + "A[[]bool] {}\n"), S: entryLoaded(decl + "A[bool] {}\n").S}
+	case 1:
+		diag9Typed([]bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse("type Full[T] { x T }\n\ntype Empty {}\n\ntype Opt[T] = Full[T] | Empty\n\nfunc id[T](x T) T { x }\n\nfunc f(o Opt[int]) Opt[int] { id(o) }\n")}})
+	case _:
+		entryLoaded("func f() int {\n\tlet x [][]bool = [][]bool{}\n\tx.Len()\n}\n")
+	}
+}
+
+// PassesMakeTypesInTheStoreTheyAreGiven: EntryNeeds, Cells and
+// authorityDiags make their types in the caller's store, not in a clone
+// of it: a pass over a store that lacks a type leaves it there, and the
+// same pass again finds the same and makes none.
+law PassesMakeTypesInTheStoreTheyAreGiven(pass uint8) {
+	let mut t = entryPassCase(pass)
+	let before = store.TypeCount(t.S)
+	let found = entryPassFindings(&t, pass)
+	let made = store.TypeCount(t.S)
+	made > before && entryPassFindings(&t, pass) == found && store.TypeCount(t.S) == made
 }
 
 // entryPassFindings is what the pass numbered pass finds in t.
@@ -323,18 +332,4 @@ func entryPassFindings(t mut load.Typed, pass uint8) []Diag {
 	case _:
 		authorityDiags(&t.S, t.K)
 	}
-}
-
-type entryAllocHost { allocs testing.Allocs } implements entryAllocs
-
-func entryPerRun(h entryAllocHost, runs int, f func()) int {
-	h.allocs.PerRun(runs, f)
-}
-
-func entryNewAllocHost() entryAllocHost needs os.TestAmbient {
-	entryAllocHost{allocs: testing.NewAllocCounter()}
-}
-
-let entryOnAllocs = context needs os.TestAmbient {
-	entryAllocs: entryNewAllocHost(),
 }
