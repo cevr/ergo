@@ -3243,10 +3243,10 @@ func IsKnownTypeName(s store.Store, e Env, x dense.ID[syntax.Node]) bool {
 // head applied to a type.
 type resolveQuestion { s store.Store, e Env, name dense.ID[syntax.Node], head dense.ID[syntax.Node], args syntax.List }
 
-// resolveQuestionIn is the question of a package of others more type
-// declarations in count files.
-func resolveQuestionIn(others int, count int) resolveQuestion {
-	let mut srcs = []string{"type Asks Unknown\ntype Applies Unknown[int]\n"}
+// resolveQuestionIn is the question of the unknown name in a package of
+// others more type declarations in count files.
+func resolveQuestionIn(name string, others int, count int) resolveQuestion {
+	let mut srcs = []string{"type Asks \(name)\ntype Applies \(name)[int]\n"}
 	for _ in 1..count {
 		srcs = srcs.Append("")
 	}
@@ -3271,25 +3271,33 @@ type resolveAllocs {
 	// ANameQuestionReadsNoOtherDeclaration: whether an unknown name is a
 	// type's, and whether an unknown head applied to a type is the call
 	// derive's instance, allocate the same in a package of 4 and of 64
-	// other declarations, in one file and in eight.
+	// other declarations, in one file and in eight. The least of several
+	// names is counted: a name whose slot in the store's table is taken
+	// reads the text there, which is the table's cost and no walk.
 	law ANameQuestionReadsNoOtherDeclaration() {
 		let mut known = []int{}
 		let mut instance = []int{}
 		for count in []int{1, 8} {
 			for others in []int{4, 64} {
-				let q = resolveQuestionIn(others, count)
-				let e = q.e
-				let mut s = q.s
-				let mut found = false
-				known = known.Append(resolvePerRun(8, func() { found = found || IsKnownTypeName(q.s, e, q.name) }))
-				instance = instance.Append(resolvePerRun(8, func() {
-					match callsInstanceType(&s, e, q.head, q.args) {
-					case option.Some:
-						found = true
-					case option.None:
-					}
-				}))
-				assert !found
+				let mut names = []int{}
+				let mut heads = []int{}
+				for name in []string{"Unknown", "Absent", "Nowhere", "Unheard", "Unseen", "Untold"} {
+					let q = resolveQuestionIn(name, others, count)
+					let e = q.e
+					let mut s = q.s
+					let mut found = false
+					names = names.Append(resolvePerRun(8, func() { found = found || IsKnownTypeName(q.s, e, q.name) }))
+					heads = heads.Append(resolvePerRun(8, func() {
+						match callsInstanceType(&s, e, q.head, q.args) {
+						case option.Some:
+							found = true
+						case option.None:
+						}
+					}))
+					assert !found
+				}
+				known = known.Append(slices.Min(names).GetOr(0))
+				instance = instance.Append(slices.Min(heads).GetOr(0))
 			}
 		}
 		assert known == slices.Repeat([]int{known[0]}, 4)
