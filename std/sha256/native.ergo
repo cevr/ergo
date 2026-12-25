@@ -10,14 +10,14 @@ import testing/allocs
 // constant of round 2i in the low half of roundK[i], round 2i+1's in the
 // high half, so one read serves two rounds.
 let roundK = []uint64{
-	uint64(0x71374491428A2F98), uint64(0xE9B5DBA5B5C0FBCF), uint64(0x59F111F13956C25B), uint64(0xAB1C5ED5923F82A4),
-	uint64(0x12835B01D807AA98), uint64(0x550C7DC3243185BE), uint64(0x80DEB1FE72BE5D74), uint64(0xC19BF1749BDC06A7),
-	uint64(0xEFBE4786E49B69C1), uint64(0x240CA1CC0FC19DC6), uint64(0x4A7484AA2DE92C6F), uint64(0x76F988DA5CB0A9DC),
-	uint64(0xA831C66D983E5152), uint64(0xBF597FC7B00327C8), uint64(0xD5A79147C6E00BF3), uint64(0x1429296706CA6351),
-	uint64(0x2E1B213827B70A85), uint64(0x53380D134D2C6DFC), uint64(0x766A0ABB650A7354), uint64(0x92722C8581C2C92E),
-	uint64(0xA81A664BA2BFE8A1), uint64(0xC76C51A3C24B8B70), uint64(0xD6990624D192E819), uint64(0x106AA070F40E3585),
-	uint64(0x1E376C0819A4C116), uint64(0x34B0BCB52748774C), uint64(0x4ED8AA4A391C0CB3), uint64(0x682E6FF35B9CCA4F),
-	uint64(0x78A5636F748F82EE), uint64(0x8CC7020884C87814), uint64(0xA4506CEB90BEFFFA), uint64(0xC67178F2BEF9A3F7),
+	0x71374491428A2F98, 0xE9B5DBA5B5C0FBCF, 0x59F111F13956C25B, 0xAB1C5ED5923F82A4,
+	0x12835B01D807AA98, 0x550C7DC3243185BE, 0x80DEB1FE72BE5D74, 0xC19BF1749BDC06A7,
+	0xEFBE4786E49B69C1, 0x240CA1CC0FC19DC6, 0x4A7484AA2DE92C6F, 0x76F988DA5CB0A9DC,
+	0xA831C66D983E5152, 0xBF597FC7B00327C8, 0xD5A79147C6E00BF3, 0x1429296706CA6351,
+	0x2E1B213827B70A85, 0x53380D134D2C6DFC, 0x766A0ABB650A7354, 0x92722C8581C2C92E,
+	0xA81A664BA2BFE8A1, 0xC76C51A3C24B8B70, 0xD6990624D192E819, 0x106AA070F40E3585,
+	0x1E376C0819A4C116, 0x34B0BCB52748774C, 0x4ED8AA4A391C0CB3, 0x682E6FF35B9CCA4F,
+	0x78A5636F748F82EE, 0x8CC7020884C87814, 0xA4506CEB90BEFFFA, 0xC67178F2BEF9A3F7,
 }
 
 // sum256 is Go's sha256.Sum256(b): the 32-byte digest of b, streaming
@@ -28,7 +28,7 @@ func sum256(b []byte) [32]byte {
 	st.len = uint64(n)
 	let mut i = 0
 	for i+64 <= n {
-		st.h.compressSlice(b[i : i+64])
+		st.h.compressSlice(b, i)
 		i = i + 64
 	}
 	for i < n {
@@ -308,45 +308,46 @@ func compressWords(st mut nativeState, m0 uint64, m1 uint64, m2 uint64, m3 uint6
 	st.h7 = st.h7 + uint32(h&low)
 }
 
-// compressText folds the 64 bytes of s into st.
-func compressText(st mut nativeState, s string) {
-	let m0 = (uint64(s[0]) << 24) | (uint64(s[1]) << 16) | (uint64(s[2]) << 8) | uint64(s[3])
-	let m1 = (uint64(s[4]) << 24) | (uint64(s[5]) << 16) | (uint64(s[6]) << 8) | uint64(s[7])
-	let m2 = (uint64(s[8]) << 24) | (uint64(s[9]) << 16) | (uint64(s[10]) << 8) | uint64(s[11])
-	let m3 = (uint64(s[12]) << 24) | (uint64(s[13]) << 16) | (uint64(s[14]) << 8) | uint64(s[15])
-	let m4 = (uint64(s[16]) << 24) | (uint64(s[17]) << 16) | (uint64(s[18]) << 8) | uint64(s[19])
-	let m5 = (uint64(s[20]) << 24) | (uint64(s[21]) << 16) | (uint64(s[22]) << 8) | uint64(s[23])
-	let m6 = (uint64(s[24]) << 24) | (uint64(s[25]) << 16) | (uint64(s[26]) << 8) | uint64(s[27])
-	let m7 = (uint64(s[28]) << 24) | (uint64(s[29]) << 16) | (uint64(s[30]) << 8) | uint64(s[31])
-	let m8 = (uint64(s[32]) << 24) | (uint64(s[33]) << 16) | (uint64(s[34]) << 8) | uint64(s[35])
-	let m9 = (uint64(s[36]) << 24) | (uint64(s[37]) << 16) | (uint64(s[38]) << 8) | uint64(s[39])
-	let m10 = (uint64(s[40]) << 24) | (uint64(s[41]) << 16) | (uint64(s[42]) << 8) | uint64(s[43])
-	let m11 = (uint64(s[44]) << 24) | (uint64(s[45]) << 16) | (uint64(s[46]) << 8) | uint64(s[47])
-	let m12 = (uint64(s[48]) << 24) | (uint64(s[49]) << 16) | (uint64(s[50]) << 8) | uint64(s[51])
-	let m13 = (uint64(s[52]) << 24) | (uint64(s[53]) << 16) | (uint64(s[54]) << 8) | uint64(s[55])
-	let m14 = (uint64(s[56]) << 24) | (uint64(s[57]) << 16) | (uint64(s[58]) << 8) | uint64(s[59])
-	let m15 = (uint64(s[60]) << 24) | (uint64(s[61]) << 16) | (uint64(s[62]) << 8) | uint64(s[63])
+// compressText folds the 64 bytes of s at i into st. It takes the whole
+// text and an offset because a 64-byte view allocates on the native route.
+func compressText(st mut nativeState, s string, i int) {
+	let m0 = (uint64(s[i]) << 24) | (uint64(s[i+1]) << 16) | (uint64(s[i+2]) << 8) | uint64(s[i+3])
+	let m1 = (uint64(s[i+4]) << 24) | (uint64(s[i+5]) << 16) | (uint64(s[i+6]) << 8) | uint64(s[i+7])
+	let m2 = (uint64(s[i+8]) << 24) | (uint64(s[i+9]) << 16) | (uint64(s[i+10]) << 8) | uint64(s[i+11])
+	let m3 = (uint64(s[i+12]) << 24) | (uint64(s[i+13]) << 16) | (uint64(s[i+14]) << 8) | uint64(s[i+15])
+	let m4 = (uint64(s[i+16]) << 24) | (uint64(s[i+17]) << 16) | (uint64(s[i+18]) << 8) | uint64(s[i+19])
+	let m5 = (uint64(s[i+20]) << 24) | (uint64(s[i+21]) << 16) | (uint64(s[i+22]) << 8) | uint64(s[i+23])
+	let m6 = (uint64(s[i+24]) << 24) | (uint64(s[i+25]) << 16) | (uint64(s[i+26]) << 8) | uint64(s[i+27])
+	let m7 = (uint64(s[i+28]) << 24) | (uint64(s[i+29]) << 16) | (uint64(s[i+30]) << 8) | uint64(s[i+31])
+	let m8 = (uint64(s[i+32]) << 24) | (uint64(s[i+33]) << 16) | (uint64(s[i+34]) << 8) | uint64(s[i+35])
+	let m9 = (uint64(s[i+36]) << 24) | (uint64(s[i+37]) << 16) | (uint64(s[i+38]) << 8) | uint64(s[i+39])
+	let m10 = (uint64(s[i+40]) << 24) | (uint64(s[i+41]) << 16) | (uint64(s[i+42]) << 8) | uint64(s[i+43])
+	let m11 = (uint64(s[i+44]) << 24) | (uint64(s[i+45]) << 16) | (uint64(s[i+46]) << 8) | uint64(s[i+47])
+	let m12 = (uint64(s[i+48]) << 24) | (uint64(s[i+49]) << 16) | (uint64(s[i+50]) << 8) | uint64(s[i+51])
+	let m13 = (uint64(s[i+52]) << 24) | (uint64(s[i+53]) << 16) | (uint64(s[i+54]) << 8) | uint64(s[i+55])
+	let m14 = (uint64(s[i+56]) << 24) | (uint64(s[i+57]) << 16) | (uint64(s[i+58]) << 8) | uint64(s[i+59])
+	let m15 = (uint64(s[i+60]) << 24) | (uint64(s[i+61]) << 16) | (uint64(s[i+62]) << 8) | uint64(s[i+63])
 	st.compressWords(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15)
 }
 
-// compressSlice folds the 64 bytes of s into st.
-func compressSlice(st mut nativeState, s []byte) {
-	let m0 = (uint64(s[0]) << 24) | (uint64(s[1]) << 16) | (uint64(s[2]) << 8) | uint64(s[3])
-	let m1 = (uint64(s[4]) << 24) | (uint64(s[5]) << 16) | (uint64(s[6]) << 8) | uint64(s[7])
-	let m2 = (uint64(s[8]) << 24) | (uint64(s[9]) << 16) | (uint64(s[10]) << 8) | uint64(s[11])
-	let m3 = (uint64(s[12]) << 24) | (uint64(s[13]) << 16) | (uint64(s[14]) << 8) | uint64(s[15])
-	let m4 = (uint64(s[16]) << 24) | (uint64(s[17]) << 16) | (uint64(s[18]) << 8) | uint64(s[19])
-	let m5 = (uint64(s[20]) << 24) | (uint64(s[21]) << 16) | (uint64(s[22]) << 8) | uint64(s[23])
-	let m6 = (uint64(s[24]) << 24) | (uint64(s[25]) << 16) | (uint64(s[26]) << 8) | uint64(s[27])
-	let m7 = (uint64(s[28]) << 24) | (uint64(s[29]) << 16) | (uint64(s[30]) << 8) | uint64(s[31])
-	let m8 = (uint64(s[32]) << 24) | (uint64(s[33]) << 16) | (uint64(s[34]) << 8) | uint64(s[35])
-	let m9 = (uint64(s[36]) << 24) | (uint64(s[37]) << 16) | (uint64(s[38]) << 8) | uint64(s[39])
-	let m10 = (uint64(s[40]) << 24) | (uint64(s[41]) << 16) | (uint64(s[42]) << 8) | uint64(s[43])
-	let m11 = (uint64(s[44]) << 24) | (uint64(s[45]) << 16) | (uint64(s[46]) << 8) | uint64(s[47])
-	let m12 = (uint64(s[48]) << 24) | (uint64(s[49]) << 16) | (uint64(s[50]) << 8) | uint64(s[51])
-	let m13 = (uint64(s[52]) << 24) | (uint64(s[53]) << 16) | (uint64(s[54]) << 8) | uint64(s[55])
-	let m14 = (uint64(s[56]) << 24) | (uint64(s[57]) << 16) | (uint64(s[58]) << 8) | uint64(s[59])
-	let m15 = (uint64(s[60]) << 24) | (uint64(s[61]) << 16) | (uint64(s[62]) << 8) | uint64(s[63])
+// compressSlice is compressText over a slice.
+func compressSlice(st mut nativeState, s []byte, i int) {
+	let m0 = (uint64(s[i]) << 24) | (uint64(s[i+1]) << 16) | (uint64(s[i+2]) << 8) | uint64(s[i+3])
+	let m1 = (uint64(s[i+4]) << 24) | (uint64(s[i+5]) << 16) | (uint64(s[i+6]) << 8) | uint64(s[i+7])
+	let m2 = (uint64(s[i+8]) << 24) | (uint64(s[i+9]) << 16) | (uint64(s[i+10]) << 8) | uint64(s[i+11])
+	let m3 = (uint64(s[i+12]) << 24) | (uint64(s[i+13]) << 16) | (uint64(s[i+14]) << 8) | uint64(s[i+15])
+	let m4 = (uint64(s[i+16]) << 24) | (uint64(s[i+17]) << 16) | (uint64(s[i+18]) << 8) | uint64(s[i+19])
+	let m5 = (uint64(s[i+20]) << 24) | (uint64(s[i+21]) << 16) | (uint64(s[i+22]) << 8) | uint64(s[i+23])
+	let m6 = (uint64(s[i+24]) << 24) | (uint64(s[i+25]) << 16) | (uint64(s[i+26]) << 8) | uint64(s[i+27])
+	let m7 = (uint64(s[i+28]) << 24) | (uint64(s[i+29]) << 16) | (uint64(s[i+30]) << 8) | uint64(s[i+31])
+	let m8 = (uint64(s[i+32]) << 24) | (uint64(s[i+33]) << 16) | (uint64(s[i+34]) << 8) | uint64(s[i+35])
+	let m9 = (uint64(s[i+36]) << 24) | (uint64(s[i+37]) << 16) | (uint64(s[i+38]) << 8) | uint64(s[i+39])
+	let m10 = (uint64(s[i+40]) << 24) | (uint64(s[i+41]) << 16) | (uint64(s[i+42]) << 8) | uint64(s[i+43])
+	let m11 = (uint64(s[i+44]) << 24) | (uint64(s[i+45]) << 16) | (uint64(s[i+46]) << 8) | uint64(s[i+47])
+	let m12 = (uint64(s[i+48]) << 24) | (uint64(s[i+49]) << 16) | (uint64(s[i+50]) << 8) | uint64(s[i+51])
+	let m13 = (uint64(s[i+52]) << 24) | (uint64(s[i+53]) << 16) | (uint64(s[i+54]) << 8) | uint64(s[i+55])
+	let m14 = (uint64(s[i+56]) << 24) | (uint64(s[i+57]) << 16) | (uint64(s[i+58]) << 8) | uint64(s[i+59])
+	let m15 = (uint64(s[i+60]) << 24) | (uint64(s[i+61]) << 16) | (uint64(s[i+62]) << 8) | uint64(s[i+63])
 	st.compressWords(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15)
 }
 
@@ -367,13 +368,13 @@ func writeCount(st mut hasher, s string) int {
 			i = i + 1
 		}
 		if st.n == 64 {
-			st.h.compressSlice(st.buf[:])
+			st.h.compressSlice(st.buf[:], 0)
 			st.n = 0
 			calls = calls + 1
 		}
 	}
 	for i+64 <= nn {
-		st.h.compressText(s[i : i+64])
+		st.h.compressText(s, i)
 		i = i + 64
 		calls = calls + 1
 	}
@@ -408,7 +409,7 @@ func nativeDigestBytes(st hasher) [32]byte {
 			buf[n] = byte(0)
 			n = n + 1
 		}
-		h.compressSlice(buf[:])
+		h.compressSlice(buf[:], 0)
 		n = 0
 	}
 	for n < 56 {
@@ -418,7 +419,7 @@ func nativeDigestBytes(st hasher) [32]byte {
 	for k in 0..8 {
 		buf[56+k] = byte((bitLen >> uint64(56-8*k)) & uint64(0xff))
 	}
-	h.compressSlice(buf[:])
+	h.compressSlice(buf[:], 0)
 	let mut out = [32]byte{}
 	nativePutWord(&out, 0, h.h0)
 	nativePutWord(&out, 4, h.h1)

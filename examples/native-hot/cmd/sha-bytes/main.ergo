@@ -17,7 +17,7 @@ func main() fails os.Exit needs os.Ambient {
 		return os.Exit{Code: 2, Message: "usage: sha-bytes COUNT"}
 	}
 	let count = strconv.Atoi(args[0]) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return os.Exit{Code: 2, Message: "sha-bytes: \"\(args[0])\" is not a count"}
 	}
 	if count < 0 {
