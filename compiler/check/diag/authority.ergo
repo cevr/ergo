@@ -35,17 +35,29 @@ type authCx {
 	localCtxs Map[string, authTestGrant],
 	depCtxs   Map[string, authTestGrant],
 	pkgDecls  Map[string, bool],
+	// fnPlaces finds a called function by its name: the package's own
+	// functions at 0, those of Deps[i] at i+1 (authFnPlaces).
+	fnPlaces []Map[string, int],
 }
 
 // authEnv is the state the authority pass writes: the type store and the
-// types it learns for local and imported lets.
+// types it learns for local and imported lets. looked counts the functions
+// the calls looked at, for ACallLooksAtOneFunction.
 type authEnv {
 	s          store.Store,
 	localTypes Map[int, dense.ID[store.TKey]],
 	depLetTys  Map[string, dense.ID[store.TKey]],
+	looked     int,
 }
 
 func authorityDiags(s store.Store, k expr.Pkg) []Diag {
+	let (out, _) = authCounted(s, k)
+	out
+}
+
+// authCounted is the authority pass's diagnostics and the number of
+// functions its calls looked at.
+func authCounted(s store.Store, k expr.Pkg) ([]Diag, int) {
 	let mut depMap = Map[string, int]{}
 	for i, d in k.Deps {
 		depMap[d.Path] = i
@@ -89,11 +101,13 @@ func authorityDiags(s store.Store, k expr.Pkg) []Diag {
 		localCtxs: localCtxs,
 		depCtxs:   depCtxs,
 		pkgDecls:  pkgDecls,
+		fnPlaces:  authFnPlaces(k, fileImps),
 	}
 	let mut env = authEnv{
 		s:          s,
 		localTypes: Map[int, dense.ID[store.TKey]]{},
 		depLetTys:  Map[string, dense.ID[store.TKey]]{},
+		looked:     0,
 	}
 	let mut out = []Diag{}
 	let mut seen = Map[string, bool]{}
@@ -108,7 +122,63 @@ func authorityDiags(s store.Store, k expr.Pkg) []Diag {
 		authCheckSealedImplements(cx, &env, f, p, &out, &seen)
 		authWalkFile(cx, &env, f, p, &out, &seen)
 	}
-	Sorted(out)
+	(Sorted(out), env.looked)
+}
+
+// authFnPlaces is the places of k's own functions by name (authFirstFns),
+// then those of each of its Deps in order. A dep no file imports, one k only
+// reaches through an import, is never called by name: its map is empty.
+func authFnPlaces(k expr.Pkg, fileImps []Map[string, string]) []Map[string, int] {
+	let mut imported = Map[string, bool]{}
+	for m in fileImps {
+		for _, path in m {
+			imported[path] = true
+		}
+	}
+	let mut out = []Map[string, int]{authFirstFns(k)}
+	for d in k.Deps {
+		out = out.Append(if isSome(imported.Get(d.Path)) { authFirstFns(d.K) } else { Map[string, int]{} })
+	}
+	out
+}
+
+// authFirstFns is the index in k.Fns of the first own function of each
+// name: functions of one name differ by receiver, and the first is the one a
+// bare call reads.
+func authFirstFns(k expr.Pkg) Map[string, int] {
+	let mut out = Map[string, int]{}
+	for i, fn in k.Fns {
+		if expr.IsOwn(fn) {
+			let name = syntax.NodeText(k.Parsed[fn.File], fn.Name)
+			if !isSome(out.Get(name)) {
+				out[name] = i
+			}
+		}
+	}
+	out
+}
+
+// TheFirstFunctionOfANameIsTheOneCalled: pick i declares a function of one
+// of four names on a type of its own, so names repeat, and each name's place
+// is the one a scan of the functions in order stops at.
+law TheFirstFunctionOfANameIsTheOneCalled(picks []int) {
+	let mut src = ""
+	for i, x in picks {
+		src = src + "type T\(i) {}\nfunc F\((x%4+4)%4)(_ T\(i)) int { \(i) }\n"
+	}
+	let k = diag9Typed([]bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}).K
+	let places = authFirstFns(k)
+	let mut ok = k.Fns.Len() == picks.Len()
+	for c in 0..4 {
+		let mut want = -1
+		for i, fn in k.Fns {
+			if want < 0 && syntax.NodeText(k.Parsed[fn.File], fn.Name) == "F\(c)" {
+				want = i
+			}
+		}
+		ok = ok && option.GetOr(places.Get("F\(c)"), -1) == want
+	}
+	ok
 }
 
 func authAddDiag(out mut []Diag, seen mut Map[string, bool], f int, at int, length int, code string, msg string) {
@@ -1442,10 +1512,11 @@ func authWalkCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, callNode d
 			}
 			return option.None
 		}
-		for fn in cx.k.Fns {
-			if expr.IsOwn(fn) && syntax.NodeText(cx.k.Parsed[fn.File], fn.Name) == nm {
-				return authSigResult(env.s, fn.Sig)
-			}
+		match cx.fnPlaces[0].Get(nm) {
+		case option.Some{at}:
+			env.looked = env.looked + 1
+			return authSigResult(env.s, cx.k.Fns[at].Sig)
+		case option.None:
 		}
 		return option.None
 	}
@@ -1467,14 +1538,15 @@ func authWalkCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, callNode d
 							}
 							return option.None
 						}
-						for fn in d.K.Fns {
-							if expr.IsOwn(fn) && syntax.NodeText(d.K.Parsed[fn.File], fn.Name) == sel {
-								match authSigResult(d.S, fn.Sig) {
-								case option.Some{rt}:
-									return authPortType(&env.s, cx.k, d, rt)
-								case option.None:
-								}
+						match cx.fnPlaces[di+1].Get(sel) {
+						case option.Some{at}:
+							env.looked = env.looked + 1
+							match authSigResult(d.S, d.K.Fns[at].Sig) {
+							case option.Some{rt}:
+								return authPortType(&env.s, cx.k, d, rt)
+							case option.None:
 							}
+						case option.None:
 						}
 					}
 					return option.None
@@ -1491,6 +1563,33 @@ func authWalkCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, callNode d
 		}
 	}
 	option.None
+}
+
+// ACallLooksAtOneFunction: eight calls, four of the package's own functions
+// and four of an import's, look at eight functions whether each package
+// declares 8 or 128. The called ones are declared last, where a scan reaches
+// them after every other; seed n draws the order of the calls.
+law ACallLooksAtOneFunction(n int) {
+	authLooks(8, n) == 8 && authLooks(128, n) == 8
+}
+
+// authLooks is the number of functions looked at by the eight calls of
+// ACallLooksAtOneFunction, each package declaring size functions.
+func authLooks(size int, n int) int {
+	let mut lib = ""
+	let mut own = ""
+	for i in 0..size {
+		lib = lib + "func F\(i)() int { \(i) }\n"
+		own = own + "func g\(i)() int { \(i) }\n"
+	}
+	let mut calls = ""
+	for j in 0..4 {
+		let at = size - 1 - ((n%4+4)%4+j)%4
+		calls = calls + "\tlet _ = g\(at)()\n\tlet _ = lib.F\(at)()\n"
+	}
+	let (s, k) = authPairOf("lib", lib, []types.Foreign{}, "import lib\n\(own)func Main() {\n\(calls)}\n")
+	let (_, looked) = authCounted(s, k)
+	looked
 }
 
 func authDepHasType(d expr.Dep, name string) bool {
@@ -1841,6 +1940,17 @@ func authCheckPair(libSrc string, mainSrc string) []string {
 // authCheckDep is the authority pass's answers for mainSrc beside the
 // package path of libSrc, whose types foreign names without a qualifier.
 func authCheckDep(path string, libSrc string, foreign []types.Foreign, mainSrc string) []string {
+	let (s, k) = authPairOf(path, libSrc, foreign, mainSrc)
+	let mut out = []string{}
+	for d in authorityDiags(s, k) {
+		out = out.Append("\(d.Code):\(d.Message)")
+	}
+	out
+}
+
+// authPairOf is mainSrc loaded beside the package path of libSrc, its one
+// dep, as authCheckDep reads them.
+func authPairOf(path string, libSrc string, foreign []types.Foreign, mainSrc string) (store.Store, expr.Pkg) {
 	let libParsed = syntax.Parse(libSrc)
 	let libFiles = []bind.File{bind.File{Name: "\(path).ergo", Parsed: libParsed}}
 	let libPs = bind.BuildParents(libFiles)
@@ -1855,12 +1965,7 @@ func authCheckDep(path string, libSrc string, foreign []types.Foreign, mainSrc s
 	let (mainBound, mainU) = bind.Bind(bind.Collect("main", mainFiles), []store.Frozen{store.Freeze(sLib)}, mainPs, mainFiles, 1)
 	let mut sMain = mainBound
 	let k0 = expr.Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), foreign, []types.Iface{ifcLib}, false)
-	let kMain = expr.WithDeps(k0, []expr.Dep{libDep})
-	let mut out = []string{}
-	for d in authorityDiags(sMain, kMain) {
-		out = out.Append("\(d.Code):\(d.Message)")
-	}
-	out
+	(sMain, expr.WithDeps(k0, []expr.Dep{libDep}))
 }
 
 func authHas(ds []string, code string, sub string) bool {
