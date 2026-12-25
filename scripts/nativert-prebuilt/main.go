@@ -96,10 +96,8 @@ func macBuildHost() bool {
 // not hold, each with the reason it has no darwin arm; beside the list,
 // never derived from what happened to compile.
 var darwinAbsent = map[string]string{
-	"ergo_mem.c":          "by design: libSystem's memory routines serve on darwin (the Makefile's DARWIN_FREE_SRCS drops it the same way)",
-	"ergo_exec_waitfor.c": "no darwin arm yet: its body is direct Linux system calls (brought by NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P4)",
-	"ergo_exec_ptyproc.c": "no darwin arm yet: its body is direct Linux system calls (brought by NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P4)",
-	"actor_clo.c":         "no darwin arm yet: the closure form of an actor (AR-4b) waits on the darwin sitting, AR-12's",
+	"ergo_mem.c":  "by design: libSystem's memory routines serve on darwin (the Makefile's DARWIN_FREE_SRCS drops it the same way)",
+	"actor_clo.c": "no darwin arm yet: the closure form of an actor (AR-4b) waits on the darwin sitting, AR-12's",
 }
 
 // darwinArms maps each Freestanding() unit whose Linux body is direct
@@ -116,6 +114,8 @@ var darwinArms = []struct{ linux, darwin string }{
 	{"ergo_exec.c", "ergo_exec_darwin.c"},
 	{"ergo_exec_pipe.c", "ergo_exec_pipe_darwin.c"},
 	{"ergo_exec_detach.c", "ergo_exec_detach_darwin.c"},
+	{"ergo_exec_waitfor.c", "ergo_exec_waitfor_darwin.c"},
+	{"ergo_exec_ptyproc.c", "ergo_exec_ptyproc_darwin.c"},
 	{"ergo_net.c", "ergo_net_darwin.c"},
 }
 

@@ -1,0 +1,5 @@
+func a() int {
+	let k = func(x int, x int) int { 1 } // want S108 "x is already a parameter"
+	k(1, 2)
+}
+func main() { _ = a() }

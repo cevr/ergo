@@ -29808,7 +29808,7 @@ func (st *sha256__hasher) writeCount(s string) int {
 	if v == int(0) {
 		return int(0)
 	}
-	st.len = (st.len + ergo.Narrow[uint64, int](v, "uint64", "std/sha256/native.ergo:185:20"))
+	st.len = (st.len + ergo.Narrow[uint64, int](v, "uint64", "std/sha256/native.ergo:361:20"))
 	var i int = int(0)
 	var calls int = int(0)
 	if st.n > int(0) {
@@ -29818,28 +29818,15 @@ func (st *sha256__hasher) writeCount(s string) int {
 			i = (i + int(1))
 		}
 		if st.n == int(64) {
-			{
-				var h *sha256__nativeState = &st.h
-				var m [64]uint8 = st.buf
-				(h).nativeCompressBufDropped([64]uint32{}, m)
-			}
+			(&st.h).compressSlice(st.buf[:], int(0))
 			st.n = int(0)
 			calls = (calls + int(1))
 		}
 	}
-	if (i + int(64)) <= v {
-		var w [64]uint32 = [64]uint32{}
-		for (i + int(64)) <= v {
-			t := (ergo__Range[int]{Start: int(0), End: int(16)})
-			for i_1 := t.Start; i_1 < t.End; i_1++ {
-				var t_1 int = i_1
-				var j int = (i + (int(4) * t_1))
-				w[t_1] = ((((uint32(s[j]) << uint32(24)) | (uint32(s[(j+int(1))]) << uint32(16))) | (uint32(s[(j+int(2))]) << uint32(8))) | uint32(s[(j+int(3))]))
-			}
-			w = (&st.h).compressWords(w)
-			i = (i + int(64))
-			calls = (calls + int(1))
-		}
+	for (i + int(64)) <= v {
+		(&st.h).compressText(s, i)
+		i = (i + int(64))
+		calls = (calls + int(1))
 	}
 	for i < v {
 		st.buf[st.n] = s[i]
@@ -29855,7 +29842,7 @@ func (st *sha256__hasher) writeCountDropped(s string) {
 		_ = int(0)
 		return
 	}
-	st.len = (st.len + ergo.Narrow[uint64, int](v, "uint64", "std/sha256/native.ergo:185:20"))
+	st.len = (st.len + ergo.Narrow[uint64, int](v, "uint64", "std/sha256/native.ergo:361:20"))
 	var i int = int(0)
 	var calls int = int(0)
 	if st.n > int(0) {
@@ -29865,28 +29852,15 @@ func (st *sha256__hasher) writeCountDropped(s string) {
 			i = (i + int(1))
 		}
 		if st.n == int(64) {
-			{
-				var h *sha256__nativeState = &st.h
-				var m [64]uint8 = st.buf
-				(h).nativeCompressBufDropped([64]uint32{}, m)
-			}
+			(&st.h).compressSlice(st.buf[:], int(0))
 			st.n = int(0)
 			calls = (calls + int(1))
 		}
 	}
-	if (i + int(64)) <= v {
-		var w [64]uint32 = [64]uint32{}
-		for (i + int(64)) <= v {
-			t := (ergo__Range[int]{Start: int(0), End: int(16)})
-			for i_1 := t.Start; i_1 < t.End; i_1++ {
-				var t_1 int = i_1
-				var j int = (i + (int(4) * t_1))
-				w[t_1] = ((((uint32(s[j]) << uint32(24)) | (uint32(s[(j+int(1))]) << uint32(16))) | (uint32(s[(j+int(2))]) << uint32(8))) | uint32(s[(j+int(3))]))
-			}
-			w = (&st.h).compressWords(w)
-			i = (i + int(64))
-			calls = (calls + int(1))
-		}
+	for (i + int(64)) <= v {
+		(&st.h).compressText(s, i)
+		i = (i + int(64))
+		calls = (calls + int(1))
 	}
 	for i < v {
 		st.buf[st.n] = s[i]
@@ -29904,13 +29878,12 @@ func (st sha256__hasher) nativeDigestBytes() [32]uint8 {
 	var bitLen uint64 = (st.len * uint64(8))
 	buf[n] = uint8(128)
 	n = (n + int(1))
-	var w [64]uint32 = [64]uint32{}
 	if n > int(56) {
 		for n < int(64) {
 			buf[n] = uint8(0)
 			n = (n + int(1))
 		}
-		w = (&h).nativeCompressBuf(w, buf)
+		(&h).compressSlice(buf[:], int(0))
 		n = int(0)
 	}
 	for n < int(56) {
@@ -29920,9 +29893,9 @@ func (st sha256__hasher) nativeDigestBytes() [32]uint8 {
 	t := (ergo__Range[int]{Start: int(0), End: int(8)})
 	for i := t.Start; i < t.End; i++ {
 		var k int = i
-		buf[(int(56) + k)] = uint8(((bitLen >> ergo.Narrow[uint64, int]((int(56)-(int(8)*k)), "uint64", "std/sha256/native.ergo:252:31")) & uint64(255)))
+		buf[(int(56) + k)] = uint8(((bitLen >> ergo.Narrow[uint64, int]((int(56)-(int(8)*k)), "uint64", "std/sha256/native.ergo:420:31")) & uint64(255)))
 	}
-	(&h).nativeCompressBufDropped(w, buf)
+	(&h).compressSlice(buf[:], int(0))
 	var out [32]uint8 = [32]uint8{}
 	sha256__nativePutWord((&out), int(0), h.h0)
 	sha256__nativePutWord((&out), int(4), h.h1)
@@ -33478,75 +33451,46 @@ type sha256__nativeState struct {
 	h7 uint32
 }
 
-func (h *sha256__nativeState) nativeCompressBuf(w [64]uint32, m [64]uint8) [64]uint32 {
-	var ws [64]uint32 = w
-	t := (ergo__Range[int]{Start: int(0), End: int(16)})
-	for i := t.Start; i < t.End; i++ {
-		var t_1 int = i
-		var j int = (int(4) * t_1)
-		ws[t_1] = ((((uint32(m[j]) << uint32(24)) | (uint32(m[(j+int(1))]) << uint32(16))) | (uint32(m[(j+int(2))]) << uint32(8))) | uint32(m[(j+int(3))]))
-	}
-	v_1 := (h).compressWords(ws)
-	return v_1
-}
-
-func (h *sha256__nativeState) nativeCompressBufDropped(w [64]uint32, m [64]uint8) {
-	var ws [64]uint32 = w
-	t := (ergo__Range[int]{Start: int(0), End: int(16)})
-	for i := t.Start; i < t.End; i++ {
-		var t_1 int = i
-		var j int = (int(4) * t_1)
-		ws[t_1] = ((((uint32(m[j]) << uint32(24)) | (uint32(m[(j+int(1))]) << uint32(16))) | (uint32(m[(j+int(2))]) << uint32(8))) | uint32(m[(j+int(3))]))
-	}
-	(h).compressWordsDropped(ws)
+func (st *sha256__nativeState) compressSlice(s []uint8, i int) {
+	var m0 uint64 = ((((uint64(s[i]) << int(24)) | (uint64(s[(i+int(1))]) << int(16))) | (uint64(s[(i+int(2))]) << int(8))) | uint64(s[(i+int(3))]))
+	var m1 uint64 = ((((uint64(s[(i+int(4))]) << int(24)) | (uint64(s[(i+int(5))]) << int(16))) | (uint64(s[(i+int(6))]) << int(8))) | uint64(s[(i+int(7))]))
+	var m2 uint64 = ((((uint64(s[(i+int(8))]) << int(24)) | (uint64(s[(i+int(9))]) << int(16))) | (uint64(s[(i+int(10))]) << int(8))) | uint64(s[(i+int(11))]))
+	var m3 uint64 = ((((uint64(s[(i+int(12))]) << int(24)) | (uint64(s[(i+int(13))]) << int(16))) | (uint64(s[(i+int(14))]) << int(8))) | uint64(s[(i+int(15))]))
+	var m4 uint64 = ((((uint64(s[(i+int(16))]) << int(24)) | (uint64(s[(i+int(17))]) << int(16))) | (uint64(s[(i+int(18))]) << int(8))) | uint64(s[(i+int(19))]))
+	var m5 uint64 = ((((uint64(s[(i+int(20))]) << int(24)) | (uint64(s[(i+int(21))]) << int(16))) | (uint64(s[(i+int(22))]) << int(8))) | uint64(s[(i+int(23))]))
+	var m6 uint64 = ((((uint64(s[(i+int(24))]) << int(24)) | (uint64(s[(i+int(25))]) << int(16))) | (uint64(s[(i+int(26))]) << int(8))) | uint64(s[(i+int(27))]))
+	var m7 uint64 = ((((uint64(s[(i+int(28))]) << int(24)) | (uint64(s[(i+int(29))]) << int(16))) | (uint64(s[(i+int(30))]) << int(8))) | uint64(s[(i+int(31))]))
+	var m8 uint64 = ((((uint64(s[(i+int(32))]) << int(24)) | (uint64(s[(i+int(33))]) << int(16))) | (uint64(s[(i+int(34))]) << int(8))) | uint64(s[(i+int(35))]))
+	var m9 uint64 = ((((uint64(s[(i+int(36))]) << int(24)) | (uint64(s[(i+int(37))]) << int(16))) | (uint64(s[(i+int(38))]) << int(8))) | uint64(s[(i+int(39))]))
+	var m10 uint64 = ((((uint64(s[(i+int(40))]) << int(24)) | (uint64(s[(i+int(41))]) << int(16))) | (uint64(s[(i+int(42))]) << int(8))) | uint64(s[(i+int(43))]))
+	var m11 uint64 = ((((uint64(s[(i+int(44))]) << int(24)) | (uint64(s[(i+int(45))]) << int(16))) | (uint64(s[(i+int(46))]) << int(8))) | uint64(s[(i+int(47))]))
+	var m12 uint64 = ((((uint64(s[(i+int(48))]) << int(24)) | (uint64(s[(i+int(49))]) << int(16))) | (uint64(s[(i+int(50))]) << int(8))) | uint64(s[(i+int(51))]))
+	var m13 uint64 = ((((uint64(s[(i+int(52))]) << int(24)) | (uint64(s[(i+int(53))]) << int(16))) | (uint64(s[(i+int(54))]) << int(8))) | uint64(s[(i+int(55))]))
+	var m14 uint64 = ((((uint64(s[(i+int(56))]) << int(24)) | (uint64(s[(i+int(57))]) << int(16))) | (uint64(s[(i+int(58))]) << int(8))) | uint64(s[(i+int(59))]))
+	var m15 uint64 = ((((uint64(s[(i+int(60))]) << int(24)) | (uint64(s[(i+int(61))]) << int(16))) | (uint64(s[(i+int(62))]) << int(8))) | uint64(s[(i+int(63))]))
+	(st).compressWords(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15)
 	return
 }
 
-func (h *sha256__nativeState) compressWords(w [64]uint32) [64]uint32 {
-	var ws [64]uint32 = w
-	t := (ergo__Range[int]{Start: int(16), End: int(64)})
-	for i := t.Start; i < t.End; i++ {
-		var t_1 int = i
-		var x0 uint32 = ws[(t_1 - int(15))]
-		var s0 uint32 = ((((x0 >> uint32(7)) | (x0 << uint32(25))) ^ ((x0 >> uint32(18)) | (x0 << uint32(14)))) ^ (x0 >> uint32(3)))
-		var x1 uint32 = ws[(t_1 - int(2))]
-		var s1 uint32 = ((((x1 >> uint32(17)) | (x1 << uint32(15))) ^ ((x1 >> uint32(19)) | (x1 << uint32(13)))) ^ (x1 >> uint32(10)))
-		ws[t_1] = (((ws[(t_1-int(16))] + s0) + ws[(t_1-int(7))]) + s1)
-	}
-	var rk []uint32 = sha256__roundK
-	var a uint32 = h.h0
-	var bb uint32 = h.h1
-	var c uint32 = h.h2
-	var d uint32 = h.h3
-	var e uint32 = h.h4
-	var f uint32 = h.h5
-	var g uint32 = h.h6
-	var hh uint32 = h.h7
-	t_2 := (ergo__Range[int]{Start: int(0), End: int(64)})
-	for i_1 := t_2.Start; i_1 < t_2.End; i_1++ {
-		var t_3 int = i_1
-		var s1_1 uint32 = ((((e >> uint32(6)) | (e << uint32(26))) ^ ((e >> uint32(11)) | (e << uint32(21)))) ^ ((e >> uint32(25)) | (e << uint32(7))))
-		var t1 uint32 = ((((hh + s1_1) + ((e & f) ^ ((^e) & g))) + rk[t_3]) + ws[t_3])
-		var s0_1 uint32 = ((((a >> uint32(2)) | (a << uint32(30))) ^ ((a >> uint32(13)) | (a << uint32(19)))) ^ ((a >> uint32(22)) | (a << uint32(10))))
-		var t2 uint32 = (s0_1 + (((a & bb) ^ (a & c)) ^ (bb & c)))
-		hh = g
-		g = f
-		f = e
-		e = (d + t1)
-		d = c
-		c = bb
-		bb = a
-		a = (t1 + t2)
-	}
-	h.h0 = (h.h0 + a)
-	h.h1 = (h.h1 + bb)
-	h.h2 = (h.h2 + c)
-	h.h3 = (h.h3 + d)
-	h.h4 = (h.h4 + e)
-	h.h5 = (h.h5 + f)
-	h.h6 = (h.h6 + g)
-	h.h7 = (h.h7 + hh)
-	return ws
+func (st *sha256__nativeState) compressText(s string, i int) {
+	var m0 uint64 = ((((uint64(s[i]) << int(24)) | (uint64(s[(i+int(1))]) << int(16))) | (uint64(s[(i+int(2))]) << int(8))) | uint64(s[(i+int(3))]))
+	var m1 uint64 = ((((uint64(s[(i+int(4))]) << int(24)) | (uint64(s[(i+int(5))]) << int(16))) | (uint64(s[(i+int(6))]) << int(8))) | uint64(s[(i+int(7))]))
+	var m2 uint64 = ((((uint64(s[(i+int(8))]) << int(24)) | (uint64(s[(i+int(9))]) << int(16))) | (uint64(s[(i+int(10))]) << int(8))) | uint64(s[(i+int(11))]))
+	var m3 uint64 = ((((uint64(s[(i+int(12))]) << int(24)) | (uint64(s[(i+int(13))]) << int(16))) | (uint64(s[(i+int(14))]) << int(8))) | uint64(s[(i+int(15))]))
+	var m4 uint64 = ((((uint64(s[(i+int(16))]) << int(24)) | (uint64(s[(i+int(17))]) << int(16))) | (uint64(s[(i+int(18))]) << int(8))) | uint64(s[(i+int(19))]))
+	var m5 uint64 = ((((uint64(s[(i+int(20))]) << int(24)) | (uint64(s[(i+int(21))]) << int(16))) | (uint64(s[(i+int(22))]) << int(8))) | uint64(s[(i+int(23))]))
+	var m6 uint64 = ((((uint64(s[(i+int(24))]) << int(24)) | (uint64(s[(i+int(25))]) << int(16))) | (uint64(s[(i+int(26))]) << int(8))) | uint64(s[(i+int(27))]))
+	var m7 uint64 = ((((uint64(s[(i+int(28))]) << int(24)) | (uint64(s[(i+int(29))]) << int(16))) | (uint64(s[(i+int(30))]) << int(8))) | uint64(s[(i+int(31))]))
+	var m8 uint64 = ((((uint64(s[(i+int(32))]) << int(24)) | (uint64(s[(i+int(33))]) << int(16))) | (uint64(s[(i+int(34))]) << int(8))) | uint64(s[(i+int(35))]))
+	var m9 uint64 = ((((uint64(s[(i+int(36))]) << int(24)) | (uint64(s[(i+int(37))]) << int(16))) | (uint64(s[(i+int(38))]) << int(8))) | uint64(s[(i+int(39))]))
+	var m10 uint64 = ((((uint64(s[(i+int(40))]) << int(24)) | (uint64(s[(i+int(41))]) << int(16))) | (uint64(s[(i+int(42))]) << int(8))) | uint64(s[(i+int(43))]))
+	var m11 uint64 = ((((uint64(s[(i+int(44))]) << int(24)) | (uint64(s[(i+int(45))]) << int(16))) | (uint64(s[(i+int(46))]) << int(8))) | uint64(s[(i+int(47))]))
+	var m12 uint64 = ((((uint64(s[(i+int(48))]) << int(24)) | (uint64(s[(i+int(49))]) << int(16))) | (uint64(s[(i+int(50))]) << int(8))) | uint64(s[(i+int(51))]))
+	var m13 uint64 = ((((uint64(s[(i+int(52))]) << int(24)) | (uint64(s[(i+int(53))]) << int(16))) | (uint64(s[(i+int(54))]) << int(8))) | uint64(s[(i+int(55))]))
+	var m14 uint64 = ((((uint64(s[(i+int(56))]) << int(24)) | (uint64(s[(i+int(57))]) << int(16))) | (uint64(s[(i+int(58))]) << int(8))) | uint64(s[(i+int(59))]))
+	var m15 uint64 = ((((uint64(s[(i+int(60))]) << int(24)) | (uint64(s[(i+int(61))]) << int(16))) | (uint64(s[(i+int(62))]) << int(8))) | uint64(s[(i+int(63))]))
+	(st).compressWords(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15)
+	return
 }
 
 func sha256__nativePutWord(out *[32]uint8, at int, v uint32) {
@@ -37239,55 +37183,183 @@ func (t code__Tables) contractsIn(path string) []code__Contract {
 	return []code__Contract{}
 }
 
-func (h *sha256__nativeState) compressWordsDropped(w [64]uint32) {
-	var ws [64]uint32 = w
-	t := (ergo__Range[int]{Start: int(16), End: int(64)})
-	for i := t.Start; i < t.End; i++ {
-		var t_1 int = i
-		var x0 uint32 = ws[(t_1 - int(15))]
-		var s0 uint32 = ((((x0 >> uint32(7)) | (x0 << uint32(25))) ^ ((x0 >> uint32(18)) | (x0 << uint32(14)))) ^ (x0 >> uint32(3)))
-		var x1 uint32 = ws[(t_1 - int(2))]
-		var s1 uint32 = ((((x1 >> uint32(17)) | (x1 << uint32(15))) ^ ((x1 >> uint32(19)) | (x1 << uint32(13)))) ^ (x1 >> uint32(10)))
-		ws[t_1] = (((ws[(t_1-int(16))] + s0) + ws[(t_1-int(7))]) + s1)
+func (st *sha256__nativeState) compressWords(m0 uint64, m1 uint64, m2 uint64, m3 uint64, m4 uint64, m5 uint64, m6 uint64, m7 uint64, m8 uint64, m9 uint64, m10 uint64, m11 uint64, m12 uint64, m13 uint64, m14 uint64, m15 uint64) {
+	const low uint64 = uint64(4294967295)
+	const twice uint64 = uint64(4294967297)
+	const r2 uint64 = uint64(2)
+	const r3 uint64 = uint64(3)
+	const r4 uint64 = uint64(4)
+	const r5 uint64 = uint64(5)
+	const r6 uint64 = uint64(6)
+	const r7 uint64 = uint64(7)
+	const r9 uint64 = uint64(9)
+	const r10 uint64 = uint64(10)
+	const r11 uint64 = uint64(11)
+	const r14 uint64 = uint64(14)
+	const r32 uint64 = uint64(32)
+	var v0 uint64 = m0
+	var w0 uint64 = (m0 * twice)
+	var v1 uint64 = m1
+	var w1 uint64 = (m1 * twice)
+	var v2 uint64 = m2
+	var w2 uint64 = (m2 * twice)
+	var v3 uint64 = m3
+	var w3 uint64 = (m3 * twice)
+	var v4 uint64 = m4
+	var w4 uint64 = (m4 * twice)
+	var v5 uint64 = m5
+	var w5 uint64 = (m5 * twice)
+	var v6 uint64 = m6
+	var w6 uint64 = (m6 * twice)
+	var v7 uint64 = m7
+	var w7 uint64 = (m7 * twice)
+	var v8 uint64 = m8
+	var w8 uint64 = (m8 * twice)
+	var v9 uint64 = m9
+	var w9 uint64 = (m9 * twice)
+	var v10 uint64 = m10
+	var w10 uint64 = (m10 * twice)
+	var v11 uint64 = m11
+	var w11 uint64 = (m11 * twice)
+	var v12 uint64 = m12
+	var w12 uint64 = (m12 * twice)
+	var v13 uint64 = m13
+	var w13 uint64 = (m13 * twice)
+	var v14 uint64 = m14
+	var w14 uint64 = (m14 * twice)
+	var v15 uint64 = m15
+	var w15 uint64 = (m15 * twice)
+	var a uint64 = (uint64(st.h0) * twice)
+	var b uint64 = (uint64(st.h1) * twice)
+	var c uint64 = (uint64(st.h2) * twice)
+	var d uint64 = (uint64(st.h3) * twice)
+	var e uint64 = (uint64(st.h4) * twice)
+	var f uint64 = (uint64(st.h5) * twice)
+	var g uint64 = (uint64(st.h6) * twice)
+	var h uint64 = (uint64(st.h7) * twice)
+	var rk []uint64 = sha256__roundK
+	var x uint64 = (a ^ b)
+	var y uint64 = (b ^ c)
+	var t int = int(0)
+	for {
+		var k uint64 = rk[t]
+		h = ((((h + (((((e >> r14) ^ e) >> r5) ^ e) >> r6)) + (((f ^ g) & e) ^ g)) + k) + w0)
+		d = (((d + h) & low) * twice)
+		x = (a ^ b)
+		h = ((((h + (((((a >> r9) ^ a) >> r11) ^ a) >> r2)) + ((x & y) ^ b)) & low) * twice)
+		g = ((((g + (((((d >> r14) ^ d) >> r5) ^ d) >> r6)) + (((e ^ f) & d) ^ f)) + (k >> r32)) + w1)
+		c = (((c + g) & low) * twice)
+		y = (h ^ a)
+		g = ((((g + (((((h >> r9) ^ h) >> r11) ^ h) >> r2)) + ((y & x) ^ a)) & low) * twice)
+		k = rk[(t + int(1))]
+		f = ((((f + (((((c >> r14) ^ c) >> r5) ^ c) >> r6)) + (((d ^ e) & c) ^ e)) + k) + w2)
+		b = (((b + f) & low) * twice)
+		x = (g ^ h)
+		f = ((((f + (((((g >> r9) ^ g) >> r11) ^ g) >> r2)) + ((x & y) ^ h)) & low) * twice)
+		e = ((((e + (((((b >> r14) ^ b) >> r5) ^ b) >> r6)) + (((c ^ d) & b) ^ d)) + (k >> r32)) + w3)
+		a = (((a + e) & low) * twice)
+		y = (f ^ g)
+		e = ((((e + (((((f >> r9) ^ f) >> r11) ^ f) >> r2)) + ((y & x) ^ g)) & low) * twice)
+		k = rk[(t + int(2))]
+		d = ((((d + (((((a >> r14) ^ a) >> r5) ^ a) >> r6)) + (((b ^ c) & a) ^ c)) + k) + w4)
+		h = (((h + d) & low) * twice)
+		x = (e ^ f)
+		d = ((((d + (((((e >> r9) ^ e) >> r11) ^ e) >> r2)) + ((x & y) ^ f)) & low) * twice)
+		c = ((((c + (((((h >> r14) ^ h) >> r5) ^ h) >> r6)) + (((a ^ b) & h) ^ b)) + (k >> r32)) + w5)
+		g = (((g + c) & low) * twice)
+		y = (d ^ e)
+		c = ((((c + (((((d >> r9) ^ d) >> r11) ^ d) >> r2)) + ((y & x) ^ e)) & low) * twice)
+		k = rk[(t + int(3))]
+		b = ((((b + (((((g >> r14) ^ g) >> r5) ^ g) >> r6)) + (((h ^ a) & g) ^ a)) + k) + w6)
+		f = (((f + b) & low) * twice)
+		x = (c ^ d)
+		b = ((((b + (((((c >> r9) ^ c) >> r11) ^ c) >> r2)) + ((x & y) ^ d)) & low) * twice)
+		a = ((((a + (((((f >> r14) ^ f) >> r5) ^ f) >> r6)) + (((g ^ h) & f) ^ h)) + (k >> r32)) + w7)
+		e = (((e + a) & low) * twice)
+		y = (b ^ c)
+		a = ((((a + (((((b >> r9) ^ b) >> r11) ^ b) >> r2)) + ((y & x) ^ c)) & low) * twice)
+		k = rk[(t + int(4))]
+		h = ((((h + (((((e >> r14) ^ e) >> r5) ^ e) >> r6)) + (((f ^ g) & e) ^ g)) + k) + w8)
+		d = (((d + h) & low) * twice)
+		x = (a ^ b)
+		h = ((((h + (((((a >> r9) ^ a) >> r11) ^ a) >> r2)) + ((x & y) ^ b)) & low) * twice)
+		g = ((((g + (((((d >> r14) ^ d) >> r5) ^ d) >> r6)) + (((e ^ f) & d) ^ f)) + (k >> r32)) + w9)
+		c = (((c + g) & low) * twice)
+		y = (h ^ a)
+		g = ((((g + (((((h >> r9) ^ h) >> r11) ^ h) >> r2)) + ((y & x) ^ a)) & low) * twice)
+		k = rk[(t + int(5))]
+		f = ((((f + (((((c >> r14) ^ c) >> r5) ^ c) >> r6)) + (((d ^ e) & c) ^ e)) + k) + w10)
+		b = (((b + f) & low) * twice)
+		x = (g ^ h)
+		f = ((((f + (((((g >> r9) ^ g) >> r11) ^ g) >> r2)) + ((x & y) ^ h)) & low) * twice)
+		e = ((((e + (((((b >> r14) ^ b) >> r5) ^ b) >> r6)) + (((c ^ d) & b) ^ d)) + (k >> r32)) + w11)
+		a = (((a + e) & low) * twice)
+		y = (f ^ g)
+		e = ((((e + (((((f >> r9) ^ f) >> r11) ^ f) >> r2)) + ((y & x) ^ g)) & low) * twice)
+		k = rk[(t + int(6))]
+		d = ((((d + (((((a >> r14) ^ a) >> r5) ^ a) >> r6)) + (((b ^ c) & a) ^ c)) + k) + w12)
+		h = (((h + d) & low) * twice)
+		x = (e ^ f)
+		d = ((((d + (((((e >> r9) ^ e) >> r11) ^ e) >> r2)) + ((x & y) ^ f)) & low) * twice)
+		c = ((((c + (((((h >> r14) ^ h) >> r5) ^ h) >> r6)) + (((a ^ b) & h) ^ b)) + (k >> r32)) + w13)
+		g = (((g + c) & low) * twice)
+		y = (d ^ e)
+		c = ((((c + (((((d >> r9) ^ d) >> r11) ^ d) >> r2)) + ((y & x) ^ e)) & low) * twice)
+		k = rk[(t + int(7))]
+		b = ((((b + (((((g >> r14) ^ g) >> r5) ^ g) >> r6)) + (((h ^ a) & g) ^ a)) + k) + w14)
+		f = (((f + b) & low) * twice)
+		x = (c ^ d)
+		b = ((((b + (((((c >> r9) ^ c) >> r11) ^ c) >> r2)) + ((x & y) ^ d)) & low) * twice)
+		a = ((((a + (((((f >> r14) ^ f) >> r5) ^ f) >> r6)) + (((g ^ h) & f) ^ h)) + (k >> r32)) + w15)
+		e = (((e + a) & low) * twice)
+		y = (b ^ c)
+		a = ((((a + (((((b >> r9) ^ b) >> r11) ^ b) >> r2)) + ((y & x) ^ c)) & low) * twice)
+		t = (t + int(8))
+		if t == int(32) {
+			break
+		}
+		v0 = ((((w0 + (((((w1 >> r11) ^ w1) >> r4) ^ v1) >> r3)) + w9) + (((((w14 >> r2) ^ w14) >> r7) ^ v14) >> r10)) & low)
+		w0 = (v0 * twice)
+		v1 = ((((w1 + (((((w2 >> r11) ^ w2) >> r4) ^ v2) >> r3)) + w10) + (((((w15 >> r2) ^ w15) >> r7) ^ v15) >> r10)) & low)
+		w1 = (v1 * twice)
+		v2 = ((((w2 + (((((w3 >> r11) ^ w3) >> r4) ^ v3) >> r3)) + w11) + (((((w0 >> r2) ^ w0) >> r7) ^ v0) >> r10)) & low)
+		w2 = (v2 * twice)
+		v3 = ((((w3 + (((((w4 >> r11) ^ w4) >> r4) ^ v4) >> r3)) + w12) + (((((w1 >> r2) ^ w1) >> r7) ^ v1) >> r10)) & low)
+		w3 = (v3 * twice)
+		v4 = ((((w4 + (((((w5 >> r11) ^ w5) >> r4) ^ v5) >> r3)) + w13) + (((((w2 >> r2) ^ w2) >> r7) ^ v2) >> r10)) & low)
+		w4 = (v4 * twice)
+		v5 = ((((w5 + (((((w6 >> r11) ^ w6) >> r4) ^ v6) >> r3)) + w14) + (((((w3 >> r2) ^ w3) >> r7) ^ v3) >> r10)) & low)
+		w5 = (v5 * twice)
+		v6 = ((((w6 + (((((w7 >> r11) ^ w7) >> r4) ^ v7) >> r3)) + w15) + (((((w4 >> r2) ^ w4) >> r7) ^ v4) >> r10)) & low)
+		w6 = (v6 * twice)
+		v7 = ((((w7 + (((((w8 >> r11) ^ w8) >> r4) ^ v8) >> r3)) + w0) + (((((w5 >> r2) ^ w5) >> r7) ^ v5) >> r10)) & low)
+		w7 = (v7 * twice)
+		v8 = ((((w8 + (((((w9 >> r11) ^ w9) >> r4) ^ v9) >> r3)) + w1) + (((((w6 >> r2) ^ w6) >> r7) ^ v6) >> r10)) & low)
+		w8 = (v8 * twice)
+		v9 = ((((w9 + (((((w10 >> r11) ^ w10) >> r4) ^ v10) >> r3)) + w2) + (((((w7 >> r2) ^ w7) >> r7) ^ v7) >> r10)) & low)
+		w9 = (v9 * twice)
+		v10 = ((((w10 + (((((w11 >> r11) ^ w11) >> r4) ^ v11) >> r3)) + w3) + (((((w8 >> r2) ^ w8) >> r7) ^ v8) >> r10)) & low)
+		w10 = (v10 * twice)
+		v11 = ((((w11 + (((((w12 >> r11) ^ w12) >> r4) ^ v12) >> r3)) + w4) + (((((w9 >> r2) ^ w9) >> r7) ^ v9) >> r10)) & low)
+		w11 = (v11 * twice)
+		v12 = ((((w12 + (((((w13 >> r11) ^ w13) >> r4) ^ v13) >> r3)) + w5) + (((((w10 >> r2) ^ w10) >> r7) ^ v10) >> r10)) & low)
+		w12 = (v12 * twice)
+		v13 = ((((w13 + (((((w14 >> r11) ^ w14) >> r4) ^ v14) >> r3)) + w6) + (((((w11 >> r2) ^ w11) >> r7) ^ v11) >> r10)) & low)
+		w13 = (v13 * twice)
+		v14 = ((((w14 + (((((w15 >> r11) ^ w15) >> r4) ^ v15) >> r3)) + w7) + (((((w12 >> r2) ^ w12) >> r7) ^ v12) >> r10)) & low)
+		w14 = (v14 * twice)
+		v15 = ((((w15 + (((((w0 >> r11) ^ w0) >> r4) ^ v0) >> r3)) + w8) + (((((w13 >> r2) ^ w13) >> r7) ^ v13) >> r10)) & low)
+		w15 = (v15 * twice)
 	}
-	var rk []uint32 = sha256__roundK
-	var a uint32 = h.h0
-	var bb uint32 = h.h1
-	var c uint32 = h.h2
-	var d uint32 = h.h3
-	var e uint32 = h.h4
-	var f uint32 = h.h5
-	var g uint32 = h.h6
-	var hh uint32 = h.h7
-	t_2 := (ergo__Range[int]{Start: int(0), End: int(64)})
-	for i_1 := t_2.Start; i_1 < t_2.End; i_1++ {
-		var t_3 int = i_1
-		var s1_1 uint32 = ((((e >> uint32(6)) | (e << uint32(26))) ^ ((e >> uint32(11)) | (e << uint32(21)))) ^ ((e >> uint32(25)) | (e << uint32(7))))
-		var t1 uint32 = ((((hh + s1_1) + ((e & f) ^ ((^e) & g))) + rk[t_3]) + ws[t_3])
-		var s0_1 uint32 = ((((a >> uint32(2)) | (a << uint32(30))) ^ ((a >> uint32(13)) | (a << uint32(19)))) ^ ((a >> uint32(22)) | (a << uint32(10))))
-		var t2 uint32 = (s0_1 + (((a & bb) ^ (a & c)) ^ (bb & c)))
-		hh = g
-		g = f
-		f = e
-		e = (d + t1)
-		d = c
-		c = bb
-		bb = a
-		a = (t1 + t2)
-	}
-	h.h0 = (h.h0 + a)
-	h.h1 = (h.h1 + bb)
-	h.h2 = (h.h2 + c)
-	h.h3 = (h.h3 + d)
-	h.h4 = (h.h4 + e)
-	h.h5 = (h.h5 + f)
-	h.h6 = (h.h6 + g)
-	h.h7 = (h.h7 + hh)
-	_ = ws
-	return
+	st.h0 = (st.h0 + uint32((a & low)))
+	st.h1 = (st.h1 + uint32((b & low)))
+	st.h2 = (st.h2 + uint32((c & low)))
+	st.h3 = (st.h3 + uint32((d & low)))
+	st.h4 = (st.h4 + uint32((e & low)))
+	st.h5 = (st.h5 + uint32((f & low)))
+	st.h6 = (st.h6 + uint32((g & low)))
+	st.h7 = (st.h7 + uint32((h & low)))
 }
-
-var sha256__roundK []uint32 = []uint32{uint32(1116352408), uint32(1899447441), uint32(3049323471), uint32(3921009573), uint32(961987163), uint32(1508970993), uint32(2453635748), uint32(2870763221), uint32(3624381080), uint32(310598401), uint32(607225278), uint32(1426881987), uint32(1925078388), uint32(2162078206), uint32(2614888103), uint32(3248222580), uint32(3835390401), uint32(4022224774), uint32(264347078), uint32(604807628), uint32(770255983), uint32(1249150122), uint32(1555081692), uint32(1996064986), uint32(2554220882), uint32(2821834349), uint32(2952996808), uint32(3210313671), uint32(3336571891), uint32(3584528711), uint32(113926993), uint32(338241895), uint32(666307205), uint32(773529912), uint32(1294757372), uint32(1396182291), uint32(1695183700), uint32(1986661051), uint32(2177026350), uint32(2456956037), uint32(2730485921), uint32(2820302411), uint32(3259730800), uint32(3345764771), uint32(3516065817), uint32(3600352804), uint32(4094571909), uint32(275423344), uint32(430227734), uint32(506948616), uint32(659060556), uint32(883997877), uint32(958139571), uint32(1322822218), uint32(1537002063), uint32(1747873779), uint32(1955562222), uint32(2024104815), uint32(2227730452), uint32(2361852424), uint32(2428436474), uint32(2756734187), uint32(3204031479), uint32(3329325298)}
 
 func (_p fs__Host) hostReadFile(env *ergo__Env, path string) (string, error) {
 	env.task.Check()
@@ -43090,6 +43162,8 @@ func (report code__Report) rowsOf(env *ergo__Env, moved map[string]string, to st
 	v_32 := ergo.SlicesSortOwned[string](out)
 	return v_32
 }
+
+var sha256__roundK []uint64 = []uint64{uint64(8158064640682241944), uint64(16840607886387248079), uint64(6480981066509632091), uint64(12329834151208256164), uint64(1334009978109274776), uint64(6128411470023722430), uint64(9286055188089429364), uint64(13951009753843631783), uint64(17275323865326381505), uint64(2597628982895680966), uint64(5365058922554666095), uint64(8573033837115779548), uint64(12119686246238671186), uint64(13788192229799700424), uint64(15395433588654607347), uint64(1452737877275992913), uint64(3322285675184065157), uint64(5996557280394112508), uint64(8532644243977171796), uint64(10552545828801792302), uint64(12113106622805436577), uint64(14369950274813660016), uint64(15463397550757963801), uint64(1182934259129529733), uint64(2177327726902690070), uint64(3796741972107491148), uint64(5681478165690322099), uint64(7507060719877933647), uint64(8693463986056692462), uint64(10144078921286055956), uint64(11840083179358584826), uint64(14299343275859485687)}
 
 func fs__errnoFails(path string, e int) error {
 	if e == int(2) {

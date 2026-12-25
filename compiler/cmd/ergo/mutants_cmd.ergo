@@ -354,6 +354,8 @@ func mutantKillerPackageIsErgo(workDir string, pkg string) bool needs fs.Files {
 // Ergo package, an examples program or one of its recorded cases, or
 // another runner's killer (a Go test, make target, module leg, ...), which
 // this Ergo runner leaves unjudged instead of passing it silently. The
+// law killer that ends in " under CONTEXT" or " for PROVIDER" has the law
+// alone as its Name (mutantUnderCtxName gives both). The
 // killer names its package by repository path; workDir is the root of the
 // module moduleDirRel (below the repository root) the killer runs from, so
 // the package is looked for where that run finds it, whether the tool was
@@ -2420,11 +2422,11 @@ func evaluateOneMutation(
 // above) and a run whose stderr reports the memory bound refusing it,
 // which judge nothing.
 func mutantKillerAttempt(b MutantBound, killer string, filterPat string, res exec.Result) mutants.AttemptOutcome {
-	let name = strings.TrimSuffix(strings.TrimPrefix(filterPat, "^"), "$")
+	let name = mutantUnderCtxName(killer, filterPat)
 	let killed = (res.Status == 1 || res.Status == 2) && mutantKillerFailedIn(name, res.Stdout)
 	let isCommand = strings.HasPrefix(killer, "command:")
 	let failed = if isCommand { b.mutantCommandFailed(res) } else { killed }
-	let why = if failed || res.Status == 0 {
+	let why = if failed || res.Status == 0 || mutantUnderCtxHolds(name, res) {
 		""
 	} else if isCommand && res.Status > 0 && res.Status < 124 {
 		"refused by the memory bound of " + proclimit.Format(b.Memory) + ": " + mutantRefusalReason(res.Stderr)
@@ -2677,13 +2679,18 @@ func mutantKillerFailedIn(name string, stdout string) bool {
 // mutantsLineIsVerdictOf reports whether line is verdict's line ("ok " or
 // "FAIL ") of the test or law named name: its label, after an optional
 // "law ", is name or ends in "."+name, and is followed by nothing, a space
-// or a colon. The package wildcard * owns every verdict line.
+// or a colon. The package wildcard * owns every verdict line; a name
+// "LAW under CONTEXT" or "LAW for PROVIDER" owns that one's line alone.
 func mutantsLineIsVerdictOf(line string, verdict string, name string) bool {
 	if !strings.HasPrefix(line, verdict) {
 		return false
 	}
 	if name == "*" {
 		return true
+	}
+	let (_, binding) = mutants.SplitKillerBinding(name)
+	if binding != "" {
+		return mutantUnderCtxLineIs(line[verdict.Len():line.Len()], name)
 	}
 	let label = strings.TrimPrefix(line[verdict.Len():line.Len()], "law ")
 	let mut end = label.Len()
@@ -2695,6 +2702,93 @@ func mutantsLineIsVerdictOf(line string, verdict string, name string) bool {
 	}
 	let head = label[0:end]
 	head == name || strings.HasSuffix(head, "."+name)
+}
+
+// mutantUnderCtxName is the name whose verdict lines judge killer, run by
+// filterPat ("^NAME$"): NAME, or "NAME under CONTEXT" or "NAME for
+// PROVIDER" for a killer that names one, as -k selects a law by its title
+// and runs it under every context and for every provider.
+func mutantUnderCtxName(killer string, filterPat string) string {
+	let name = strings.TrimSuffix(strings.TrimPrefix(filterPat, "^"), "$")
+	let named = mutants.ParseKillerSpec(killer) catch {
+	case mutants.KillerFormatError:
+		return name
+	}
+	name + named.Binding()
+}
+
+// mutantUnderCtxLineIs reports whether said, a verdict line after its
+// verdict word, is the line of name, "LAW under CONTEXT" or "LAW for
+// PROVIDER": its law is LAW or ends in "."+LAW, and the context or
+// provider is followed by nothing, a space or a colon.
+func mutantUnderCtxLineIs(said string, name string) bool {
+	let (title, tail) = mutants.SplitKillerBinding(strings.TrimPrefix(said, "law "))
+	let (want, binding) = mutants.SplitKillerBinding(name)
+	if title != want && !strings.HasSuffix(title, "."+want) {
+		return false
+	}
+	tail == binding || strings.HasPrefix(tail, binding+" ") || strings.HasPrefix(tail, binding+":")
+}
+
+// mutantUnderCtxHolds reports whether res, a run that exited 1 or 2, still
+// holds name, which names a context or a provider: its own ok line, no FAIL
+// line of its own, and the FAIL summary of a run that finished, so another
+// context or provider made it fail. A name with neither never holds here:
+// every verdict of its law counts for it.
+func mutantUnderCtxHolds(name string, res exec.Result) bool {
+	let (_, binding) = mutants.SplitKillerBinding(name)
+	if binding == "" || (res.Status != 1 && res.Status != 2) || mutantKillerFailedIn(name, res.Stdout) {
+		return false
+	}
+	let lines = strings.Split(res.Stdout, "\n")
+	slices.Any(lines, func(line string) bool { strings.HasPrefix(line, "FAIL (") }) && slices.Any(lines, func(line string) bool { mutantsLineIsVerdictOf(line, "ok ", name) })
+}
+
+// AKillerUnderAContextNamesTheLawAndTheContext: a law killer that ends in
+// " under onA" runs its law by the law's title and is judged by the line of
+// onA alone, whatever onAB (whose name starts with it) says in the same
+// run and in whatever order: it holds and survives by its own ok line, is
+// killed by its own FAIL line, and is unjudged when it is refused. " for
+// onA", a provider, is read the same way. The same killer with neither is
+// judged by every line of its law.
+law AKillerUnderAContextNamesTheLawAndTheContext(own uint8, other uint8, form uint8, ownFirst bool) {
+	let title = "Cell.NonNeg"
+	let named = form%3 != 0
+	let word = if form%3 == 2 { " for " } else { " under " }
+	let killer = "std/tasks:law:" + title + if named { word + "onA" } else { "" }
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/std/tasks") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/std/tasks/x.ergo", "x") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let spec = with context { fs.Files: mem } {
+		mutantParseKiller("/ws/std", "std", killer)
+	}
+	let (pkgArg, pat, inModule) = mutants.ResolveKillerInModule("std", killer)
+	if spec.Form != mutantKillerErgoLaw || spec.Name != title || pkgArg != "./tasks" || pat != "^"+title+"$" || !inModule {
+		return false
+	}
+	let verdict = func(state uint8, by string) string {
+		let label = "law " + title + word + by
+		if state == 0 { "ok " + label + " (100 cases)\n" } else if state == 1 { "FAIL " + label + " (case 1 of 100): false\n" } else { "REFUSED " + label + ": no route\n" }
+	}
+	let a = own % 3
+	let b = other % 3
+	let lines = if ownFirst { verdict(a, "onA") + verdict(b, "onAB") } else { verdict(b, "onAB") + verdict(a, "onA") }
+	let allOK = a == 0 && b == 0
+	let res = if allOK {
+		exec.Result{Status: 0, Stdout: lines + "PASS (2 tests)\n", Stderr: ""}
+	} else {
+		exec.Result{Status: 1, Stdout: lines + "FAIL (1 of 2 tests)\n", Stderr: ""}
+	}
+	let holds = if named { a == 0 } else { allOK }
+	let refuted = a == 1 || (!named && b == 1)
+	let got = MutantBound{Memory: uint64(0), DeadlineSecs: 1}.mutantKillerAttempt(killer, pat, res)
+	got.Failed == refuted && (got.Why == "") == (holds || refuted) && (mutantsKillerBaseline(killer, pat, res) == "") == holds
 }
 
 // mutantsKillerVerdictLine is the first REFUSED, DISAGREE or FAIL verdict
@@ -2744,12 +2838,12 @@ func mutantsKillerBaseline(killer string, filterPat string, res exec.Result) str
 		}
 		return "command " + killer[8:killer.Len()] + " does not hold unmutated: exit " + strconv.Itoa(res.Status) + ": " + mutantsLastLine(res)
 	}
-	let name = strings.TrimSuffix(strings.TrimPrefix(filterPat, "^"), "$")
+	let name = mutantUnderCtxName(killer, filterPat)
 	let mut held = false
 	for line in strings.Split(res.Stdout, "\n") {
 		held = held || mutantsLineIsVerdictOf(line, "ok ", name)
 	}
-	if res.Status == 0 && held {
+	if held && (res.Status == 0 || mutantUnderCtxHolds(name, res)) {
 		return ""
 	}
 	let line = mutantsKillerVerdictLine(res.Stdout)

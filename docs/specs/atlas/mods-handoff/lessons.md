@@ -31,3 +31,16 @@
 - **A document keyed by repository can be read empty from another directory.** A verifier read an empty findings document (the same name under another repository's ledger) and rebuilt its rig. One document per run, or no empty mirror.
 - **The handle design clashed with the kernel**: see kernel.md, "A cell outlives its turn". A 9 s call cut a cell and cost three turns; the code after a slow call never ran.
 - **Two halves built against stand-ins need one run together before a verifier.** The kernel and registry halves of the cell design were each green alone; merged, typecheck and 1,201 tests were run once before anything stacked on them.
+
+## Lessons of Dec 24 (mods)
+
+- **"Only if none is running" drops a request.** A resume asked for while an earlier one was failing was discarded, and a parked cell was stranded in 24 of 80 runs. Record the request and look again when the running one ends.
+- **Two units that each passed alone doubled a letter when joined.** The outgoing plugin took an answer meant for the incoming one. An answer belongs to the instance that asked.
+- **A copied workspace kept its source's id,** so its removal was refused. A copy needs its own identity.
+- **A quota reading must be shared by the hosts that use it.** One host refused a start on a reading 102 minutes old while another held one 10 minutes old with room to spare.
+- **A cost test on a single CPU sample fails good code.** One such test made two of the day's four red merge checks, once on a quiet host. Take the least of several samples.
+
+## Lessons of Dec 25 (mods)
+
+- **A list that stops at its limit must say so.** A root moved all its workers to a new model from a list of 100 rows, reported it done, and found seven more later. The answer should give the total beside the rows.
+- **A fix can be proven by the first event it was made for.** The marker fix was installed at 08:14Z; at 08:37Z a request with 119 letters read its whole prefix. Name that event before the install, so that someone looks for it.

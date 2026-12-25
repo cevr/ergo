@@ -455,6 +455,89 @@ func MountFixtureStd(mem fstest.Memory) bool {
 	true
 }
 
+// loadFixture is LoadPackages of the in-memory program mem for a law, once
+// the checker takes it: a program it refuses fails with name and its first
+// diagnostic, so the law that lowers it says which fixture is wrong instead
+// of judging source no run may lower. refused is the code of the diagnostic
+// a fixture is meant to have, "" for a clean one; a fixture meant to be
+// refused that is not fails too.
+func loadFixture(name string, mem fstest.Memory, workDir string, stdDir string, targets []string, refused string) Loaded fails LoadError {
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let (code, found) = try loadFixtureFinding(workDir, stdDir)
+		if code != refused {
+			return LoadError{Why: "fixture \(name): \(if code == "" { "no diagnostic, want \(refused)" } else { found })"}
+		}
+		try LoadPackages(workDir, stdDir, targets)
+	}
+}
+
+// loadFixtureFinding is the code and the text of the first diagnostic of
+// the packages under stdDir, then workDir, checked in one run, so a package
+// finds the others it imports; both "" when the checker takes them all.
+func loadFixtureFinding(workDir string, stdDir string) (string, string) fails LoadError needs fs.Files | modcheck.Expander {
+	let mut seen = Map[string, bool]{}
+	let mut pkgs = []modcheck.Pkg{}
+	for d in walkTargetDirs(stdDir).Concat(walkTargetDirs(workDir)) {
+		if seen.Get(d) != option.None || !driver.HasErgoFiles(d) {
+			continue
+		}
+		seen[d] = true
+		pkgs = pkgs.Append(try readPkg(d, PackageName(d, stdDir)))
+	}
+	let res = modcheck.Diagnose(pkgs, slices.Repeat([]bool{true}, pkgs.Len()), workDir, stdDir, 1, false)
+	for own in res.Findings {
+		for f in own {
+			return (f.Code, "\(f.File):\(f.Line):\(f.Column) \(f.Code) \(f.Message)")
+		}
+	}
+	("", "")
+}
+
+// AFixtureWithADiagnosticFailsItsLaw: a fixture that calls a
+// constraint-only operation type as a capability (S108), in the law's
+// target or in a std package beside it, is refused by name with its
+// diagnostic, and a clean one, whose target imports a package of its
+// module, loads; a call that says S108 is the other way
+// round.
+// Mutant: laws-fixture-diagnostics-ignored.
+law AFixtureWithADiagnosticFailsItsLaw(bad bool, said bool, inStd bool) {
+	let mem = fstest.NewMemory()
+	if !MountFixtureStd(mem) {
+		return false
+	}
+	let own = if bad { "x Self" } else { "" }
+	let role = "type Role {\n\tGet() int,\n\n\tlaw Same(\(own)) { 1 + 1 == 2 },\n}\n\nfunc Ask() int needs Role { Role.Get() }\n"
+	let clean = "func One() int { 1 }\n"
+	let app = "import sample/lib\n\nfunc Two() int { lib.Base() + 1 }\n\n"
+	let paths = []string{"/ws/ergo.mod", "/ws/lib/lib.ergo", "/ws/app/app.ergo", "/std/role/role.ergo"}
+	let bodies = []string{"module sample\n", "func Base() int { 1 }\n", app + (if inStd { clean } else { role }), if inStd { role } else { clean }}
+	for d in []string{"/ws/lib", "/ws/app", "/std/role"} {
+		mem.MkdirAll(d) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut why = ""
+	loadFixture("role", mem, "/ws", "/std", []string{"./app"}, if said { "S108" } else { "" }) catch {
+	case LoadError as e:
+		why = e.Why
+	}
+	if bad == said {
+		assert why == ""
+		return true
+	}
+	if !bad {
+		return why == "fixture role: no diagnostic, want S108"
+	}
+	strings.HasPrefix(why, "fixture role: ") && strings.Contains(why, if inStd { "role.ergo:7:" } else { "app.ergo:11:" }) && strings.Contains(why, " S108 ")
+}
+
 // Overlay is an fs.Files provider that routes reads under stdRoot (and
 // /std when stdRoot differs) to hostStd, and all other paths to primary,
 // so callers with a real std directory overlay it seamlessly onto

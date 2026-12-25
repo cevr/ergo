@@ -1,0 +1,21 @@
+type Counter {
+	Count() int,
+}
+
+func value(c mut Counter) int {
+	let f = c.Count // want S108 "an operation type is already a reference; call it on the value"
+	f()
+}
+
+func field(c mut Counter) func() int { c.Count } // want S108 "an operation type is already a reference; call it on the value"
+
+func arg(c mut Counter) int { run(c.Count) } // want S108 "an operation type is already a reference; call it on the value"
+
+func run(f func() int) int { f() }
+
+func ok(c Counter) int {
+	let f = c.Count
+	f()
+}
+
+func main() {}

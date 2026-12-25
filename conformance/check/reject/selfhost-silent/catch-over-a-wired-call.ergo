@@ -1,0 +1,21 @@
+// The failures of json.Decode[U] are those of its type argument: a catch that
+// misses one is not total, and an arm for a failure U cannot give is no arm.
+import json
+type U { N int }
+type Other {}
+func opts() json.Codec[U] { json.Codec[U]{MaxBytes: 0, MaxDepth: 0} }
+func missing(s string) U {
+	json.Decode[U](opts(), s) catch { // want S103
+	case json.Malformed:
+		U{N: 0}
+	}
+}
+func extra(s string) U {
+	json.Decode[U](opts(), s) catch {
+	case Other: // want S108 "Other is not in the caught row"
+		U{N: 1}
+	case _:
+		U{N: 2}
+	}
+}
+func main() {}
