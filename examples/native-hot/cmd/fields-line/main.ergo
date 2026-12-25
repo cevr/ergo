@@ -16,7 +16,7 @@ func main() fails os.Exit needs io.Console | os.Ambient {
 		return os.Exit{Code: 2, Message: "usage: fields-line N"}
 	}
 	let n = strconv.Atoi(args[0]) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return os.Exit{Code: 2, Message: "N is not a number"}
 	}
 	let line = strings.Repeat("word é世 ", n/8)
