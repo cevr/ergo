@@ -1,6 +1,7 @@
 import compiler/check/expr
 import compiler/check/footprint
 import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
 import compiler/check/types
 import compiler/nativert
