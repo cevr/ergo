@@ -1,6 +1,5 @@
-// want S108
 type Store {
 	Get() string,
-	Get() string,
+	Get() string, // want S108
 }
 func main() {}
