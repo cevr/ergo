@@ -201,7 +201,7 @@ func pkgimageOwing(k int) option.Option[Loaded] {
 		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
 	}
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		option.Some{LoadPackages("/ws", "", []string{"./demo"}) catch { case LoadError: return option.None }}
+		option.Some{loadFixture("pkgimageOwing", mem, "/ws", "", []string{"./demo"}, "") catch { case LoadError: return option.None }}
 	}
 }
 

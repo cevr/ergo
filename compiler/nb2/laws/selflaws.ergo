@@ -3830,7 +3830,7 @@ func selflawsReuseFixture(k int) option.Option[Loaded] {
 		return option.None
 	}
 	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./prov", "./ops"}) catch {
+		loadFixture("selflawsReuseFixture", mem, "/ws", "", []string{"./prov", "./ops"}, "") catch {
 		case LoadError:
 			return option.None
 		}
