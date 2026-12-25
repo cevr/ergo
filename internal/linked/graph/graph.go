@@ -188,49 +188,40 @@ func ergo__WriteSlice_31(env *ergo__Env, wv json__text, v []string) json__text {
 	return wv
 }
 
-func ergo__WriteSlice_entry_31(env *ergo__Env, wv json__text, v []string) json__text {
-	w := &wv
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		(w).sep()
-		(w).stringBody(string(e))
-		(w).setComma(bool(true))
-	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
-}
-
 func ergo__WriteSeamSpec(env *ergo__Env, wv json__text, v codegraph__SeamSpec) json__text {
 	w := &wv
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("root"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Root))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("packages"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_31(env, *w, v.Packages)
+	*w = ergo__WriteSlice_31(env, *w, v.Packages)
 	(w).sep()
 	(w).plainBody(string("entries"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_31(env, *w, v.Entries)
+	*w = ergo__WriteSlice_31(env, *w, v.Entries)
 	(w).sep()
 	(w).plainBody(string("testSupport"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_31(env, *w, v.TestSupport)
+	*w = ergo__WriteSlice_31(env, *w, v.TestSupport)
 	(w).sep()
 	(w).plainBody(string("testThroughEntries"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).boolBody(bool(v.TestThroughEntries))
+	(w).setComma(bool(true))
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -696,14 +687,20 @@ func ergo__WriteSupportEntry(env *ergo__Env, wv json__text, v codegraph__Support
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("package"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Package))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("seam"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Seam))
+	(w).setComma(bool(true))
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -737,66 +734,49 @@ func ergo__WriteSlice_6(env *ergo__Env, wv json__text, v []codegraph__SeamSpec) 
 	return wv
 }
 
-func ergo__WriteSlice_entry_7(env *ergo__Env, wv json__text, v []codegraph__SupportEntry) json__text {
-	w := &wv
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteSupportEntry(env, *w, e)
-	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
-}
-
-func ergo__WriteSlice_entry_6(env *ergo__Env, wv json__text, v []codegraph__SeamSpec) json__text {
-	w := &wv
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteSeamSpec(env, *w, e)
-	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
-}
-
 func ergo__WriteLayoutPolicy(env *ergo__Env, wv json__text, v codegraph__LayoutPolicy) json__text {
 	w := &wv
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("maxSurfaceList"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.MaxSurfaceList))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("maxFileLines"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.MaxFileLines))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("maxDirectoryMembers"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.MaxDirectoryMembers))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("maxTangleMembers"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.MaxTangleMembers))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("support"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_7(env, *w, v.Support)
+	*w = ergo__WriteSlice_7(env, *w, v.Support)
 	(w).sep()
 	(w).plainBody(string("seams"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_6(env, *w, v.Seams)
+	*w = ergo__WriteSlice_6(env, *w, v.Seams)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -1344,15 +1324,16 @@ func ergo__WriteCycleOut(env *ergo__Env, wv json__text, v ergo__CycleOut) json__
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("nodes"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_31(env, *w, v.Nodes)
+	*w = ergo__WriteSlice_31(env, *w, v.Nodes)
 	(w).sep()
 	(w).plainBody(string("path"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_31(env, *w, v.Path)
+	*w = ergo__WriteSlice_31(env, *w, v.Path)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -1617,19 +1598,27 @@ func ergo__WriteStepOut(env *ergo__Env, wv json__text, v ergo__StepOut) json__te
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("kind"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Kind))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("from"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.From))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("to"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.To))
+	(w).setComma(bool(true))
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -1933,19 +1922,27 @@ func ergo__WriteReachedOut(env *ergo__Env, wv json__text, v ergo__ReachedOut) js
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("node"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Node))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("kind"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Kind))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("by"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.By))
+	(w).setComma(bool(true))
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -2275,29 +2272,41 @@ func ergo__WriteHiddenOut(env *ergo__Env, wv json__text, v ergo__HiddenOut) json
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("from"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.From))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("to"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.To))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("package"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Package))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("via"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Via))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("how"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.How))
+	(w).setComma(bool(true))
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -2753,19 +2762,27 @@ func ergo__WriteFanOut(env *ergo__Env, wv json__text, v ergo__FanOut) json__text
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("node"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Node))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("in"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.In))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("out"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Out))
+	(w).setComma(bool(true))
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -3082,24 +3099,34 @@ func ergo__WriteFileLengthOut(env *ergo__Env, wv json__text, v ergo__FileLengthO
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("fileId"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.FileId))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("file"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.File))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("lines"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Lines))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("long"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).boolBody(bool(v.Long))
+	(w).setComma(bool(true))
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -3448,24 +3475,32 @@ func ergo__WriteDirectoryOut(env *ergo__Env, wv json__text, v ergo__DirectoryOut
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("path"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Path))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("members"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_31(env, *w, v.Members)
+	*w = ergo__WriteSlice_31(env, *w, v.Members)
 	(w).sep()
 	(w).plainBody(string("anchor"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Anchor))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("wide"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).boolBody(bool(v.Wide))
+	(w).setComma(bool(true))
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -3898,65 +3933,63 @@ func ergo__WriteSlice_9(env *ergo__Env, wv json__text, v []int) json__text {
 	return wv
 }
 
-func ergo__WriteSlice_entry_9(env *ergo__Env, wv json__text, v []int) json__text {
-	w := &wv
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		(w).sep()
-		(w).intBody(int64(e))
-		(w).setComma(bool(true))
-	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
-}
-
 func ergo__WriteFieldWriteOut(env *ergo__Env, wv json__text, v ergo__FieldWriteOut) json__text {
 	w := &wv
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("fieldId"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.FieldId))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("field"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Field))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("recordId"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.RecordId))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("record"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Record))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("privateFieldId"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.PrivateFieldId))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("privateField"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.PrivateField))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("callers"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_31(env, *w, v.Callers)
+	*w = ergo__WriteSlice_31(env, *w, v.Callers)
 	(w).sep()
 	(w).plainBody(string("sites"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_9(env, *w, v.Sites)
+	*w = ergo__WriteSlice_9(env, *w, v.Sites)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -4509,34 +4542,48 @@ func ergo__WriteTestSupportOut(env *ergo__Env, wv json__text, v ergo__TestSuppor
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("callerId"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.CallerId))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("caller"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Caller))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("targetId"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.TargetId))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("target"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Target))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("site"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Site))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("import"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Import))
+	(w).setComma(bool(true))
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -4990,40 +5037,53 @@ func ergo__WriteSeamViolationOut(env *ergo__Env, wv json__text, v ergo__SeamViol
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("seam"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Seam))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("import"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Import))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("file"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.File))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("callerPkg"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.CallerPkg))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("targetPkg"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.TargetPkg))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("inside"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).boolBody(bool(v.Inside))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("testSites"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_9(env, *w, v.TestSites)
+	*w = ergo__WriteSlice_9(env, *w, v.TestSites)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -5466,25 +5526,28 @@ func ergo__WriteFolderCycleOut(env *ergo__Env, wv json__text, v ergo__FolderCycl
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("parent"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Parent))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("members"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_31(env, *w, v.Members)
+	*w = ergo__WriteSlice_31(env, *w, v.Members)
 	(w).sep()
 	(w).plainBody(string("path"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_31(env, *w, v.Path)
+	*w = ergo__WriteSlice_31(env, *w, v.Path)
 	(w).sep()
 	(w).plainBody(string("sites"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_9(env, *w, v.Sites)
+	*w = ergo__WriteSlice_9(env, *w, v.Sites)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -5847,34 +5910,40 @@ func ergo__WriteTangleOut(env *ergo__Env, wv json__text, v ergo__TangleOut) json
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("package"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Package))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("members"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_31(env, *w, v.Members)
+	*w = ergo__WriteSlice_31(env, *w, v.Members)
 	(w).sep()
 	(w).plainBody(string("files"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_31(env, *w, v.Files)
+	*w = ergo__WriteSlice_31(env, *w, v.Files)
 	(w).sep()
 	(w).plainBody(string("path"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_31(env, *w, v.Path)
+	*w = ergo__WriteSlice_31(env, *w, v.Path)
 	(w).sep()
 	(w).plainBody(string("sites"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_9(env, *w, v.Sites)
+	*w = ergo__WriteSlice_9(env, *w, v.Sites)
 	(w).sep()
 	(w).plainBody(string("crossFile"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).boolBody(bool(v.CrossFile))
+	(w).setComma(bool(true))
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -6509,34 +6578,48 @@ func ergo__WriteEvidenceDelta(env *ergo__Env, wv json__text, v codegraph__Eviden
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("rule"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Rule))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("subject"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Subject))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("key"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Key))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("baseCount"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.BaseCount))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("headCount"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.HeadCount))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("detail"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Detail))
+	(w).setComma(bool(true))
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -6561,29 +6644,41 @@ func ergo__WriteEvidenceItem(env *ergo__Env, wv json__text, v codegraph__Evidenc
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("rule"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Rule))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("subject"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Subject))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("key"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Key))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("count"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Count))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("detail"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Detail))
+	(w).setComma(bool(true))
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -6603,66 +6698,45 @@ func ergo__WriteSlice_4(env *ergo__Env, wv json__text, v []codegraph__EvidenceIt
 	return wv
 }
 
-func ergo__WriteSlice_entry_3(env *ergo__Env, wv json__text, v []codegraph__EvidenceDelta) json__text {
-	w := &wv
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteEvidenceDelta(env, *w, e)
-	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
-}
-
-func ergo__WriteSlice_entry_4(env *ergo__Env, wv json__text, v []codegraph__EvidenceItem) json__text {
-	w := &wv
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteEvidenceItem(env, *w, e)
-	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
-}
-
 func ergo__WriteLayoutComparison(env *ergo__Env, wv json__text, v codegraph__LayoutComparison) json__text {
 	w := &wv
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("advisory"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).boolBody(bool(v.Advisory))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("regressed"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).boolBody(bool(v.Regressed))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("added"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_3(env, *w, v.Added)
+	*w = ergo__WriteSlice_3(env, *w, v.Added)
 	(w).sep()
 	(w).plainBody(string("grown"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_3(env, *w, v.Grown)
+	*w = ergo__WriteSlice_3(env, *w, v.Grown)
 	(w).sep()
 	(w).plainBody(string("unchanged"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_4(env, *w, v.Unchanged)
+	*w = ergo__WriteSlice_4(env, *w, v.Unchanged)
 	(w).sep()
 	(w).plainBody(string("removed"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_4(env, *w, v.Removed)
+	*w = ergo__WriteSlice_4(env, *w, v.Removed)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -7773,18 +7847,29 @@ func ergo__DecodeSlice_26(env *ergo__Env, r ergo__Reader) ([]ergo__InterfaceOut,
 func ergo__WriteEntryOut(env *ergo__Env, wv json__text, v ergo__EntryOut) json__text {
 	w := &wv
 	(w).sep()
-	(w).raw(string("{\"id\":"))
-	(w).raw(string(""))
-	(w).intBody(int64(v.Id))
-	(w).raw(string(","))
-	(w).raw(string("\"name\""))
+	(w).raw(string("{"))
+	(w).setComma(bool(false))
+	(w).sep()
+	(w).plainBody(string("id"))
 	(w).raw(string(":"))
-	(w).stringBody(string(v.Name))
-	(w).raw(string(","))
+	(w).setComma(bool(false))
+	(w).sep()
+	(w).intBody(int64(v.Id))
 	(w).setComma(bool(true))
+	(w).sep()
+	(w).plainBody(string("name"))
+	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
+	(w).stringBody(string(v.Name))
+	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("site"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Site))
+	(w).setComma(bool(true))
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -7807,19 +7892,27 @@ func ergo__WriteSlice_18(env *ergo__Env, wv json__text, v []ergo__EntryOut) json
 func ergo__WriteGroupOut(env *ergo__Env, wv json__text, v ergo__GroupOut) json__text {
 	w := &wv
 	(w).sep()
-	(w).raw(string("{\"id\":"))
-	(w).raw(string(""))
-	(w).intBody(int64(v.Id))
-	(w).raw(string(","))
-	(w).raw(string("\"name\""))
+	(w).raw(string("{"))
+	(w).setComma(bool(false))
+	(w).sep()
+	(w).plainBody(string("id"))
 	(w).raw(string(":"))
-	(w).stringBody(string(v.Name))
-	(w).raw(string(","))
+	(w).setComma(bool(false))
+	(w).sep()
+	(w).intBody(int64(v.Id))
 	(w).setComma(bool(true))
+	(w).sep()
+	(w).plainBody(string("name"))
+	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
+	(w).stringBody(string(v.Name))
+	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("entries"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_9(env, *w, v.Entries)
+	*w = ergo__WriteSlice_9(env, *w, v.Entries)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -7839,75 +7932,61 @@ func ergo__WriteSlice_23(env *ergo__Env, wv json__text, v []ergo__GroupOut) json
 	return wv
 }
 
-func ergo__WriteSlice_entry_18(env *ergo__Env, wv json__text, v []ergo__EntryOut) json__text {
-	w := &wv
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteEntryOut(env, *w, e)
-	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
-}
-
-func ergo__WriteSlice_entry_23(env *ergo__Env, wv json__text, v []ergo__GroupOut) json__text {
-	w := &wv
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteGroupOut(env, *w, e)
-	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
-}
-
 func ergo__WriteInterfaceOut(env *ergo__Env, wv json__text, v ergo__InterfaceOut) json__text {
 	w := &wv
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("packageId"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.PackageId))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("package"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Package))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("entries"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_18(env, *w, v.Entries)
+	*w = ergo__WriteSlice_18(env, *w, v.Entries)
 	(w).sep()
 	(w).plainBody(string("groups"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_23(env, *w, v.Groups)
+	*w = ergo__WriteSlice_23(env, *w, v.Groups)
 	(w).sep()
 	(w).plainBody(string("widest"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Widest))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("wide"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).boolBody(bool(v.Wide))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("backing"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_31(env, *w, v.Backing)
+	*w = ergo__WriteSlice_31(env, *w, v.Backing)
 	(w).sep()
 	(w).plainBody(string("unresolved"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Unresolved))
+	(w).setComma(bool(true))
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -9082,63 +9161,92 @@ func ergo__DecodeRows(env *ergo__Env, r ergo__Reader) (codegraph__Rows, error) {
 func ergo__WriteNodeRow(env *ergo__Env, wv json__text, v codegraph__NodeRow) json__text {
 	w := &wv
 	(w).sep()
-	(w).raw(string("{\"id\":"))
-	(w).raw(string(""))
+	(w).raw(string("{"))
+	(w).setComma(bool(false))
+	(w).sep()
+	(w).plainBody(string("id"))
+	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Id))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("kind"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Kind))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("sub"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Sub))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("parent"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Parent))
-	(w).raw(string(","))
-	(w).raw(string("\"name\""))
-	(w).raw(string(":"))
-	(w).stringBody(string(v.Name))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
+	(w).plainBody(string("name"))
+	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
+	(w).stringBody(string(v.Name))
+	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("digest"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Digest))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("subject"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Subject))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("lines"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Lines))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("file"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.File))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("offset"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Offset))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("line"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Line))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("column"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Column))
+	(w).setComma(bool(true))
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -9163,44 +9271,62 @@ func ergo__WriteEdgeRow(env *ergo__Env, wv json__text, v codegraph__EdgeRow) jso
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("kind"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.Kind))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("how"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).stringBody(string(v.How))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("from"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.From))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("to"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.To))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("file"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.File))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("offset"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Offset))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("line"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Line))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("column"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Column))
+	(w).setComma(bool(true))
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -9220,51 +9346,28 @@ func ergo__WriteSlice_2(env *ergo__Env, wv json__text, v []codegraph__EdgeRow) j
 	return wv
 }
 
-func ergo__WriteSlice_entry_5(env *ergo__Env, wv json__text, v []codegraph__NodeRow) json__text {
-	w := &wv
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteNodeRow(env, *w, e)
-	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
-}
-
-func ergo__WriteSlice_entry_2(env *ergo__Env, wv json__text, v []codegraph__EdgeRow) json__text {
-	w := &wv
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteEdgeRow(env, *w, e)
-	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
-}
-
 func ergo__WriteRows(env *ergo__Env, wv json__text, v codegraph__Rows) json__text {
 	w := &wv
 	(w).sep()
 	(w).raw(string("{"))
 	(w).setComma(bool(false))
+	(w).sep()
 	(w).plainBody(string("version"))
 	(w).raw(string(":"))
+	(w).setComma(bool(false))
+	(w).sep()
 	(w).intBody(int64(v.Version))
-	(w).raw(string(","))
 	(w).setComma(bool(true))
+	(w).sep()
 	(w).plainBody(string("nodes"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_5(env, *w, v.Nodes)
+	*w = ergo__WriteSlice_5(env, *w, v.Nodes)
 	(w).sep()
 	(w).plainBody(string("edges"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_2(env, *w, v.Edges)
+	*w = ergo__WriteSlice_2(env, *w, v.Edges)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -18489,72 +18592,85 @@ func ergo__strconv__ftoaOwned(dst []uint8, f float64, fmt uint8, prec int) []uin
 				v_6 := ergo__strconv__fmtXOwned(dst, prec, fmt, neg, mant, exp)
 				return v_6
 			} else {
-				if prec < int(0) {
-					v_7 := ergo__strconv__shortestOwned(dst, neg, mant, exp, int(52), int(-1085), fmt)
-					return v_7
-				} else {
-					var fprec int = prec
-					var digits_1 int = prec
-					if fmt == uint8(102) {
-						if exp >= int(0) {
-							v_8 := strconv__log10Pow2((int(1) + exp))
-							digits_1 = ((int(1) + v_8) + prec)
-						} else {
-							t_1 := (int(1) + prec)
-							v_9 := strconv__log10Pow2((-exp))
-							digits_1 = (t_1 - v_9)
-						}
+				if ((((prec < int(0)) && (fmt == uint8(102))) && (exp >= int(0))) && (exp <= int(52))) && ((mant << ergo.Narrow[uint64, int]((int(12)+exp), "uint64", "std/strconv/ftoa.ergo:125:69")) == uint64(0)) {
+					var n int64 = ergo.Narrow[int64, uint64]((mant >> ergo.Narrow[uint64, int]((int(52)-exp), "uint64", "std/strconv/ftoa.ergo:129:25")), "int64", "std/strconv/ftoa.ergo:129:11")
+					t_1 := dst
+					var v_7 int64
+					if neg {
+						v_7 = (-n)
 					} else {
-						if (fmt == uint8(101)) || (fmt == uint8(69)) {
-							digits_1 = (digits_1 + int(1))
-						} else {
-							if (fmt == uint8(103)) || (fmt == uint8(71)) {
-								if fprec == int(0) {
-									fprec = int(1)
-								}
-								digits_1 = fprec
-							} else {
-								digits_1 = int(1)
-							}
-						}
+						v_7 = n
 					}
-					if (mant != uint64(0)) && (digits_1 > int(18)) {
-						v_10 := ergo__strconv__fmtExactOwned(dst, neg, mant, (exp - int(52)), fprec, fmt)
-						return v_10
+					v_8 := ergo__strconv__AppendIntOwned(t_1, v_7, strconv__Base(10))
+					return v_8
+				} else {
+					if prec < int(0) {
+						v_9 := ergo__strconv__shortestOwned(dst, neg, mant, exp, int(52), int(-1085), fmt)
+						return v_9
 					} else {
-						var buf [32]uint8 = [32]uint8{}
-						var dp int = int(0)
-						var nd int = int(0)
-						if (mant != uint64(0)) && (digits_1 > int(0)) {
-							var v_11 int
-							{
-								v_11 = bits__len64(mant)
-
+						var fprec int = prec
+						var digits_1 int = prec
+						if fmt == uint8(102) {
+							if exp >= int(0) {
+								v_10 := strconv__log10Pow2((int(1) + exp))
+								digits_1 = ((int(1) + v_10) + prec)
+							} else {
+								t_2 := (int(1) + prec)
+								v_11 := strconv__log10Pow2((-exp))
+								digits_1 = (t_2 - v_11)
 							}
-							var s int = (int(64) - v_11)
-							var d uint64
-							var p int
-							v_13 := strconv__fixedWidthFloat((mant << ergo.Narrow[uint64, int](s, "uint64", "std/strconv/ftoa.ergo:156:40")), ((exp - s) - int(52)), digits_1, fprec, fmt)
-							d, p = v_13.F0, v_13.F1
-							if d != uint64(0) {
-								v_14 := strconv__numDigits(d)
-								nd = strconv__putDigits((&buf), d, v_14)
-								dp = (v_14 + p)
-							}
-						}
-						t_2 := dst
-						t_3 := neg
-						t_4 := buf[int(0):int(32)]
-						t_5 := dp
-						t_6 := nd
-						var v_16 int
-						if mant == uint64(0) {
-							v_16 = prec
 						} else {
-							v_16 = fprec
+							if (fmt == uint8(101)) || (fmt == uint8(69)) {
+								digits_1 = (digits_1 + int(1))
+							} else {
+								if (fmt == uint8(103)) || (fmt == uint8(71)) {
+									if fprec == int(0) {
+										fprec = int(1)
+									}
+									digits_1 = fprec
+								} else {
+									digits_1 = int(1)
+								}
+							}
 						}
-						v_17 := ergo__strconv__fmtEFGOwned(t_2, t_3, t_4, t_5, t_6, v_16, fmt, false)
-						return v_17
+						if (mant != uint64(0)) && (digits_1 > int(18)) {
+							v_12 := ergo__strconv__fmtExactOwned(dst, neg, mant, (exp - int(52)), fprec, fmt)
+							return v_12
+						} else {
+							var buf [32]uint8 = [32]uint8{}
+							var dp int = int(0)
+							var nd int = int(0)
+							if (mant != uint64(0)) && (digits_1 > int(0)) {
+								var v_13 int
+								{
+									v_13 = bits__len64(mant)
+
+								}
+								var s int = (int(64) - v_13)
+								var d uint64
+								var p int
+								v_15 := strconv__fixedWidthFloat((mant << ergo.Narrow[uint64, int](s, "uint64", "std/strconv/ftoa.ergo:162:40")), ((exp - s) - int(52)), digits_1, fprec, fmt)
+								d, p = v_15.F0, v_15.F1
+								if d != uint64(0) {
+									v_16 := strconv__numDigits(d)
+									nd = strconv__putDigits((&buf), d, v_16)
+									dp = (v_16 + p)
+								}
+							}
+							t_3 := dst
+							t_4 := neg
+							t_5 := buf[int(0):int(32)]
+							t_6 := dp
+							t_7 := nd
+							var v_18 int
+							if mant == uint64(0) {
+								v_18 = prec
+							} else {
+								v_18 = fprec
+							}
+							v_19 := ergo__strconv__fmtEFGOwned(t_3, t_4, t_5, t_6, t_7, v_18, fmt, false)
+							return v_19
+						}
 					}
 				}
 			}
@@ -18817,7 +18933,7 @@ func ergo__strconv__fmtXOwned(dst0 []uint8, prec int, fmt uint8, neg bool, mant0
 		exp = (exp - int(1))
 	}
 	if (prec >= int(0)) && (prec < int(15)) {
-		var shift uint64 = ergo.Narrow[uint64, int]((prec * int(4)), "uint64", "std/strconv/ftoa.ergo:302:15")
+		var shift uint64 = ergo.Narrow[uint64, int]((prec * int(4)), "uint64", "std/strconv/ftoa.ergo:308:15")
 		var extra uint64 = ((mant << shift) & uint64(1152921504606846975))
 		mant = (mant >> (uint64(60) - shift))
 		if (extra | (mant & uint64(1))) > uint64(576460752303423488) {
@@ -18877,26 +18993,38 @@ func ergo__strconv__fmtXOwned(dst0 []uint8, prec int, fmt uint8, neg bool, mant0
 		dst = ergo__Append[uint8](dst, uint8(43))
 	}
 	if exp < int(100) {
-		v_14 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(10)), "byte", "std/strconv/ftoa.ergo:342:21") + uint8(48)))
-		v_15 := ergo__Append[uint8](v_14, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:342:48") + uint8(48)))
+		v_14 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(10)), "byte", "std/strconv/ftoa.ergo:348:21") + uint8(48)))
+		v_15 := ergo__Append[uint8](v_14, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:348:48") + uint8(48)))
 		return v_15
 	}
 	if exp < int(1000) {
-		v_16 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(100)), "byte", "std/strconv/ftoa.ergo:345:21") + uint8(48)))
-		v_17 := ergo__Append[uint8](v_16, (ergo.Narrow[uint8, int](((exp/int(10))%int(10)), "byte", "std/strconv/ftoa.ergo:345:49") + uint8(48)))
-		v_18 := ergo__Append[uint8](v_17, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:345:81") + uint8(48)))
+		v_16 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(100)), "byte", "std/strconv/ftoa.ergo:351:21") + uint8(48)))
+		v_17 := ergo__Append[uint8](v_16, (ergo.Narrow[uint8, int](((exp/int(10))%int(10)), "byte", "std/strconv/ftoa.ergo:351:49") + uint8(48)))
+		v_18 := ergo__Append[uint8](v_17, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:351:81") + uint8(48)))
 		return v_18
 	}
-	v_19 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(1000)), "byte", "std/strconv/ftoa.ergo:347:13") + uint8(48)))
-	v_20 := ergo__Append[uint8](v_19, ((ergo.Narrow[uint8, int]((exp/int(100)), "byte", "std/strconv/ftoa.ergo:347:42") % uint8(10)) + uint8(48)))
-	v_21 := ergo__Append[uint8](v_20, (ergo.Narrow[uint8, int](((exp/int(10))%int(10)), "byte", "std/strconv/ftoa.ergo:347:79") + uint8(48)))
-	v_22 := ergo__Append[uint8](v_21, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:347:111") + uint8(48)))
+	v_19 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(1000)), "byte", "std/strconv/ftoa.ergo:353:13") + uint8(48)))
+	v_20 := ergo__Append[uint8](v_19, ((ergo.Narrow[uint8, int]((exp/int(100)), "byte", "std/strconv/ftoa.ergo:353:42") % uint8(10)) + uint8(48)))
+	v_21 := ergo__Append[uint8](v_20, (ergo.Narrow[uint8, int](((exp/int(10))%int(10)), "byte", "std/strconv/ftoa.ergo:353:79") + uint8(48)))
+	v_22 := ergo__Append[uint8](v_21, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:353:111") + uint8(48)))
 	return v_22
 }
 
 func strconv__fmtX(dst0 []uint8, prec int, fmt uint8, neg bool, mant0 uint64, exp0 int) []uint8 {
 	return ergo__strconv__fmtXOwned(slices.Clone(dst0), prec, fmt, neg, mant0, exp0)
 }
+
+func ergo__strconv__AppendIntOwned(out0 []uint8, n int64, base strconv__Base) []uint8 {
+	var out []uint8 = out0
+	out = ergo.StrconvAppendInt(out, n, int(base))
+	return out
+}
+
+func strconv__AppendInt(out0 []uint8, n int64, base strconv__Base) []uint8 {
+	return ergo__strconv__AppendIntOwned(slices.Clone(out0), n, base)
+}
+
+type strconv__Base int
 
 func ergo__strconv__shortestOwned(dst []uint8, neg bool, mant uint64, exp int, mantBits int, minExp int, fmt uint8) []uint8 {
 	var buf [32]uint8 = [32]uint8{}
@@ -19191,12 +19319,12 @@ func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd in
 			dst = ergo__Append[uint8](dst, uint8(43))
 		}
 		if exp_1 < int(10) {
-			dst = append(dst, []uint8{uint8(48), (ergo.Narrow[uint8, int](exp_1, "byte", "std/strconv/ftoa.ergo:233:44") + uint8(48))}...)
+			dst = append(dst, []uint8{uint8(48), (ergo.Narrow[uint8, int](exp_1, "byte", "std/strconv/ftoa.ergo:239:44") + uint8(48))}...)
 		} else {
 			if exp_1 < int(100) {
-				dst = append(dst, []uint8{(ergo.Narrow[uint8, int]((exp_1/int(10)), "byte", "std/strconv/ftoa.ergo:235:39") + uint8(48)), (ergo.Narrow[uint8, int]((exp_1%int(10)), "byte", "std/strconv/ftoa.ergo:235:59") + uint8(48))}...)
+				dst = append(dst, []uint8{(ergo.Narrow[uint8, int]((exp_1/int(10)), "byte", "std/strconv/ftoa.ergo:241:39") + uint8(48)), (ergo.Narrow[uint8, int]((exp_1%int(10)), "byte", "std/strconv/ftoa.ergo:241:59") + uint8(48))}...)
 			} else {
-				dst = append(dst, []uint8{(ergo.Narrow[uint8, int]((exp_1/int(100)), "byte", "std/strconv/ftoa.ergo:237:39") + uint8(48)), ((ergo.Narrow[uint8, int]((exp_1/int(10)), "byte", "std/strconv/ftoa.ergo:237:60") % uint8(10)) + uint8(48)), (ergo.Narrow[uint8, int]((exp_1%int(10)), "byte", "std/strconv/ftoa.ergo:237:89") + uint8(48))}...)
+				dst = append(dst, []uint8{(ergo.Narrow[uint8, int]((exp_1/int(100)), "byte", "std/strconv/ftoa.ergo:243:39") + uint8(48)), ((ergo.Narrow[uint8, int]((exp_1/int(10)), "byte", "std/strconv/ftoa.ergo:243:60") % uint8(10)) + uint8(48)), (ergo.Narrow[uint8, int]((exp_1%int(10)), "byte", "std/strconv/ftoa.ergo:243:89") + uint8(48))}...)
 			}
 		}
 	} else {
@@ -19390,18 +19518,6 @@ func ergo__strconv__AppendUintOwned(out0 []uint8, n uint64, base strconv__Base) 
 
 func strconv__AppendUint(out0 []uint8, n uint64, base strconv__Base) []uint8 {
 	return ergo__strconv__AppendUintOwned(slices.Clone(out0), n, base)
-}
-
-type strconv__Base int
-
-func ergo__strconv__AppendIntOwned(out0 []uint8, n int64, base strconv__Base) []uint8 {
-	var out []uint8 = out0
-	out = ergo.StrconvAppendInt(out, n, int(base))
-	return out
-}
-
-func strconv__AppendInt(out0 []uint8, n int64, base strconv__Base) []uint8 {
-	return ergo__strconv__AppendIntOwned(slices.Clone(out0), n, base)
 }
 
 const strconv__upperHexDigits string = "0123456789ABCDEF"

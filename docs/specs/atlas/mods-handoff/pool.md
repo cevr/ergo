@@ -92,3 +92,9 @@ Atlas documents: `docs/specs/atlas/spec.md` §5 and `docs/specs/atlas/machines.m
 ## Dec 19: post-hold burst admission piles onto one login
 - **What we measured:** when the Sabbath hold lifted at 21:39Z, four held implementors on the Ergo box were admitted simultaneously onto the same login within 8 seconds (494k cold writes) and rebalanced onto another login 4 seconds later on their second step (412k `login` rewrites; plus 242k on the workbox 7.3 minutes later = 654k rewrites in 7 minutes). Login affinity on resume (`a4782223`) and 1-hour grown size across restarts (`284933d3`) are on `mods` main awaiting `pair-1219a` install.
 - **Still open / Rule for Atlas** (proposed): when a hold or window reset releases multiple waiting requests at once, count each just-admitted cold resume against that login's in-flight load before admitting the next waiting request, so simultaneous releases spread across eligible logins on step 1 instead of rebalancing on step 2.
+
+## Dec 25: a hold whose way out never came
+
+- **What we measured:** a start was held two days running because the login's usage reading was stale (102 and 101 minutes old; the limit is 43). The hold named a retry time. Two retry times passed and no reading was taken: it only aged, to 105 minutes. The login had used 1% of its week.
+- **What failed:** the hold says "the pool reads it again at its next usage read", but nothing about the held start causes that read. Why the readings stopped is not found.
+- **For Atlas:** a hold must cause the event that ends it. A start refused for old evidence asks for new evidence, within the provider's own limit on reads.
