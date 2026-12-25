@@ -545,9 +545,8 @@ type runRecordedHeld {
 	},
 
 	// SpawnAgreesWithRecordedGo: the spawn, replace, pipe and terminal
-	// bodies answer as Go did on every recorded case. The native route
-	// refuses this law until its interpreter models their runtime calls;
-	// the unit's request names the calls and the row that models them.
+	// bodies answer as Go did on every recorded case. On the native
+	// route the interpreter's keeper (compiler/cmd/execkeeper) performs them.
 	law SpawnAgreesWithRecordedGo() {
 		let h = runRecordedHost()
 		let o = runRecordedSpawnBodies(h)
