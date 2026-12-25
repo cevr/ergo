@@ -2297,7 +2297,7 @@ func sortFindings(xs []Finding) []Finding {
 // called from another package is recorded (expr.BuiltinCall) and typed,
 // in a generic body too: config.Load's codec.Decode[T](r), whose fails
 // wired[T] needs wired[T] rows port into the importer (types.Port), and
-// maps.Hash, inferred and written.
+// maps.Hash, in a plain and a generic body.
 law ImportedBuiltinWrapperCallsAreRecorded(n int) {
 	let mem = fstest.NewMemory()
 	for d in []string{"/std/option", "/std/maps", "/std/codec", "/ws/app"} {
@@ -2311,7 +2311,7 @@ law ImportedBuiltinWrapperCallsAreRecorded(n int) {
 		"type Console {\n\tPrintln(line string),\n}\n",
 		"// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n",
 		"type Reader {}\n\n// ergo:builtin decode\nfunc Decode[T wire](r Reader) T fails wired[T] needs wired[T] { try decode[T](r) }\n",
-		"import codec\nimport maps\n\nfunc f[T wire](r codec.Reader) T fails wired[T] needs wired[T] { try codec.Decode[T](r) }\n\nfunc a(n int) uint64 { maps.Hash(n + \(n % 5)) }\n\nfunc b[K comparable](k K) uint64 { maps.Hash[K](k) }\n",
+		"import codec\nimport maps\n\nfunc f[T wire](r codec.Reader) T fails wired[T] needs wired[T] { try codec.Decode[T](r) }\n\nfunc a(n int) uint64 { maps.Hash(n + \(n % 5)) }\n\nfunc b[K comparable](k K) uint64 { maps.Hash(k) }\n",
 	}
 	for i, path in paths {
 		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
