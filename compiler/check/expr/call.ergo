@@ -954,7 +954,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		if c.Trailing == dense.NoID[syntax.Node]() && !indexed {
 			match expr(s, k, t, c.Fun, Free) {
 			case option.Some[dense.ID[store.TKey]] as ft:
-				let f = infer.Unmarked(*s, ft.Value)
+				let f = calledFnSig(s, k, ft.Value)
 				if store.KindOfType(*s, f) == store.KSig {
 					addUsedSig(s, t, f)
 					let (params, r) = sigParts(s, k, f, n)
@@ -1320,7 +1320,7 @@ func callTrailingValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.
 	}
 	let f = match expr(s, k, t, c.Fun, Free) {
 	case option.Some{Value: ft}:
-		infer.Unmarked(*s, ft)
+		calledFnSig(s, k, ft)
 	case option.None:
 		return (false, option.None)
 	}
@@ -1939,7 +1939,7 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 			return option.None
 		}
 		note(k, t, fun, ft.Value)
-		let f = infer.Unmarked(*s, ft.Value)
+		let f = calledFnSig(s, k, ft.Value)
 		if store.KindOfType(*s, f) == store.KSig {
 			addUsedSig(s, t, f)
 			t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: f})
@@ -1984,16 +1984,82 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 	}
 }
 
+// calledFnSig is the signature a call of a value of type ft is checked
+// against: ft's own when it is written, that of its underlying type when
+// ft is declared as a function type (type Fn func(int) int), as stage 0's
+// callOf. A type that is no function type is ft without its marks.
+func calledFnSig(s mut store.Store, k Pkg, ft dense.ID[store.TKey]) dense.ID[store.TKey] {
+	// underType may add a type to the store, so the store is read after it.
+	let stands = underType(s, k, k.facts, ft)
+	if store.KindOfType(*s, stands) == store.KSig {
+		return stands
+	}
+	infer.Unmarked(*s, ft)
+}
+
+// calledFnSigDiags is the lookup diagnostics of the package src, which
+// imports op, a package that declares function types.
+func calledFnSigDiags(src string) string {
+	let op = depPkg("op", "type Fn func(int) int\n\ntype Gen[T] func(T) int\n\ntype Tr func(int, func() int) int\n")
+	let iface = types.Interface(op.S, op.K.Parsed, op.K.Kinds, op.K.Ext, op.K.Foreign, []types.Iface{})
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(op.S)}, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{iface}), []types.Foreign{}, []types.Iface{iface}, false)
+	let t = Check(&s, WithDeps(k0, []Dep{op}))
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}
+
+// ACallThroughAFunctionTypeCountsItsArguments: a call of a value takes as
+// many arguments as the function type it stands for has parameters,
+// whether that type is written, declared, declared of a declared one, an
+// alias, a generic's instance or an import's, and whether the value is a
+// parameter, a let, a field or an element; a block after the call is its
+// last argument. Any other count is S108 at the call. n turns the order of
+// the types.
+law ACallThroughAFunctionTypeCountsItsArguments(n int) {
+	let types = [](string, bool){("func(int) int", false), ("Fn", false), ("Of", false), ("Al", false), ("Gen[int]", false), ("op.Fn", false), ("op.Gen[int]", false), ("func(int, func() int) int", true), ("Tr", true), ("GenTr[int]", true), ("op.Tr", true)}
+	let mut src = "import op\n\ntype Fn func(int) int\ntype Of Fn\ntype Al = Fn\ntype Gen[T] func(T) int\ntype Tr func(int, func() int) int\ntype GenTr[T] func(T, func() int) int\ntype Box[T] { V T }\n"
+	let mut want = []string{}
+	let from = (n%types.Len() + types.Len()) % types.Len()
+	for i in 0..types.Len() {
+		let (of, block) = types[(from+i)%types.Len()]
+		for form in 0..4 {
+			let (param, before, callee) = match form {
+			case 0:
+				(of, "", "p")
+			case 1:
+				(of, "let g = p\n", "g")
+			case 2:
+				("Box[\(of)]", "", "p.V")
+			case _:
+				("[]\(of)", "", "p[0]")
+			}
+			for count in 0..3 {
+				let head = "func f\(i)x\(form)x\(count)(p \(param)) int {\n\(before)"
+				let extra = if block { 1 } else { 0 }
+				if count != 1 {
+					let few = if count < 1 { "not enough" } else { "too many" }
+					want = want.Append("\(src.Len() + head.Len()) S108 \(few) arguments: want \(1 + extra), have \(count + extra)")
+				}
+				let passed = []string{"", "1", "1, 2"}[count]
+				src = src + head + callee + "(\(passed))\(if block { " { 1 }" } else { "" })\n}\n"
+			}
+		}
+	}
+	calledFnSigDiags(src) == strings.Join(want, "\n")
+}
+
 // callOfNoFunction reports a call of the value fun, of type ft, when ft is
 // no function type: S108 at the callee, as stage 0's callOf. A type that
 // is invalid was reported where it was written. It is whether it reported.
 func callOfNoFunction(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[syntax.Node], ft dense.ID[store.TKey]) bool {
 	if hasInvalidT(*s, ft, 0) {
-		return false
-	}
-	// underType may add a type to the store, so the store is read after it.
-	let under = underType(s, k, k.facts, ft)
-	if store.KindOfType(*s, under) == store.KSig {
 		return false
 	}
 	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: fun, Code: "S108", Message: "cannot call \(goExprText(k.Parsed[t.file], fun)), a value of type \(typeText(*s, k, *t, ft))"})
@@ -2692,7 +2758,7 @@ func callArgName(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node],
 	let p = k.Parsed[t.file]
 	let env = envOf(*s, k, *t)
 	if isRow {
-		let set = assignTypeSetName(s, k, *t, p, env, ownParams(k, *t), x)
+		let set = assignTypeSetName(s, k, t, p, env, ownParams(k, *t), x)
 		if set != "" {
 			let why = if isUses { "a capability: a capability is a named interface with methods (rows.md, Capability rows 3)" } else { "an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)" }
 			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S104", Message: "\(set) is not \(why)"})
@@ -5132,8 +5198,9 @@ func inferred(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], g 
 	}
 }
 
-// callUnknownFieldLiteral refuses x, the value of a field its record does not
-// have, where x is a literal with its type elided ({…}): no field gives it a
+// callUnknownFieldLiteral refuses x, a value of a record literal that no field
+// takes (an unknown field, a key that is no name, a positional value too
+// many), where x is a literal with its type elided ({…}): no field gives it a
 // type (the Go checker's strayValue, expr.go). What it holds is not typed.
 func callUnknownFieldLiteral(k Pkg, t mut Typer, x dense.ID[syntax.Node]) bool {
 	match syntax.ViewOf(tree(k, t.file), x) {
@@ -5160,6 +5227,61 @@ law AnUnknownFieldsLiteralWritesItsType(which uint8) {
 	let key = "\(head.Len()) S104 P has no field Y"
 	let want = if startsWith(value, "S") { key } else { "\(key)\n\(head.Len() + 3) S108 a composite literal without a type needs one from its context" }
 	typerDiags(head+"Y: "+value+"} }\n") == want
+}
+
+// callBadKeyRecord reports a type whose literal's keys and extra values are
+// judged: a record whose fields the package reads.
+func callBadKeyRecord(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	!outsideRec(s, k, ty) && !hasInvalidT(s, ty, 0) && (isKnownRecord(s, k, ty) || foreignRecord(s, k, ty))
+}
+
+// callBadKeyIn reports a key of the record literal cl that is no name. Such
+// a literal is refused at the key, not for the fields it leaves out.
+func callBadKeyIn(tr syntax.Tree, cl syntax.CompositeLit) bool {
+	for i in 0..syntax.Len(cl.Elts) {
+		match syntax.ViewOf(tr, syntax.Item(tr, cl.Elts, i)) {
+		case syntax.KeyValueExpr as kv:
+			if syntax.KindOf(tr, kv.Key) != syntax.KIdent {
+				return true
+			}
+		case _:
+		}
+	}
+	false
+}
+
+// callBadKeyRefused refuses the key of kv, an element of a record literal,
+// that is no name (the Go checker's structLit, expr.go). It reports whether
+// the value is refused too: a literal with its type elided.
+func callBadKeyRefused(k Pkg, t mut Typer, kv syntax.KeyValueExpr) bool {
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: kv.Key, Code: "S108", Message: "a struct literal's key is a field name"})
+	markBadNode(k, t, kv.Key, uint8(1))
+	callUnknownFieldLiteral(k, t, kv.Value)
+}
+
+// ARecordLiteralsKeyIsAFieldName: a key that is no name is S108 at the key,
+// an unknown name is S104 there, and a positional value too many is S108 at
+// the literal; under each, a literal with its type elided is S108 as well,
+// and the fields left out are not reported. The draws are the key and the
+// value (types.md, Structs 2).
+law ARecordLiteralsKeyIsAFieldName(which uint8, elided bool) {
+	let head = "type S { A int }\ntype P { X int }\nfunc f() P { "
+	let key = []string{"X", "Y", "1", "\"k\"", ""}[int(which)%5]
+	let value = if key == "X" { "1" } else if elided { "{A: 1}" } else { "S{A: 1}" }
+	let open = if key == "" { "P{1, " } else { "P{\(key): " }
+	let at = head.Len()
+	let refused = match key {
+	case "X":
+		""
+	case "Y":
+		"\(at + 2) S104 P has no field Y"
+	case "":
+		"\(at) S108 a positional literal of P lists all 1 fields, not 2 (types.md, Structs 2)"
+	case _:
+		"\(at + 2) S108 a struct literal's key is a field name"
+	}
+	let under = if key != "X" && elided { "\n\(at + open.Len()) S108 a composite literal without a type needs one from its context" } else { "" }
+	typerDiags(head+open+value+"} }\n") == refused+under
 }
 
 // callOpenArgRefuses refuses the literal x of the bare generic name tx whose
@@ -5560,7 +5682,7 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 			markBadNode(k, t, x, uint8(1))
 		}
 		if cl.Base == dense.NoID[syntax.Node]() && !outsideRec(*s, k, rt.Value) && !hasInvalidT(*s, rt.Value, 0) {
-			let repeatedField = callFieldKeysRepeat(p, cl)
+			let repeatedField = callFieldKeysRepeat(p, cl) || callBadKeyIn(tr, cl)
 			let (r, targs) = recordOf(*s, k, rt.Value)
 			if r >= 0 && targs.Len() == k.Recs[r].Params.Len() && !k.Recs[r].Op && !k.Recs[r].Derived {
 				let nElts = syntax.Len(cl.Elts)
@@ -5656,6 +5778,8 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 						}
 						unread(*s, k, t, rt.Value, kv.Value)
 					}
+				} else if callBadKeyRecord(*s, k, rt.Value) {
+					done = callBadKeyRefused(k, t, kv)
 				}
 			case _:
 				if kind == store.KSlice || kind == store.KArray {
@@ -5676,6 +5800,9 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 						t.what = prevWhat
 						done = true
 					case option.None:
+						if callBadKeyRecord(*s, k, rt.Value) && syntax.KindOf(tr, syntax.Item(tr, cl.Elts, 0)) != syntax.KKeyValueExpr {
+							done = callUnknownFieldLiteral(k, t, e)
+						}
 						unread(*s, k, t, rt.Value, e)
 					}
 				}
