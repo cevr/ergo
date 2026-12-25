@@ -143,11 +143,22 @@ func owned(t Tallied, path string, allocated int, base int) Tallied needs Owns {
 // finished is t with Exclusive read as Allocated when not Measured.
 func finished(t Tallied) Tallied { if t.Measured { t } else { Tallied{..t, Exclusive: t.Allocated} } }
 
+// tallyDisk gives the tally's law the file system of its folder as a value,
+// so a body the counter runs binds it itself: PerRun takes a function that
+// needs nothing.
+type tallyDisk { tallyHost() Host }
+
+type tallyFolder { host Host } implements tallyDisk
+
+func tallyHost(f tallyFolder) Host { f.host }
+
+// tallyFolderOf is the test's folder as a tallyDisk.
+func tallyFolderOf() tallyFolder needs TestAmbient { tallyFolder{NewTestHost()} }
+
 // tallyCounted is the test's folder and the allocation counter over it.
 let tallyCounted = context needs TestAmbient {
 	Writes:        NewTestHost(),
-	Pages:         NewTestHost(),
-	Owns:          NewTestHost(),
+	tallyDisk:     tallyFolderOf(),
 	allocs.Allocs: allocs.New(),
 }
 
@@ -160,6 +171,7 @@ test TallyTreeMakesNoPathForAPlainFile {
 	let mut ok = true
 	let mut extras = []int{}
 	with tallyCounted {
+		let h = tallyDisk.tallyHost()
 		for n in []int{8, 64} {
 			let dir = "flat\(n)"
 			try Writes.MkdirAll(dir)
@@ -167,20 +179,22 @@ test TallyTreeMakesNoPathForAPlainFile {
 				try Writes.WriteFile("\(dir)/f\(i)", "x")
 			}
 			let whole = allocs.Allocs.PerRun(5, func() {
-				let t = TallyTree(dir, o) catch {
-				case NotFound | Denied | Failed:
-					ok = false
-					return
+				with context { Pages: h, Owns: h } {
+					let t = TallyTree(dir, o) catch {
+					case NotFound | Denied | Failed:
+						ok = false
+						return
+					}
+					ok = ok && t.Files == n
 				}
-				ok = ok && t.Files == n
 			})
 			let read = allocs.Allocs.PerRun(5, func() {
-				let _ = Pages.ReadEntry(dir) catch {
+				let _ = h.ReadEntry(dir) catch {
 				case NotFound | Denied | Failed:
 					ok = false
 					return
 				}
-				let _ = Pages.ReadDirPage(dir, DirStart(), o.PageLimit) catch {
+				let _ = h.ReadDirPage(dir, DirStart(), o.PageLimit) catch {
 				case NotFound | Denied | Failed:
 					ok = false
 					return
