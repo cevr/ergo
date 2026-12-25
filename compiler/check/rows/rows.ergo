@@ -1484,10 +1484,11 @@ func funcLit(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syn
 	w.block = false
 	w.depth = w.depth + 1
 	w.lit = true
+	// The with blocks around the literal bind nothing its body charges: a
+	// closed row is the body's own, and one the literal infers is charged
+	// where its value is called (rows.md, Capability rows 3 and 6).
 	let frames = w.frames
-	if env.entry && frames.Len() == 1 {
-		w.frames = [][]dense.ID[store.TKey]{}
-	}
+	w.frames = [][]dense.ID[store.TKey]{}
 	body(env, w, s, k, syntax.FuncLitOf(k.Parsed[w.file].Tree, x).Body)
 	w.frames = frames
 	w.errs = errs
@@ -1499,6 +1500,45 @@ func funcLit(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syn
 	w.lit = lit
 	w.block = blk
 	w.depth = w.depth - 1
+}
+
+// ALiteralIsChargedAgainstItsOwnRowInsideAWith: a function literal or a
+// trailing block given where func() is expected is S102 for the capability
+// its body calls, though the with around it binds it, at any depth of withs
+// and literals; one that binds it itself, one whose parameter lists it and
+// one whose row is inferred are accepted. A with's fact lists only what its
+// own block charges, never what a literal in it does (funcLit,
+// withfactsDropBound; rows.md, Capability rows 3 and 6).
+law ALiteralIsChargedAgainstItsOwnRowInsideAWith(n int) {
+	let form = (n%5 + 5) % 5
+	let deep = (n/5%3 + 3) % 3
+	let head = "type Log { Info() }\ntype Quiet {} implements Log\nfunc Info(_ Quiet) {}\nlet Ctx = context { Log: Quiet }\nfunc here() needs Log { Log.Info() }\nfunc twice(f func()) {\n\tf()\n\tf()\n}\nfunc opens(f func() needs Log) {\n\twith Ctx { f() }\n}\n"
+	let (leaf, who) = match form {
+	case 0:
+		("twice(func() { here() })", "this function literal")
+	case 1:
+		("twice() { here() }", "this block")
+	case 2:
+		("twice(func() { with Ctx { here() } })", "")
+	case 3:
+		("opens(func() { here() })", "")
+	case _:
+		("let free = func() { here() }\n\tfree()", "")
+	}
+	let mut text = "with Ctx {\n\t\(leaf)\n}"
+	// opens' own with, then the innermost with of F, then those around it.
+	let mut facts = []string{"0:Log"}
+	if form == 2 {
+		facts = facts.Append("0:Log")
+	}
+	facts = facts.Append(if form == 4 { "0:Log" } else { "0:" })
+	for _ in 0..deep {
+		text = "with Ctx {\n\ttwice(func() {\n\t\(text)\n\t})\n}"
+		facts = facts.Append("0:")
+	}
+	let src = head + "func F() {\n\t\(text)\n}\n"
+	let want = if who == "" { []string{} } else { []string{"\(strings.Index(src, "{ here() }") + 2) S102 this call requires Log, which is not in the capability row of \(who) and no with provides it"} }
+	rowLines(src) == want && (form == 1 || rowsFactLines(src) == facts)
 }
 
 // rowOf is the elements of a literal's row and whether it is known: a row

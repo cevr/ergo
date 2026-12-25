@@ -1,0 +1,24 @@
+// Fixture for docs/spec/rows.md, Capability rows 3 and 6: a literal given
+// where func() is expected charges nothing of the with around it.
+type Log { Info(text string) }
+
+type Quiet {} implements Log
+
+func Info(_ Quiet, _ string) {}
+
+func note() needs Log { Log.Info("through a function") }
+
+func twice(f func()) {
+	f()
+	f()
+}
+
+func main() {
+	with context { Log: Quiet } {
+		twice(func() { Log.Info("not in func()") }) // want S102
+		twice(func() { note() })                    // want S102
+		twice(func() { with context { Log: Quiet } { note() } })
+		let free = func() { note() }
+		free()
+	}
+}
