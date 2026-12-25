@@ -280,8 +280,8 @@
       "origin": "BENCH-THE-HOST-METER-COUNTS-A-FRESH-CHILDS-TREE-ON-LINUX-WHERE-ERGO-BENCH-REFUSES-FOR-WANT-OF-A-METER",
       "file": "compiler/obs/meter/line.ergo",
       "decl": "Start",
-      "from": "} else if f[0] == Faults.Name && v.Len() == 3 {",
-      "to": "} else if f[0] != \"\" && v.Len() == 3 {",
+      "from": "if f[0] == Instructions.Name && v.Len() == 3 {",
+      "to": "if v.Len() == 3 {",
       "rule": "A start counter is the one its mark line names.",
       "anchor": {
         "tests": [
@@ -349,7 +349,7 @@
       "file": "compiler/obs/meter/cpu.ergo",
       "decl": "PickCpu",
       "from": "\t\t\tif c == w.Value {\n",
-      "to": "\t\t\tif c >= 0 {\n",
+      "to": "\t\t\tif c <= w.Value {\n",
       "rule": "A CPU the caller names is refused when the meter's mask does not hold it.",
       "anchor": {
         "tests": [
@@ -365,7 +365,7 @@
       "origin": "BENCH-THE-HOST-METER-COUNTS-A-FRESH-CHILDS-TREE-ON-LINUX-WHERE-ERGO-BENCH-REFUSES-FOR-WANT-OF-A-METER",
       "file": "compiler/obs/meter/cpu.ergo",
       "decl": "ParseCpus",
-      "from": "first..(last+1)",
+      "from": "first..(last + 1)",
       "to": "first..last",
       "rule": "A range of CPUs holds its last one, as taskset's does.",
       "anchor": {

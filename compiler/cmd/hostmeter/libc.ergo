@@ -51,24 +51,29 @@ extern c libc.getrusage func cGetrusage(who int32, usage int64) int32 needs c.Fo
 // int clock_gettime(clockid_t clock, struct timespec *t);
 extern c libc.clock_gettime func cClockGettime(clock int32, t int64) int32 needs c.Foreign
 
-// int posix_spawnattr_init(posix_spawnattr_t *attr);
-extern c libc.posix_spawnattr_init func cSpawnattrInit(attr int64) int32 needs c.Foreign
+// pid_t fork(void); the child is this thread alone.
+extern c libc.fork func cFork() int32 needs c.Foreign
 
-// int posix_spawnattr_setflags(posix_spawnattr_t *attr, short flags);
-extern c libc.posix_spawnattr_setflags func cSpawnattrSetflags(attr int64, flags int16) int32 needs c.Foreign
+// int setpgid(pid_t pid, pid_t group);
+extern c libc.setpgid func cSetpgid(pid int32, group int32) int32 needs c.Foreign
 
-// int posix_spawnattr_setsigdefault(posix_spawnattr_t *attr, const sigset_t *set);
-extern c libc.posix_spawnattr_setsigdefault func cSpawnattrSetsigdefault(attr int64, set int64) int32 needs c.Foreign
+// sighandler_t signal(int signal, sighandler_t handler); SIG_DFL is 0.
+extern c libc.signal func cSignal(signal int32, handler int64) int64 needs c.Foreign
 
-// int posix_spawn_file_actions_init(posix_spawn_file_actions_t *actions);
-extern c libc.posix_spawn_file_actions_init func cActionsInit(actions int64) int32 needs c.Foreign
+// int sigprocmask(int how, const sigset_t *set, sigset_t *old);
+extern c libc.sigprocmask func cSigprocmask(how int32, set int64, old int64) int32 needs c.Foreign
 
-// int posix_spawn_file_actions_adddup2(posix_spawn_file_actions_t *actions, int fd, int newfd);
-extern c libc.posix_spawn_file_actions_adddup2 func cActionsAdddup2(actions int64, fd int32, newfd int32) int32 needs c.Foreign
+// int dup2(int fd, int to);
+extern c libc.dup2 func cDup2(fd int32, to int32) int32 needs c.Foreign
 
-// int posix_spawn(pid_t *pid, const char *path, const posix_spawn_file_actions_t *actions,
-//   const posix_spawnattr_t *attr, char *const argv[], char *const envp[]);
-extern c libc.posix_spawn func cPosixSpawn(pid mut int32, path int64, actions int64, attr int64, argv int64, envp int64) int32 needs c.Foreign
+// int execve(const char *path, char *const argv[], char *const envp[]);
+extern c libc.execve func cExecve(path int64, argv int64, envp int64) int32 needs c.Foreign
+
+// ssize_t write(int fd, const void *buf, size_t n);
+extern c libc.write func cWriteAt(fd int32, buf int64, n int64) int64 needs c.Foreign
+
+// void _exit(int code);
+extern c libc._exit func cExit(code int32) needs c.Foreign
 
 // pid_t wait4(pid_t pid, int *status, int options, struct rusage *usage);
 extern c libc.wait4 func cWait4(pid int32, status mut int32, options int32, usage int64) int32 needs c.Foreign

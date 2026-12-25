@@ -31,8 +31,8 @@ func word(b []byte, at int) uint64 {
 
 func main() needs Ambient | c.Foreign {
 	let mut ins = []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
-	let mut faults = ins
-	let mut clock = ins
+	let mut faults = []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+	let mut clock = []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 	let a = cRead(int32(3), &ins)
 	let b = cRead(int32(4), &faults)
 	let _ = cClockGettime(int32(1), &clock)

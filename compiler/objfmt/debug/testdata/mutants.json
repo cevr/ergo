@@ -139,7 +139,7 @@
       "file": "compiler/objfmt/debug/image.ergo",
       "decl": "sectionHeaders",
       "from": "Flags: flags",
-      "to": "Flags: uint64(kind)",
+      "to": "Flags: flags & uint64(6)",
       "rule": "A section's flags are the header's own sh_flags, so a reader that classes sections by them is right.",
       "anchor": {
         "tests": [

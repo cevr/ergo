@@ -29,7 +29,7 @@ func ParseCpus(text string) Option[[]int] {
 		if first < 0 || last < first || last >= cpuLimit {
 			return None
 		}
-		for n in first..(last+1) {
+		for n in first..(last + 1) {
 			out = out.Append(n)
 		}
 	}
@@ -62,7 +62,7 @@ func PickCpu(cpus []int, want Option[int], turn int) Option[int] {
 // CpuMask is the affinity mask that holds cpu alone.
 func CpuMask(cpu int) []byte {
 	let mut mask = []byte{}
-	for i in 0..(cpuLimit/8) {
+	for i in 0..(cpuLimit / 8) {
 		mask = mask.Append(if i == cpu/8 { byte(1) << uint8(cpu%8) } else { byte(0) })
 	}
 	mask
@@ -99,10 +99,10 @@ law ACpuListReadsAsTasksetsDoes(a uint8, n uint8, b uint8) {
 	let first = int(a)
 	let last = first + int(n)%16
 	let mut want = []int{}
-	for c in first..(last+1) {
+	for c in first..(last + 1) {
 		want = want.Append(c)
 	}
 	want = want.Append(int(b))
 	assert ParseCpus("\(first)-\(last),\(int(b))") == Some[[]int]{want}
-	ParseCpus("\(last+1)-\(first)") == None
+	ParseCpus("\(last + 1)-\(first)") == None
 }

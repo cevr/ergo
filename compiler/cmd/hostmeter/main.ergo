@@ -92,9 +92,19 @@ func main() fails os.Exit needs os.Ambient | c.Foreign {
 // them, and whether the program ran to a clean end.
 type outcome { Lines []meter.Line, Notes []string, Whole bool }
 
-// opened is one event of the run: its descriptor, -1 when the kernel
-// refused it.
-type opened { Of meter.Event, Fd int32 }
+// opened is one event of the run: its descriptor, none when the
+// kernel refused it.
+type opened { Of meter.Event, Fd Option[uint32] }
+
+// mainFd is o's descriptor for a C call, -1 when o did not open.
+func mainFd(o opened) int32 {
+	match o.Fd {
+	case Some[uint32] as fd:
+		int32(fd.Value)
+	case None:
+		int32(-1)
+	}
+}
 
 // mainPin puts this thread on the child's one CPU: a spawned process starts
 // with the mask of the thread that spawned it.
@@ -134,11 +144,45 @@ func mainOpen(e meter.Event, notes mut []string) opened fails NoMemory needs c.F
 	let fd = int32(cPerfEventOpen(number, attr, int64(0), int64(-1), int64(-1), int64(8)))
 	if fd < int32(0) {
 		*notes = (*notes).Append("\(e.Name): perf_event_open: " + libcWhy())
-		return opened{Of: e, Fd: int32(-1)}
+		return opened{Of: e, Fd: None}
 	}
+	let high = mainHigh(fd)
+	opened{Of: e, Fd: if high < int32(0) { None } else { Some[uint32]{uint32(high)} }}
+}
+
+// mainHigh is fd moved to 10 or above and closed at an exec.
+func mainHigh(fd int32) int32 needs c.Foreign {
 	let high = cFcntl(fd, int32(1030), int64(10))
 	let _ = cClose(fd)
-	opened{Of: e, Fd: high}
+	high
+}
+
+// mainNotStarted is the exit code of a child whose program did not start,
+// as a shell's is.
+let mainNotStarted = 127
+
+// mainChild is the forked child up to its program: it leads its own group,
+// has the signals a shell gives (none blocked, SIGPIPE at its default: the
+// runtime changes both), the counters at 3 and 4, and the memory bound.
+// Every word it passes was made before the fork, so it allocates nothing.
+// When the program does not start it leaves errno's four bytes in the mark
+// file.
+func mainChild(path int64, argv int64, envp int64, bound int64, noSignals int64, instructions int32, faults int32, markFd int32) needs c.Foreign {
+	let _ = cSetpgid(int32(0), int32(0))
+	let _ = cSignal(int32(13), int64(0))
+	let _ = cSigprocmask(int32(2), noSignals, int64(0))
+	let _ = cDup2(int32(2), int32(1))
+	if instructions >= int32(0) {
+		let _ = cDup2(instructions, int32(3))
+	}
+	if faults >= int32(0) {
+		let _ = cDup2(faults, int32(4))
+	}
+	if cSetrlimit(int32(2), bound) == int32(0) {
+		let _ = cExecve(path, argv, envp)
+	}
+	let _ = cWriteAt(markFd, cErrnoAt(), int64(4))
+	cExit(int32(mainNotStarted))
 }
 
 // mainEnv is env with the child's own entries: the counters std profile
@@ -151,10 +195,10 @@ func mainEnv(env Map[string, string], instructions opened, faults opened, mark s
 			out = out.Append(k + "=" + v)
 		}
 	}
-	if instructions.Fd >= int32(0) {
+	if mainFd(instructions) >= int32(0) {
 		out = out.Append("ERGO_PERF_FDS=instructions=3")
 	}
-	if faults.Fd >= int32(0) {
+	if mainFd(faults) >= int32(0) {
 		out = out.Append("ERGO_BENCH_FAULTS_FD=4")
 	}
 	out.Append("ERGO_BENCH_MARK=" + mark)
@@ -162,11 +206,11 @@ func mainEnv(env Map[string, string], instructions opened, faults opened, mark s
 
 // mainCount reads o whole, once the child is gone.
 func mainCount(o opened) meter.Line needs c.Foreign {
-	if o.Fd < int32(0) {
+	if mainFd(o) < int32(0) {
 		return meter.Line{Name: o.Of.Name, Of: meter.Missing{bench.NoCounter}}
 	}
 	let mut raw = meter.Zeroed(24)
-	let n = cRead(o.Fd, &raw)
+	let n = cRead(mainFd(o), &raw)
 	meter.Line{Name: o.Of.Name, Of: meter.TallyOf(raw[0:(if n < int64(0) { 0 } else { int(n) })])}
 }
 
@@ -220,7 +264,7 @@ func mainSections(fd int32, size int64) Option[meter.Sizes] needs c.Foreign {
 func mainRun(o options, env Map[string, string]) outcome fails Unable | NoMemory needs c.Foreign {
 	let mut notes = []string{}
 	try mainPin(o.Cpu, env.Get("ERGO_BENCH_CPUS"))
-	// The CPU, the events and the spawn are this thread's: a fiber that
+	// The CPU, the events and the fork are this thread's: a fiber that
 	// moved to another between them would count, or pin, nothing.
 	let thread = cGettid()
 	let instructions = try mainOpen(meter.Instructions, &notes)
@@ -235,35 +279,19 @@ func mainRun(o options, env Map[string, string]) outcome fails Unable | NoMemory
 	}
 	let template = folder + "/ergo-meter-XXXXXX"
 	let markAt = try libcPut(template.Bytes())
-	let markFd = cMkstemp(markAt)
-	if markFd < int32(0) {
+	let made = cMkstemp(markAt)
+	if made < int32(0) {
 		fail Unable{"mkstemp \(template): " + libcWhy()}
 	}
+	let markFd = mainHigh(made)
 	let mut name = meter.Zeroed(template.Bytes().Len())
 	cGet(markAt, &name)
 
 	let path = try libcPut(o.Program[0].Bytes())
 	let argv = try libcTexts(o.Program)
 	let envp = try libcTexts(mainEnv(env, instructions, faults, name.Text()))
-	// The child leads its own group (SETPGROUP, whose group 0 is its own
-	// pid), with no signal blocked (SETSIGMASK, an empty set) and SIGPIPE as
-	// a shell gives it (SETSIGDEF): the runtime changes both.
-	let attr = try libcZeroed(1024)
-	let _ = cSpawnattrInit(attr)
-	let _ = cSpawnattrSetsigdefault(attr, try libcPut([]byte{byte(0), byte(16)}.Concat(meter.Zeroed(126))))
-	let _ = cSpawnattrSetflags(attr, int16(2|4|8))
-	let actions = try libcZeroed(1024)
-	let _ = cActionsInit(actions)
-	let _ = cActionsAdddup2(actions, int32(2), int32(1))
-	if instructions.Fd >= int32(0) {
-		let _ = cActionsAdddup2(actions, instructions.Fd, int32(3))
-	}
-	if faults.Fd >= int32(0) {
-		let _ = cActionsAdddup2(actions, faults.Fd, int32(4))
-	}
-
-	// The bound is the soft limit of the meter for the spawn alone: the
-	// child starts with it, and the meter takes its own back.
+	// The bound is set in the child, between the fork and the exec: the
+	// meter's own memory is more than a small bound allows.
 	let limits = try libcZeroed(16)
 	if cGetrlimit(int32(2), limits) != int32(0) {
 		fail Unable{"getrlimit: " + libcWhy()}
@@ -276,27 +304,28 @@ func mainRun(o options, env Map[string, string]) outcome fails Unable | NoMemory
 	let usage = try libcZeroed(256)
 	let own = try libcZeroed(256)
 	let clock = try libcZeroed(16)
-	let mut pid = int32(0)
+	let noSignals = try libcZeroed(128)
 	let mut status = int32(0)
 
 	let before = libcNow(clock)
-	if cSetrlimit(int32(2), bound) != int32(0) {
-		fail Unable{"setrlimit: " + libcWhy()}
+	let pid = cFork()
+	if pid == int32(0) {
+		mainChild(path, argv, envp, bound, noSignals, mainFd(instructions), mainFd(faults), markFd)
 	}
-	let refused = cPosixSpawn(&pid, path, actions, attr, argv, envp)
-	let _ = cSetrlimit(int32(2), limits)
-	let _ = cGetrusage(int32(0), own)
-	if refused != int32(0) {
+	if pid < int32(0) {
+		let why = libcWhy()
 		let _ = cUnlink(markAt)
-		return outcome{Lines: meter.Lost(bench.RunIncomplete), Notes: notes.Append("\(o.Program[0]) did not start: " + os.ErrnoText(int(refused))), Whole: false}
+		fail Unable{"fork: " + why}
 	}
+	let _ = cGetrusage(int32(0), own)
 	let mut ended = cWait4(pid, &status, int32(0), usage)
 	for ended < int32(0) && libcErrno() == 4 {
 		ended = cWait4(pid, &status, int32(0), usage)
 	}
 	let after = libcNow(clock)
 	let left = mainGroupLives(pid)
-	let mark = libcAll(markFd).Text()
+	let wrote = libcAll(markFd)
+	let mark = wrote.Text()
 	let _ = cUnlink(markAt)
 
 	if cGettid() != thread {
@@ -306,7 +335,16 @@ func mainRun(o options, env Map[string, string]) outcome fails Unable | NoMemory
 		fail Unable{"wait4: " + libcWhy()}
 	}
 	if status != int32(0) || left {
-		let why = if status&int32(127) != int32(0) { "ended on signal \(int(status&int32(127)))" } else if status != int32(0) { "exited \(int(status>>uint8(8)))" } else { "left a process running in its group, now killed" }
+		let refused = objfmt.ReadU32At(wrote, 0) catch { case objfmt.Short: uint32(0) }
+		let why = if status == int32(mainNotStarted<<8) && wrote.Len() == 4 {
+			"did not start: " + os.ErrnoText(int(refused))
+		} else if status&int32(127) != int32(0) {
+			"ended on signal \(int(status & int32(127)))"
+		} else if status != int32(0) {
+			"exited \(int(status >> uint8(8)))"
+		} else {
+			"left a process running in its group, now killed"
+		}
 		return outcome{Lines: meter.Lost(bench.RunIncomplete), Notes: notes.Append(o.Program[0] + " " + why), Whole: false}
 	}
 	let ns = func(at int) uint64 needs c.Foreign { libcWord(usage, at)*uint64(1000000000) + libcWord(usage, at+8)*uint64(1000) }
