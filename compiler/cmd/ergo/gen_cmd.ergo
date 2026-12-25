@@ -292,12 +292,12 @@ law AStrayBesideAHandWrittenFileIsNamed(hand uint8, strays uint8, improved bool,
 	let mut want = []string{}
 	for i, folder in folders {
 		let module = folder[0:strings.Index(folder, "/")]
-		files = files.Append((module+"/ergo.mod", "module "+module+"\n"))
-		files = files.Append((folder+"/api.ergo", if improved { source + "\nfunc Twice(c Client) int { c.N * 2 }\n" } else { source }))
-		files = files.Append((folder+"/ergo.gen", "kind api\ngenerator ergo gen api\nsubject "+module+"/svc.Api\ncontract sha256:0\ndigest "+gen.MarkerDigest([]string{"api.ergo"}, []string{source})+"\ndecl Client 0\n"))
-		files = files.Append((folder+"/"+byHand, "by hand\n"))
+		files = files.Append((module + "/ergo.mod", "module " + module + "\n"))
+		files = files.Append((folder + "/api.ergo", if improved { source + "\nfunc Twice(c Client) int { c.N * 2 }\n" } else { source }))
+		files = files.Append((folder + "/ergo.gen", "kind api\ngenerator ergo gen api\nsubject " + module + "/svc.Api\ncontract sha256:0\ndigest " + gen.MarkerDigest([]string{"api.ergo"}, []string{source}) + "\ndecl Client 0\n"))
+		files = files.Append((folder + "/" + byHand, "by hand\n"))
 		if (int(strays)>>i)%2 == 1 {
-			files = files.Append((folder+"/old.ergo", "type Old { N int }\n"))
+			files = files.Append((folder + "/old.ergo", "type Old { N int }\n"))
 			if !named || module == "m" {
 				want = want.Append(folder + "/old.ergo")
 			}
@@ -305,7 +305,7 @@ law AStrayBesideAHandWrittenFileIsNamed(hand uint8, strays uint8, improved bool,
 	}
 	for file in files {
 		let (path, text) = file
-		mem.MkdirAll(filepath.Dir("/ws/"+path)) catch { case fs.Denied | fs.Failed: return false }
+		mem.MkdirAll(filepath.Dir("/ws/" + path)) catch { case fs.Denied | fs.Failed: return false }
 		mem.WriteFile("/ws/"+path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	}
 	let rec = io.NewRecorder()
