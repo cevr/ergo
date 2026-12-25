@@ -800,7 +800,7 @@ func testCmdSecondTier(host option.Option[laws.LawHost], prog load.Program, root
 		try laws.JudgeNames(prog, root, externs, names)
 	}
 	secondTierWrite(names, reasons, cases, handOn.Names, false)
-	let judged = testCmdPastTheBudget(cases, handOn, host, prog, root, cacheRoot, seed, links)
+	let judged = testCmdPastTheBudget(cases, handOn, host, prog, root, externs, cacheRoot, seed, links)
 	secondTierWrite(names, reasons, judged, handOn.Names, true)
 	judged
 }
@@ -808,12 +808,13 @@ func testCmdSecondTier(host option.Option[laws.LawHost], prog load.Program, root
 // testCmdPastTheBudget is cases whose laws the interpreter handed on (handOn:
 // a spent step budget, a C call), judged on the native route directly from
 // their already-lowered state (laws.JudgeHandedOnNative, in a work folder under
-// cacheRoot) without repeating candidate collection or mir-interp: a hand-on
+// cacheRoot) without repeating candidate collection or mir-interp, and whose
+// handed-on tests are judged by the package's one image (laws.JudgeNative): a hand-on
 // is a tier boundary, not a verdict. With no such law, no cache root, or a
 // work folder that cannot be made, cases stay as they are. links is the root
 // module's link c lines, which link the image of a law whose case calls C as
 // ergo build links the program.
-func testCmdPastTheBudget(cases []backend.TestCase, handOn laws.HandedOn, host option.Option[laws.LawHost], prog load.Program, root string, cacheRoot string, seed uint64, links []driver.CLink) []backend.TestCase needs fs.Files | fs.Writes | exec.Runner {
+func testCmdPastTheBudget(cases []backend.TestCase, handOn laws.HandedOn, host option.Option[laws.LawHost], prog load.Program, root string, externs string, cacheRoot string, seed uint64, links []driver.CLink) []backend.TestCase needs fs.Files | fs.Writes | exec.Runner {
 	let spent = handOn.Names
 	if spent.Len() == 0 || cacheRoot == "" {
 		return cases
@@ -827,12 +828,21 @@ func testCmdPastTheBudget(cases []backend.TestCase, handOn laws.HandedOn, host o
 		return cases
 	}
 	let runner = laws.NativeImageRunner{NativeDir: dir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host, Links: links}
+	let tests = laws.HandedTests(handOn)
+	let testCases = if tests.Len() == 0 {
+		[]backend.TestCase{}
+	} else {
+		laws.JudgeNative(runner, prog, root, externs, tests) catch {
+		case backend.Refused:
+			[]backend.TestCase{}
+		}
+	}
 	let native = laws.JudgeHandedOnNative(runner, prog, root, handOn)
 	testCmdRemoveWork(dir, false)
 	let mut out = []backend.TestCase{}
 	for c in cases {
 		let mut next = c
-		for n in native {
+		for n in testCases.Concat(native) {
 			if n.Name == c.Name && slices.Contains(spent, c.Name) {
 				next = n
 			}
@@ -859,25 +869,16 @@ func testCmdCasesOutput(cases []backend.TestCase) backend.Tested fails backend.R
 	for c in cases {
 		match c.Outcome {
 		case backend.CaseUnlisted:
-			// The Go route lists no such obligation: no line, no count.
 			continue
-		case backend.CasePass as p:
-			total = total + 1
+		case backend.CasePass:
 			passed = passed + 1
-			lines = lines.Append(if p.Note == "" { "ok \(c.Label)" } else { "ok \(c.Label) (\(p.Note))" })
-		case backend.CaseFail as f:
-			total = total + 1
+		case backend.CaseFail | backend.CaseDisagree:
 			failed = failed + 1
-			lines = lines.Append(if f.At == "" { "FAIL \(c.Label): \(f.Why)" } else { "FAIL \(c.Label) \(f.At): \(f.Why)" })
-		case backend.CaseRefused as r:
-			total = total + 1
+		case backend.CaseRefused:
 			refused = refused + 1
-			lines = lines.Append("REFUSED \(c.Label): \(r.Why)")
-		case backend.CaseDisagree as g:
-			total = total + 1
-			failed = failed + 1
-			lines = lines.Append("DISAGREE \(c.Label): \(g.Why)")
 		}
+		total = total + 1
+		lines = lines.Append(testCmdCaseLine(c))
 	}
 	if refused > 0 && failed == 0 {
 		lines = lines.Append("nb2 refused \(refused) of \(total) tests")
@@ -886,6 +887,23 @@ func testCmdCasesOutput(cases []backend.TestCase) backend.Tested fails backend.R
 	let ok = failed == 0 && refused == 0
 	lines = lines.Append(if ok { "PASS (\(total) tests)" } else { "FAIL (\(total - passed) of \(total) tests)" })
 	backend.Tested{Output: strings.Join(lines, "\n") + "\n", Passed: ok}
+}
+
+// testCmdCaseLine is the verdict line of the judged case c, with no line
+// feed; "" for an obligation the Go route does not list (no line, no count).
+func testCmdCaseLine(c backend.TestCase) string {
+	match c.Outcome {
+	case backend.CaseUnlisted:
+		""
+	case backend.CasePass as p:
+		if p.Note == "" { "ok \(c.Label)" } else { "ok \(c.Label) (\(p.Note))" }
+	case backend.CaseFail as f:
+		if f.At == "" { "FAIL \(c.Label): \(f.Why)" } else { "FAIL \(c.Label) \(f.At): \(f.Why)" }
+	case backend.CaseRefused as r:
+		"REFUSED \(c.Label): \(r.Why)"
+	case backend.CaseDisagree as g:
+		"DISAGREE \(c.Label): \(g.Why)"
+	}
 }
 
 // testCmdCacheRoot is the command's cache root from environ: ERGO_CACHE when
@@ -939,11 +957,11 @@ func testCmdImageRefused(label string, timingKey string, why string) testexec.Pa
 }
 
 // testCmdEmittedPackage runs one package's selected tests and laws on the
-// native test image route: image work folder under the cache root,
-// RunAssertsNative for tests and RunLoaded's native law path for laws, the
-// verdict lines backend.Direct.Test prints, -work printing and keeping
-// the folder.
-func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkgPath string, source string, cacheRoot string, loaded load.Program, stdDir string, want []string, seed uint64, revision string, receiptPath string, host option.Option[laws.LawHost], links []driver.CLink) testexec.PackageOutcome fails testCmdEmitError needs fs.Files | fs.Writes | exec.Runner | io.Stderr {
+// native test image route: image work folder under the cache root, the
+// package judged by its one linked image (laws.JudgeNativeEach), each verdict
+// line written to testexec.VerdictSink when its body's process ends, -work
+// printing and keeping the folder.
+func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkgPath string, source string, cacheRoot string, loaded load.Program, stdDir string, want []string, seed uint64, revision string, receiptPath string, host option.Option[laws.LawHost], links []driver.CLink) testexec.PackageOutcome fails testCmdEmitError needs fs.Files | fs.Writes | exec.Runner | io.Stderr | testexec.VerdictSink {
 	fs.Writes.MkdirAll(cacheRoot) catch {
 	case fs.Denied | fs.Failed:
 		fail testCmdEmitError{Message: "--emitted: cannot make cache directory " + cacheRoot}
@@ -957,7 +975,16 @@ func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkg
 	}
 	let externs = nativeExterns(stdDir)
 	let runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host, Links: links}
-	let cases = laws.JudgeNative(runner, loaded, pkgPath, externs, want) catch {
+	let sink = InForce[testexec.VerdictSink]()
+	let said = func(c backend.TestCase) {
+		let line = testCmdCaseLine(c)
+		if line != "" {
+			with sink {
+				testexec.VerdictSink.Verdict(line + "\n")
+			}
+		}
+	}
+	let cases = laws.JudgeNativeEach(runner, loaded, pkgPath, externs, want, source, said) catch {
 	case backend.Refused as r:
 		testCmdRemoveWork(imageDir, opts.Work)
 		return testCmdImageRefused(label, timingKey, r.Why)
@@ -2126,7 +2153,7 @@ law PastTheBudgetJudgesHandedOnEntriesDirectly() {
 	}
 	let mem = fstest.NewMemory()
 	let judged = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
-		testCmdPastTheBudget(cases, handOn, option.None, emptyProg, "demo/demo", "/cache", uint64(1), []driver.CLink{})
+		testCmdPastTheBudget(cases, handOn, option.None, emptyProg, "demo/demo", "", "/cache", uint64(1), []driver.CLink{})
 	}
 	if judged.Len() != 1 {
 		return false
