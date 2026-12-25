@@ -379,7 +379,8 @@ func serveNativeDiscard(r *serveNativeReads, pump task.Task[bool, serveTaskEnds]
 // A connection has one task that reads c into parts, the pump, and at most
 // one alarm, on the pump: each phase arms it once, whatever the parts its
 // bytes come in, and disarms it. None is armed while handle runs, or for a
-// body that came whole with its head.
+// body that came whole with its head. The pump ends before handle runs, or,
+// for a refused body whose rest is still to come, after that rest.
 func serveConnection[R](c net.Conn, limits Limits, handle func(exchangeBody, string, string, string, []Field, []Field, string, bool, string) Response needs R) needs R | time.Scheduler {
 	let parts = queue.New[string](0)
 	let ready = sync.NewLatch()
@@ -425,6 +426,10 @@ func serveConnection[R](c net.Conn, limits Limits, handle func(exchangeBody, str
 	case BodyReadFailed as f:
 		readError = f.Reason
 	}
+	let refused = tooLarge && !chunked
+	if !refused {
+		pump.Stop()
+	}
 	let ex = exchangeBody{state: sync.NewRef[int](0), wire: func(wireText string) fails WriteFailed {
 		c.Write(wireText) catch {
 		case net.Failed as f:
@@ -440,12 +445,12 @@ func serveConnection[R](c net.Conn, limits Limits, handle func(exchangeBody, str
 	} else if state == 1 {
 		ex.End()
 	}
-	if tooLarge && !chunked {
+	if refused {
 		// The refused body is still coming: a close on it would reset the
 		// peer before it reads the answer.
 		reads.serveNativeDiscard(pump, contentLength, limits.ReadBodyTimeout)
+		pump.Stop()
 	}
-	pump.Stop()
 }
 
 // serveTaskEnds is serveBody's child-task failure row: a connection
