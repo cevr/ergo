@@ -204,24 +204,24 @@ func RunStdioMCP(hub ControlHub, n mcp.Notifier, tr mcp.Transport) int {
 			}
 		case option.None:
 		}
-		let (entries, uris, logs) = DrainNewLedgerTransitions(hub)
+		let entries = DrainNewLedgerTransitions(hub)
 		if entries.Len() > 0 {
-			for uri in uris {
-				let notif = mcp.ResourceUpdated(uri)
-				if mcp.MatchesNotification(subs, notif) {
-					outbox.Push(mcp.NotificationLine(notif)) catch {
-					case queue.Closed:
+			if mcp.SubscribedURIs(subs).Len() > 0 {
+				for uri in AffectedURIsForTransitions(hub, entries) {
+					let notif = mcp.ResourceUpdated(uri)
+					if mcp.MatchesNotification(subs, notif) {
+						outbox.Push(mcp.NotificationLine(notif)) catch {
+						case queue.Closed:
+						}
 					}
 				}
-			}
-			if mcp.SubscribedURIs(subs).Len() > 0 {
-				for lg in logs {
+				for lg in LedgerLogs(entries) {
 					outbox.Push(mcp.NotificationLine(lg)) catch {
 					case queue.Closed:
 					}
 				}
 			}
-			BroadcastLedgerTransitions(hub, entries, uris, logs)
+			BroadcastLedgerTransitions(hub, entries)
 		}
 	}
 	mcp.CloseSubscription(sub)

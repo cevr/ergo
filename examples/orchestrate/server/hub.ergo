@@ -49,11 +49,11 @@ type ControlHub {
 	project        sync.Ref[option.Option[string]],
 }
 
-// NewControlHub builds a ControlHub with full MCP tools over the bound orchestrate.Api and subscribable resources bound to service, store, sys, clock, and policy. toolsOf is the MCP tools over a service the hub scopes to a call's cwd or to all projects; the entry binds it, as it binds the orchestrate.Api.
+// NewControlHub builds a ControlHub with full MCP tools over the bound orchestrate.Api and subscribable resources bound to service, store, sys, clock, and policy. answer is one tool's answer over a service the hub scopes to a call's cwd or to all projects (AnswerTool); the entry binds it, as it binds the orchestrate.Api.
 func NewControlHub(
 	store orchestrate.Store,
 	service orchestrate.Service,
-	toolsOf own func(s orchestrate.Service) []mcp.Tool,
+	answer own func(s orchestrate.Service, name string, arguments json.Value) json.Value fails mcp.ToolError,
 	sys host.System,
 	clock time.Clock,
 	policy orchestrate.ReadinessPolicy,
@@ -62,19 +62,10 @@ func NewControlHub(
 ) ControlHub needs orchestrate.Api {
 	let tracker = sync.NewRef(orchestrate.NewReadinessTracker(policy))
 	let project = sync.NewRef[option.Option[string]](option.None)
-	let srv = mcp.Server{Name: "orchestrate", Version: "0.1.0", Tools: withCwd(service, toolsOf, withTableDDL(store, orchestratemcp.Tools()), project)}
+	let srv = mcp.Server{Name: "orchestrate", Version: "0.1.0", Tools: withCwd(service, answer, withTableDDL(store, orchestratemcp.Tools()), project)}
 	let resources = BuildResourceSet(store, service, sys, clock, tracker)
 	let full = mcp.WithResources(srv, resources)
-	let initStored = store.Events(0) catch {
-	case orchestrate.StoreFailed:
-		[]orchestrate.StoredEvent{}
-	}
-	let mut initialSeq = 0
-	for item in initStored {
-		if item.Seq > initialSeq {
-			initialSeq = item.Seq
-		}
-	}
+	let initialSeq = store.LastSeq() catch { case orchestrate.StoreFailed: 0 }
 	ControlHub{
 		Store:          store,
 		Service:        service,
@@ -92,12 +83,22 @@ func NewControlHub(
 	}
 }
 
+// AnswerTool answers one call of the tool name by the orchestrate.Api in force, as that tool of orchestratemcp.Tools does, without making the other tools.
+func AnswerTool(name string, arguments json.Value) json.Value fails mcp.ToolError needs orchestrate.Api {
+	let r = orchestratemcp.Call(name, arguments) catch {
+	case mcp.ToolError as e:
+		return e
+	case mcp.UnknownTool as e:
+		return mcp.ToolError{Message: "no tool is named " + e.Name}
+	}
+	try orchestratemcp.Answer(r)
+}
+
 // withCwd gives every tool a "cwd" argument, the directory whose git origin remote names the call's project, and an "allProjects" argument, as the CLI's --cwd and --all-projects do. A call that names one runs against the service answering for that directory; every call records the project it resolved, for WithProjectMeta.
-func withCwd(service orchestrate.Service, toolsOf own func(s orchestrate.Service) []mcp.Tool, tools []mcp.Tool, project sync.Ref[option.Option[string]]) []mcp.Tool {
+func withCwd(service orchestrate.Service, answer own func(s orchestrate.Service, name string, arguments json.Value) json.Value fails mcp.ToolError, tools []mcp.Tool, project sync.Ref[option.Option[string]]) []mcp.Tool {
 	let mut out = []mcp.Tool{}
 	for tool in tools {
 		let name = tool.Name
-		let call = tool.Call
 		out = out.Append(mcp.Tool{..tool, Input: withCwdProperty(tool.Input), Call: func(arguments json.Value) json.Value fails mcp.ToolError {
 			let (cwd, all, rest) = takeCwd(arguments)
 			let scoped = if all { orchestrate.WithAllProjects(service) } else { service }
@@ -112,28 +113,23 @@ func withCwd(service orchestrate.Service, toolsOf own func(s orchestrate.Service
 			case option.None:
 				option.None
 			}
-			match cwd {
+			let svc = match cwd {
 			case option.Some[string] as d:
-				let svc = orchestrate.WithCaller(scoped, d.Value, true)
-				project.Set(if named != option.None { named } else { resolvedProject(svc) })
-				let fresh = toolsOf(svc)
-				for t in fresh {
-					if t.Name == name {
-						return try t.Call(rest)
-					}
-				}
-				mcp.ToolError{"unknown tool " + name}
+				orchestrate.WithCaller(scoped, d.Value, true)
 			case option.None:
-				project.Set(if named != option.None { named } else { resolvedProject(service) })
-				if all {
-					let fresh = toolsOf(scoped)
-					for t in fresh {
-						if t.Name == name {
-							return try t.Call(rest)
-						}
-					}
-				}
-				try call(rest)
+				scoped
+			}
+			if named != option.None {
+				project.Set(named)
+				return try answer(svc, name, rest)
+			}
+			let resolved = resolvedProject(svc)
+			project.Set(resolved)
+			match resolved {
+			case option.Some[string] as key:
+				try answer(orchestrate.WithProject(svc, key.Value), name, rest)
+			case option.None:
+				try answer(svc, name, rest)
 			}
 		}})
 	}
@@ -425,15 +421,15 @@ func AffectedURIsForTransitions(hub ControlHub, entries []orchestrate.EventStrea
 	uris
 }
 
-// DrainNewLedgerTransitions atomically fetches unseen Store events after lastSeq, deduplicates them, updates lastSeq, and returns their entries and notifications.
-func DrainNewLedgerTransitions(hub ControlHub) ([]orchestrate.EventStreamEntry, []string, []mcp.Notification) {
+// DrainNewLedgerTransitions atomically fetches unseen Store events after lastSeq, deduplicates them, updates lastSeq, and returns their entries. What a listener is sent of them (AffectedURIsForTransitions, LedgerLogs) is made only where one listens.
+func DrainNewLedgerTransitions(hub ControlHub) []orchestrate.EventStreamEntry {
 	let fromSeq = hub.lastSeq.Get()
 	let stored = hub.Store.Events(fromSeq) catch {
 	case orchestrate.StoreFailed:
-		return ([]orchestrate.EventStreamEntry{}, []string{}, []mcp.Notification{})
+		return []orchestrate.EventStreamEntry{}
 	}
 	if stored.Len() == 0 {
-		return ([]orchestrate.EventStreamEntry{}, []string{}, []mcp.Notification{})
+		return []orchestrate.EventStreamEntry{}
 	}
 	let mut maxSeq = fromSeq
 	let mut rawItems = []orchestrate.UnifiedEvent{}
@@ -448,22 +444,24 @@ func DrainNewLedgerTransitions(hub ControlHub) ([]orchestrate.EventStreamEntry, 
 		}
 	}
 	hub.lastSeq.Set(maxSeq)
-	let fresh = dedupUnified(hub, rawItems)
-	if fresh.Len() == 0 {
-		return ([]orchestrate.EventStreamEntry{}, []string{}, []mcp.Notification{})
-	}
 	let mut entries = []orchestrate.EventStreamEntry{}
-	let mut notifs = []mcp.Notification{}
-	for item in fresh {
+	for item in dedupUnified(hub, rawItems) {
 		match item {
 		case orchestrate.LedgerStreamItem as l:
 			entries = entries.Append(l.Entry)
-			notifs = notifs.Append(mcp.LogMessage("info", "orchestrate.ledger", encodeLedgerLogData(l.Entry)))
 		case orchestrate.ReadinessEdgeItem:
 		}
 	}
-	let uris = AffectedURIsForTransitions(hub, entries)
-	(entries, uris, notifs)
+	entries
+}
+
+// LedgerLogs is the log notification of each entry.
+func LedgerLogs(entries []orchestrate.EventStreamEntry) []mcp.Notification {
+	let mut out = []mcp.Notification{}
+	for e in entries {
+		out = out.Append(mcp.LogMessage("info", "orchestrate.ledger", encodeLedgerLogData(e)))
+	}
+	out
 }
 
 func emitNotificationsAsync(hub ControlHub, uris []string, logs []mcp.Notification, pushItems []orchestrate.UnifiedEvent) {
@@ -486,6 +484,9 @@ func emitNotificationsAsync(hub ControlHub, uris []string, logs []mcp.Notificati
 			let _ = httpmcp.Notify(sess.Value, lg)
 		}
 	case option.None:
+	}
+	if hub.sseSubscribers.Get().slots.Len() == 0 {
+		return
 	}
 	for item in pushItems {
 		let push = match item {
@@ -525,12 +526,11 @@ func PublishReadinessEdge(hub ControlHub, edge orchestrate.ReadinessChanged) opt
 
 // PollLedgerAndNotify advances ledger cursor and broadcasts notifications across active HTTP sessions, stdio notifier, and SSE clients.
 func PollLedgerAndNotify(hub ControlHub) int {
-	let (entries, uris, logs) = DrainNewLedgerTransitions(hub)
+	let entries = DrainNewLedgerTransitions(hub)
 	if entries.Len() == 0 {
 		return 0
 	}
-	let items = ledgerUnifiedItems(entries)
-	emitNotificationsAsync(hub, uris, logs, items)
+	emitNotificationsAsync(hub, AffectedURIsForTransitions(hub, entries), LedgerLogs(entries), ledgerUnifiedItems(entries))
 	entries.Len()
 }
 
@@ -543,19 +543,21 @@ func ledgerUnifiedItems(entries []orchestrate.EventStreamEntry) []orchestrate.Un
 }
 
 // BroadcastLedgerTransitions pushes already-drained ledger entries to HTTP sessions and /events SSE clients without touching stdioNotifier.
-func BroadcastLedgerTransitions(hub ControlHub, entries []orchestrate.EventStreamEntry, uris []string, logs []mcp.Notification) {
-	let items = ledgerUnifiedItems(entries)
+func BroadcastLedgerTransitions(hub ControlHub, entries []orchestrate.EventStreamEntry) {
 	match hub.httpSessions {
 	case option.Some[httpmcp.Sessions] as sess:
-		for uri in uris {
+		for uri in AffectedURIsForTransitions(hub, entries) {
 			let _ = httpmcp.NotifyResourceUpdated(sess.Value, uri)
 		}
-		for lg in logs {
+		for lg in LedgerLogs(entries) {
 			let _ = httpmcp.Notify(sess.Value, lg)
 		}
 	case option.None:
 	}
-	for item in items {
+	if hub.sseSubscribers.Get().slots.Len() == 0 {
+		return
+	}
+	for item in ledgerUnifiedItems(entries) {
 		match item {
 		case orchestrate.LedgerStreamItem as l:
 			pushSSE(hub, StreamPush{
