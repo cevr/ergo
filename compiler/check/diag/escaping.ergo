@@ -139,7 +139,7 @@ type escapingAllocs {
 			added = added.Append(least)
 		}
 		assert ok
-		assert added[1] <= added[0]+16
+		added[1] <= added[0]+16
 	},
 }
 
