@@ -1,0 +1,29 @@
+// sha-bytes hashes a text of as many bytes as its argument names and
+// prints the digest: the difference of its instruction counts at two
+// sizes is what std sha256 costs a byte.
+//
+//	sha-bytes COUNT
+
+import hex
+import io
+import os
+import sha256
+import strconv
+import strings
+
+func main() fails os.Exit needs os.Ambient {
+	let args = os.NewHost().Args()
+	if args.Len() != 1 {
+		return os.Exit{Code: 2, Message: "usage: sha-bytes COUNT"}
+	}
+	let count = strconv.Atoi(args[0]) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return os.Exit{Code: 2, Message: "sha-bytes: \"\(args[0])\" is not a count"}
+	}
+	if count < 0 {
+		return os.Exit{Code: 2, Message: "sha-bytes: \(count) is less than 0"}
+	}
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Println(hex.Encode(sha256.Sum(strings.Repeat("a", count))))
+	}
+}
