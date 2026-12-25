@@ -1,0 +1,4 @@
+type P { X int }
+func a() P { P{X: 1, "k": {A: 1}} } // want S108 S108
+func b() P { P{1, {A: 1}} } // want S108 S108
+func main() {}

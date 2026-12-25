@@ -141,6 +141,66 @@ func borrowedSlot(funcs []mir.Func, ins mir.Ins, i int) bool {
 
 func endsWith(xs []int, x int) bool { xs.Len() > 0 && xs[xs.Len()-1] == x }
 
+// borrowBytesTextParamRoots is the parameters of f from which a
+// single-def OField/OPayload/OMove chain feeds an OBytesText operand:
+// taking such a parameter (e.g. strings.String(b Builder) { b.buf.Text() })
+// lets rc.Insert drop the container before OBytesText so a unique dead
+// buffer moves into the string with zero allocation.
+func borrowBytesTextParamRoots(f mir.Func) []int {
+	let mut hasBT = false
+	for ins in f.Code {
+		if ins.Op == mir.OBytesText {
+			hasBT = true
+			break
+		}
+	}
+	if !hasBT {
+		return []int{}
+	}
+	let nl = f.Locals.Len()
+	let mut defCount = []int{}
+	let mut defAt = []int{}
+	for _ in 0..nl {
+		defCount = defCount.Append(0)
+		defAt = defAt.Append(-1)
+	}
+	for idx, ins in f.Code {
+		let d = insDef(ins)
+		if d >= 0 && d < nl {
+			defCount[d] = defCount[d] + 1
+			defAt[d] = idx
+		}
+		if (ins.Op == mir.OSetField || ins.Op == mir.OSetIndex) && ins.C < 0 && ins.D >= 0 && ins.D < nl {
+			defCount[ins.D] = defCount[ins.D] + 1
+		}
+	}
+	let mut out = []int{}
+	for ins in f.Code {
+		if ins.Op != mir.OBytesText {
+			continue
+		}
+		let mut cur = ins.A
+		let mut steps = 0
+		for cur >= 0 && cur < nl && steps <= nl {
+			if cur < f.Params {
+				out = addLoc(out, cur)
+				break
+			}
+			if defCount[cur] != 1 {
+				break
+			}
+			let di = f.Code[defAt[cur]]
+			if di.Op == mir.OField || di.Op == mir.OPayload || di.Op == mir.OMove {
+				cur = di.A
+				steps = steps + 1
+				continue
+			}
+			break
+		}
+	}
+	out
+}
+
 // keptBorrows is f's lent parameters less those some instruction of f
 // takes (takenAt), in the program funcs, and whether any was dropped.
 func keptBorrows(funcs []mir.Func, f mir.Func) ([]bool, bool) {
@@ -160,6 +220,12 @@ func keptBorrows(funcs []mir.Func, f mir.Func) ([]bool, bool) {
 				kept[q] = false
 				dropped = true
 			}
+		}
+	}
+	for q in borrowBytesTextParamRoots(f) {
+		if mir.LentParam(f, q) && kept[q] {
+			kept[q] = false
+			dropped = true
 		}
 	}
 	(kept, dropped)
@@ -200,7 +266,7 @@ func takenAt(funcs []mir.Func, f mir.Func, idx int, ins mir.Ins) []int {
 // borrowUseKind classifies how a MIR instruction uses a candidate borrowed
 // projection local. Exhaustively matched with no wildcard arm so every new
 // MIR op must be classified explicitly before admission.
-type borrowUseKind = borrowRead{} | borrowMove{} | borrowCall{} | borrowSlotB{} | borrowSlotBC{} | borrowForbid{}
+type borrowUseKind = borrowRead{} | borrowMove{} | borrowBytesText{} | borrowCall{} | borrowSlotB{} | borrowSlotBC{} | borrowForbid{}
 
 // borrowUseMap classifies every mir.Named op for borrowed projection uses.
 // Any op whose result may share an operand's RC block without its own count
@@ -213,7 +279,7 @@ let borrowUseMap = Map[uint8, string]{
 	mir.OFuncRef:     "forbid", mir.OTypeDesc: "forbid", mir.OGlobal: "forbid",
 	mir.OIfaceIs:     "read", mir.OIfaceData: "read", mir.OIfaceRef: "forbid",
 	mir.OMapHas:      "read", mir.OMapGet: "read", mir.OMapNext: "read", mir.OMapKeyAt: "read", mir.OMapValAt: "read",
-	mir.OSliceRepeat: "read", mir.OSliceClone: "read", mir.OSliceMake: "forbid", mir.OStringBytes: "read", mir.OBytesText: "read",
+	mir.OSliceRepeat: "read", mir.OSliceClone: "read", mir.OSliceMake: "forbid", mir.OStringBytes: "read", mir.OBytesText: "bytestext",
 	mir.OMove:        "move", mir.OVariant: "forbid", mir.ORec: "forbid", mir.OSlice: "forbid", mir.OMapLit: "forbid",
 	mir.OAppend:      "forbid", mir.OClosure: "forbid", mir.OIfaceMake: "forbid", mir.OMapDelete: "slotB",
 	mir.OSliceTakeAt: "slotB", mir.OBytesAppendStr: "slotB", mir.OBytesAppendFrom: "slotBC", mir.OSliceGrow: "slotB",
@@ -237,6 +303,9 @@ func borrowUseKindOf(op uint8) borrowUseKind {
 	if tag == "move" {
 		return borrowMove
 	}
+	if tag == "bytestext" {
+		return borrowBytesText
+	}
 	if tag == "call" {
 		return borrowCall
 	}
@@ -255,6 +324,8 @@ func borrowUseAllowed(funcs []mir.Func, mayPark []bool, f mir.Func, ins mir.Ins,
 		true
 	case borrowMove:
 		ins.D >= 0 && ins.D < cand.Len() && cand[ins.D] && ins.D != d && f.Locals[ins.D] == f.Locals[d]
+	case borrowBytesText:
+		ins.D >= 0 && ins.D < cand.Len() && cand[ins.D] && ins.D != d
 	case borrowCall:
 		if borrowInsMayPark(funcs, mayPark, ins) {
 			return false
@@ -482,7 +553,13 @@ func borrowOnChain(candMask []bool, src []int, d int, target int) bool {
 type borrowMoveDep { anc int, dep int }
 
 func borrowSameTypeMoveToCand(f mir.Func, ins mir.Ins, candMask []bool) bool {
-	ins.Op == mir.OMove && ins.D >= 0 && ins.D < candMask.Len() && candMask[ins.D] && ins.A >= 0 && ins.A < f.Locals.Len() && f.Locals[ins.D] == f.Locals[ins.A]
+	if ins.D < 0 || ins.D >= candMask.Len() || !candMask[ins.D] || ins.A < 0 || ins.A >= f.Locals.Len() {
+		return false
+	}
+	if ins.Op == mir.OBytesText {
+		return true
+	}
+	ins.Op == mir.OMove && f.Locals[ins.D] == f.Locals[ins.A]
 }
 
 // borrowWrittenAt is the locals ins modifies, consumes, passes at a mut
@@ -694,6 +771,12 @@ func borrowInferFunc(t mir.Table, funcs []mir.Func, mayPark []bool, mayRefStore 
 					anyCand = true
 				}
 			}
+		} else if op == mir.OBytesText {
+			if ins.A >= 0 && ins.A < nl && ins.A != d {
+				cand[d] = true
+				src[d] = ins.A
+				anyCand = true
+			}
 		} else if op == mir.OMove {
 			if ins.A >= 0 && ins.A < nl && ins.A != d && f.Locals[d] == f.Locals[ins.A] {
 				cand[d] = true
@@ -858,6 +941,14 @@ func borrowInferFunc(t mir.Table, funcs []mir.Func, mayPark []bool, mayRefStore 
 					}
 					if ins.Op == mir.OMove {
 						if ins.D >= 0 && ins.D < nl && candMask[ins.D] && ins.D != u && f.Locals[ins.D] == f.Locals[u] {
+							if !slices.Contains(candMoveUseDst[u], ins.D) {
+								candMoveUseDst[u] = candMoveUseDst[u].Append(ins.D)
+							}
+						} else {
+							candBadUse[u] = true
+						}
+					} else if ins.Op == mir.OBytesText {
+						if ins.D >= 0 && ins.D < nl && candMask[ins.D] && ins.D != u {
 							if !slices.Contains(candMoveUseDst[u], ins.D) {
 								candMoveUseDst[u] = candMoveUseDst[u].Append(ins.D)
 							}
@@ -2118,5 +2209,598 @@ law AProjectionReadAndNotKeptIsBorrowed(seed uint8) {
 	let uwP = borrowUnwindProg()
 	assert borrowCheckUnwindForm(uwP)
 	assert borrowCheckUnwindForm(mir.ProgramToSSA(uwP))
+	true
+}
+
+// borrowBtPosProg builds positive read-only OBytesText programs:
+//   0: owned []byte -> OBytesText -> OLen + OIndex + OBin==, then OSetIndex AFTER last read
+//   1: owned []byte -> OBytesText -> passed to keptBorrows-lent callee readLen
+//   2: record holding []byte -> OField (borrowed) -> OBytesText (borrowed) -> OLen
+// Returns (prog, fnIndex, borrowedLocals, unwindRoot).
+func borrowBtPosProg(kind int) (mir.Program, int, []int, int) {
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let bsT = mir.SliceOf(&t, u8)
+	if kind == 0 {
+		// 0: "hi", 1: bs, 2: s (borrowed OBytesText), 3: n, 4: idx0, 5: ch, 6: litX, 7: eq, 8: res
+		let main = mir.NewFunc("bt.posRead", 0, []int{mir.TString, bsT, mir.TString, mir.TInt, mir.TInt, u8, u8, mir.TBool, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			rcIns(mir.OLen, 3, 2, -1, -1),
+			constIns(4, 0),
+			rcIns(mir.OIndex, 5, 2, 4, -1),
+			rcIns(mir.OBin, 7, 2, 0, mir.BEq),
+			constIns(6, 88),
+			rcIns(mir.OSetIndex, 1, 6, 4, -1),
+			rcIns(mir.OIndex, 6, 1, 4, -1),
+			rcIns(mir.OBin, 8, 3, 4, mir.BAdd),
+			rcIns(mir.ORet, -1, 8, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"hi"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{2}, 1)
+	}
+	if kind == 1 {
+		let readLen = mir.Func{
+			..mir.NewFunc("bt.readLen", 1, []int{mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				rcIns(mir.OLen, 1, 0, -1, -1),
+				rcIns(mir.ORet, -1, 1, -1, -1),
+			}, 0),
+			MutArgs: []bool{false},
+		}
+		// 0: "abc", 1: bs, 2: s (borrowed OBytesText), 3: n1, 4: idx0, 5: ch, 6: res
+		let main = mir.NewFunc("bt.posCall", 0, []int{mir.TString, bsT, mir.TString, mir.TInt, mir.TInt, u8, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			callIns(3, 1, []int{2}),
+			constIns(4, 0),
+			rcIns(mir.OIndex, 5, 2, 4, -1),
+			rcIns(mir.OBin, 6, 3, 4, mir.BAdd),
+			rcIns(mir.ORet, -1, 6, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main, readLen}, Strs: []string{"abc"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{2}, 1)
+	}
+	// kind == 2: chained OField(rec, 0) -> OBytesText -> OLen
+	let recT = borrowRecType(&t, "BtRec", []mir.Field{mir.Field{Name: "Buf", T: bsT, Off: 0}})
+	let main = mir.NewFunc("bt.posChain", 0, []int{mir.TString, bsT, recT, bsT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		rcIns(mir.OStr, 0, 0, -1, -1),
+		rcIns(mir.OStringBytes, 1, 0, -1, -1),
+		mir.Ins{..rcIns(mir.ORec, 2, -1, -1, -1), Xs: []int{1}},
+		rcIns(mir.OField, 3, 2, 0, -1),
+		rcIns(mir.OBytesText, 4, 3, -1, -1),
+		rcIns(mir.OLen, 5, 4, -1, -1),
+		rcIns(mir.ORet, -1, 5, -1, -1),
+	}, 0)
+	(mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"chain"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{3, 4}, 2)
+}
+
+// borrowBtEscProg builds every Condition 1 escape route for OBytesText:
+//   0: returned (ORet)
+//   1: stored in record field (ORec)
+//   2: stored in slice (OSlice)
+//   3: stored in map (OMapLit)
+//   4: stored in global (OSetGlobal)
+//   5: captured by closure (OClosure)
+//   6: sent on queue (OExt ergo_queue_push)
+//   7: passed to callee that keeps its parameter (keptBorrows)
+//   8: passed to unknown function value (OCallValue)
+//   9: passed to unknown interface method (OIfaceCall)
+//  10: duplicated into two owning record fields (ORec{s, s})
+//  11: chained OField(rec, 0) -> OBytesText -> ORet (both drop to owned)
+func borrowBtEscProg(kind int) (mir.Program, int, []int) {
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let bsT = mir.SliceOf(&t, u8)
+	if kind == 0 {
+		let main = mir.NewFunc("bt.escRet", 0, []int{mir.TString, bsT, mir.TString}, mir.TString, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			rcIns(mir.ORet, -1, 2, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"ret"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{2})
+	}
+	if kind == 1 {
+		let boxT = borrowRecType(&t, "BtBox", []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}})
+		let main = mir.NewFunc("bt.escRec", 0, []int{mir.TString, bsT, mir.TString, boxT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 3, -1, -1, -1), Xs: []int{2}},
+			rcIns(mir.OField, 4, 3, 0, -1),
+			rcIns(mir.OLen, 5, 4, -1, -1),
+			rcIns(mir.ORet, -1, 5, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"rec"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{2})
+	}
+	if kind == 2 {
+		let strs = mir.SliceOf(&t, mir.TString)
+		let main = mir.NewFunc("bt.escSlice", 0, []int{mir.TString, bsT, mir.TString, strs, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			mir.Ins{..rcIns(mir.OSlice, 3, -1, -1, -1), Xs: []int{2}},
+			rcIns(mir.OLen, 4, 3, -1, -1),
+			rcIns(mir.ORet, -1, 4, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"sl"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{2})
+	}
+	if kind == 3 {
+		let mpT = mir.MapOf(&t, mir.TString, mir.TInt)
+		let main = mir.NewFunc("bt.escMap", 0, []int{mir.TString, bsT, mir.TString, mir.TInt, mpT, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			constIns(3, 7),
+			mir.Ins{..rcIns(mir.OMapLit, 4, -1, -1, -1), Xs: []int{2, 3}},
+			rcIns(mir.OLen, 5, 4, -1, -1),
+			rcIns(mir.ORet, -1, 5, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"mp"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{2})
+	}
+	if kind == 4 {
+		let main = mir.NewFunc("bt.escGlobal", 0, []int{mir.TString, bsT, mir.TString, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			rcIns(mir.OSetGlobal, -1, 0, 2, -1),
+			rcIns(mir.OGlobal, 3, 0, -1, -1),
+			rcIns(mir.OLen, 4, 3, -1, -1),
+			rcIns(mir.ORet, -1, 4, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"glb"}, Entry: 0, Globals: []int{mir.TString}, Inits: []int{}}, 0, []int{2})
+	}
+	if kind == 5 {
+		let cloT = mir.FuncOf(&t, []int{}, mir.TInt, false)
+		let cloFn = mir.Func{
+			..mir.NewFunc("bt.cloFn", 1, []int{mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				rcIns(mir.OLen, 1, 0, -1, -1),
+				rcIns(mir.ORet, -1, 1, -1, -1),
+			}, 0),
+			MutArgs: []bool{false},
+		}
+		let main = mir.NewFunc("bt.escClo", 0, []int{mir.TString, bsT, mir.TString, cloT, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			mir.Ins{..rcIns(mir.OClosure, 3, 1, -1, -1), Xs: []int{2}},
+			mir.Ins{..rcIns(mir.OCallClo, 4, 3, -1, -1), Xs: []int{}},
+			rcIns(mir.ORet, -1, 4, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main, cloFn}, Strs: []string{"clo"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{2})
+	}
+	if kind == 6 {
+		let qStr = mir.Handle(&t, "queue:t.Queue", mir.TString)
+		let pairT = mir.TupleOf(&t, []int{mir.TInt, mir.TString})
+		let main = mir.NewFunc("bt.escQueue", 0, []int{mir.TString, bsT, mir.TString, mir.TInt, mir.TInt, qStr, mir.TInt, pairT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			mir.Ins{..rcIns(mir.OTypeDesc, 3, -1, -1, -1), K: mir.TString},
+			constIns(4, 2),
+			mir.Ins{..rcIns(mir.OExt, 5, -1, -1, -1), Xs: []int{3, 4}, S: "ergo_queue_new"},
+			mir.Ins{..rcIns(mir.OExt, 6, -1, -1, -1), Xs: []int{5, 2}, S: "ergo_queue_push"},
+			mir.Ins{..rcIns(mir.OExt, 7, -1, -1, -1), Xs: []int{5}, S: "ergo_queue_pop"},
+			rcIns(mir.OField, 8, 7, 1, -1),
+			rcIns(mir.OLen, 9, 8, -1, -1),
+			rcIns(mir.ORet, -1, 9, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"que"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{2})
+	}
+	if kind == 7 {
+		let keep = mir.Func{
+			..mir.NewFunc("bt.keep", 1, []int{mir.TString}, mir.TString, []int{}, []mir.Ins{
+				rcIns(mir.ORet, -1, 0, -1, -1),
+			}, 0),
+			MutArgs: []bool{false},
+		}
+		let main = mir.NewFunc("bt.escKeep", 0, []int{mir.TString, bsT, mir.TString, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			callIns(3, 1, []int{2}),
+			rcIns(mir.OLen, 4, 3, -1, -1),
+			rcIns(mir.ORet, -1, 4, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main, keep}, Strs: []string{"keep"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{2})
+	}
+	if kind == 8 {
+		let fvT = mir.FuncOf(&t, []int{mir.TString}, mir.TInt, false)
+		let fn = mir.Func{
+			..mir.NewFunc("bt.fvLen", 1, []int{mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				rcIns(mir.OLen, 1, 0, -1, -1),
+				rcIns(mir.ORet, -1, 1, -1, -1),
+			}, 0),
+			MutArgs: []bool{false},
+		}
+		let main = mir.NewFunc("bt.escFuncVal", 0, []int{mir.TString, bsT, mir.TString, fvT, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			rcIns(mir.OFuncRef, 3, 1, -1, -1),
+			mir.Ins{..rcIns(mir.OCallValue, 4, 3, -1, -1), Xs: []int{2}},
+			rcIns(mir.ORet, -1, 4, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main, fn}, Strs: []string{"fv"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{2})
+	}
+	if kind == 9 {
+		let provT = borrowRecType(&t, "BtProv", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+		let opTy = mir.FuncOf(&t, []int{mir.TString}, mir.TInt, false)
+		let methTy = mir.FuncOf(&t, []int{provT, mir.TString}, mir.TInt, false)
+		let capTy = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "BtReader", Size: 0, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "read", T: opTy, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "bt.BtReader"})
+		let meth = mir.Func{
+			..mir.NewFunc("bt.Prov.read", 2, []int{provT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				rcIns(mir.OLen, 2, 1, -1, -1),
+				rcIns(mir.ORet, -1, 2, -1, -1),
+			}, 0),
+			MutArgs: []bool{false, false},
+		}
+		let main = mir.NewFunc("bt.escIface", 0, []int{mir.TString, bsT, mir.TString, mir.TInt, provT, methTy, capTy, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			constIns(3, 1),
+			mir.Ins{..rcIns(mir.ORec, 4, -1, -1, -1), Xs: []int{3}},
+			rcIns(mir.OFuncRef, 5, 1, -1, -1),
+			mir.Ins{..rcIns(mir.OIfaceMake, 6, 4, -1, -1), Xs: []int{5}},
+			mir.Ins{..rcIns(mir.OIfaceCall, 7, 6, -1, -1), Xs: []int{2}, S: "read"},
+			rcIns(mir.ORet, -1, 7, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main, meth}, Strs: []string{"if"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{2})
+	}
+	if kind == 10 {
+		let pairT = borrowRecType(&t, "BtPair", []mir.Field{
+			mir.Field{Name: "A", T: mir.TString, Off: 0},
+			mir.Field{Name: "B", T: mir.TString, Off: 0},
+		})
+		let main = mir.NewFunc("bt.escDup", 0, []int{mir.TString, bsT, mir.TString, pairT, mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 3, -1, -1, -1), Xs: []int{2, 2}},
+			rcIns(mir.OField, 4, 3, 0, -1),
+			rcIns(mir.OField, 5, 3, 1, -1),
+			rcIns(mir.OLen, 6, 4, -1, -1),
+			rcIns(mir.OLen, 7, 5, -1, -1),
+			rcIns(mir.OBin, 8, 6, 7, mir.BAdd),
+			rcIns(mir.ORet, -1, 8, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"dup"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{2})
+	}
+	// kind == 11: chained OField(rec, 0) -> OBytesText -> ORet (both drop to owned)
+	let recT = borrowRecType(&t, "BtWrap", []mir.Field{mir.Field{Name: "Buf", T: bsT, Off: 0}})
+	let main = mir.NewFunc("bt.escChain", 0, []int{mir.TString, bsT, recT, bsT, mir.TString}, mir.TString, []int{}, []mir.Ins{
+		rcIns(mir.OStr, 0, 0, -1, -1),
+		rcIns(mir.OStringBytes, 1, 0, -1, -1),
+		mir.Ins{..rcIns(mir.ORec, 2, -1, -1, -1), Xs: []int{1}},
+		rcIns(mir.OField, 3, 2, 0, -1),
+		rcIns(mir.OBytesText, 4, 3, -1, -1),
+		rcIns(mir.ORet, -1, 4, -1, -1),
+	}, 0)
+	(mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"wrap"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{3, 4})
+}
+
+// borrowBtHazProg builds every Condition 2 hazard between OBytesText and last read:
+//   0: OSetIndex write to bs while s is live (forced borrow reads corrupted byte!)
+//   1: OBytesAppendStr append to bs while s is live
+//   2: consume bs via owning callee while s is live (forced borrow triggers use-after-drop!)
+//   3: mut call modifying bs while s is live
+//   4: OExt park point while s is live
+//   5: indirect OCallValue (may park) while s is live
+func borrowBtHazProg(kind int) (mir.Program, int, int, bool) {
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let bsT = mir.SliceOf(&t, u8)
+	if kind == 0 {
+		// 0: "ab", 1: bs, 2: s, 3: idx0, 4: 'X'(88), 5: s[0] (must be 'a'=97, not 'X'=88)
+		let main = mir.NewFunc("bt.hazWrite", 0, []int{mir.TString, bsT, mir.TString, mir.TInt, u8, u8}, u8, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			constIns(3, 0),
+			constIns(4, 88),
+			rcIns(mir.OSetIndex, 1, 4, 3, -1),
+			rcIns(mir.OIndex, 5, 2, 3, -1),
+			rcIns(mir.ORet, -1, 5, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"ab"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 2, true)
+	}
+	if kind == 1 {
+		// 0: "ab", 1: "!", 2: bs, 3: s, 4: bs2, 5: len(s) (must be 2, not 3)
+		let main = mir.NewFunc("bt.hazAppend", 0, []int{mir.TString, mir.TString, bsT, mir.TString, bsT, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OStringBytes, 2, 0, -1, -1),
+			rcIns(mir.OBytesText, 3, 2, -1, -1),
+			rcIns(mir.OBytesAppendStr, 4, 2, 1, -1),
+			rcIns(mir.OLen, 5, 3, -1, -1),
+			rcIns(mir.ORet, -1, 5, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"ab", "!"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 3, false)
+	}
+	if kind == 2 {
+		let dropBytes = mir.Func{
+			..mir.NewFunc("bt.dropBytes", 1, []int{bsT, bsT, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				rcIns(mir.OMove, 1, 0, -1, -1),
+				rcIns(mir.OLen, 2, 1, -1, -1),
+				rcIns(mir.ORet, -1, 2, -1, -1),
+			}, 0),
+			MutArgs: []bool{false},
+		}
+		let main = mir.NewFunc("bt.hazConsume", 0, []int{mir.TString, bsT, mir.TString, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			callIns(3, 1, []int{1}),
+			rcIns(mir.OLen, 4, 2, -1, -1),
+			rcIns(mir.OBin, 5, 3, 4, mir.BAdd),
+			rcIns(mir.ORet, -1, 5, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main, dropBytes}, Strs: []string{"con"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 2, false)
+	}
+	if kind == 3 {
+		let mutWrite = mir.Func{
+			..mir.NewFunc("bt.mutWrite", 1, []int{bsT, mir.TInt, u8, mir.TUnit}, mir.TUnit, []int{}, []mir.Ins{
+				constIns(1, 0),
+				constIns(2, 90),
+				rcIns(mir.OSetIndex, 0, 2, 1, -1),
+				rcIns(mir.OZero, 3, -1, -1, -1),
+				rcIns(mir.ORet, -1, 3, -1, -1),
+			}, 0),
+			MutArgs: []bool{true},
+		}
+		let main = mir.NewFunc("bt.hazMut", 0, []int{mir.TString, bsT, mir.TString, mir.TUnit, mir.TInt, u8}, u8, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			callIns(3, 1, []int{1}),
+			constIns(4, 0),
+			rcIns(mir.OIndex, 5, 2, 4, -1),
+			rcIns(mir.ORet, -1, 5, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main, mutWrite}, Strs: []string{"mut"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 2, true)
+	}
+	if kind == 4 {
+		let main = mir.NewFunc("bt.hazParkExt", 0, []int{mir.TString, bsT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			mir.Ins{..rcIns(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_enter"},
+			mir.Ins{..rcIns(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_leave"},
+			rcIns(mir.OLen, 3, 2, -1, -1),
+			rcIns(mir.ORet, -1, 3, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"prk"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 2, false)
+	}
+	// kind == 5: unknown indirect call (OCallValue, may park) while s is live
+	let fvT = mir.FuncOf(&t, []int{}, mir.TInt, false)
+	let noop = mir.NewFunc("bt.noop", 0, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		constIns(0, 1),
+		rcIns(mir.ORet, -1, 0, -1, -1),
+	}, 0)
+	let main = mir.NewFunc("bt.hazParkVal", 0, []int{mir.TString, bsT, mir.TString, fvT, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		rcIns(mir.OStr, 0, 0, -1, -1),
+		rcIns(mir.OStringBytes, 1, 0, -1, -1),
+		rcIns(mir.OBytesText, 2, 1, -1, -1),
+		rcIns(mir.OFuncRef, 3, 1, -1, -1),
+		mir.Ins{..rcIns(mir.OCallValue, 4, 3, -1, -1), Xs: []int{}},
+		rcIns(mir.OLen, 5, 2, -1, -1),
+		rcIns(mir.OBin, 6, 4, 5, mir.BAdd),
+		rcIns(mir.ORet, -1, 6, -1, -1),
+	}, 0)
+	(mir.Program{Types: t, Funcs: []mir.Func{main, noop}, Strs: []string{"ind"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 2, false)
+}
+
+// borrowBtBuilderProg models strings.Builder:
+//   mode 0: dead unique Builder -> BString(b) moves in place (0 extra allocs)
+//   mode 1: String(); WriteByte('!'); String() -> returns s1 + "|" + s2 ("ab|ab!")
+//   mode 2: shared dead []byte (b = a; s = a.Text(); b[0] = 'X'; return s + "|" + b.Text())
+//   mode 3: live after OBytesText (s = a.Text(); a[0] = 'X'; return s + "|" + a.Text())
+//   mode 4: empty & nil []byte (MakeSlice(8).Text() + []byte{}.Text())
+func borrowBtBuilderProg(mode int) mir.Program {
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let bsT = mir.SliceOf(&t, u8)
+	let bldT = borrowRecType(&t, "BtBuilder", []mir.Field{mir.Field{Name: "buf", T: bsT, Off: 0}})
+	let bString = mir.Func{
+		..mir.NewFunc("bt.BString", 1, []int{bldT, bsT, mir.TString}, mir.TString, []int{}, []mir.Ins{
+			rcIns(mir.OField, 1, 0, 0, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			rcIns(mir.ORet, -1, 2, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let bWriteByte = mir.Func{
+		..mir.NewFunc("bt.BWriteByte", 2, []int{bldT, u8, bsT, bsT, mir.TUnit}, mir.TUnit, []int{}, []mir.Ins{
+			rcIns(mir.OField, 2, 0, 0, -1),
+			rcIns(mir.OAppend, 3, 2, 1, -1),
+			rcIns(mir.OSetField, 0, 3, 0, -1),
+			rcIns(mir.OZero, 4, -1, -1, -1),
+			rcIns(mir.ORet, -1, 4, -1, -1),
+		}, 0),
+		MutArgs: []bool{true, false},
+	}
+	if mode == 0 {
+		let main = mir.NewFunc("bt.bldMove", 0, []int{mir.TString, bsT, bldT, mir.TString}, mir.TString, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 2, -1, -1, -1), Xs: []int{1}},
+			callIns(3, 1, []int{2}),
+			rcIns(mir.ORet, -1, 3, -1, -1),
+		}, 0)
+		return mir.Program{Types: t, Funcs: []mir.Func{main, bString}, Strs: []string{"ab"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	}
+	if mode == 1 {
+		// String(); WriteByte('!'); String() -> "ab|ab!"
+		let main = mir.NewFunc("bt.bldTwice", 0, []int{mir.TString, bsT, bldT, mir.TString, u8, mir.TUnit, mir.TString, mir.TString, mir.TString, mir.TString}, mir.TString, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 2, -1, -1, -1), Xs: []int{1}},
+			callIns(3, 1, []int{2}),
+			constIns(4, 33),
+			callIns(5, 2, []int{2, 4}),
+			callIns(6, 1, []int{2}),
+			rcIns(mir.OStr, 7, 1, -1, -1),
+			rcIns(mir.OBin, 8, 3, 7, mir.BAdd),
+			rcIns(mir.OBin, 9, 8, 6, mir.BAdd),
+			rcIns(mir.ORet, -1, 9, -1, -1),
+		}, 0)
+		return mir.Program{Types: t, Funcs: []mir.Func{main, bString, bWriteByte}, Strs: []string{"ab", "|"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	}
+	if mode == 2 {
+		// Shared dead []byte: b = a; s = a.Text(); b[0] = 'X'; return s + "|" + b.Text() -> "ab|Xb"
+		let main = mir.NewFunc("bt.sharedDead", 0, []int{mir.TString, bsT, bsT, mir.TString, mir.TInt, u8, mir.TString, mir.TString, mir.TString, mir.TString}, mir.TString, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OMove, 2, 1, -1, -1),
+			rcIns(mir.OBytesText, 3, 1, -1, -1),
+			constIns(4, 0),
+			constIns(5, 88),
+			rcIns(mir.OSetIndex, 2, 5, 4, -1),
+			rcIns(mir.OBytesText, 6, 2, -1, -1),
+			rcIns(mir.OStr, 7, 1, -1, -1),
+			rcIns(mir.OBin, 8, 3, 7, mir.BAdd),
+			rcIns(mir.OBin, 9, 8, 6, mir.BAdd),
+			rcIns(mir.ORet, -1, 9, -1, -1),
+		}, 0)
+		return mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"ab", "|"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	}
+	if mode == 3 {
+		// Live after OBytesText: s = a.Text(); a[0] = 'X'; return s + "|" + a.Text() -> "ab|Xb"
+		let main = mir.NewFunc("bt.liveAfter", 0, []int{mir.TString, bsT, mir.TString, mir.TInt, u8, mir.TString, mir.TString, mir.TString, mir.TString}, mir.TString, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStringBytes, 1, 0, -1, -1),
+			rcIns(mir.OBytesText, 2, 1, -1, -1),
+			constIns(3, 0),
+			constIns(4, 88),
+			rcIns(mir.OSetIndex, 1, 4, 3, -1),
+			rcIns(mir.OBytesText, 5, 1, -1, -1),
+			rcIns(mir.OStr, 6, 1, -1, -1),
+			rcIns(mir.OBin, 7, 2, 6, mir.BAdd),
+			rcIns(mir.OBin, 8, 7, 5, mir.BAdd),
+			rcIns(mir.ORet, -1, 8, -1, -1),
+		}, 0)
+		return mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"ab", "|"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	}
+	// mode == 4: empty non-nil (OSliceMake(8)) + nil ([]byte{})
+	let main = mir.NewFunc("bt.empty", 0, []int{mir.TInt, bsT, mir.TString, bsT, mir.TString, mir.TString}, mir.TString, []int{}, []mir.Ins{
+		constIns(0, 8),
+		rcIns(mir.OSliceMake, 1, 0, -1, -1),
+		rcIns(mir.OBytesText, 2, 1, -1, -1),
+		mir.Ins{..rcIns(mir.OSlice, 3, -1, -1, -1), Xs: []int{}},
+		rcIns(mir.OBytesText, 4, 3, -1, -1),
+		rcIns(mir.OBin, 5, 2, 4, mir.BAdd),
+		rcIns(mir.ORet, -1, 5, -1, -1),
+	}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+func borrowCheckBtUnwind(p mir.Program, btLoc int, rootLoc int) bool {
+	let rcp = Insert(p)
+	let f = rcp.Funcs[0]
+	if !mir.LentLocal(f, btLoc) {
+		return false
+	}
+	if slices.Contains(f.UnwindSlots, btLoc) || !slices.Contains(f.UnwindSlots, rootLoc) {
+		return false
+	}
+	let mut sawSite = false
+	for site in f.UnwindSites {
+		if slices.Contains(site.LiveLocals, btLoc) {
+			return false
+		}
+		let op = f.Code[site.Ins].Op
+		if op == mir.OCall || op == mir.OIndex {
+			if !slices.Contains(site.LiveLocals, rootLoc) {
+				return false
+			}
+			sawSite = true
+		}
+	}
+	sawSite
+}
+
+func borrowBtRunReport(p mir.Program) string {
+	let mut m = interp.New(p, 100000)
+	let plain = interp.Run(&m, []interp.V{})
+	if plain.Kind != interp.RValue {
+		return "plain: " + plain.Msg
+	}
+	let pre = interp.CheckRC(Insert(p), []interp.V{}, plain, m.Out.String())
+	if pre != "" {
+		return "pre-SSA: " + pre
+	}
+	let post = interp.CheckRC(Insert(mir.ProgramToSSA(p)), []interp.V{}, plain, m.Out.String())
+	if post != "" {
+		return "SSA: " + post
+	}
+	""
+}
+
+// BytesTextBorrowsReadOnlyAndTakesForMove: a read-only OBytesText whose
+// source []byte stays live and unwritten through its last read is borrowed
+// in Func.BorrowedLocals with zero ODup/ODrop/unwind cost (and its root
+// stays live across its uses); every escape route and every write, append,
+// consume, mut call, or park refuses borrowing; and an owned OBytesText
+// takes its container parameter (strings.String(b Builder)) so a unique
+// dead buffer moves in place while shared/live/reused builders copy cleanly.
+law BytesTextBorrowsReadOnlyAndTakesForMove(seed uint8) {
+	// 1. Positive borrowed read-only OBytesText forms (pre-SSA & SSA, unwind).
+	let posKind = int(seed) % 3
+	let (posP, posFi, posLocs, rootLoc) = borrowBtPosProg(posKind)
+	let posRC = Insert(posP)
+	assert lentReport(posP, []interp.V{}) == ""
+	for loc in posLocs {
+		assert mir.LentLocal(posRC.Funcs[posFi], loc)
+		for ins in posRC.Funcs[posFi].Code {
+			assert !((ins.Op == mir.ODup || ins.Op == mir.ODrop) && ins.A == loc)
+		}
+	}
+	if posKind == 1 {
+		assert borrowCheckBtUnwind(posP, 2, rootLoc)
+		assert borrowCheckBtUnwind(mir.ProgramToSSA(posP), 2, rootLoc)
+	}
+
+	// 2. All 12 escape routes (Condition 1) stay owned and balance under CheckRC.
+	let escKind = int(seed) % 12
+	let (escP, escFi, escLocs) = borrowBtEscProg(escKind)
+	let escRC = Insert(escP)
+	for loc in escLocs {
+		assert !mir.LentLocal(escRC.Funcs[escFi], loc)
+	}
+	assert borrowBtRunReport(escP) == ""
+
+	// 3. All 6 mutation/park hazards (Condition 2) refuse borrowing; write/mut
+	//    forced-borrow cases fail CheckRC with corrupted bytes.
+	let hazKind = int(seed) % 6
+	let (hazP, hazFi, hazLoc, forceFails) = borrowBtHazProg(hazKind)
+	let hazRC = Insert(hazP)
+	assert !mir.LentLocal(hazRC.Funcs[hazFi], hazLoc)
+	assert lentReport(hazP, []interp.V{}) == ""
+	if forceFails {
+		assert borrowForceErr(hazP, hazFi, hazLoc, []interp.V{}) != ""
+	}
+
+	// 4. Unique move through Builder wrapper (keptBorrows takes container param),
+	//    String(); WriteByte(); String(), shared dead, live after, and empty.
+	let bMove = borrowBtBuilderProg(0)
+	let bMoveRC = Insert(bMove)
+	assert !mir.LentParam(bMoveRC.Funcs[1], 0)
+	assert lentReport(bMove, []interp.V{}) == ""
+	let (rMove, _, stMove) = interp.CallChecked(bMoveRC, 0, []interp.V{}, 100000)
+	assert rMove.Kind == interp.RValue && rMove.V.S == "ab" && stMove.InPlace >= 1 && stMove.LiveCells == 0 && stMove.Errors.Len() == 0
+
+	let bMode = 1 + int(seed)%4
+	let bP = borrowBtBuilderProg(bMode)
+	assert lentReport(bP, []interp.V{}) == ""
+	let (rB, _, stB) = interp.CallChecked(Insert(bP), 0, []interp.V{}, 100000)
+	assert rB.Kind == interp.RValue && stB.LiveCells == 0 && stB.Errors.Len() == 0
+	if bMode == 1 {
+		assert rB.V.S == "ab|ab!"
+	} else if bMode == 2 || bMode == 3 {
+		assert rB.V.S == "ab|Xb"
+	} else {
+		assert rB.V.S == ""
+	}
 	true
 }
