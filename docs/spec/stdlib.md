@@ -266,6 +266,27 @@ Std `cache` (std-spike C1) remembers the value of a lookup per key, with a capac
 
 *Prior art:* Effect's `Cache` and `ScopedCache`; Go's `singleflight.Group.Do` and `hashicorp/golang-lru`'s `expirable.LRU`; Caffeine's `LoadingCache` (one load per key, `expireAfterWrite`, `expireAfterAccess`, a removal listener). Gleam, ReScript and Elixir have no cache in their standard library: Elixir programs use `Cachex` or an ETS table owned by a process, and Gleam programs an actor holding a dictionary, each a process that serialises the lookups as the `sync.Ref` does here.
 
+## cache/saved
+
+Std `cache/saved` keeps one fetched text in a file between launches, so a start that would wait for a fetch shows the last launch's answer and says how old it is. `cache` above remembers values inside one process.
+
+| Name | Signature |
+| --- | --- |
+| `Place` | `Place { Path string, Key string }`: the file, whose directory exists, and everything the answer depends on (account, address, version) |
+| `Answer` | `Answer = Fresh{Value string} \| Old{Value string, At time.Time}` |
+| `Get` | `Get[E, R](place Place, fetch func() string fails E needs R) Answer fails E \| Unsaved needs fs.Files \| fs.Writes \| time.Clock \| R` |
+| `Refresh` | `Refresh[E, R](place Place, fetch func() string fails E needs R) string fails E \| Unsaved needs fs.Writes \| time.Clock \| R` |
+| `Unsaved` | `Unsaved { Value string, Path string, Reason string }`: the fetch succeeded, and the file could not be written |
+
+1. **The key.** An answer saved under one `Key` is never given for another (law `AnotherKeyFetches`). The file holds the key as it is, so a key names a secret and does not hold it.
+2. **Old or fresh.** When the file holds an answer for the key, `Get` gives it as `Old` and fetches nothing; else it fetches, saves, and gives `Fresh`. `At` is when the fetch began, by the wall clock of that launch (law `SecondLaunchIsOld`). The package has no time limit: the caller reads `At` and decides.
+3. **No answer.** A file that is missing, cannot be read, is cut, or has another form counts as no answer, never as a failure (law `CutFileFetches`).
+4. **Refresh.** `Refresh` fetches and replaces the saved answer; the program that got an `Old` starts it as a task of its own (law `RefreshReplaces`). The file is replaced whole (`fs.Writes.WriteFile`), so a reader sees the old answer or the new one. A fetch that fails leaves the saved answer.
+5. **Unsaved.** A file that cannot be written is `Unsaved`, which holds the fetched value, so the caller can go on without the file (law `UnsavedHoldsTheValue`).
+6. **Storage.** One file: a head line `ergo-saved-1 SEC NSEC LEN "KEY"`, then the text of `LEN` bytes. A hit is one read of the file, and no table is kept in memory.
+
+*Prior art:* Bun's saved registry manifests (`src/install/npm.rs`: a head, the expiry in the file, a file of an unknown form is no manifest); HTTP's `stale-while-revalidate` (RFC 5861). Bun's limit of five minutes is not taken. Gleam, ReScript and Elixir have no such package in their standard libraries.
+
 ## civil
 
 Std `civil` (std-spike T1) is calendar values with no zone: a date, a time of day, a date with a time of day, a period of calendar units and a span of dates, with the calendar arithmetic over them, in pure Ergo (no Go body). Go's name for zone-less values is `civil` (`cloud.google.com/go/civil`); Temporal calls them `PlainDate`, `PlainTime` and `PlainDateTime`. The intent of Effect's `DateTime` calendar half and of date-fns and day.js is the same: build a real date, move it by calendar units, find the start and end of its week or month, count the units between two dates, and write and read it as text. The calendar is ISO 8601's proleptic Gregorian calendar, years 1 to 9999, with no leap seconds. `civil` imports `time` (`Month`, `Weekday`, `Time`, `duration`); `time` does not import `civil`. Zones are package `tz` (std-spike T2).

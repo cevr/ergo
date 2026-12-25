@@ -1,0 +1,77 @@
+{
+  "about": "Mutants of std cache/saved, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "saved-ignores-the-key",
+      "origin": "wf10 STD-CACHE-SAVED",
+      "file": "std/cache/saved/saved.ergo",
+      "decl": "savedOld",
+      "from": " || key != strconv.Quote(place.Key)",
+      "to": "",
+      "rule": "stdlib.md cache/saved 1: an answer saved under another key is no answer.",
+      "killers": [
+        "std/cache/saved:law:AnotherKeyFetches"
+      ]
+    },
+    {
+      "name": "saved-old-also-fetches",
+      "origin": "wf10 STD-CACHE-SAVED",
+      "file": "std/cache/saved/saved.ergo",
+      "decl": "Get",
+      "from": "\t\tsaved.Value\n",
+      "to": "\t\tlet _ = try fetch()\n\t\tsaved.Value\n",
+      "rule": "stdlib.md cache/saved 2: a Get that gives an Old fetches nothing.",
+      "killers": [
+        "std/cache/saved:law:SecondLaunchIsOld"
+      ]
+    },
+    {
+      "name": "saved-takes-a-cut-file",
+      "origin": "wf10 STD-CACHE-SAVED",
+      "file": "std/cache/saved/saved.ergo",
+      "decl": "savedOld",
+      "from": " || size != strconv.Itoa(text.Len())",
+      "to": "",
+      "rule": "stdlib.md cache/saved 3: a file whose text is not as long as its head says is no answer.",
+      "killers": [
+        "std/cache/saved:law:CutFileFetches"
+      ]
+    },
+    {
+      "name": "saved-at-is-the-fetchs-end",
+      "origin": "wf10 STD-CACHE-SAVED",
+      "file": "std/cache/saved/saved.ergo",
+      "decl": "Refresh",
+      "from": "\tlet began = time.Clock.Now()\n\tlet text = try fetch()\n",
+      "to": "\tlet text = try fetch()\n\tlet began = time.Clock.Now()\n",
+      "rule": "stdlib.md cache/saved 2: At is when the fetch began, so an answer is never said to be newer than it is.",
+      "killers": [
+        "std/cache/saved:law:SecondLaunchIsOld"
+      ]
+    },
+    {
+      "name": "saved-refresh-appends",
+      "origin": "wf10 STD-CACHE-SAVED",
+      "file": "std/cache/saved/saved.ergo",
+      "decl": "Refresh",
+      "from": "fs.Writes.WriteFile(",
+      "to": "fs.Writes.AppendFile(",
+      "rule": "stdlib.md cache/saved 4: Refresh replaces the saved answer.",
+      "killers": [
+        "std/cache/saved:law:RefreshReplaces"
+      ]
+    },
+    {
+      "name": "saved-unsaved-loses-the-value",
+      "origin": "wf10 STD-CACHE-SAVED",
+      "file": "std/cache/saved/saved.ergo",
+      "decl": "Refresh",
+      "from": "\tcase fs.NotFound:\n\t\treturn Unsaved{Value: text,",
+      "to": "\tcase fs.NotFound:\n\t\treturn Unsaved{Value: \"\",",
+      "rule": "stdlib.md cache/saved 5: a file that cannot be written does not lose the fetched value.",
+      "killers": [
+        "std/cache/saved:law:UnsavedHoldsTheValue"
+      ]
+    }
+  ]
+}
