@@ -1,0 +1,29 @@
+// fold-by-hand: fold-table with a byte loop of the program in place of strings.EqualFold. The first argument is N.
+
+import io
+import os
+import strconv
+
+func same12(s string, t string) bool {
+	if s.Len() != t.Len() { return false }
+	for i in 0..s.Len() {
+		let a = s[i]
+		let b = t[i]
+		let x = if a >= 'A' && a <= 'Z' { a + byte(32) } else { a }
+		let y = if b >= 'A' && b <= 'Z' { b + byte(32) } else { b }
+		if x != y { return false }
+	}
+	true
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "N"}
+		}
+		let mut same = 0
+		for _ in 0..n { if same12("Content-Type", "content-type") { same = same + 1 } }
+		io.Stdout.Print("\(same)\n")
+	}
+}

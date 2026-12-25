@@ -1,0 +1,158 @@
+// The type declarations of a package as the resource rules read them:
+// Load fills the column from the declarations and Exported keeps it, so
+// what holds a resource (diag.Resources) is read of an imported package
+// without its trees.
+
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+
+// TypeHead is what the resource rules read of a type declaration: whether
+// it implements Closer (or is an operation type that includes it), its
+// union's variant names, its bracket parameters with their own marks, the
+// operation types it includes and whether it is one itself.
+type TypeHead { Name string, Closer bool, Variants []string, Params []string, Own []bool, Embeds []string, Op bool }
+
+// TypeHeadName is the name an implements item, a union's member or an
+// included operation type writes: a name, or a selector's.
+func TypeHeadName(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	if syntax.KindOf(p.Tree, x) == syntax.KSelectorExpr {
+		return syntax.NodeText(p, syntax.SelectorExprOf(p.Tree, x).Sel)
+	}
+	syntax.NodeText(p, x)
+}
+
+// pkgTypeRowsOf is the head of each type the files parsed declare, in
+// declaration order; a file that failed to parse has none.
+func pkgTypeRowsOf(parsed []syntax.Parsed) []TypeHead {
+	let mut out = Map[string, TypeHead]{}
+	let mut names = []string{}
+	let mut spread = []string{}
+	for p in parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				let mut closer = false
+				for j in 0..syntax.Len(td.Implements) {
+					closer = closer || TypeHeadName(p, syntax.Item(p.Tree, td.Implements, j)) == "Closer"
+				}
+				let mut variants = []string{}
+				let mut embeds = []string{}
+				let mut op = false
+				match dense.Unpack(td.Spec) {
+				case option.Some[dense.ID[syntax.Node]] as sp:
+					match syntax.ViewOf(p.Tree, sp.Value) {
+					case syntax.InterfaceType as it:
+						op = true
+						for j in 0..syntax.Len(it.Members) {
+							match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
+							case syntax.VariantSpec as vs:
+								op = false
+								variants = variants.Append(syntax.NodeText(p, vs.Name))
+							case syntax.Field as fd:
+								// An operation type that embeds Closer
+								// (..Closer) has its Close (implementsCloser).
+								match dense.Unpack(fd.Type) {
+								case option.Some[dense.ID[syntax.Node]] as ft:
+									if fd.Dots >= 0 {
+										let head = TypeHeadName(p, ft.Value)
+										closer = closer || head == "Closer"
+										embeds = embeds.Append(head)
+									}
+								case option.None:
+								}
+							case syntax.LawDecl:
+							case syntax.TestDecl:
+							case _:
+								// A union's member named by its type
+								// (`Res | Empty`).
+								op = false
+								let m = syntax.Item(p.Tree, it.Members, j)
+								variants = variants.Append(TypeHeadName(p, m))
+							}
+						}
+					case syntax.StructType as st:
+						// Braces of embeddings only (`{ ..Closer }`): an
+						// operation type when what it embeds is one (read
+						// below, once every declaration is known).
+						match syntax.ViewOf(p.Tree, st.Fields) {
+						case syntax.FieldList as fl:
+							let mut all = syntax.Len(fl.List) > 0
+							for j in 0..syntax.Len(fl.List) {
+								match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, j)) {
+								case syntax.Field as fd:
+									match (dense.Unpack(fd.Type), fd.Dots >= 0) {
+									case (option.Some[dense.ID[syntax.Node]] as ft, true):
+										embeds = embeds.Append(TypeHeadName(p, ft.Value))
+									case _:
+										all = false
+									}
+								case _:
+									all = false
+								}
+							}
+							if all {
+								spread = spread.Append(syntax.NodeText(p, td.Name))
+							} else {
+								embeds = []string{}
+							}
+						case _:
+						}
+					case _:
+					}
+				case option.None:
+				}
+				let (params, own) = match dense.Unpack(td.TypeParams) {
+				case option.Some[dense.ID[syntax.Node]] as tp:
+					(types.BracketNames(p, tp.Value), BracketOwn(p, tp.Value))
+				case option.None:
+					([]string{}, []bool{})
+				}
+				out[syntax.NodeText(p, td.Name)] = TypeHead{Name: syntax.NodeText(p, td.Name), Closer: closer, Variants: variants, Params: params, Own: own, Embeds: embeds, Op: op}
+				names = names.Append(syntax.NodeText(p, td.Name))
+			case _:
+			}
+		}
+	}
+	// A type of embeddings only is an operation type when each embedded
+	// type is one (Closer, the prelude's, is), and has Close when one has.
+	for name in spread {
+		match out.Get(name) {
+		case option.Some[TypeHead] as ti:
+			let mut info = ti.Value
+			let mut op = true
+			for e in info.Embeds {
+				if e == "Closer" {
+					info.Closer = true
+					continue
+				}
+				match out.Get(e) {
+				case option.Some[TypeHead] as et:
+					op = op && et.Value.Op
+				case option.None:
+					op = false
+				}
+			}
+			info.Op = op
+			if !op {
+				info.Closer = false
+				info.Embeds = []string{}
+			}
+			out[name] = info
+		case option.None:
+		}
+	}
+	let mut heads = []TypeHead{}
+	for name in names {
+		match out.Get(name) {
+		case option.Some[TypeHead] as h:
+			heads = heads.Append(h.Value)
+		case option.None:
+		}
+	}
+	heads
+}
