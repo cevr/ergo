@@ -3910,8 +3910,8 @@ law AUsedWithYieldsAValue(use int, last int) {
 
 // typerUsedWithIsUsed is whether the with x stands where its value is
 // used. A try and a catch use it as they are used themselves; an
-// expression statement drops it, or is the last of a body, whose own rule
-// judges each of its paths (tails.go useOf).
+// expression statement drops it, or is the last of a body, which uses it
+// as the body is used (tails.go useOf).
 func typerUsedWithIsUsed(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 	let tr = tree(k, t.file)
 	let mut at = pnode(k, t.file, x)
@@ -3921,7 +3921,7 @@ func typerUsedWithIsUsed(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 			let (_, row) = bind.RowOf(k.Ps, up)
 			let kd = syntax.KindOf(tr, syntax.NodeAt(tr, row))
 			if kd == syntax.KExprStmt {
-				return false
+				return typerUsedWithEndsBody(k, t, up, true)
 			}
 			if kd != syntax.KParenExpr && kd != syntax.KTryExpr && kd != syntax.KCatchExpr {
 				return true
@@ -3929,6 +3929,99 @@ func typerUsedWithIsUsed(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 			at = up
 		case option.None:
 			return true
+		}
+	}
+}
+
+// AWithThatEndsABodyYieldsAValue: a with block that ends a body with a
+// result, by itself, under an if, in a branch of a value if, in a law or
+// in the block a callee wants a value of, yields one: a last call that
+// returns nothing is S107 at the call, and neither a mismatch nor the
+// body's own end is told beside it. Where nothing asks for the value (a
+// statement before the last, a body with no result, though it fails) it is
+// silent (rows.md, Totality 3; call.go yieldingBlock).
+law AWithThatEndsABodyYieldsAValue(use int, last int) {
+	let u = (use%8 + 8) % 8
+	let none = last%2 == 0
+	let block = if none { "with Live { program() }" } else { "with Live { one() }" }
+	let decls = "let Live = context {}\n\nfunc program() {}\n\nfunc one() int { 1 }\n\nfunc use(f func() int) int { f() }\n\nfunc run(f func()) { f() }\n\n"
+	let src = decls + if u == 0 {
+		"func c() int {\n\t\(block)\n}\n"
+	} else if u == 1 {
+		"func c() int {\n\tif one() == 1 { \(block) } else { 2 }\n}\n"
+	} else if u == 2 {
+		"func c() int {\n\tlet x = if one() == 1 { \(block) } else { 2 }\n\tx\n}\n"
+	} else if u == 3 {
+		"func c() func() int {\n\tfunc() int { \(block) }\n}\n"
+	} else if u == 4 {
+		"law C(n int) {\n\t\(if none { block } else { "with Live { one() == 1 }" })\n}\n"
+	} else if u == 5 {
+		"func c() int {\n\tuse() { \(block) }\n}\n"
+	} else if u == 6 {
+		"func c() int {\n\twith Live { program() }\n\trun() { with Live { program() } }\n\t2\n}\n"
+	} else {
+		"type Oops {}\n\nfunc c() fails Oops {\n\tif one() == 2 { fail Oops }\n\twith Live { program() }\n}\n"
+	}
+	let want = if u >= 6 || !none {
+		""
+	} else {
+		"\(strings.LastIndex(src, "program()")) S107 program returns nothing, and the block's value is used: use the block as a statement, without let _ = (rows.md, Totality 3)"
+	}
+	typerDiags(src) == want
+}
+
+// typerUsedWithEndsBody is whether the expression statement at ends a body
+// whose value is used: each block above it holds it last, up to a function
+// with a result, a law, or a value if, match or catch. A with above judges
+// its own paths, so its block says false; the block of another call says
+// known, whether its callee wants a value (tails.go useOf).
+func typerUsedWithEndsBody(k Pkg, t Typer, from dense.ID[store.PNode], known bool) bool {
+	let tr = tree(k, t.file)
+	let mut at = from
+	for {
+		match dense.Unpack(bind.ParentOf(k.Ps, at)) {
+		case option.Some{Value: up}:
+			let (_, below) = bind.RowOf(k.Ps, at)
+			let (_, row) = bind.RowOf(k.Ps, up)
+			let x = syntax.NodeAt(tr, row)
+			let kd = syntax.KindOf(tr, x)
+			if kd == syntax.KBlockStmt || kd == syntax.KCaseClause {
+				let l = if kd == syntax.KBlockStmt { syntax.BlockStmtOf(tr, x).List } else { syntax.CaseClauseOf(tr, x).Body }
+				if syntax.Item(tr, l, syntax.Len(l)-1) != syntax.NodeAt(tr, below) {
+					return false
+				}
+			} else if kd == syntax.KFuncDecl || kd == syntax.KFuncLit {
+				return isSome(t.res)
+			} else if kd == syntax.KLawDecl {
+				return true
+			} else if syntax.KindOf(tr, syntax.NodeAt(tr, below)) == syntax.KBlockStmt && kd != syntax.KIfStmt {
+				return known && kd == syntax.KCallExpr && !withBlockCall(k, t, x)
+			} else if kd != syntax.KIfStmt && kd != syntax.KSwitchStmt && kd != syntax.KTypeSwitchStmt && kd != syntax.KExprStmt && kd != syntax.KParenExpr && kd != syntax.KTryExpr && kd != syntax.KCatchExpr {
+				return true
+			}
+			at = up
+		case option.None:
+			return false
+		}
+	}
+}
+
+// typerUsedWithIsLast is whether the used with x is the value of an
+// expression statement, so the last of a body that is used.
+func typerUsedWithIsLast(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	let mut at = pnode(k, t.file, x)
+	for {
+		match dense.Unpack(bind.ParentOf(k.Ps, at)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(k.Ps, up)
+			let kd = syntax.KindOf(tr, syntax.NodeAt(tr, row))
+			if kd != syntax.KParenExpr && kd != syntax.KTryExpr && kd != syntax.KCatchExpr {
+				return kd == syntax.KExprStmt
+			}
+			at = up
+		case option.None:
+			return false
 		}
 	}
 }
@@ -3948,6 +4041,16 @@ func typerUsedWith(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 	if !t.record {
 		return out
 	}
+	let free = match w {
+	case Exactly:
+		false
+	case _:
+		true
+	}
+	let last = typerUsedWithIsLast(k, *t, x)
+	if last && !typerUsedWithEndsBody(k, *t, pnode(k, t.file, x), !free) {
+		return out
+	}
 	let none = infer.NoValue(s)
 	let mut noValue = Map[int, bool]{}
 	for i in ne..t.Entries.Len() {
@@ -3957,6 +4060,14 @@ func typerUsedWith(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 	}
 	let mut paths = typerUsedWithPaths{Tails: []dense.ID[syntax.Node]{}, Calls: []dense.ID[syntax.Node]{}, Ends: []int{}, NoneFirst: false}
 	typerUsedWithBlock(k, *t, noValue, c, &paths)
+	if last {
+		// The body's own rule tells of a path that ends in a statement
+		// (checkYieldStmt); one that ends in a call is told here alone.
+		paths.Ends = []int{}
+		for e in paths.Calls {
+			typerUsedWithMark(k, t, e)
+		}
+	}
 	if paths.Calls.Len() == 0 && paths.Ends.Len() == 0 {
 		return out
 	}
@@ -3966,12 +4077,6 @@ func typerUsedWith(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 	let mut told = Map[int, bool]{}
 	for e in paths.Calls {
 		told[dense.Index(pnode(k, t.file, e))] = true
-	}
-	let free = match w {
-	case Exactly:
-		false
-	case _:
-		true
 	}
 	if paths.NoneFirst || !free {
 		for e in paths.Tails {
@@ -4003,6 +4108,26 @@ func typerUsedWith(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, end), Length: 1, Code: "S107", Message: "this path can reach the end of the block without a value, and the block's value is used: end it with an expression, return or an else (rows.md, Totality 3)"})
 	}
 	option.None
+}
+
+// typerUsedWithMark marks the call x, and each parenthesis around it, as
+// reported.
+func typerUsedWithMark(k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
+	let tr = tree(k, t.file)
+	let mut at = x
+	for {
+		markBadNode(k, t, at, uint8(1))
+		match dense.Unpack(bind.ParentOf(k.Ps, pnode(k, t.file, at))) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(k.Ps, up)
+			at = syntax.NodeAt(tr, row)
+			if syntax.KindOf(tr, at) != syntax.KParenExpr {
+				return
+			}
+		case option.None:
+			return
+		}
+	}
 }
 
 // typerUsedWithBlock reads the paths of the block of the with c.
