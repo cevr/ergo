@@ -300,13 +300,13 @@ law RefutableLetPatternIsRefused(n int) {
 func checkVarSpecPattern(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, vs syntax.VarSpec) {
 	match dense.Unpack(vs.Pattern) {
 	case option.Some{Value: pat}:
-		if hasBadNode(k, *t, pat, uint8(3)) {
+		if hasBadNode(k, t, pat, uint8(3)) {
 			return
 		}
 		let mut valType option.Option[dense.ID[store.TKey]] = option.None
 		match dense.Unpack(vs.Value) {
 		case option.Some{Value: val}:
-			if hasBadNode(k, *t, val, uint8(3)) {
+			if hasBadNode(k, t, val, uint8(3)) {
 				return
 			}
 			valType = mcTypeAtUn(idx, k, t.file, val)
@@ -875,7 +875,7 @@ func checkYieldStmt(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 				return
 			}
 		}
-		if hasBadNode(k, *t, es.X, uint8(3)) {
+		if hasBadNode(k, t, es.X, uint8(3)) {
 			return
 		}
 		if exprIsNoValue(*s, k, *t, idx, t.file, es.X) {
@@ -3956,7 +3956,7 @@ func isNonConcreteErrElem(s store.Store, e dense.ID[store.TKey]) bool {
 	false
 }
 
-func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[syntax.Node], t Typer) ([]dense.ID[store.TKey], bool) {
+func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[syntax.Node], t mut Typer) ([]dense.ID[store.TKey], bool) {
 	let tr = tree(k, file)
 	let x = unparen(tr, x0)
 	if syntax.KindOf(tr, x) != syntax.KCallExpr {
@@ -3966,15 +3966,7 @@ func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[s
 	if dense.In(idx.decAt, pn) {
 		let di = dense.Of(idx.decAt, pn)
 		if di >= 0 {
-			let errs = t.Decodes[di].Errs
-			let mut validRow = true
-			for e in errs {
-				if isNonConcreteErrElem(*s, e) {
-					validRow = false
-					break
-				}
-			}
-			return (errs, validRow && errs.Len() > 0)
+			return matchChecksWiredKnown(*s, t.Decodes[di].Errs)
 		}
 	}
 	let ce = syntax.CallExprOf(tr, x)
@@ -3983,7 +3975,7 @@ func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[s
 		// is that call's (rows.md, With 6; Catch 4).
 		return matchChecksWithTailRow(s, k, idx, file, ce, t)
 	}
-	match substCallSig(s, k, idx, file, x, ce, t) {
+	match substCallSig(s, k, idx, file, x, ce, *t) {
 	case option.Some{Value: sig}:
 		match sigErrors(*s, sig) {
 		case option.Some{Value: errRow}:
@@ -3993,7 +3985,7 @@ func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[s
 			}
 			for e in errs {
 				if isNonConcreteErrElem(*s, e) {
-					return ([]dense.ID[store.TKey]{}, false)
+					return matchChecksWiredRow(*s, t, pn)
 				}
 			}
 			(errs, true)
@@ -4003,6 +3995,96 @@ func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[s
 	case option.None:
 		([]dense.ID[store.TKey]{}, false)
 	}
+}
+
+// matchChecksWiredRow is the error row of the call at whose callee fails
+// with wired[P]: the row Typer.Wired recorded for it, the last for at, as
+// check/rows and the lowering read it (nb2/fromcheck failuresOfCall;
+// wirecall.go wireRow). It is unknown when the call has no record.
+func matchChecksWiredRow(s store.Store, t mut Typer, at dense.ID[store.PNode]) ([]dense.ID[store.TKey], bool) {
+	let mut i = t.Wired.Len() - 1
+	for i >= 0 && t.Wired[i].Call != at {
+		i = i - 1
+	}
+	if i < 0 {
+		return ([]dense.ID[store.TKey]{}, false)
+	}
+	matchChecksWiredKnown(s, t.Wired[i].Errs)
+}
+
+// matchChecksWiredKnown is errs, the row of a decode, and whether each of
+// its members is known. wired[P], P a type parameter of the enclosing
+// function, is a member like another, as in the Go checker (types.go
+// Wired): only a rest arm or a try handles it. Any other member that holds
+// a type parameter leaves the row unknown.
+func matchChecksWiredKnown(s store.Store, errs []dense.ID[store.TKey]) ([]dense.ID[store.TKey], bool) {
+	for e in errs {
+		if store.KindOfType(s, e) != store.KWired && isNonConcreteErrElem(s, e) {
+			return ([]dense.ID[store.TKey]{}, false)
+		}
+	}
+	(errs, errs.Len() > 0)
+}
+
+// CatchOverAWiredCallChecksItsTypeArgumentsRow: a catch over a call whose
+// callee fails with wired[T] handles the callee's own failures and those of
+// decode[A], A the type argument (rows.md, Catch 2 and 4; types.md, Codecs
+// 2), and a catch over decode[A] itself handles the latter: an arm for each
+// is total, one left out is S103, and an arm for a failure A cannot give is
+// S108, though a later call of the program can give it. Where A is itself a
+// type parameter its failures are the member wired[A], which no arm names.
+// Drawn: A, the arm left out or the arm added, and the callee.
+law CatchOverAWiredCallChecksItsTypeArgumentsRow(n int) {
+	let decoded = []string{"int", "Empty", "Rec", "Un", "A"}
+	let failures = [][]string{
+		[]string{"WireWrongKind"},
+		[]string{"WireWrongKind"},
+		[]string{"WireMissingField", "WireWrongKind"},
+		[]string{"WireMissingField", "WireUnknownTag", "WireWrongKind"},
+		[]string{"WireWrongKind"},
+	}
+	let d = (n%120 + 120) % 120
+	let a = d % 5
+	let shape = (d / 5) % 3
+	let direct = (d/15)%2 == 1
+	// The order a row prints in: by key, Bad's being p.Bad.
+	let own = if direct { []string{} } else { []string{"Bad"} }
+	let open = if a == 4 { []string{"wired[A]"} } else { []string{} }
+	let row = failures[a].Concat(own).Concat(open)
+	let left = if shape == 1 { (d / 30) % row.Len() } else { -1 }
+	let stranger = if a == 3 { "Other" } else { "WireUnknownTag" }
+	let mut arms = ""
+	let mut missing = []string{}
+	for i, m in row {
+		if i == left || m == "wired[A]" {
+			missing = missing.Append(m)
+		} else {
+			arms = arms + "\tcase \(m):\n\t\treturn 0\n"
+		}
+	}
+	if shape == 2 {
+		arms = arms + "\tcase \(stranger):\n\t\treturn 1\n"
+	}
+	let callee = if direct { "decode" } else { "dec" }
+	let params = if a == 4 { "[A wire]" } else { "" }
+	let src = "type Reader {}\n\ntype Bad {}\n\ntype Other {}\n\ntype Empty {}\n\ntype Rec { N int }\n\ntype Un = Rec | Empty\n\nfunc dec[T wire](r Reader) T fails Bad | wired[T] { decode[T](r) }\n\nfunc use\(params)(r Reader) int {\n\t_ = \(callee)[\(decoded[a])](r) catch {\n" + arms + "\t}\n\t2\n}\n\nfunc later(r Reader) int {\n\t_ = dec[Un](r) catch {\n\tcase _:\n\t\treturn 0\n\t}\n\t3\n}\n"
+	let (_, k, t) = wireCheckedTypes(src)
+	let mut got = []string{}
+	for x in t.LookupDiags {
+		got = got.Append("\(syntax.NodePos(k.Parsed[0], x.At)) \(x.Code) \(x.Message)")
+	}
+	for x in t.ExactDiags {
+		got = got.Append("\(x.Offset) \(x.Code) \(x.Message)")
+	}
+	let mut want = []string{}
+	if shape == 2 {
+		want = want.Append("\(strings.Index(src, "case \(stranger)") + 5) S108 \(stranger) is not in the caught row {\(strings.Join(row, " | "))} (rows.md, Catch 2)")
+	}
+	if missing.Len() > 0 {
+		want = want.Append("\(strings.Index(src, "catch {")) S103 this catch does not handle {\(strings.Join(missing, " | "))}; a catch without try handles every error of the row (rows.md, Catch 4)")
+	}
+	assert got == want
+	true
 }
 
 // CatchOverWithChecksItsTailRow: a catch over a with handles the error
@@ -4028,7 +4110,7 @@ test FailedOfAnErrorAliasIsAVariant {
 
 // matchChecksWithTailRow is the error row of the with call ce: its
 // block's last expression's when that is a call, else no row.
-func matchChecksWithTailRow(s mut store.Store, k Pkg, idx mcIndex, file int, ce syntax.CallExpr, t Typer) ([]dense.ID[store.TKey], bool) {
+func matchChecksWithTailRow(s mut store.Store, k Pkg, idx mcIndex, file int, ce syntax.CallExpr, t mut Typer) ([]dense.ID[store.TKey], bool) {
 	let tr = tree(k, file)
 	match dense.Unpack(ce.Trailing) {
 	case option.Some{Value: b}:
@@ -4187,9 +4269,9 @@ func checkCatchExpr(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 	let tr = p.Tree
 	let ce = syntax.CatchExprOf(tr, x)
 	walkExprControl(s, k, t, idx, ce.X, br)
-	let (row, rowOK) = exprErrorRow(s, k, idx, t.file, ce.X, *t)
+	let (row, rowOK) = exprErrorRow(s, k, idx, t.file, ce.X, t)
 	let an = syntax.Len(ce.Arms)
-	let mut valid = !hasBadNode(k, *t, ce.X, uint8(3))
+	let mut valid = !hasBadNode(k, t, ce.X, uint8(3))
 	let mut sp = newPatSpace(catchWritten(tr, ce))
 	let mut errCols = []int{}
 	let mut errColTypes = []dense.ID[store.TKey]{}

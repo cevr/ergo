@@ -8,19 +8,22 @@ import dense
 import option
 import strings
 
-// HostedPlan is the one hosted-Linux decision of a build closure: Hosted
+// HostedPlan is the one hosted decision of a build closure: Hosted
 // says whether the program is linked hosted (a libc extern c symbol or a
-// shared link c line an extern c names), Shared the sonames of the root's
+// shared link c line an extern c names), Shared the Linux sonames of the root's
 // shared link c lines an extern c of the closure names, in the module's
-// order, Static the paths of its static link c lines an extern c names, and
+// order, Dylibs the darwin libraries those lines and libc name, each with
+// the symbols the closure declares in it (a Mach-O bind names one library
+// for each symbol), Static the paths of its static link c lines an extern c names, and
 // Unlinked each extern c target (LIB.SYMBOL) whose LIB is not libc and has
 // no line in the list the build was given: such a plan is a refusal
 // (UnlinkedWhy), never a link with an undefined symbol. Both readers,
 // EmitHosted (emit.HostedObjectFor) and HostedImage (objfmt's hosted
-// linker), read Hosted from this one value.
+// linkers), read Hosted from this one value.
 type HostedPlan {
 	Hosted   bool,
 	Shared   []string,
+	Dylibs   []objfmt.MachOLib,
 	Static   []string,
 	Unlinked []string,
 }
@@ -31,6 +34,21 @@ func hostedLibOfTarget(target string) string {
 		return target[0:dot]
 	}
 	target
+}
+
+// hostedSymbolsOf is each symbol targets (LIB.SYMBOL) names in library lib,
+// once, in order.
+func hostedSymbolsOf(targets []string, lib string) []string {
+	let mut out = []string{}
+	for t in targets {
+		if strings.HasPrefix(t, lib+".") {
+			let sym = t[lib.Len()+1 : t.Len()]
+			if !hostedHas(out, sym) {
+				out = out.Append(sym)
+			}
+		}
+	}
+	out
 }
 
 // hostedExternCLibs is every library named by an extern c function or
@@ -105,12 +123,19 @@ func HostedPlanFor(prog load.Program, root string, links []driver.CLink) HostedP
 	let libs = hostedExternCLibs(prog)
 	let mut shared = []string{}
 	let mut staticPaths = []string{}
+	let mut dylibs = []objfmt.MachOLib{}
+	if hostedHas(libs, "libc") {
+		dylibs = dylibs.Append(objfmt.MachOLib{Install: "/usr/lib/libSystem.B.dylib", Symbols: hostedSymbolsOf(targets, "libc")})
+	}
 	for l in links {
 		if !hostedHas(libs, l.Name) {
 			continue
 		}
 		if l.Kind == "shared" {
 			shared = shared.Append(l.Target)
+			// A line with no darwin name keeps its soname, which only a
+			// darwin link refuses, by name.
+			dylibs = dylibs.Append(objfmt.MachOLib{Install: if l.Darwin != "" { l.Darwin } else { l.Target }, Symbols: hostedSymbolsOf(targets, l.Name)})
 		} else if l.Kind == "static" {
 			staticPaths = staticPaths.Append(l.Target)
 		}
@@ -121,7 +146,7 @@ func HostedPlanFor(prog load.Program, root string, links []driver.CLink) HostedP
 			unlinked = unlinked.Append(target)
 		}
 	}
-	HostedPlan{Hosted: hostedHas(libs, "libc") || shared.Len() > 0, Shared: shared, Static: staticPaths, Unlinked: unlinked}
+	HostedPlan{Hosted: hostedHas(libs, "libc") || shared.Len() > 0, Shared: shared, Dylibs: dylibs, Static: staticPaths, Unlinked: unlinked}
 }
 
 // UnlinkedWhy is the build's refusal by name of plan's first Unlinked
@@ -137,7 +162,7 @@ func UnlinkedWhy(plan HostedPlan) option.Option[string] {
 }
 
 // EmitHosted is the emit reader of plan: when plan.Hosted it makes p's
-// hosted Linux object through emit.HostedObjectFor, else None.
+// hosted object for t through emit.HostedObjectFor, else None.
 func EmitHosted(t emit.Target, p mir.Program, plan HostedPlan) option.Option[[]byte] fails emit.NotEmitted {
 	if !plan.Hosted {
 		return option.None
@@ -148,11 +173,64 @@ func EmitHosted(t emit.Target, p mir.Program, plan HostedPlan) option.Option[[]b
 
 // HostedImage is the linker reader of plan: when plan.Hosted it links
 // objs with objfmt.LinkHostedExecutable and plan's shared libraries (plus
-// any static archives), else None.
+// any static archives), or, objs being Mach-O (darwin/arm64), with
+// objfmt.LinkMachOForeign and plan's Dylibs, else None.
 func HostedImage(objs [][]byte, entry string, plan HostedPlan, staticObjs [][]byte) option.Option[[]byte] fails objfmt.NotLinked {
 	if !plan.Hosted {
 		return option.None
 	}
+	if hostedIsMachO(objs) {
+		if staticObjs.Len() > 0 {
+			fail objfmt.NotLinked{Op: "archive", Reason: "a static link c line is not linked into a darwin/arm64 executable yet"}
+		}
+		let image = try objfmt.LinkMachOForeign(objs, entry, plan.Dylibs)
+		return option.Some{Value: image.Image}
+	}
 	let linked = try objfmt.LinkHostedExecutable(objs, entry, plan.Shared, staticObjs)
 	option.Some{Value: linked.Image}
+}
+
+// hostedIsMachO is whether objs are Mach-O objects, by the first's magic.
+func hostedIsMachO(objs [][]byte) bool {
+	if objs.Len() == 0 {
+		return false
+	}
+	let magic = objfmt.ReadU32At(objs[0], 0) catch {
+	case objfmt.Short:
+		return false
+	}
+	magic == objfmt.MachoMagic64
+}
+
+// ADarwinPlanBindsEachSymbolFromItsLinesInstallName: for every set of
+// extern c declarations over libc and three libraries (two symbols of one
+// of them) and a darwin name on each line or none, the plan's Dylibs are
+// libSystem with libc's symbols, then each named line's darwin name (its
+// soname when it gives none) with exactly the symbols declared in it.
+law ADarwinPlanBindsEachSymbolFromItsLinesInstallName(code uint8) {
+	let set = int(code)
+	let names = []string{"za", "zab", "zc"}
+	let mut src = strings.NewBuilder()
+	let mut want = []objfmt.MachOLib{}
+	if set%2 == 1 {
+		src.WriteString("extern c libc.abs func cAbs(x int32) int32 needs c.Foreign\nextern c libc.labs func cLabs(x int64) int64 needs c.Foreign\n")
+		want = want.Append(objfmt.MachOLib{Install: "/usr/lib/libSystem.B.dylib", Symbols: []string{"abs", "labs"}})
+	}
+	let mut links = []driver.CLink{}
+	for i, n in names {
+		let darwin = if (set>>(i+4))%2 == 1 { "/usr/lib/lib" + n + ".dylib" } else { "" }
+		links = links.Append(driver.CLink{Name: n, Kind: "shared", Target: "lib" + n + ".so.1", Darwin: darwin, Line: i + 2})
+		if (set>>(i+1))%2 == 0 {
+			continue
+		}
+		src.WriteString("extern c \(n).f\(n) func f\(n)(x int32) int32 needs c.Foreign\n")
+		let mut syms = []string{"f" + n}
+		if (set>>7)%2 == 1 {
+			src.WriteString("extern c \(n).g\(n) func g\(n)(x int32) int32 needs c.Foreign\n")
+			syms = syms.Append("g" + n)
+		}
+		want = want.Append(objfmt.MachOLib{Install: if darwin != "" { darwin } else { "lib" + n + ".so.1" }, Symbols: syms})
+	}
+	src.WriteString("func main() {}\n")
+	HostedPlanFor(backendLinkProgram(src.String()), "p", links).Dylibs == want
 }
