@@ -300,13 +300,13 @@ law RefutableLetPatternIsRefused(n int) {
 func checkVarSpecPattern(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, vs syntax.VarSpec) {
 	match dense.Unpack(vs.Pattern) {
 	case option.Some{Value: pat}:
-		if hasBadNode(k, *t, pat, uint8(3)) {
+		if hasBadNode(k, t, pat, uint8(3)) {
 			return
 		}
 		let mut valType option.Option[dense.ID[store.TKey]] = option.None
 		match dense.Unpack(vs.Value) {
 		case option.Some{Value: val}:
-			if hasBadNode(k, *t, val, uint8(3)) {
+			if hasBadNode(k, t, val, uint8(3)) {
 				return
 			}
 			valType = mcTypeAtUn(idx, k, t.file, val)
@@ -875,7 +875,7 @@ func checkYieldStmt(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 				return
 			}
 		}
-		if hasBadNode(k, *t, es.X, uint8(3)) {
+		if hasBadNode(k, t, es.X, uint8(3)) {
 			return
 		}
 		if exprIsNoValue(*s, k, *t, idx, t.file, es.X) {
@@ -3175,11 +3175,10 @@ func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace,
 			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
 		}
 		let en = syntax.Len(cl.Elts)
-		if en == 0 {
-			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
-		}
 		let ctor = if ctor0 < 0 { 0 } else { ctor0 }
 		let mut kids = []mcCell{}
+		// Each field is judged, so each refused one is a finding.
+		let mut fieldsOk = true
 		let first = syntax.Item(tr, cl.Elts, 0)
 		if syntax.KindOf(tr, first) != syntax.KKeyValueExpr {
 			if fs.Len() != 1 || en != 1 {
@@ -3188,7 +3187,7 @@ func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace,
 			let cc = childCol(sp, s, k, colIdx, ctor, 0, fs[0].t)
 			let sub = resolvePatternOne(s, k, t, sp, first, fs[0].t, cc, letFor, nested+1)
 			if !sub.ok {
-				return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+				fieldsOk = false
 			}
 			if sub.has {
 				kids = kids.Append(mcCell{col: cc, pat: sub.pat})
@@ -3217,12 +3216,15 @@ func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace,
 				let cc = childCol(sp, s, k, colIdx, ctor, fi, fs[fi].t)
 				let sub = resolvePatternOne(s, k, t, sp, kv.Value, fs[fi].t, cc, letFor, nested+1)
 				if !sub.ok {
-					return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+					fieldsOk = false
 				}
 				if sub.has {
 					kids = kids.Append(mcCell{col: cc, pat: sub.pat})
 				}
 			}
+		}
+		if !fieldsOk {
+			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
 		}
 		sortCells(&kids)
 		return mcResolved{pat: addPatNode(sp, ctor, kids), more: []int{}, has: true, ok: true}
@@ -3258,6 +3260,46 @@ func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace,
 		return mcResolved{pat: addPatNode(sp, 0, kids), more: []int{}, has: true, ok: true}
 	}
 	mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+}
+
+// EachWrongFieldOfARecordPatternIsRefused: every field of a record
+// pattern whose pattern does not fit its type is its own S108, at the
+// field's pattern, whether the record is the whole case or an alternative
+// inside a larger pattern (rows.md, Totality 1; match.go record). The
+// seed draws which of the three fields are wrong in each function and
+// which of the two forms it has.
+law EachWrongFieldOfARecordPatternIsRefused(n int) {
+	let from = (n%16 + 16) % 16
+	let mut src = "type R { A string, B string, C string }\n"
+	let mut want = []string{}
+	for i in 0..8 {
+		let wrong = (from + i) % 8
+		let alternatives = (from/8+i)%2 == 0
+		let of = if alternatives { "(R, int)" } else { "R" }
+		src = src + "func f\(i)(v \(of)) int { match v { case " + if alternatives { "(" } else { "" }
+		let recs = if alternatives { 2 } else { 1 }
+		for a in 0..recs {
+			src = src + if a == 0 { "R{" } else { " | R{" }
+			let mut left = wrong
+			for e in 0..3 {
+				if e > 0 {
+					src = src + ", "
+				}
+				let field = if e == 0 { "A" } else if e == 1 { "B" } else { "C" }
+				src = src + "\(field): "
+				if left%2 == 1 {
+					want = want.Append("\(src.Len()) S108 the constant \(a + 1) is int; the subject is string (rows.md, Totality 1)")
+					src = src + "\(a + 1)"
+				} else {
+					src = src + "\"\(a + 1)\""
+				}
+				left = left / 2
+			}
+			src = src + "}"
+		}
+		src = src + if alternatives { ", _)" } else { "" } + ": 1\ncase _: 0 } }\n"
+	}
+	typerDiags(src) == strings.Join(want, "\n")
 }
 
 // EachWrongElementOfATuplePatternIsRefused: every element of a tuple
@@ -3390,13 +3432,12 @@ func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace
 			return ([]mcResolved{}, false)
 		}
 		let en = syntax.Len(cl.Elts)
-		if en == 0 {
-			return ([]mcResolved{}, false)
-		}
 		let ctor = if ctor0 < 0 { 0 } else { ctor0 }
 		let first = syntax.Item(tr, cl.Elts, 0)
 		let mut fieldCols = []int{}
 		let mut fieldSubs = [][]mcResolved{}
+		// Each field is judged, so each refused one is a finding.
+		let mut fieldsOk = true
 		if syntax.KindOf(tr, first) != syntax.KKeyValueExpr {
 			if fs.Len() != 1 || en != 1 {
 				return ([]mcResolved{}, false)
@@ -3404,10 +3445,11 @@ func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace
 			let cc = childCol(sp, s, k, colIdx, ctor, 0, fs[0].t)
 			let (subs, okSub) = resolvePatternAlts(s, k, t, sp, first, fs[0].t, cc, letFor, nested+1)
 			if !okSub {
-				return ([]mcResolved{}, false)
+				fieldsOk = false
+			} else {
+				fieldCols = fieldCols.Append(cc)
+				fieldSubs = fieldSubs.Append(subs)
 			}
-			fieldCols = fieldCols.Append(cc)
-			fieldSubs = fieldSubs.Append(subs)
 		} else {
 			for i in 0..en {
 				let el = syntax.Item(tr, cl.Elts, i)
@@ -3433,11 +3475,17 @@ func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace
 				let cc = childCol(sp, s, k, colIdx, ctor, fi, fs[fi].t)
 				let (subs, okSub) = resolvePatternAlts(s, k, t, sp, kv.Value, fs[fi].t, cc, letFor, nested+1)
 				if !okSub {
-					return ([]mcResolved{}, false)
+					fieldsOk = false
+				}
+				if !fieldsOk {
+					continue
 				}
 				fieldCols = fieldCols.Append(cc)
 				fieldSubs = fieldSubs.Append(subs)
 			}
+		}
+		if !fieldsOk {
+			return ([]mcResolved{}, false)
 		}
 		let mut frows = [][]mcCell{[]mcCell{}}
 		for fi in 0..fieldCols.Len() {
@@ -3908,7 +3956,7 @@ func isNonConcreteErrElem(s store.Store, e dense.ID[store.TKey]) bool {
 	false
 }
 
-func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[syntax.Node], t Typer) ([]dense.ID[store.TKey], bool) {
+func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[syntax.Node], t mut Typer) ([]dense.ID[store.TKey], bool) {
 	let tr = tree(k, file)
 	let x = unparen(tr, x0)
 	if syntax.KindOf(tr, x) != syntax.KCallExpr {
@@ -3935,7 +3983,7 @@ func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[s
 		// is that call's (rows.md, With 6; Catch 4).
 		return matchChecksWithTailRow(s, k, idx, file, ce, t)
 	}
-	match substCallSig(s, k, idx, file, x, ce, t) {
+	match substCallSig(s, k, idx, file, x, ce, *t) {
 	case option.Some{Value: sig}:
 		match sigErrors(*s, sig) {
 		case option.Some{Value: errRow}:
@@ -3980,7 +4028,7 @@ test FailedOfAnErrorAliasIsAVariant {
 
 // matchChecksWithTailRow is the error row of the with call ce: its
 // block's last expression's when that is a call, else no row.
-func matchChecksWithTailRow(s mut store.Store, k Pkg, idx mcIndex, file int, ce syntax.CallExpr, t Typer) ([]dense.ID[store.TKey], bool) {
+func matchChecksWithTailRow(s mut store.Store, k Pkg, idx mcIndex, file int, ce syntax.CallExpr, t mut Typer) ([]dense.ID[store.TKey], bool) {
 	let tr = tree(k, file)
 	match dense.Unpack(ce.Trailing) {
 	case option.Some{Value: b}:
@@ -4064,14 +4112,84 @@ law CatchRowRefusalsAreDiagnosed(n int) {
 	assert typerDiags(stranger) == "\(strings.Index(stranger, "case Frozen") + 5) S108 Frozen is not in the caught row {Declined | NotFound} (rows.md, Catch 2)"
 	true
 }
+// CatchRestArmIsJudgedAgainstTheArmsBeforeIt: a case _ or case err: is
+// unreachable exactly when the arms before it handle every failure of the
+// caught row, whatever the size of the row and the order of the arms
+// (S108; rows.md, Catch 2). A record pattern that leaves values of its
+// type handles no failure whole. The rest arm covers what it handles, so
+// in a catch with a refused arm an arm after it is still reported
+// (matchChecksCatchRestOf, matchChecksCatchRestCover).
+law CatchRestArmIsJudgedAgainstTheArmsBeforeIt(n int, turn int, left int, narrow bool, named bool) {
+	let names = []string{"Aa", "Bb", "Cc", "Dd"}
+	let size = 1 + (n%4+4)%4
+	let missing = (left%(size+1) + size + 1) % (size + 1)
+	let mut arms = ""
+	for i in 0..size {
+		let at = ((i+turn%size)%size + size) % size
+		if at != missing {
+			arms = arms + "\tcase \(names[at]):\n\t\t0\n"
+		} else if narrow {
+			arms = arms + "\tcase \(names[at]){N: 7}:\n\t\t0\n"
+		}
+	}
+	let rest = if named { "err" } else { "_" }
+	let body = if named { "take(err)" } else { "1" }
+	let row = strings.Join(names.Slice(0, size), " | ")
+	let head = "type Aa { N int }\ntype Bb { N int }\ntype Cc { N int }\ntype Dd { N int }\nfunc take[T](_ T) int { 1 }\nfunc fetch(n int) int fails \(row) { n }\nfunc run() int {\n\tfetch(1) catch {\n"
+	let src = head + arms + "\tcase \(rest):\n\t\t\(body)\n\t}\n}\n"
+	let want = if missing == size {
+		"\(strings.LastIndex(src, "case ") + 5) S108 this arm is unreachable: the arms before it handle every failure of the row {\(row)} (rows.md, Catch 2)"
+	} else {
+		""
+	}
+	assert typerDiags(src) == want
+	let refused = "type Aa {}\ntype Bb {}\nfunc fetch(n int) int fails Aa | Bb { n }\nfunc run() int {\n\tfetch(1) catch {\n\tcase err, Aa:\n\t\t0\n\tcase _:\n\t\t1\n\tcase Bb:\n\t\t2\n\t}\n}\n"
+	assert strings.Contains(typerDiags(refused), "\(strings.LastIndex(refused, "Bb")) S108 this case is already covered by the earlier case `_` (unreachable; rows.md, Catch 2)")
+	true
+}
+
+// matchChecksCatchRestOf is the failures of row the arms so far do not
+// handle whole: a type no arm names, or one whose matrix leaves a value
+// (handlers.go covered). Each matrix it asks is charged to the catch's
+// budget.
+func matchChecksCatchRestOf(s store.Store, k Pkg, sp mut mcPatSpace, colTypes []dense.ID[store.TKey], mats mut []mcRowSet, row []dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let mut rest = []dense.ID[store.TKey]{}
+	for e in row {
+		let mut whole = false
+		for ci, ct in colTypes {
+			if identicalType(s, k, ct, e) {
+				if (*mats)[ci].made && !sp.over {
+					let (u, ok) = caseUsefulAt(sp, mats, ci, []mcCell{})
+					whole = ok && !u
+				}
+				break
+			}
+		}
+		if !whole {
+			rest = rest.Append(e)
+		}
+	}
+	rest
+}
+
+// matchChecksCatchRestCover records that the case err: or case _ arm at
+// te handles every value of ci's failure (handlers.go coverWhole).
+func matchChecksCatchRestCover(sp mut mcPatSpace, mats mut []mcRowSet, origins mut [][]dense.ID[syntax.Node], ci int, te dense.ID[syntax.Node]) {
+	let before = (*mats)[ci].rows.Len()
+	rowSetAddAt(sp, mats, ci, []mcCell{})
+	if (*mats)[ci].rows.Len() > before {
+		(*origins)[ci] = (*origins)[ci].Append(te)
+	}
+}
+
 func checkCatchExpr(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.ID[syntax.Node], partial bool, br mut []int) {
 	let p = k.Parsed[t.file]
 	let tr = p.Tree
 	let ce = syntax.CatchExprOf(tr, x)
 	walkExprControl(s, k, t, idx, ce.X, br)
-	let (row, rowOK) = exprErrorRow(s, k, idx, t.file, ce.X, *t)
+	let (row, rowOK) = exprErrorRow(s, k, idx, t.file, ce.X, t)
 	let an = syntax.Len(ce.Arms)
-	let mut valid = !hasBadNode(k, *t, ce.X, uint8(3))
+	let mut valid = !hasBadNode(k, t, ce.X, uint8(3))
 	let mut sp = newPatSpace(catchWritten(tr, ce))
 	let mut errCols = []int{}
 	let mut errColTypes = []dense.ID[store.TKey]{}
@@ -4159,27 +4277,30 @@ func checkCatchExpr(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 	}
 	matchChecksProofBegin(&sp)
 	let mut rested = false
-	let mut coveredTypes = []dense.ID[store.TKey]{}
 	for ai in 0..an {
 		let armNode = syntax.Item(tr, ce.Arms, ai)
 		let arm = syntax.CatchArmOf(tr, armNode)
 		for it in armItems[ai] {
-			if rested && valid {
+			let unreachable = rested && valid
+			if unreachable {
 				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: it.te, Code: "S108", Message: "this arm is unreachable: the case err: or case _ before it handles every failure (rows.md, Catch 2)"})
 			}
 			if it.skip {
 				continue
 			}
 			if it.rest {
+				let rest = matchChecksCatchRestOf(*s, k, &sp, errColTypes, &errMats, row)
+				if valid && rowOK && !unreachable && !sp.over && rest.Len() == 0 {
+					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: it.te, Code: "S108", Message: "this arm is unreachable: the arms before it handle every failure of the row \(formatCatchRow(*s, k, *t, row)) (rows.md, Catch 2)"})
+				}
 				rested = true
-				for re in row {
-					if !slices.Contains(coveredTypes, re) {
-						coveredTypes = coveredTypes.Append(re)
-					}
+				for e in rest {
+					let ci = catchColIndex(s, k, &sp, &errCols, &errColTypes, &errMats, &errOrigins, e)
+					matchChecksCatchRestCover(&sp, &errMats, &errOrigins, ci, it.te)
 				}
 				continue
 			}
-			if !it.hasT {
+			if !it.hasT || unreachable {
 				continue
 			}
 			let uIt = unwrapAlias(s, k, it.ty)
@@ -4263,27 +4384,7 @@ func checkCatchExpr(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 	if !valid || !rowOK || rested {
 		return
 	}
-	let mut uncovered = []dense.ID[store.TKey]{}
-	for re in row {
-		if slices.Contains(coveredTypes, re) {
-			continue
-		}
-		let mut ci = -1
-		for kIdx, ct in errColTypes {
-			if identicalType(*s, k, ct, re) {
-				ci = kIdx
-				break
-			}
-		}
-		if ci < 0 {
-			uncovered = uncovered.Append(re)
-		} else if !sp.over {
-			let (u, okU) = caseUsefulAt(&sp, &errMats, ci, []mcCell{})
-			if okU && u {
-				uncovered = uncovered.Append(re)
-			}
-		}
-	}
+	let uncovered = matchChecksCatchRestOf(*s, k, &sp, errColTypes, &errMats, row)
 	if !partial && uncovered.Len() > 0 {
 		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, ce.Catch), Length: 5, Code: "S103", Message: "this catch does not handle \(formatCatchRow(*s, k, *t, uncovered)); a catch without try handles every error of the row (rows.md, Catch 4)"})
 	}
