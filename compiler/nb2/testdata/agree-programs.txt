@@ -359,3 +359,4 @@ closeafterwrite=compiler/nb2/testdata/closeafterwrite.ergo
 withtry=compiler/nb2/testdata/withtry.ergo
 ifacemut=compiler/nb2/testdata/ifacemut.ergo
 netreadall=compiler/nb2/testdata/netreadall.ergo
+decodewithanownref=compiler/nb2/testdata/decodewithanownref.ergo
