@@ -893,9 +893,13 @@ type GeneratedPkg {
 }
 
 // GenerateSchema builds <pkg>schema/<type>.ergo for standalone type typeName.
-func GenerateSchema(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, typeName string) GeneratedPkg fails GenError {
-	let tid = try BuildNamedType(lp, tp, ft, typeName)
-	let schemaText = try TypeSchema(*tp, *ft, tid, typeName)
+// The type is lowered into tables of its own: nothing after it writes them, so
+// TypeSchema reads them with no copy.
+func GenerateSchema(lp mut LoadedProgram, typeName string) GeneratedPkg fails GenError {
+	let mut tp = NewTypePool()
+	let mut ft = NewFieldTable()
+	let tid = try BuildNamedType(lp, &tp, &ft, typeName)
+	let schemaText = try TypeSchema(tp, ft, tid, typeName)
 	let expr = try SchemaExpr(schemaText)
 	let pkgName = LastElem(lp.PkgPath)
 	let mut impSet = NewImportSet()
@@ -934,8 +938,8 @@ func GenerateSchema(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, ty
 
 // GenerateSchemas builds the full schema package for typeName together with any
 // existing subjects already registered in <dir>/<pkg>schema/ergo.gen.
-func GenerateSchemas(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, dir string, typeName string) GeneratedPkg fails GenError needs fs.Files {
-	let mut out = try GenerateSchema(lp, tp, ft, typeName)
+func GenerateSchemas(lp mut LoadedProgram, dir string, typeName string) GeneratedPkg fails GenError needs fs.Files {
+	let mut out = try GenerateSchema(lp, typeName)
 	let markerDir = dir + "/" + out.Dir
 	let (marker, ok) = ReadMarker(markerDir) catch {
 	case MarkerIOError as e:
@@ -952,7 +956,7 @@ func GenerateSchemas(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, d
 			if slices.Contains(out.Marker.Subjects, subject) {
 				continue
 			}
-			let next = try GenerateSchema(lp, tp, ft, other)
+			let next = try GenerateSchema(lp, other)
 			for i in 0..next.FileNames.Len() {
 				let fn = next.FileNames[i]
 				if slices.Contains(out.FileNames, fn) {
