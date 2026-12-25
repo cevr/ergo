@@ -1,0 +1,13 @@
+import io
+
+type Buffer { Out []byte }
+
+func add(out []byte, s string) []byte { out.AppendString(s) }
+
+func main() needs Ambient {
+	let mut b = Buffer{Out: []byte{}}
+	for _ in 0..20000 {
+		b.Out = add(b.Out, "0123456789abcdef")
+	}
+	with context { io.Stdout: io.NewHost() } { io.Stdout.Println("\(b.Out.Len())") }
+}

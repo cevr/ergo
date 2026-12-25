@@ -1,0 +1,28 @@
+import io
+
+type Row { Id string, Name string, Price float64 }
+
+func changed(all []Row, prices Map[string, float64]) []Row {
+	let mut rows = []Row{}
+	for r in all {
+		match prices.Get(r.Id) {
+		case Some[float64] as p:
+			rows = rows.Append(Row{..r, Price: p.Value})
+		case None:
+			rows = rows.Append(r)
+		}
+	}
+	rows
+}
+
+func main() needs Ambient {
+	let mut all = []Row{}
+	for i in 0..2000 {
+		all = all.Append(Row{Id: "\(i)", Name: "lettuce", Price: 1.5})
+	}
+	let mut n = 0
+	for _ in 0..2000 {
+		n = n + changed(all, Map[string, float64]{}).Len()
+	}
+	with context { io.Stdout: io.NewHost() } { io.Stdout.Println("\(n)") }
+}

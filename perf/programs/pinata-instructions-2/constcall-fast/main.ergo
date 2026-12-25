@@ -1,0 +1,29 @@
+import http
+import io
+
+func table() []http.Route[int] {
+	let mut routes = []http.Route[int]{}
+	for i in 0..26 {
+		routes = routes.Append(http.Route[int]{Value: i, Method: "GET", Path: "/r\(i)/:id", Status: 200})
+	}
+	routes
+}
+
+let routes = table()
+
+func answer(path string) int {
+	match http.Match(routes, "GET", path) {
+	case http.NotFound, http.MethodNotAllowed:
+		0
+	case http.Found[int] as f:
+		f.Route.Value
+	}
+}
+
+func main() needs Ambient {
+	let mut n = 0
+	for i in 0..200000 {
+		n = n + answer("/r\(i % 26)/abc")
+	}
+	with context { io.Stdout: io.NewHost() } { io.Stdout.Println("\(n)") }
+}

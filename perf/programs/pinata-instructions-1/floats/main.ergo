@@ -1,0 +1,16 @@
+import io
+import json
+
+type Row { Price float64, Tax float64, Count float64 }
+
+func main() needs Ambient {
+	let mut rows = []Row{}
+	for _ in 0..2000 {
+		rows = rows.Append(Row{Price: 150.0, Tax: 12.0, Count: 1.0})
+	}
+	let mut n = 0
+	for _ in 0..500 {
+		n = n + json.Encode(json.Codec[[]Row]{MaxBytes: 0, MaxDepth: 0}, rows).Len()
+	}
+	with context { io.Stdout: io.NewHost() } { io.Stdout.Println("\(n)") }
+}
