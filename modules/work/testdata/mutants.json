@@ -1634,7 +1634,7 @@
         ]
       },
       "killers": [
-        "command:residue"
+        "command:hygiene"
       ]
     },
     {
@@ -2463,7 +2463,7 @@
         ]
       },
       "killers": [
-        "command:residue"
+        "command:hygiene"
       ]
     },
     {
