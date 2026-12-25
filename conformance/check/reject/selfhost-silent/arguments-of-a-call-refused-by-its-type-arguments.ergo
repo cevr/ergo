@@ -1,0 +1,15 @@
+type Bad { N int }
+func pick[A, F](a A, g func() int fails F) int fails F { try g() }
+func block[A](a A, run func() int) int                 { run() }
+func outer[S, E](s S, g func() int fails E) int fails E {
+	_ = try pick[S, E, E](s, func() int { gone }) // want S108 "pick takes 2 type arguments, not 3"
+	_ = try pick[S, E, E](s, func(x) { x.Foo })   // want S108 "pick takes 2 type arguments, not 3"
+	_ = try pick[S, E, E](s, func(x) { x })       // want S108 "pick takes 2 type arguments, not 3"
+	try pick[S, E](s, g)
+}
+func more() {
+	_ = block[Missing](1) { gone }  // want S104 "unknown type Missing"
+	_ = block[int, int](1) { gone } // want S108 "block takes 1 type arguments, not 2"
+	_ = block[int](1) { 2 }
+}
+func main() {}

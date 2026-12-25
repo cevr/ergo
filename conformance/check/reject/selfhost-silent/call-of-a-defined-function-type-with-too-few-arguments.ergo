@@ -1,0 +1,3 @@
+type Fn func(int) int
+func a(f Fn) int { f() } // want S108 "not enough arguments: want 1, have 0"
+func main() { _ = a(Fn(func(x int) int { x })) }

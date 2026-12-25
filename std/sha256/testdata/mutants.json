@@ -6,8 +6,8 @@
       "origin": "wf10 NB2-FRONT-POLY r3",
       "file": "std/sha256/native.ergo",
       "decl": "compressWords",
-      "from": "((e >> uint32(11)) | (e << uint32(21))) ^ ((e >> uint32(25)) | (e << uint32(7)))",
-      "to": "((e >> uint32(11)) | (e << uint32(21))) ^ ((e >> uint32(24)) | (e << uint32(8)))",
+      "from": "h = h + ((((e>>r14 ^ e) >> r5) ^ e) >> r6) + ((f^g)&e ^ g) + k + w0",
+      "to": "h = h + ((((e>>(r14-1) ^ e) >> r5) ^ e) >> r6) + ((f^g)&e ^ g) + k + w0",
       "rule": "Σ1 rotates e by 6, 11 and 25, as FIPS 180-4 and Go's sha256.",
       "killers": [
         "std/sha256:law:SumAgreesWithGo"
@@ -102,8 +102,8 @@
       "origin": "STD-SHA256-SUM-STREAMS-ITS-BLOCKS-AND-ALLOCATES-NO-COPY-OF-ITS-INPUT r1",
       "file": "std/sha256/native.ergo",
       "decl": "writeCount",
-      "from": "\t\tfor i+64 <= nn {\n",
-      "to": "\t\tfor i+64 < nn {\n",
+      "from": "\tfor i+64 <= nn {\n",
+      "to": "\tfor i+64 < nn {\n",
       "rule": "The string path (Sum and Hasher.Write via writeCount) flushes full 64-byte blocks at i+64 <= nn, matching the byte path sum256's block boundary; using strict < pads at another boundary and fails on 64-byte multiples.",
       "killers": [
         "std/sha256:law:AgreesWithRecordedGo"
