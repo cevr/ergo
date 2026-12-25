@@ -1,0 +1,116 @@
+// withbuildsonlywhatitsblockuses: a with builds the providers its block
+// uses and the ones those use, each before the one that uses it, and
+// closes only what it built (resources.md, Context ownership as built 1).
+// Each context here has an entry the block calls (Near), one only Near's
+// provider calls (Far) and one nothing calls (Idle); each build and each
+// close appends a digit to the log.
+import sync
+
+type Far {
+	Deep() int,
+}
+
+type Near {
+	Top() int,
+}
+
+type Idle {
+	Rest() int,
+}
+
+type Log {
+	Add(n int),
+}
+
+type book { all sync.Ref[int] } implements Log
+
+func Add(b book, n int) { b.all.Update(func(v int) int { v*10 + n }) }
+
+type far { n int, all sync.Ref[int] } implements Far, Closer
+
+func Deep(f far) int { f.n }
+
+func Close(f far) { f.all.Update(func(v int) int { v*10 + 7 }) }
+
+type near { n int, all sync.Ref[int] } implements Near, Closer
+
+func Top(t near) int { t.n }
+
+func Close(t near) { t.all.Update(func(v int) int { v*10 + 8 }) }
+
+type idle { n int, all sync.Ref[int] } implements Idle, Closer
+
+func Rest(i idle) int { i.n }
+
+func Close(i idle) { i.all.Update(func(v int) int { v*10 + 9 }) }
+
+func mkFar(n int) far needs Log | Cell {
+	Log.Add(1)
+	far{n: n, all: Cell.Ref()}
+}
+
+func mkNear() near needs Log | Cell | Far {
+	Log.Add(2)
+	near{n: Far.Deep() + 1, all: Cell.Ref()}
+}
+
+func mkIdle() idle needs Log | Cell {
+	Log.Add(3)
+	idle{n: 5, all: Cell.Ref()}
+}
+
+type Cell {
+	Ref() sync.Ref[int],
+}
+
+type cell { all sync.Ref[int] } implements Cell
+
+func Ref(c cell) sync.Ref[int] { c.all }
+
+// The entry nothing calls stands first, between and last.
+let first = context needs Log | Cell { Idle: mkIdle(), Near: mkNear(), Far: mkFar(4) }
+
+let last = context needs Log | Cell { Far: mkFar(5), Near: mkNear(), Idle: mkIdle() }
+
+let Lower = context needs Log | Cell { Far: mkFar(6), Idle: mkIdle() }
+
+let Over = context needs Log | Cell { Near: mkNear(), Lower }
+
+func named() int needs Log | Cell { with first { Near.Top() } }
+
+func turned() int needs Log | Cell { with last { Near.Top() } }
+
+func embedded() int needs Log | Cell { with Over { Near.Top() } }
+
+func deepOnly() int needs Log | Cell { with first { Far.Deep() } }
+
+func literal() int needs Log | Cell {
+	with context { Idle: mkIdle(), Far: mkFar(3) } { Far.Deep() }
+}
+
+func empty() int needs Log | Cell {
+	with context { Idle: mkIdle() } {}
+	0
+}
+
+func idled() int needs Log | Cell { with last { Idle.Rest() } }
+
+func shown(name string, f func() int needs Log | Cell) string {
+	let all = sync.NewRef(0)
+	with context { Log: book{all: all}, Cell: cell{all: all} } {
+		let r = f()
+		"\(name) \(r) \(all.Get())\n"
+	}
+}
+
+func Main(argc int) string {
+	let mut out = "\(argc)\n"
+	out = out + shown("named", named)
+	out = out + shown("turned", turned)
+	out = out + shown("embedded", embedded)
+	out = out + shown("deepOnly", deepOnly)
+	out = out + shown("literal", literal)
+	out = out + shown("empty", empty)
+	out = out + shown("idled", idled)
+	out
+}
