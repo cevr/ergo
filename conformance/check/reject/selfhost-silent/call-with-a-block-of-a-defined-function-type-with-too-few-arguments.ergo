@@ -1,0 +1,4 @@
+type Fn func(int, func() int) int
+func a(f Fn) int { f() { 1 } } // want S108 "not enough arguments: want 2, have 1"
+func ok(f Fn) int { f(1) { 2 } }
+func main() { let f = Fn(func(x int, g func() int) int { x + g() }); _ = a(f); _ = ok(f) }

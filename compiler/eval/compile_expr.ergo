@@ -581,7 +581,7 @@ func compileExprNodeBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	if kd == syntax.KStarExpr {
 		CompileExprNode(prog, ctx, fb, syntax.StarExprOf(tr, id).X, TypeVoid, false)
 		// An alias reads as its place's value already.
-		if !option.IsSome(compileExprAliasOf(ctx, *fb, syntax.StarExprOf(tr, id).X)) {
+		if !option.IsSome(compileExprAliasOf(ctx, fb, syntax.StarExprOf(tr, id).X)) {
 			EmitOp(prog, OpDeref, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
 		}
 		return
@@ -906,7 +906,7 @@ type compileExprAlias { RootKind uint8, RootIdx uint32, Steps []PlaceStep, Keys 
 
 // compileExprAliasOf is the alias the identifier u names, if a let bound
 // it to a borrow of a place.
-func compileExprAliasOf(ctx mut CompileUnitCtx, fb FnBuilder, u dense.ID[syntax.Node]) option.Option[compileExprAlias] {
+func compileExprAliasOf(ctx mut CompileUnitCtx, fb mut FnBuilder, u dense.ID[syntax.Node]) option.Option[compileExprAlias] {
 	let p = parsedAt(ctx, fb.File)
 	let n = unparenNode(p.Tree, u)
 	if syntax.KindOf(p.Tree, n) != syntax.KIdent {
@@ -957,7 +957,7 @@ func compileExprAliasLet(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	let mut a = compileExprAlias{RootKind: uint8(0), RootIdx: uint32(0), Steps: []PlaceStep{}, Keys: []uint32{}, ElemT: TypeVoid}
 	let mut curT = TypeVoid
 	let mut outer = false
-	match compileExprAliasOf(ctx, *fb, cur) {
+	match compileExprAliasOf(ctx, fb, cur) {
 	case option.Some as o:
 		a = o.Value
 		curT = o.Value.ElemT
@@ -1117,7 +1117,7 @@ func compileAddrExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 	// An alias lent on (f(s), s.M() with a mut receiver, &s): its place is
 	// copied in and written back after the call, as a borrow of the place
 	// written out is.
-	match compileExprAliasOf(ctx, *fb, u) {
+	match compileExprAliasOf(ctx, fb, u) {
 	case option.Some as al:
 		compileExprAliasLoad(prog, fb, al.Value, fullNode)
 		let tmp = AllocLocalSlot(fb, dense.NoID[store.PNode](), al.Value.ElemT, false)
@@ -2035,7 +2035,10 @@ func compileExprValueTypeArgs(prog mut Program, ctx CompileUnitCtx, fb FnBuilder
 	}
 	let checked = LookupNodeType(ctx, fb.File, id)
 	if checked != TypeVoid {
-		let fromChecked = compileExprWantedTypeArgs(*prog, fnIdx, substTypeArgsInBuilder(prog, checked, fb.TypeParamID))
+		// want has a let of its own: resolved inside the call, it writes prog
+		// while the call holds it, which copies the program.
+		let want = substTypeArgsInBuilder(prog, checked, fb.TypeParamID)
+		let fromChecked = compileExprWantedTypeArgs(*prog, fnIdx, want)
 		if fromChecked.Len() > 0 {
 			return fromChecked
 		}
@@ -2428,7 +2431,7 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		let natMethod = resolveMethodCompileTime(*prog, *ctx, *fb, recvT, selName)
 		if natMethod != NatNone {
 			CompileExprNode(prog, ctx, fb, se.X, recvT, false)
-			if nativesRandReceiverNamed(*prog, recvT) != recvT && !option.IsSome(compileExprAliasOf(ctx, *fb, se.X)) {
+			if nativesRandReceiverNamed(*prog, recvT) != recvT && !option.IsSome(compileExprAliasOf(ctx, fb, se.X)) {
 				EmitOp(prog, OpDeref, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
 			}
 			for i in 0..argN {
@@ -2453,7 +2456,7 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			let borrows = fnMeta.ParamCount > uint32(0) && prog.ParamMut[int(fnMeta.ParamStart)]
 			if borrows && nativesRandReceiverNamed(*prog, recvT) == recvT {
 				compileAddrExpr(prog, ctx, fb, se.X, fun)
-			} else if borrows && option.IsSome(compileExprAliasOf(ctx, *fb, se.X)) {
+			} else if borrows && option.IsSome(compileExprAliasOf(ctx, fb, se.X)) {
 				// An alias receiver lends its place, as a field place does.
 				compileAddrExpr(prog, ctx, fb, se.X, fun)
 			} else if borrows {
@@ -2461,7 +2464,7 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			} else {
 				let rWant = prog.ParamTypes[int(fnMeta.ParamStart)]
 				CompileExprNode(prog, ctx, fb, se.X, rWant, false)
-				if nativesRandReceiverNamed(*prog, recvT) != recvT && nativesRandReceiverNamed(*prog, rWant) == rWant && !option.IsSome(compileExprAliasOf(ctx, *fb, se.X)) {
+				if nativesRandReceiverNamed(*prog, recvT) != recvT && nativesRandReceiverNamed(*prog, rWant) == rWant && !option.IsSome(compileExprAliasOf(ctx, fb, se.X)) {
 					// A mut receiver (*T) of a function that takes T by value: the
 					// function, a native above all, gets the value, never the pointer.
 					EmitOp(prog, OpDeref, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
