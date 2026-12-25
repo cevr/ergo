@@ -769,7 +769,7 @@ func execspawnProgramPath(c execspawnHere) string { c.keeper }
 func execspawnHereOf() execspawnHere needs os.TestAmbient {
 	let held = exec.NewTestHost()
 	let beside = with context { os.Self: os.NewTestHost() } { execspawnBeside(os.TestFolder()) }
-	let look = exec.New("sh", []string{"-c", "[ -x \"$1\" ] && echo \"$1\" && exit; d=$(pwd); while [ \"$d\" ]; do [ -x \"$d/bin/$2\" ] && echo \"$d/bin/$2\" && exit; d=${d%/*}; done", "sh", beside, execspawnKeeperName}).WithEnv("PATH", execspawnPath)
+	let look = exec.New("sh", []string{"-c", "[ -x \"$1\" ] && echo \"$1\" && exit; d=$(pwd); while [ \"${d#/}\" != \"$d\" ]; do [ -x \"$d/bin/$2\" ] && echo \"$d/bin/$2\" && exit; d=${d%/*}; done", "sh", beside, execspawnKeeperName}).WithEnv("PATH", execspawnPath)
 	let found = held.Run(look) catch {
 	case exec.NotFound, exec.Denied, exec.Failed:
 		// A host with no user namespace: the laws say so themselves.

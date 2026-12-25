@@ -342,19 +342,20 @@ type keeperFeed { fd int, text string, at int }
 // it opened, its programs (by "PID START"), what it still feeds them, the
 // other programs a wait saw alive, and how far each write that blocked
 // came.
-type keeperState { on string, input string, files Map[int, int32], terminals Map[string, bool], programs Map[string, keeperProgram], feeds []keeperFeed, foreign Map[string, bool], part Map[string, int] }
+type keeperState { on string, asks int, input string, files Map[int, int32], terminals Map[string, bool], programs Map[string, keeperProgram], feeds []keeperFeed, foreign Map[string, bool], part Map[string, int] }
 
 // keeperGiven is what a descriptor's number is raised by: none the keeper
 // gives is one of the interpreter's own.
 let keeperGiven = 256
 
 // keeperNew is the keeper's first state. A write no one can read any more
-// answers EPIPE from here on, and ends no process.
+// answers EPIPE from here on, and ends no process. It has no input whose end
+// ends it: poll passes over the descriptor -1.
 func keeperNew() keeperState needs c.Foreign {
 	let _ = cSignal(keeperSIGPIPE, int64(1))
 	let mut b = keeperBuffer(400)
 	let _ = cUname(&b)
-	keeperState{on: keeperTextAt(b, 0) + " " + keeperTextAt(b, 260), input: "", files: Map[int, int32]{}, terminals: Map[string, bool]{}, programs: Map[string, keeperProgram]{}, feeds: []keeperFeed{}, foreign: Map[string, bool]{}, part: Map[string, int]{}}
+	keeperState{on: keeperTextAt(b, 0) + " " + keeperTextAt(b, 260), asks: -1, input: "", files: Map[int, int32]{}, terminals: Map[string, bool]{}, programs: Map[string, keeperProgram]{}, feeds: []keeperFeed{}, foreign: Map[string, bool]{}, part: Map[string, int]{}}
 }
 
 // keeperTextAt is the text of b at at, to its NUL.
@@ -489,7 +490,7 @@ func keeperPoll(k mut keeperState, words []int, millis int) []int needs c.Foreig
 // keeperFill reads more of the keeper's input; its end, or an error, ends
 // the keeper and every program it started.
 func keeperFill(k mut keeperState) needs c.Foreign {
-	let (text, e) = keeperReadSome(int32(0), 65536)
+	let (text, e) = keeperReadSome(int32(k.asks), 65536)
 	if text == "" || e != 0 {
 		keeperQuit(k)
 	}
@@ -510,7 +511,7 @@ func keeperAsked(k mut keeperState) string needs c.Foreign {
 			k.input = k.input[to:k.input.Len()]
 			return s
 		case option.None:
-			if keeperPoll(k, []int{keeperPollWord(int32(0), keeperPollIn)}, -1)[0] != 0 {
+			if keeperPoll(k, []int{keeperPollWord(int32(k.asks), keeperPollIn)}, -1)[0] != 0 {
 				keeperFill(k)
 			}
 		}
@@ -992,7 +993,7 @@ func keeperBlocked(k mut keeperState, specs []string) []string needs c.Foreign {
 	}
 	let up = keeperGave("", []int{1})
 	for {
-		let mut words = []int{keeperPollWord(int32(0), keeperPollIn)}
+		let mut words = []int{keeperPollWord(int32(k.asks), keeperPollIn)}
 		let mut held = []int32{}
 		let mut millis = -1
 		let mut over = false
@@ -1118,7 +1119,7 @@ func keeperAnswer(k mut keeperState, op string, args []string) []string needs c.
 // the input ends. cmd/ergo can call it for a private first argument once
 // the ergo tool may hold extern c (it is built by bin/ergo, which may not).
 func keeperServe() needs c.Foreign {
-	let mut k = keeperNew()
+	let mut k = keeperState{..keeperNew(), asks: 0}
 	keeperName("ergo keeper")
 	let known = k.on == "Linux x86_64" || k.on == "Linux aarch64"
 	for {
