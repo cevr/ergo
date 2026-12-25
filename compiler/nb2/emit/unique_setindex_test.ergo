@@ -1,6 +1,10 @@
+import compiler/nativert
 import compiler/nb2/mir
 import compiler/nb2/rc
 import compiler/objfmt
+import exec
+import fs
+import os
 import strings
 
 // uniqueSetIndexProg builds a two-function program whose entry writes to a
@@ -150,4 +154,81 @@ law UniqueSetIndexEmitsNoIsUnique(extra uint8) {
 		return false
 	}
 	ok && sSites == 1 && sUniq == 0 && sCalls == 1 && !sTrap
+}
+
+// AStoreByIndexIntoASharedSliceSharesTheValue: a text the emitted OSetIndex
+// writes in place carries ERGO_RC_FLAG_SHARED after it when the block does,
+// and does not when the block does not, at a site counted unique (K 1) and
+// at one that asks at run time (K 0). It runs a native image because the
+// mark is what the emitted flag test and the runtime's ergo_desc_share leave
+// in the cell's header: the relocations alone do not say which way the test
+// branches. The image exits with the number of the check that failed, under
+// a kernel-enforced 1 GiB address-space and 10 s CPU bound.
+// Mutant emit-setindex-into-shared-unshared.
+test AStoreByIndexIntoASharedSliceSharesTheValue {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let texts = mir.SliceOf(&t, mir.TString)
+	let stats = mkRecType(&t, "SetIndexStats", []mir.Field{
+		mir.Field{Name: "W0", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W1", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W2", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W3", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W4", T: mir.TInt, Off: 0},
+	})
+	// Locals: 0 text, 1 index, 2 the slice, 3 append's result, 4 ErgoAllocStats.
+	let f = mir.NewFunc("main", 0, []int{mir.TString, mir.TInt, texts, texts, stats}, mir.TInt, []int{}, []mir.Ins{}, 0)
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	c.rcMode = true
+	let (homes, bytes) = frameOf(c.P.Types, f)
+	c.homes = homes
+	let frame = uint32(bytes)
+	c.shape = objfmt.FrameShape{Bytes: frame, Calls: true}
+	let r = c.regs
+	let textDesc = try TypeDescSym(&c, mir.TString)
+	let mut a = objfmt.NewAmd64Asm()
+	a.Enter(frame)
+	for k in 0..2 {
+		for shared in 0..2 {
+			let check = 10 * (1 + 2*k + shared)
+			tdEmitZeroMem(&a, r, rcLocalOff(c, 2), 24)
+			rcEmitAllocStrLocal(&c, &a, 0, "old")
+			tdEmitSliceAppendOne(&a, &c.Obj, r, rcLocalOff(c, 2), rcLocalOff(c, 3), textDesc, rcLocalOff(c, 0))
+			if shared == 1 {
+				try EmitShare(&c, &a, 2)
+			}
+			rcEmitAllocStrLocal(&c, &a, 0, "new")
+			tdEmitZeroMem(&a, r, rcLocalOff(c, 1), 8)
+			try emitSetIndex(&c, &a, mir.Ins{..mkIns(mir.OSetIndex, 2, 0, 1, -1), K: k})
+			// The slot holds the new text, and the text the block's mark.
+			loadTo(c, &a, r.tmps[0], 2, 0, 8, false)
+			a.Load(r.args[0], r.tmps[0], 0, 8, false)
+			loadTo(c, &a, r.tmps[1], 0, 0, 8, false)
+			a.Arith(objfmt.ArithSub, r.tmps[1], r.args[0])
+			tdEmitAssertEqImm(&a, r, r.tmps[1], 0, frame, uint64(check+1))
+			a.Call(c.Obj.EnsureUndefSym("ergo_rc_flags"))
+			a.MoveImm(r.tmps[0], uint64(rcFlagShared))
+			a.Arith(objfmt.ArithAnd, r.rets[0], r.tmps[0])
+			tdEmitAssertEqImm(&a, r, r.rets[0], shared, frame, uint64(check+2))
+			try EmitDrop(&c, &a, 2)
+			tdEmitCheckLiveZero(&a, &c.Obj, r, rcLocalOff(c, 4), frame, uint64(check+3))
+		}
+	}
+	a.MoveImm(r.rets[0], uint64(0))
+	a.Leave(frame)
+	let mainSym = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	try place(&c, &a, mainSym)
+	let prog = try objfmt.WriteELF64(c.Obj)
+	let start = try objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init"))
+	with onEmitHost {
+		let rt = try nativert.CompileRuntime()
+		let l = try objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym)
+		try fs.Writes.WriteFileMode("setindex_shared", l.Image.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let res = try exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=1073741824", "--cpu=10", "--", dir + "/setindex_shared"}).WithEnv("PATH", "/usr/bin:/bin"))
+		assert res.Status == 0
+	}
 }
