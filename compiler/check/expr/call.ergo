@@ -1322,7 +1322,8 @@ func callTrailingBlock(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.
 // its path ends at, and nothing else is told of it: the callee a declared
 // function, a function value, a function with only a row parameter or one
 // with a type parameter its block's result does not name. A parameter
-// that gives none takes each block (call.go yieldingBlock).
+// that gives none takes each block (call.go yieldingBlock). A path in a
+// with that ends the block is told once, as the with's own.
 law ABlockYieldsTheValueItsParameterGives(callee uint8, last uint8, gives bool) {
 	let res = if gives { " int" } else { "" }
 	let (decls, params, call) = match callee % 4 {
@@ -1335,7 +1336,7 @@ law ABlockYieldsTheValueItsParameterGives(callee uint8, last uint8, gives bool) 
 	case _:
 		("func run[A](a A, body func()\(res)) { let _ = a\nlet _ = body\n}\n", "", "run(1)")
 	}
-	let (body, end) = match last % 6 {
+	let (body, end) = match last % 8 {
 	case 0:
 		("", 0)
 	case 1:
@@ -1346,16 +1347,24 @@ law ABlockYieldsTheValueItsParameterGives(callee uint8, last uint8, gives bool) 
 		("let _ = one()", 13)
 	case 4:
 		("if n > 0 { one() }", 18)
-	case _:
+	case 5:
 		("if n > 0 { for { program() } } else { program() }", 48)
+	case 6:
+		("with Live { program() }", 12)
+	case _:
+		("with Live { let _ = one() }", 26)
 	}
-	let head = "func program() {}\n\nfunc one() int { 1 }\n\n\(decls)\nfunc use(\(params)n int) {\n\t\(call) {"
+	let head = "let Live = context {}\n\nfunc program() {}\n\nfunc one() int { 1 }\n\n\(decls)\nfunc use(\(params)n int) {\n\t\(call) {"
 	let src = head + body + "}\n}\n"
-	let want = if gives && end >= 0 {
-		"\(head.Len() + end) S107 this path can reach the end of the block without a value, and the block yields a value of type int: end it with an expression, return or an else (rows.md, Totality 3)"
-	} else {
-		""
+	let why = match last % 8 {
+	case 6:
+		"program returns nothing, and the block's value is used: use the block as a statement, without let _ ="
+	case 7:
+		"this path can reach the end of the block without a value, and the block's value is used: end it with an expression, return or an else"
+	case _:
+		"this path can reach the end of the block without a value, and the block yields a value of type int: end it with an expression, return or an else"
 	}
+	let want = if gives && end >= 0 { "\(head.Len() + end) S107 \(why) (rows.md, Totality 3)" } else { "" }
 	typerDiags(src) == want
 }
 
@@ -1367,7 +1376,8 @@ func callEmptyBlockOpen(t Typer) callEmptyBlockFrom { callEmptyBlockFrom{Entries
 // callEmptyBlock tells of each path of the trailing block b, typed since
 // from, that ends without a value where its parameter gives an r: S107 at
 // the closing brace the path ends at. It stands for the mismatch a last
-// call that returns nothing made (call.go yieldingBlock).
+// call that returns nothing made (call.go yieldingBlock). A with that ends
+// b judges its own paths, in its own words: its block's value is used.
 func callEmptyBlock(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node], r dense.ID[store.TKey], from callEmptyBlockFrom) {
 	let p = k.Parsed[t.file]
 	if !t.record || syntax.KindOf(p.Tree, b) != syntax.KBlockStmt {
@@ -1384,9 +1394,14 @@ func callEmptyBlock(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Nod
 	let bs = syntax.BlockStmtOf(p.Tree, b)
 	typerUsedWithList(k, *t, noValue, bs.List, bs.Rbrace, &paths)
 	let mut told = Map[int, bool]{}
+	let mut ends = []int{}
 	for e in paths.Calls {
 		told[dense.Index(pnode(k, t.file, e))] = true
-		paths.Ends = paths.Ends.Append(callEmptyBlockEnd(k, *t, e, bs.Rbrace))
+		if callEmptyBlockInWith(k, *t, e, b) {
+			callEmptyBlockWithCall(k, t, e, from.Lookups)
+		} else {
+			ends = ends.Append(callEmptyBlockEnd(k, *t, e, bs.Rbrace))
+		}
 	}
 	if paths.Calls.Len() > 0 {
 		let lookups = t.LookupDiags
@@ -1406,8 +1421,75 @@ func callEmptyBlock(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Nod
 		}
 	}
 	for end in paths.Ends {
+		if end != bs.Rbrace && callEmptyBlockEndsInWith(k, *t, end, b) {
+			t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, end), Length: 1, Code: "S107", Message: "this path can reach the end of the block without a value, and the block's value is used: end it with an expression, return or an else (rows.md, Totality 3)"})
+		} else {
+			ends = ends.Append(end)
+		}
+	}
+	for end in ends {
 		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, end), Length: 1, Code: "S107", Message: "this path can reach the end of the block without a value, and the block yields a value of type \(typePrint(*s, k, *t, r)): end it with an expression, return or an else (rows.md, Totality 3)"})
 	}
+}
+
+// callEmptyBlockInWith is whether a with's block holds x inside the block b.
+func callEmptyBlockInWith(k Pkg, t Typer, x dense.ID[syntax.Node], b dense.ID[syntax.Node]) bool {
+	let mut at = pnode(k, t.file, x)
+	for {
+		match dense.Unpack(bind.ParentOf(k.Ps, at)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(k.Ps, up)
+			let n = syntax.NodeAt(tree(k, t.file), row)
+			if n == b {
+				return false
+			}
+			if withBlockCall(k, t, n) {
+				return true
+			}
+			at = up
+		case option.None:
+			return false
+		}
+	}
+}
+
+// callEmptyBlockEndsInWith is callEmptyBlockInWith of the block or match
+// the closing brace end closes.
+func callEmptyBlockEndsInWith(k Pkg, t Typer, end int, b dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let kd = syntax.KindOf(tr, x)
+		let close = if kd == syntax.KBlockStmt {
+			syntax.BlockStmtOf(tr, x).Rbrace
+		} else if kd == syntax.KSwitchStmt {
+			syntax.SwitchStmtOf(tr, x).Rbrace
+		} else if kd == syntax.KTypeSwitchStmt {
+			syntax.TypeSwitchStmtOf(tr, x).Rbrace
+		} else {
+			-1
+		}
+		if close == end {
+			return callEmptyBlockInWith(k, t, x, b)
+		}
+	}
+	false
+}
+
+// callEmptyBlockWithCall tells of the call e, which returns nothing and
+// ends a path of a with whose value is used, unless the with told of it
+// since from (typerUsedWith).
+func callEmptyBlockWithCall(k Pkg, t mut Typer, e dense.ID[syntax.Node], from int) {
+	for i in from..t.LookupDiags.Len() {
+		let d = t.LookupDiags[i]
+		if d.Code == "S107" && d.File == t.file && d.At == e {
+			return
+		}
+	}
+	let p = k.Parsed[t.file]
+	let text = goExprText(p, syntax.CallExprOf(p.Tree, e).Fun)
+	let name = if text == "this expression" { "this call" } else { text }
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: e, Code: "S107", Message: "\(name) returns nothing, and the block's value is used: use the block as a statement, without let _ = (rows.md, Totality 3)"})
 }
 
 // callEmptyBlockEnd is the closing brace of the statement list the call e
