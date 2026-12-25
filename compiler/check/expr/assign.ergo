@@ -5035,12 +5035,12 @@ func externalDefinedKind(s store.Store, k Pkg, u dense.ID[store.TKey]) string {
 }
 
 func checkTypeNodes(s mut store.Store, k Pkg, t mut Typer) {
-	let defRes = types.DefinedBaseCheck(s, k.Parsed, k.Kinds, k.Ext, k.Foreign, k.Ifaces, k.Roles, func(st store.Store, u dense.ID[store.TKey]) string { externalDefinedKind(st, k, u) })
+	let defRes = types.DefinedBaseCheck(s, k.Parsed, k.Kinds, k.Ext, k.Foreign, k.Ifaces, k.Roles, func(st mut store.Store, u dense.ID[store.TKey]) string { externalDefinedKind(*st, k, u) })
 	t.refusedTypes = defRes.Refused
 	for d in defRes.Diags {
 		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: d.File, Offset: d.Offset, Length: d.Length, Code: d.Code, Message: d.Message})
 	}
-	for d in types.IncludeIssues(s, k.Parsed, k.Kinds, k.Ext, k.Foreign, k.Ifaces, k.Roles, func(st store.Store, u dense.ID[store.TKey]) string { externalDefinedKind(st, k, u) }) {
+	for d in types.IncludeIssues(s, k.Parsed, k.Kinds, k.Ext, k.Foreign, k.Ifaces, k.Roles, func(st mut store.Store, u dense.ID[store.TKey]) string { externalDefinedKind(*st, k, u) }) {
 		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: d.File, Offset: d.Offset, Length: d.Length, Code: d.Code, Message: d.Message})
 	}
 	let om = ownMapIn(*s)

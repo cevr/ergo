@@ -1852,18 +1852,33 @@ func canReuseMachineInits(p mir.Program) bool {
 // runInterpCase runs one case on m with no host: a case that reaches a
 // host operation on a machine with no tape is refused by name
 // (lawsHostless).
+// lawsRewindCase rewinds m to its saved mark before running the next case,
+// reporting whether a mark was already set on m.
+func lawsRewindCase(m mut interp.Machine) bool {
+	interp.RewindSaved(m)
+}
+
 func runInterpCase(m mut interp.Machine, inited mut bool, reuseInits bool, args []interp.V, steps int) interp.Result {
 	m.Steps = steps
 	m.Out = strings.NewBuilder()
 	m.SometimesHits = []int{}
-	if !(*inited) || !reuseInits {
-		let r = interp.Run(m, args)
-		if reuseInits && r.Kind == interp.RValue {
+	if reuseInits {
+		if *inited {
+			let _ = lawsRewindCase(m)
+		} else {
+			let ir = interp.RunInits(m)
+			if ir.Kind != interp.RValue {
+				return lawsHostless(m.Tape.Len(), ir)
+			}
+			let _ = interp.SaveMark(m)
 			*inited = true
 		}
-		return lawsHostless(m.Tape.Len(), r)
+		return lawsHostless(m.Tape.Len(), interp.Call(m, m.P.Entry, args))
 	}
-	lawsHostless(m.Tape.Len(), interp.Call(m, m.P.Entry, args))
+	if !lawsRewindCase(m) {
+		let _ = interp.SaveMark(m)
+	}
+	lawsHostless(m.Tape.Len(), interp.Run(m, args))
 }
 
 // lawsHostCase runs one case on m with host answering each host operation
@@ -1880,12 +1895,32 @@ func lawsHostCase(m mut interp.Machine, inited mut bool, reuseInits bool, args [
 	m.Steps = steps
 	m.Out = strings.NewBuilder()
 	m.SometimesHits = []int{}
-	let fresh = !(*inited) || !reuseInits
-	let r = h.run(m, m.P.Entry, args, fresh, folder)
-	if fresh && reuseInits && r.Kind == interp.RValue {
-		*inited = true
+	if reuseInits {
+		if *inited {
+			let _ = lawsRewindCase(m)
+		} else {
+			if m.P.Inits.Len() == 0 {
+				interp.InitGlobals(m)
+			} else {
+				let initFi = programFuncIndex(m.P, "nb2laws.initOnly")
+				let ir = if initFi >= 0 {
+					h.run(m, initFi, []interp.V{}, true, folder)
+				} else {
+					interp.RunInits(m)
+				}
+				if ir.Kind != interp.RValue {
+					return ir
+				}
+			}
+			let _ = interp.SaveMark(m)
+			*inited = true
+		}
+		return h.run(m, m.P.Entry, args, false, folder)
 	}
-	r
+	if !lawsRewindCase(m) {
+		let _ = interp.SaveMark(m)
+	}
+	h.run(m, m.P.Entry, args, true, folder)
 }
 
 // lawsHostMissing is the interpreter's refusal of a host operation its
@@ -1917,7 +1952,10 @@ func caseProbeProg(prog mir.Program) mir.Program {
 		mir.Ins{..wbIns(mir.OExt, 0, -1, -1, -1), Xs: []int{}, S: "ergo_script_unanswered"},
 		wbIns(mir.ORet, -1, 0, -1, -1),
 	}, 0), MutArgs: []bool{}}
-	mir.Program{..prog, Funcs: prog.Funcs.Append(probe)}
+	let initOnly = mir.Func{..mir.NewFunc("nb2laws.initOnly", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{
+		wbIns(mir.ORet, -1, -1, -1, -1),
+	}, 0), MutArgs: []bool{}}
+	mir.Program{..prog, Funcs: prog.Funcs.Append(probe).Append(initOnly)}
 }
 
 // scriptUnanswered is machine m's scriptop unanswered report after a case:
@@ -3608,6 +3646,191 @@ law ReusedInterpMachineMatchesFreshAndKeepsGlobals() {
 		}
 	}
 	sum.Total == 2 && sum.Holds == 1 && sum.Disagree == 1 && okHold && okFail
+}
+
+func lawsRewindIns(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""}
+}
+
+func lawsRewindExt(name string, d int, xs []int) mir.Ins {
+	mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: name}
+}
+
+// lawsRewindReuseProg builds a reuseInits-eligible program whose Init builds a
+// pre-mark slice global and whose Entry appends, updates an element, and spawns
+// a task storing a result in Machine.cells and Machine.ended.
+func lawsRewindReuseProg() mir.Program {
+	let mut tab = mir.NewTable()
+	let it = mir.TInt
+	let sl = mir.SliceOf(&tab, it)
+	let taskTy = mir.Handle(&tab, "task", it)
+	let fnTy = mir.FuncOf(&tab, []int{}, it, false)
+	let ins = lawsRewindIns
+	let ext = lawsRewindExt
+	let initFn = mir.NewFunc("init", 0, []int{sl, it, it}, mir.TUnit, []int{}, []mir.Ins{
+		ins(mir.OConst, 1, -1, -1, -1, 4, []int{}),
+		ins(mir.OConst, 2, -1, -1, -1, 10, []int{}),
+		ins(mir.OSliceMake, 0, 1, -1, -1, 0, []int{}),
+		ins(mir.OAppend, 0, 0, 2, -1, 0, []int{}),
+		ins(mir.OAppend, 0, 0, 1, -1, 0, []int{}),
+		ins(mir.OSetGlobal, -1, 0, 0, -1, 0, []int{}),
+		ins(mir.ORet, -1, -1, -1, -1, 0, []int{}),
+	}, 0)
+	let workerFn = mir.NewFunc("worker", 1, []int{it, it, it}, it, []int{}, []mir.Ins{
+		ins(mir.OConst, 1, -1, -1, -1, 5, []int{}),
+		ins(mir.OBin, 2, 0, 1, mir.BAdd, 0, []int{}),
+		ins(mir.ORet, -1, 2, -1, -1, 0, []int{}),
+	}, 0)
+	let mainFn = mir.NewFunc("Main", 1, []int{it, sl, sl, sl, it, it, fnTy, it, taskTy, it, it, mir.TBool}, mir.TBool, []int{}, []mir.Ins{
+		ins(mir.OConst, 4, -1, -1, -1, 0, []int{}),
+		ins(mir.OConst, 5, -1, -1, -1, 10, []int{}),
+		ins(mir.OConst, 7, -1, -1, -1, it, []int{}),
+		ins(mir.OGlobal, 1, 0, -1, -1, 0, []int{}),
+		ins(mir.OAppend, 2, 1, 0, -1, 0, []int{}),
+		ins(mir.OSetIndex, 2, 0, 4, -1, 0, []int{}),
+		ins(mir.OClosure, 6, 1, -1, -1, 0, []int{0}),
+		ext("ergo_task_spawn", 8, []int{6, 7, 7}),
+		ext("ergo_task_join", -1, []int{8}),
+		ext("ergo_task_value", 9, []int{8}),
+		ins(mir.OIndex, 10, 1, 4, -1, 0, []int{}),
+		ins(mir.OBin, 11, 10, 5, mir.BEq, 0, []int{}),
+		ins(mir.ORet, -1, 11, -1, -1, 0, []int{}),
+	}, 0)
+	caseProbeProg(mir.Program{Types: tab, Funcs: []mir.Func{initFn, workerFn, mainFn}, Strs: []string{}, Entry: 2, Globals: []int{sl}, Inits: []int{0}})
+}
+
+// lawsRewindFreshProg builds a reuseInits=false program (global sync.Ref) whose
+// Init seeds the Ref to 42 and whose Entry asserts the Ref starts at 42,
+// mutates it to 42+x+1, appends/sets a slice, and spawns a task.
+func lawsRewindFreshProg() mir.Program {
+	let mut tab = mir.NewTable()
+	let it = mir.TInt
+	let sl = mir.SliceOf(&tab, it)
+	let refTy = mir.Handle(&tab, "ref", it)
+	let taskTy = mir.Handle(&tab, "task", it)
+	let fnTy = mir.FuncOf(&tab, []int{}, it, false)
+	let ins = lawsRewindIns
+	let ext = lawsRewindExt
+	let initFn = mir.NewFunc("init", 0, []int{it, it, refTy}, mir.TUnit, []int{}, []mir.Ins{
+		ins(mir.OConst, 0, -1, -1, -1, it, []int{}),
+		ins(mir.OConst, 1, -1, -1, -1, 42, []int{}),
+		ext("ergo_ref_new", 2, []int{0, 1}),
+		ins(mir.OSetGlobal, -1, 0, 2, -1, 0, []int{}),
+		ins(mir.ORet, -1, -1, -1, -1, 0, []int{}),
+	}, 0)
+	let workerFn = mir.NewFunc("worker", 1, []int{it}, it, []int{}, []mir.Ins{
+		ins(mir.ORet, -1, 0, -1, -1, 0, []int{}),
+	}, 0)
+	let mainFn = mir.NewFunc("Main", 1, []int{it, refTy, it, it, it, sl, fnTy, it, taskTy, it, mir.TBool}, mir.TBool, []int{}, []mir.Ins{
+		ins(mir.OConst, 3, -1, -1, -1, 42, []int{}),
+		ins(mir.OConst, 4, -1, -1, -1, 0, []int{}),
+		ins(mir.OConst, 7, -1, -1, -1, it, []int{}),
+		ins(mir.OGlobal, 1, 0, -1, -1, 0, []int{}),
+		ext("ergo_ref_get", 2, []int{1}),
+		ins(mir.OBin, 9, 2, 0, mir.BAdd, 0, []int{}),
+		ins(mir.OBin, 9, 9, 3, mir.BAdd, 0, []int{}),
+		ext("ergo_ref_set", -1, []int{1, 9}),
+		ins(mir.OSliceMake, 5, 3, -1, -1, 0, []int{}),
+		ins(mir.OAppend, 5, 5, 0, -1, 0, []int{}),
+		ins(mir.OSetIndex, 5, 3, 4, -1, 0, []int{}),
+		ins(mir.OClosure, 6, 1, -1, -1, 0, []int{0}),
+		ext("ergo_task_spawn", 8, []int{6, 7, 7}),
+		ext("ergo_task_join", -1, []int{8}),
+		ext("ergo_task_value", 9, []int{8}),
+		ins(mir.OBin, 10, 2, 3, mir.BEq, 0, []int{}),
+		ins(mir.ORet, -1, 10, -1, -1, 0, []int{}),
+	}, 0)
+	caseProbeProg(mir.Program{Types: tab, Funcs: []mir.Func{initFn, workerFn, mainFn}, Strs: []string{}, Entry: 2, Globals: []int{refTy}, Inits: []int{0}})
+}
+
+// lawsRewindMockHost runs fi on m (calling RunInits first when inits is set),
+// matching CallHostIn's init/call split without touching the OS.
+func lawsRewindMockHost() LawHost {
+	let run = func(m mut interp.Machine, fi int, args []interp.V, inits bool, _ string) interp.Result {
+		if inits {
+			let initRes = interp.RunInits(m)
+			if initRes.Kind != interp.RValue {
+				return initRes
+			}
+		}
+		interp.Call(m, fi, args)
+	}
+	LawHost{
+		run:          run,
+		runIn:        func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string, _ []string) interp.Result { run(m, fi, args, inits, folder) },
+		openFolder:   func() string fails fs.NotFound | fs.Denied | fs.Failed { "/mock" },
+		removeFolder: func(_ string) fails fs.Denied | fs.Failed {},
+		sockets:      func(m mut interp.Machine, fi int, args []interp.V, inits bool, _ bool) interp.Result { run(m, fi, args, inits, "") },
+		sandbox:      option.None,
+	}
+}
+
+// LawCasesRewindMachineTablesToMark: running N cases through runInterpCase and
+// lawsHostCase (both reuseInits=true with a pre-mark slice global and
+// reuseInits=false with a global Ref reset each case) leaves every append-only
+// machine table (slices, sliceVers, cells, ended, transforms, sent, Ran) at
+// the exact lengths it had after case 1, while keeping pre-mark globals intact
+// and refreshing non-reusable Init globals on every case.
+//
+// Kills mutant 'nb2-laws-no-rewind-between-cases'.
+law LawCasesRewindMachineTablesToMark(n uint8) {
+	let cases = 2 + int(n%5)
+	let reuseProg = lawsRewindReuseProg()
+	let freshProg = lawsRewindFreshProg()
+	assert canReuseMachineInits(reuseProg) && !canReuseMachineInits(freshProg)
+	let host = option.Some[LawHost]{Value: lawsRewindMockHost()}
+	let steps = 100000
+	let arg = []interp.V{interp.IntV(7)}
+
+	// 1. runInterpCase with reuseInits=true
+	let mut m1 = interp.New(reuseProg, steps)
+	let mut i1 = false
+	let r1 = runInterpCase(&m1, &i1, true, arg, steps)
+	assert r1.Kind == interp.RValue && r1.V.N == 1
+	let c1 = interp.TableCounts(m1)
+	assert c1.Slices > 2 && c1.SliceVers > 1 && c1.Cells > 0 && c1.Ended > 0
+	for _ in 1..cases {
+		let rk = runInterpCase(&m1, &i1, true, arg, steps)
+		assert rk.Kind == interp.RValue && rk.V.N == 1
+	}
+	assert interp.TableCounts(m1) == c1
+
+	// 2. lawsHostCase with reuseInits=true
+	let mut m2 = interp.New(reuseProg, steps)
+	let mut i2 = false
+	let r2 = lawsHostCase(&m2, &i2, true, arg, steps, host, "")
+	assert r2.Kind == interp.RValue && r2.V.N == 1
+	let c2 = interp.TableCounts(m2)
+	for _ in 1..cases {
+		let rk = lawsHostCase(&m2, &i2, true, arg, steps, host, "")
+		assert rk.Kind == interp.RValue && rk.V.N == 1
+	}
+	assert interp.TableCounts(m2) == c2
+
+	// 3. runInterpCase with reuseInits=false (global Ref mutated each case must be fresh 42 next case)
+	let mut m3 = interp.New(freshProg, steps)
+	let mut i3 = false
+	let r3 = runInterpCase(&m3, &i3, false, arg, steps)
+	assert r3.Kind == interp.RValue && r3.V.N == 1
+	let c3 = interp.TableCounts(m3)
+	assert c3.Slices > 1 && c3.SliceVers > 1 && c3.Cells > 0 && c3.Ended > 0
+	for _ in 1..cases {
+		let rk = runInterpCase(&m3, &i3, false, arg, steps)
+		assert rk.Kind == interp.RValue && rk.V.N == 1
+	}
+	assert interp.TableCounts(m3) == c3
+
+	// 4. lawsHostCase with reuseInits=false
+	let mut m4 = interp.New(freshProg, steps)
+	let mut i4 = false
+	let r4 = lawsHostCase(&m4, &i4, false, arg, steps, host, "")
+	assert r4.Kind == interp.RValue && r4.V.N == 1
+	let c4 = interp.TableCounts(m4)
+	for _ in 1..cases {
+		let rk = lawsHostCase(&m4, &i4, false, arg, steps, host, "")
+		assert rk.Kind == interp.RValue && rk.V.N == 1
+	}
+	interp.TableCounts(m4) == c4
 }
 
 // programFuncIndex is the index of the function named name in p, or -1.

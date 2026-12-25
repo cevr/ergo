@@ -226,9 +226,9 @@
       "origin": "wf10 NB2-LAWS r6",
       "file": "compiler/nb2/laws/laws.ergo",
       "decl": "runInterpCase",
-      "from": "\tif !(*inited) || !reuseInits {\n\t\tlet r = interp.Run(m, args)\n",
-      "to": "\tif false && (!(*inited) || !reuseInits) {\n\t\tlet r = interp.Run(m, args)\n",
-      "rule": "runInterpCase must run package Inits via interp.Run before reusing the machine with interp.Call across subsequent cases.",
+      "from": "\t\t\tlet ir = interp.RunInits(m)\n",
+      "to": "\t\t\tlet ir = interp.Result{Kind: interp.RValue, V: interp.IntV(0), Fail: -1, Msg: \"\", Muts: []interp.V{}}\n",
+      "rule": "runInterpCase must run package Inits via interp.RunInits before saving the mark and reusing the machine with interp.Call across subsequent cases.",
       "killers": ["compiler/nb2/laws:law:ReusedInterpMachineMatchesFreshAndKeepsGlobals"]
     },
     {
@@ -623,6 +623,7 @@
     {"name":"laws-draw-nested-union-never-widened","origin":"wf10 NB2-LAWS-DRAWS-EVERY-VARIANT-OF-A-NESTED-UNION-AS-STAGE-0-WHERE-A-LAW-PASSES-UNDER-A-MUTANT-THE-GO-ROUTE-REFUTES r1","file":"compiler/nb2/laws/domain.ergo","decl":"genVal","from":"\t\tlet vi = if depth <= 0 {","to":"\t\tlet vi = if depth < domainTopDepth {","rule":"Above the depth bound a nested union takes any variant, not the smallest: only the bound narrows it.","killers":["compiler/nb2/laws:law:ANestedUnionsDrawsReachEveryVariant"]},
     {"name":"laws-draw-starts-a-level-short","origin":"wf10 NB2-LAWS-DRAWS-EVERY-VARIANT-OF-A-NESTED-UNION-AS-STAGE-0-WHERE-A-LAW-PASSES-UNDER-A-MUTANT-THE-GO-ROUTE-REFUTES r1","file":"compiler/nb2/laws/domain.ergo","decl":"PlanInputs","from":"c, sz, domainTopDepth, noop)","to":"c, sz, domainTopDepth-1, noop)","rule":"A drawn argument starts at the Go route's depth 4; a level less puts a union in a slice in a record in a record at the bound (domain-search's Given), where the Go route draws every variant.","killers":["compiler/nb2/laws:law:ANestedUnionsDrawsReachEveryVariant"]},
     {"name":"laws-draw-rank-ignores-fields","origin":"wf10 NB2-LAWS-DRAWS-EVERY-VARIANT-OF-A-NESTED-UNION-AS-STAGE-0-WHERE-A-LAW-PASSES-UNDER-A-MUTANT-THE-GO-ROUTE-REFUTES r1","file":"compiler/nb2/laws/domain.ergo","decl":"domainRank","from":"\tmost + 1\n","to":"\t0\n","rule":"A record ranks one above its greatest field, so the bound's variants are those of least rank, not every record.","killers":["compiler/nb2/laws:law:ANestedUnionsDrawsReachEveryVariant"]},
-    {"name":"nb2-laws-member-cache-rebuilds-pb","origin":"wf10 NB2-LAWS-REUSES-ONE-FROMCHECK-PB-ACROSS-MEMBER-LAW-LOWERINGS-AND-MEMOIZES-SELECTMEMBERLAWS r1","file":"compiler/nb2/laws/selflaws.ergo","decl":"selflawsPrepareMemberCache","from":"\tif c.ready && c.pkg == pkg {\n\t\treturn\n\t}\n","to":"\tif false && c.ready && c.pkg == pkg {\n\t\treturn\n\t}\n","rule":"Member-law lowering reuses one trimmed program and one fromcheck.Pb per target package across every member and context law run instead of rebuilding fromcheck.NewPb per run.","killers":["compiler/nb2/laws:law:MemberLawLoweringReusesPbCacheAndTypeAt"]}
+    {"name":"nb2-laws-member-cache-rebuilds-pb","origin":"wf10 NB2-LAWS-REUSES-ONE-FROMCHECK-PB-ACROSS-MEMBER-LAW-LOWERINGS-AND-MEMOIZES-SELECTMEMBERLAWS r1","file":"compiler/nb2/laws/selflaws.ergo","decl":"selflawsPrepareMemberCache","from":"\tif c.ready && c.pkg == pkg {\n\t\treturn\n\t}\n","to":"\tif false && c.ready && c.pkg == pkg {\n\t\treturn\n\t}\n","rule":"Member-law lowering reuses one trimmed program and one fromcheck.Pb per target package across every member and context law run instead of rebuilding fromcheck.NewPb per run.","killers":["compiler/nb2/laws:law:MemberLawLoweringReusesPbCacheAndTypeAt"]},
+    {"name":"nb2-laws-no-rewind-between-cases","origin":"wf10 NB2-LAWS-A-LAWS-CASES-RUN-ON-A-MACHINE-REWOUND-TO-ITS-MARK-WHERE-ITS-SLICES-AND-CELLS-GROW-OVER-ALL-100-CASES r1","file":"compiler/nb2/laws/laws.ergo","decl":"lawsRewindCase","from":"\tinterp.RewindSaved(m)\n","to":"\tfalse\n","rule":"runInterpCase and lawsHostCase rewind the machine to its mark before each next case so Machine.slices, Machine.sliceVers, Machine.cells and Machine.ended do not grow across cases.","killers":["compiler/nb2/laws:law:LawCasesRewindMachineTablesToMark"]}
   ]
 }
