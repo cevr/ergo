@@ -2272,10 +2272,13 @@ func typerHotCheckScanShard(hi int, shard int, shards int) string {
 }
 
 func typerHotCheckDrawnAgreement(k int) string {
-	if k < 48 {
-		return typerHotCheckScanShard(k/3, k%3, 3)
+	// 64 cases are drawn, and the last 7 at least are the programs below.
+	let shards = 57 / typerHotCheckHelpers.Len()
+	let scans = shards * typerHotCheckHelpers.Len()
+	if k < scans {
+		return typerHotCheckScanShard(k/shards, k%shards, shards)
 	}
-	let v = k - 48
+	let v = k - scans
 	let kind = v % 7
 	if kind == 0 {
 		let src = "func add(a int, b int) int { a + b }\nfunc id[T](x T) T { x }\nfunc run() int { id(add(\(v), \(v + 1))) }\n"
@@ -2348,7 +2351,9 @@ func typerHotCheckDrawnAgreement(k int) string {
 // take mut Typer and mut store.Store rather than by value, no call site
 // across compiler/check/expr/ passes a *t/*s value copy to them, and
 // expr.Check produces the expected types and diagnostics on drawn
-// call/generic/catch/wired programs.
+// call/generic/catch/wired programs. Every name of the list is scanned in
+// every run: its files are split into as many shards as keep shards times
+// names within the 64 cases drawn, so a new name needs no new split.
 law HotCheckHelpersPassNoTyperOrStoreByValue(b0 bool, b1 bool, b2 bool, b3 bool, b4 bool, b5 bool) {
 	let k = (if b0 { 1 } else { 0 }) + (if b1 { 2 } else { 0 }) + (if b2 { 4 } else { 0 }) + (if b3 { 8 } else { 0 }) + (if b4 { 16 } else { 0 }) + (if b5 { 32 } else { 0 })
 	let agreeErr = typerHotCheckDrawnAgreement(k)
