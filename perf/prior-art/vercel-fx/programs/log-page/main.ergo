@@ -1,0 +1,25 @@
+// log-page prints the newest 20 lines of an append-only log.
+// Lack: std has no tail or range read, so the count that moves is bytes
+// read: all of the file, for 20 lines.
+// Try: a 1,000,000 line log. Goal: bytes read stay under 64 KiB.
+import fs
+import os
+import strings
+
+func newest(path string, n int) []string fails os.Exit needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return os.Exit{Code: 1, Message: "cannot read \(path)"}
+	}
+	let lines = strings.Split(text, "\n")
+	let from = if len(lines) > n { len(lines) - n } else { 0 }
+	let mut out = []string{}
+	for i in from..len(lines) { out = out.Append(lines[i]) }
+	out
+}
+
+func main() fails os.Exit needs Console | Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost() } {
+		for line in try newest(os.Process.Args()[0], 20) { Console.Println(line) }
+	}
+}

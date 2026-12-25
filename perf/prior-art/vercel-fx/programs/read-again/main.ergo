@@ -1,0 +1,26 @@
+// read-again asks one settings file three questions.
+// Lack: each question reads and splits the file again. Counts: 3 opens and
+// 3 parses where 1 is enough (fx's status command had the same fault).
+// Goal: a lint row (the same constant path read twice in one run).
+import fs
+import os
+import strings
+
+let Path = "settings.txt"
+
+func setting(name string) string needs fs.Files {
+	let text = fs.Files.ReadFile(Path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return ""
+	}
+	for line in strings.Split(text, "\n") {
+		if strings.HasPrefix(line, name + "=") { return line }
+	}
+	""
+}
+
+func main() needs Console | Ambient {
+	with context { fs.Files: fs.NewHost() } {
+		for name in []string{"model", "theme", "team"} { Console.Println(setting(name)) }
+	}
+}

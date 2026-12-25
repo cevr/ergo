@@ -1,0 +1,20 @@
+// recount keeps a running view of a growing output, as a pane does.
+// Lack: the total is counted again from every chunk held, so 20,000 chunks
+// cost 200,000,000 visits; a running total costs 20,000.
+// Goal: a lint row (a whole-list fold inside the loop that appends to it).
+
+func bytesOf(chunks []string) int {
+	let mut n = 0
+	for c in chunks { n += len(c) }
+	n
+}
+
+func main() needs Console {
+	let mut chunks = []string{}
+	let mut shown = 0
+	for i in 0..20000 {
+		chunks = chunks.Append("line \(i)\n")
+		shown = bytesOf(chunks)
+	}
+	Console.Println("\(shown)")
+}

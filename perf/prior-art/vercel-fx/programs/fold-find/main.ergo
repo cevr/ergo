@@ -1,0 +1,25 @@
+// fold-find counts the paths of a list that hold a query, any case.
+// Lack: ToLower builds a new string for every path, the misses too. With
+// 100,000 non-ASCII paths that is 100,000 allocations a key press.
+// Goal: std has a case-blind search that allocates nothing and rejects on
+// the query's bytes first.
+import fs
+import os
+import strings
+
+func main() fails os.Exit needs Console | Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost() } {
+		let args = os.Process.Args()
+		let path = args[0]
+		let query = strings.ToLower(args[1])
+		let text = fs.Files.ReadFile(path) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return os.Exit{Code: 1, Message: "cannot read \(path)"}
+		}
+		let mut hits = 0
+		for p in strings.Split(text, "\n") {
+			if strings.Contains(strings.ToLower(p), query) { hits += 1 }
+		}
+		Console.Println("\(hits)")
+	}
+}

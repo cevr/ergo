@@ -1,0 +1,17 @@
+// capture-head prints how a noisy command begins.
+// Lack: exec's Result holds all of stdout in memory, so peak memory grows
+// with the child's output, though the program uses 80 bytes of it.
+// Try: `seq 1 20000000`. Goal: peak memory does not grow with the output.
+import exec
+import os
+
+func main() fails os.Exit needs Console | Ambient {
+	with context { exec.Runner: exec.NewHost() } {
+		let r = exec.Runner.Run(exec.New("seq", []string{"1", "20000000"})) catch {
+		case exec.NotFound, exec.Denied, exec.Failed:
+			return os.Exit{Code: 1, Message: "cannot run seq"}
+		}
+		let head = if len(r.Stdout) > 80 { r.Stdout[0:80] } else { r.Stdout }
+		Console.Println(head)
+	}
+}

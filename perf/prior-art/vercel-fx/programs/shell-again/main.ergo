@@ -1,0 +1,18 @@
+// shell-again runs ten small commands, each through a login shell.
+// Lack: the shell reads its startup files ten times. Counts: 10 startup
+// loads (goal 1) and 10 processes more than running the programs directly.
+// Goal: a lint row: Run(sh, -l, -c, constant) names a program it could run.
+import exec
+import os
+
+func main() fails os.Exit needs Console | Ambient {
+	with context { exec.Runner: exec.NewHost() } {
+		for i in 0..10 {
+			let r = exec.Runner.Run(exec.New("zsh", []string{"-l", "-c", "echo \(i)"})) catch {
+			case exec.NotFound, exec.Denied, exec.Failed:
+				return os.Exit{Code: 1, Message: "cannot run zsh"}
+			}
+			Console.Println(r.Stdout)
+		}
+	}
+}

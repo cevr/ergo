@@ -1,0 +1,23 @@
+// turn-memory does 1,000 steps that each read a file and keep one number.
+// Lack to look for: a step's text is garbage at the end of the step, yet
+// resident memory may stay at the high-water mark of many steps.
+// Try: a 1 MiB file. Goal: peak memory near one step's, and it falls back.
+import fs
+import os
+import strings
+
+func step(path string) int fails os.Exit needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return os.Exit{Code: 1, Message: "cannot read \(path)"}
+	}
+	len(strings.Split(text, "\n"))
+}
+
+func main() fails os.Exit needs Console | Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost() } {
+		let mut total = 0
+		for _ in 0..1000 { total += try step(os.Process.Args()[0]) }
+		Console.Println("\(total)")
+	}
+}

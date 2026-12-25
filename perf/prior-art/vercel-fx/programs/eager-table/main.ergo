@@ -1,0 +1,24 @@
+// eager-table has two commands; only `find` needs the table.
+// Lack to look for: a package-level value may be built before main, so
+// `version` pays for it. Counts: allocations and time before main.
+// Goal: `eager-table version` allocates what a hello-world does.
+import os
+
+let Table = squares(1000000)
+
+func squares(n int) []int {
+	let mut out = []int{}
+	for i in 0..n { out = out.Append(i * i) }
+	out
+}
+
+func main() needs Console | Ambient {
+	with context { os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if len(args) > 0 && args[0] == "find" {
+			Console.Println("\(Table[1000])")
+		} else {
+			Console.Println("eager-table 1")
+		}
+	}
+}
