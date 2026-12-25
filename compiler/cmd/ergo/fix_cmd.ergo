@@ -1,5 +1,7 @@
 import compiler/check/bind
+import compiler/check/load
 import compiler/check/modcheck
+import compiler/cmd/ergo/stdroot
 import compiler/contentmap
 import compiler/driver
 import compiler/fix
@@ -32,6 +34,7 @@ type FixOptions {
 	StdTypes    bool,
 	Machines    bool,
 	Option      bool,
+	Closures    bool,
 	Go          bool,
 	Lint        bool,
 	StdDir      string,
@@ -71,6 +74,7 @@ func ParseFixOptions(args []string) FixOptions fails FlagError {
 		StdTypes:    false,
 		Machines:    false,
 		Option:      false,
+		Closures:    false,
 		Go:          false,
 		Lint:        false,
 		StdDir:      "",
@@ -147,6 +151,11 @@ func ParseFixOptions(args []string) FixOptions fails FlagError {
 				i = i + 1
 				continue
 			}
+			if arg == "--closures" {
+				opts.Closures = true
+				i = i + 1
+				continue
+			}
 			if arg == "--go" {
 				opts.Go = true
 				i = i + 1
@@ -189,6 +198,9 @@ func ParseFixOptions(args []string) FixOptions fails FlagError {
 		specials = specials + 1
 	}
 	if opts.Option {
+		specials = specials + 1
+	}
+	if opts.Closures {
 		specials = specials + 1
 	}
 	if opts.Check && opts.DryRun || specials > 1 {
@@ -305,6 +317,9 @@ func executeFix(opts FixOptions, workDir string, environ []string, exe string) f
 	if opts.Len {
 		return try executeLenFix(store, workDir, write)
 	}
+	if opts.Closures {
+		return try executeClosuresFix(store, opts, targets, workDir, environ, exe, write)
+	}
 	if opts.GlobalFuncs || opts.StdTypes || opts.Machines || opts.Option {
 		return try executeQualifiedFix(store, workDir, opts, write)
 	}
@@ -373,46 +388,7 @@ func executeFix(opts FixOptions, workDir string, environ []string, exe string) f
 	case lintConfigFail as cf:
 		return fixExecError{Code: cf.Code, Message: cf.Message}
 	}
-	let loaded = loadLintWorkspace(
-		LintOptions{
-			Paths:         targets,
-			Presets:       []string{},
-			LintConfig:    "",
-			LintConfigSet: false,
-			Rules:         []string{},
-			Gate:          0.0,
-			GateSet:       false,
-			Strict:        false,
-			Json:          opts.Json,
-			Fresh:         false,
-			Jobs:          1,
-			StdDir:        "",
-			Help:          false,
-			HelpAll:       false,
-			SelfExe:       exe,
-		},
-		workDir,
-		environ,
-		glossaries,
-		lint.NeedsProgram(conf),
-		lint.WorkspaceRulesOn(conf),
-		false,
-		copystore.None(),
-		Map[string, lintPackageRead]{},
-	) catch {
-	case driver.DiscoverError as de:
-		return fixExecError{Code: 2, Message: de.Path + ": " + de.Reason}
-	case driver.ParseError as pe:
-		return fixExecError{Code: 1, Message: driver.FormatParseError(pe)}
-	case driver.CycleError as ce:
-		return fixExecError{Code: 1, Message: driver.FormatCycle(ce)}
-	case fs.NotFound as nf:
-		return fixExecError{Code: 2, Message: nf.Path + ": not found"}
-	case fs.Denied as dn:
-		return fixExecError{Code: 2, Message: dn.Path + ": permission denied"}
-	case fs.Failed as ff:
-		return fixExecError{Code: 2, Message: ff.Path + ": " + ff.Reason}
-	}
+	let loaded = try loadFixWorkspace(opts, targets, workDir, environ, exe, glossaries, lint.NeedsProgram(conf), lint.WorkspaceRulesOn(conf))
 	for d in loaded.CheckDiags {
 		remaining = remaining.Append(d)
 	}
@@ -675,6 +651,51 @@ func fixReachesTwoMemberModules() bool {
 		others && againCode == 0 && stable
 }
 
+// loadFixWorkspace is the packages of targets as ergo lint loads them,
+// typed when needsProgram.
+func loadFixWorkspace(opts FixOptions, targets []string, workDir string, environ []string, exe string, glossaries Map[string, string], needsProgram bool, wantWorkspace bool) lintLoadOutcome fails fixExecError needs fs.Files | fs.Writes {
+	loadLintWorkspace(
+		LintOptions{
+			Paths:         targets,
+			Presets:       []string{},
+			LintConfig:    "",
+			LintConfigSet: false,
+			Rules:         []string{},
+			Gate:          0.0,
+			GateSet:       false,
+			Strict:        false,
+			Json:          opts.Json,
+			Fresh:         false,
+			Jobs:          1,
+			StdDir:        "",
+			Help:          false,
+			HelpAll:       false,
+			SelfExe:       exe,
+		},
+		workDir,
+		environ,
+		glossaries,
+		needsProgram,
+		wantWorkspace,
+		false,
+		copystore.None(),
+		Map[string, lintPackageRead]{},
+	) catch {
+	case driver.DiscoverError as de:
+		return fixExecError{Code: 2, Message: de.Path + ": " + de.Reason}
+	case driver.ParseError as pe:
+		return fixExecError{Code: 1, Message: driver.FormatParseError(pe)}
+	case driver.CycleError as ce:
+		return fixExecError{Code: 1, Message: driver.FormatCycle(ce)}
+	case fs.NotFound as nf:
+		return fixExecError{Code: 2, Message: nf.Path + ": not found"}
+	case fs.Denied as dn:
+		return fixExecError{Code: 2, Message: dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return fixExecError{Code: 2, Message: ff.Path + ": " + ff.Reason}
+	}
+}
+
 func applySyntacticAndFormatFixes(disp string, orig string) string fails fixExecError {
 	// The test grants moved from fstest to os: a file that names one
 	// through fstest does not check until this rewrites it.
@@ -859,6 +880,79 @@ func executeLenFix(store driver.PkgStore, workDir string, write bool) fixSummary
 		Linted:    []fixChangeItem{},
 		Remaining: []CheckFinding{},
 	}
+}
+
+// executeClosuresFix rewrites the function literal arguments of each package
+// that checks (fix.ClosuresPackage) over the typed units the lint loader
+// gives; a package with a diagnostic is left as it is and reported.
+func executeClosuresFix(store driver.PkgStore, opts FixOptions, targets []string, workDir string, environ []string, exe string, write bool) fixSummaryData fails fixExecError needs fs.Files | fs.Writes {
+	let loaded = try loadFixWorkspace(opts, targets, workDir, environ, exe, Map[string, string]{}, true, false)
+	let mut files = Map[string, []string]{}
+	for pidx in 0..int(store.PkgCount) {
+		files = files.Put(driver.PackagePath(store, uint32(pidx)), driver.PackageFiles(store, uint32(pidx)))
+	}
+	let stdDir = stdroot.Find("", envListToMap(environ), exe, store.Root, workDir)
+	let mut boot = []load.Unit{}
+	for path in []string{"collections", "option", "core", "prelude"} {
+		if files.Get(path) != option.None || stdDir == "" {
+			continue
+		}
+		match modcheck.BootstrapUnit(stdDir, path) {
+		case option.Some{u}:
+			boot = boot.Append(u)
+		case option.None:
+		}
+	}
+	let (_, ext, foreign) = modcheck.Bootstrapped(boot, 1)
+	let mut changed = []fixChangeItem{}
+	for u in loaded.Input.Units {
+		let paths = maps.GetOr(files, u.Path, []string{})
+		let typed = match u.Typed {
+		case option.Some{t}:
+			t
+		case option.None:
+			continue
+		}
+		if paths.Len() != u.Files.Len() {
+			continue
+		}
+		let srcs = slices.Transform(u.Files, func(f lint.FileInput) string { f.Src })
+		let res = fix.ClosuresPackage(fix.ClosuresInput{
+			Unit:  load.Unit{Tab: load.Tables{Ext: ext, Foreign: foreign, PkgName: u.Name, PkgPath: u.Path}, Files: u.BindFiles, Paths: paths, Path: u.Path, Dir: u.Dir},
+			Typed: typed,
+			Srcs:  srcs,
+			Kept:  slices.Transform(srcs, lint.IsGeneratedSource),
+		}) catch {
+		case fix.OverlapError as oe:
+			return fixExecError{Code: 1, Message: oe.File + ": overlapping closure edit"}
+		case fix.OutOfBoundsError as ob:
+			return fixExecError{Code: 1, Message: ob.File + ": out-of-bounds closure edit"}
+		}
+		changed = changed.Concat(try writeClosures(workDir, paths, srcs, res.Srcs, write))
+	}
+	fixSummaryData{
+		Written:   write && changed.Len() > 0,
+		Rounds:    1,
+		Changed:   changed,
+		Linted:    []fixChangeItem{},
+		Remaining: loaded.CheckDiags,
+	}
+}
+
+// writeClosures lists each file of paths whose source srcs is not its fixed
+// one, and writes the fixed one there under write.
+func writeClosures(workDir string, paths []string, srcs []string, fixed []string, write bool) []fixChangeItem fails fixExecError needs fs.Writes {
+	let mut changed = []fixChangeItem{}
+	for i, src in fixed {
+		if src == srcs[i] {
+			continue
+		}
+		changed = changed.Append(fixChangeItem{File: modcheck.DisplayPath(workDir, paths[i]), Note: "closures"})
+		if write {
+			try writeFixFile(paths[i], src)
+		}
+	}
+	changed
 }
 
 func executeQualifiedFix(store driver.PkgStore, workDir string, opts FixOptions, write bool) fixSummaryData fails fixExecError needs fs.Files | fs.Writes {
@@ -1326,4 +1420,25 @@ test FixDocStringsFlag {
 	let (againCode, _, againSrc) = run([]string{"--doc-comments", "--check"})
 	assert againCode == 0
 	assert againSrc == writeSrc
+}
+
+// FixClosuresWritesOnlyUnderWrite: ergo fix --closures lists the file whose
+// source the rule changed and no other, and writes it only when it is asked
+// to write (not under --check or --dry-run). The check-time evaluator judges
+// it, so it calls the write step and not RunFix, whose type check is past
+// the evaluator's step budget. Which literals move is compiler/fix's law
+// FixedClosuresCheckAsBefore.
+test FixClosuresWritesOnlyUnderWrite {
+	let mem = memoryOf(Map[string, string]{"/ws/a.ergo": "a", "/ws/b.ergo": "b"})
+	let run = func(write bool) (string, string) {
+		let changed = with context { fs.Writes: mem } {
+			writeClosures("/ws", []string{"/ws/a.ergo", "/ws/b.ergo"}, []string{"a", "b"}, []string{"a", "fixed"}, write)
+		} catch { case fixExecError: []fixChangeItem{} }
+		let text = func(path string) string {
+			mem.ReadFile(path) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+		}
+		(strings.Join(slices.Transform(changed, func(c fixChangeItem) string { c.File }), " "), text("/ws/a.ergo") + "," + text("/ws/b.ergo"))
+	}
+	assert run(false) == ("b.ergo", "a,b")
+	assert run(true) == ("b.ergo", "a,fixed")
 }

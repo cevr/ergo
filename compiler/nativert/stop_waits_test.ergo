@@ -10,6 +10,8 @@ let stopWaitsOsDarwinC = embed.File[string]("ergo_os_darwin.c")
 let stopWaitsExecDarwinC = embed.File[string]("ergo_exec_darwin.c")
 let stopWaitsExecPipeDarwinC = embed.File[string]("ergo_exec_pipe_darwin.c")
 let stopWaitsExecDetachDarwinC = embed.File[string]("ergo_exec_detach_darwin.c")
+let stopWaitsExecWaitforDarwinC = embed.File[string]("ergo_exec_waitfor_darwin.c")
+let stopWaitsExecPtyprocDarwinC = embed.File[string]("ergo_exec_ptyproc_darwin.c")
 let stopWaitsNetDarwinC = embed.File[string]("ergo_net_darwin.c")
 
 // stopWaitsRows is every call that can switch a fiber out, outside the
@@ -80,6 +82,10 @@ func stopWaitsArmText(name string) string {
 		stopWaitsExecPipeDarwinC
 	case "ergo_exec_detach_darwin.c":
 		stopWaitsExecDetachDarwinC
+	case "ergo_exec_waitfor_darwin.c":
+		stopWaitsExecWaitforDarwinC
+	case "ergo_exec_ptyproc_darwin.c":
+		stopWaitsExecPtyprocDarwinC
 	case "ergo_net_darwin.c":
 		stopWaitsNetDarwinC
 	case _:

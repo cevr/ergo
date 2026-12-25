@@ -1199,8 +1199,8 @@ func machoExecSeededMain() Object fails UndefinedLabel | Unencodable {
 // underscore (WriteMachO64 adds none).
 let libSystemSymbols = []string{
 	"__NSGetExecutablePath", "___error", "__exit", "__tlv_bootstrap", "_abort", "_accept", "_arc4random_buf",
-	"_bind", "_bzero", "_calloc", "_chdir", "_clock_gettime", "_clonefile", "_close", "_closedir",
-	"_connect", "_dup",
+	"_bind", "_bzero", "_calloc", "_chdir", "_clock_gettime", "_clock_gettime_nsec_np",
+	"_clonefile", "_close", "_closedir", "_connect", "_dup",
 	"_dup2", "_execve", "_exit", "_faccessat", "_fchmod", "_fchmodat", "_fclonefileat", "_fcntl", "_fdopendir",
 	"_flock", "_fork", "_free", "_fstat", "_fstatat", "_fsync", "_getcwd", "_getenv", "_getfsstat", "_getpagesize",
 	"_getpeername", "_getpid", "_getppid", "_getrlimit", "_getsockname", "_getsockopt", "_grantpt", "_ioctl",
@@ -1212,10 +1212,53 @@ let libSystemSymbols = []string{
 	"_pthread_key_create", "_pthread_mutex_lock", "_pthread_mutex_unlock", "_pthread_once",
 	"_pthread_setspecific", "_pthread_sigmask", "_ptsname_r", "_pwrite", "_raise", "_read", "_readdir",
 	"_readlinkat", "_realpath", "_recvmsg", "_renameat", "_renameatx_np", "_sched_yield", "_sendmsg",
-	"_setpgid", "_setsid",
+	"_setpgid", "_setrlimit", "_setsid",
 	"_setsockopt", "_sigaction", "_sigpending", "_sigprocmask", "_sigwait", "_socket", "_stat", "_statfs",
 	"_strlen", "_strncmp", "_symlinkat", "_sysconf", "_sysctl", "_tcgetattr", "_tcsetattr", "_unlinkat",
 	"_unlockpt", "_wait4", "_waitpid", "_write",
+}
+
+// TheDarwinTablesUnitsLeaveUndefinedOnlyWhatTheLinkerBinds: each external
+// symbol a unit of nativert.PrebuiltDarwinArm64 leaves undefined is defined
+// by a unit of the table or is in libSystemSymbols. Every unit counts,
+// reached by a program or not, and a weak reference is held as a strong one
+// is: the table defines each it makes. A failing case names every such unit
+// and symbol, so a C arm that calls a new libSystem function is red on
+// Linux and not only in a build on a Mac. Mutants:
+// objfmt-macho-libsystem-list-lacks-a-table-import.
+law TheDarwinTablesUnitsLeaveUndefinedOnlyWhatTheLinkerBinds() {
+	let units = nativert.DarwinUnits()
+	let mut decoded = []DecodedMachO{}
+	let mut defined = Map[string, bool]{}
+	for i, raw in nativert.PrebuiltDarwinArm64() {
+		let d = DecodeMachO64(raw) catch {
+		case DecodeError:
+			assert "" == "unit \(i) of the table does not decode"
+			return false
+		}
+		decoded = decoded.Append(d)
+		for s in 0..d.SymNames.Len() {
+			if (d.SymTypes[s]&NListExt) != uint8(0) && (d.SymTypes[s]&NListTypeMask) != NListUndf {
+				defined[d.SymNames[s]] = true
+			}
+		}
+	}
+	assert decoded.Len() > 0 && decoded.Len() == units.Len()
+	let mut unbound = []string{}
+	for i, d in decoded {
+		for s in 0..d.SymNames.Len() {
+			let name = d.SymNames[s]
+			if (d.SymTypes[s]&NListExt) == uint8(0) || (d.SymTypes[s]&NListTypeMask) != NListUndf {
+				continue
+			}
+			if defined.Get(name) == option.None && machoImpIndex(libSystemSymbols, name) < 0 {
+				unbound = unbound.Append("\(units[i]) leaves \(name) undefined")
+			}
+		}
+	}
+	let report = strings.Join(unbound, "; ")
+	assert report == ""
+	true
 }
 
 // machoImageLayout is what machoImageLayoutOf reads from an image's load
@@ -1445,8 +1488,8 @@ test MachOLinkRefusesAnImportLibSystemDoesNotList {
 	}
 	assert strings.HasPrefix(why, "import: input 0: undefined symbol _wirte ")
 	// A name the darwin prebuilt runtime imports (_pthread_create, in
-	// libSystemSymbols) links: the list is exactly what those objects
-	// leave undefined.
+	// libSystemSymbols) links. That the list holds every such name is
+	// TheDarwinTablesUnitsLeaveUndefinedOnlyWhatTheLinkerBinds.
 	let mut o2 = NewObject(ArchARM64)
 	let sym2 = o2.EnsureUndefSym("_pthread_create")
 	let mut a2 = NewArm64Asm()

@@ -1,0 +1,14 @@
+// Bug: the self-hosted checker admitted a value handed off twice to a
+// function value whose type takes it. Each such call hands off the
+// arguments its type writes own, so the second one is R20 (resources.md).
+import core
+
+type Res { n int } implements core.Closer
+
+func Close(_ Res) {}
+
+func twice(r own Res, body func(r own Res) int) int {
+	let a = body(r)
+	let b = body(r) // want S108 "r was handed off at"
+	a + b
+}
