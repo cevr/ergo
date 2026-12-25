@@ -1,0 +1,334 @@
+// ergo-meter runs one program once, as a fresh process, and prints what it
+// cost: one line a counter, "counter NAME VALUE" or "lost NAME REFUSAL"
+// (docs/specs/bench.md, Counters; package compiler/obs/meter reads them).
+//
+//	ergo-meter [--cpu N] [--bytes N] -- PROGRAM ARGS...
+//
+// The program leads its own process group, runs on one CPU (N, or one the
+// meter picks) of ERGO_BENCH_CPUS, else of the meter's own affinity, and
+// may hold --bytes of memory in each of its processes (8 GiB when the flag
+// is left out: RLIMIT_DATA, so the kernel refuses the rest). Its standard
+// output goes to the meter's standard error: standard output holds the
+// counters alone.
+//
+// It exits 0 when the run was whole, 1 when the program failed, did not
+// start or left a process behind (every counter is then lost), 2 on a
+// usage error and 4 when this host cannot run the meter.
+//
+// The meter stays small, because the kernel carries its peak into the
+// child's: it reads no file whole, and reads the program's only after the
+// run. It is a program and not a package of ergo while bin/ergo-self is
+// built by the Go route, which lowers no extern c.
+
+import compiler/objfmt
+import compiler/objfmt/debug
+import compiler/obs/meter
+import bench
+import io
+import os
+import strconv
+
+type options { Cpu Option[int], Bytes uint64, Program []string }
+
+type Usage { Why string }
+
+// Unable is a host, or a moment of it, that the meter cannot measure in.
+type Unable { Why string }
+
+let mainDefaultBytes uint64 = uint64(8) << uint64(30)
+
+func mainOptions(args []string) options fails Usage {
+	let mut o = options{Cpu: None, Bytes: mainDefaultBytes, Program: []string{}}
+	let mut i = 0
+	for i < args.Len() && args[i] != "--" {
+		if i+1 >= args.Len() || (args[i] != "--cpu" && args[i] != "--bytes") {
+			fail Usage{"unknown word \(args[i])"}
+		}
+		let n = strconv.Atoi(args[i+1]) catch { case strconv.Malformed | strconv.OutOfRange: fail Usage{"\(args[i]) takes a count, not \(args[i+1])"} }
+		if n < 0 {
+			fail Usage{"\(args[i]) takes a count, not \(args[i+1])"}
+		}
+		if args[i] == "--cpu" {
+			o.Cpu = Some[int]{n}
+		} else {
+			o.Bytes = uint64(n)
+		}
+		i = i + 2
+	}
+	if i+1 >= args.Len() {
+		fail Usage{"no program after --"}
+	}
+	o.Program = args[(i + 1):args.Len()]
+	o
+}
+
+func main() fails os.Exit needs os.Ambient | c.Foreign {
+	let process = os.NewHost()
+	let words = process.Args()
+	let o = mainOptions(words) catch {
+	case Usage as u:
+		return os.Exit{Code: 2, Message: "ergo-meter: \(u.Why)\nusage: ergo-meter [--cpu N] [--bytes N] -- PROGRAM ARGS..."}
+	}
+	let out = mainRun(o, process.Environ()) catch {
+	case Unable as u:
+		return os.Exit{Code: 4, Message: "ergo-meter: " + u.Why}
+	case NoMemory:
+		return os.Exit{Code: 4, Message: "ergo-meter: out of memory"}
+	}
+	with context { io.Stdout: io.NewHost(), io.Stderr: io.NewErrors() } {
+		for n in out.Notes {
+			io.Stderr.Eprintln("ergo-meter: " + n)
+		}
+		for l in out.Lines {
+			io.Stdout.Print(meter.Text(l))
+		}
+	}
+	if !out.Whole {
+		return os.Exit{Code: 1, Message: ""}
+	}
+}
+
+// outcome is what one run gave: its lines, what the meter has to say about
+// them, and whether the program ran to a clean end.
+type outcome { Lines []meter.Line, Notes []string, Whole bool }
+
+// opened is one event of the run: its descriptor, -1 when the kernel
+// refused it.
+type opened { Of meter.Event, Fd int32 }
+
+// mainPin puts this thread on the child's one CPU: a spawned process starts
+// with the mask of the thread that spawned it.
+func mainPin(want Option[int], given Option[string]) fails Unable | NoMemory needs c.Foreign {
+	let mask = try libcZeroed(128)
+	let cpus = match given {
+	case Some[string] as g:
+		match meter.ParseCpus(g.Value) {
+		case Some[[]int] as list:
+			list.Value
+		case None:
+			fail Unable{"ERGO_BENCH_CPUS=\(g.Value) is no CPU list (0-3,8)"}
+		}
+	case None:
+		if cSchedGetaffinity(int32(0), int64(128), mask) != int32(0) {
+			fail Unable{"sched_getaffinity: " + libcWhy()}
+		}
+		let mut own = meter.Zeroed(128)
+		cGet(mask, &own)
+		meter.CpusOf(own)
+	}
+	match meter.PickCpu(cpus, want, int(cGetpid())) {
+	case Some[int] as cpu:
+		if cSchedSetaffinity(int32(0), int64(128), try libcPut(meter.CpuMask(cpu.Value))) != int32(0) {
+			fail Unable{"CPU \(cpu.Value): sched_setaffinity: " + libcWhy()}
+		}
+	case None:
+		fail Unable{"the CPU asked for is not in the mask the meter was given"}
+	}
+}
+
+// mainOpen opens e on this thread, off until the child's exec. Its
+// descriptor is 10 or above, so the child's 3 and 4 overwrite none.
+func mainOpen(e meter.Event, notes mut []string) opened fails NoMemory needs c.Foreign {
+	let number = if os.Current().Arch == "arm64" { int64(241) } else { int64(298) }
+	let attr = try libcPut(meter.Attr(e))
+	let fd = int32(cPerfEventOpen(number, attr, int64(0), int64(-1), int64(-1), int64(8)))
+	if fd < int32(0) {
+		*notes = (*notes).Append("\(e.Name): perf_event_open: " + libcWhy())
+		return opened{Of: e, Fd: int32(-1)}
+	}
+	let high = cFcntl(fd, int32(1030), int64(10))
+	let _ = cClose(fd)
+	opened{Of: e, Fd: high}
+}
+
+// mainEnv is env with the child's own entries: the counters std profile
+// reads (ERGO_PERF_FDS, whose events are instructions and cache misses
+// alone), the page faults' descriptor and the start mark's path.
+func mainEnv(env Map[string, string], instructions opened, faults opened, mark string) []string {
+	let mut out = []string{}
+	for k, v in env {
+		if k != "ERGO_PERF_FDS" && k != "ERGO_BENCH_FAULTS_FD" && k != "ERGO_BENCH_MARK" {
+			out = out.Append(k + "=" + v)
+		}
+	}
+	if instructions.Fd >= int32(0) {
+		out = out.Append("ERGO_PERF_FDS=instructions=3")
+	}
+	if faults.Fd >= int32(0) {
+		out = out.Append("ERGO_BENCH_FAULTS_FD=4")
+	}
+	out.Append("ERGO_BENCH_MARK=" + mark)
+}
+
+// mainCount reads o whole, once the child is gone.
+func mainCount(o opened) meter.Line needs c.Foreign {
+	if o.Fd < int32(0) {
+		return meter.Line{Name: o.Of.Name, Of: meter.Missing{bench.NoCounter}}
+	}
+	let mut raw = meter.Zeroed(24)
+	let n = cRead(o.Fd, &raw)
+	meter.Line{Name: o.Of.Name, Of: meter.TallyOf(raw[0:(if n < int64(0) { 0 } else { int(n) })])}
+}
+
+// mainFile is the byte counts of the program's file: its size, and its
+// sections when it is an ELF64 file. It reads the header and the section
+// table, never the file.
+func mainFile(path int64) []meter.Line needs c.Foreign {
+	let mut size meter.Reading = meter.Missing{bench.NoMetric}
+	let mut parts Option[meter.Sizes] = None
+	let fd = cOpen(path, int32(0x80000))
+	if fd >= int32(0) {
+		let end = cLseek(fd, int64(0), int32(2))
+		if end >= int64(0) {
+			size = meter.Count{uint64(end)}
+			parts = mainSections(fd, end)
+		}
+		let _ = cClose(fd)
+	}
+	let of = func(pick func(meter.Sizes) uint64) meter.Reading {
+		match parts {
+		case Some[meter.Sizes] as s:
+			meter.Count{pick(s.Value)}
+		case None:
+			meter.Missing{bench.NoMetric}
+		}
+	}
+	[]meter.Line{
+		meter.Line{Name: "FileBytes", Of: size},
+		meter.Line{Name: "TextBytes", Of: of(func(s meter.Sizes) uint64 { s.Text })},
+		meter.Line{Name: "RodataBytes", Of: of(func(s meter.Sizes) uint64 { s.Rodata })},
+		meter.Line{Name: "DataBytes", Of: of(func(s meter.Sizes) uint64 { s.Data })},
+		meter.Line{Name: "BssBytes", Of: of(func(s meter.Sizes) uint64 { s.Bss })},
+	}
+}
+
+func mainSections(fd int32, size int64) Option[meter.Sizes] needs c.Foreign {
+	let mut head = meter.Zeroed(debug.HeaderBytes)
+	if cPread(fd, &head, int64(0)) != int64(debug.HeaderBytes) {
+		return None
+	}
+	let t = debug.ReadSectionTable(head) catch { case debug.BadTable: return None }
+	let mut table = meter.Zeroed(t.Entries * debug.HeaderBytes)
+	if t.At < 0 || cPread(fd, &table, int64(t.At)) != int64(table.Len()) {
+		return None
+	}
+	let secs = debug.ReadSections(table, t, uint64(size)) catch { case debug.BadTable: return None }
+	meter.SizesOf(secs, uint64(size))
+}
+
+// mainRun is one run of o's program.
+func mainRun(o options, env Map[string, string]) outcome fails Unable | NoMemory needs c.Foreign {
+	let mut notes = []string{}
+	try mainPin(o.Cpu, env.Get("ERGO_BENCH_CPUS"))
+	// The CPU, the events and the spawn are this thread's: a fiber that
+	// moved to another between them would count, or pin, nothing.
+	let thread = cGettid()
+	let instructions = try mainOpen(meter.Instructions, &notes)
+	let faults = try mainOpen(meter.Faults, &notes)
+	let branches = try mainOpen(meter.Branches, &notes)
+
+	let folder = match env.Get("TMPDIR") {
+	case Some[string] as d:
+		if d.Value == "" { "/tmp" } else { d.Value }
+	case None:
+		"/tmp"
+	}
+	let template = folder + "/ergo-meter-XXXXXX"
+	let markAt = try libcPut(template.Bytes())
+	let markFd = cMkstemp(markAt)
+	if markFd < int32(0) {
+		fail Unable{"mkstemp \(template): " + libcWhy()}
+	}
+	let mut name = meter.Zeroed(template.Bytes().Len())
+	cGet(markAt, &name)
+
+	let path = try libcPut(o.Program[0].Bytes())
+	let argv = try libcTexts(o.Program)
+	let envp = try libcTexts(mainEnv(env, instructions, faults, name.Text()))
+	// The child leads its own group (SETPGROUP, whose group 0 is its own
+	// pid), with no signal blocked (SETSIGMASK, an empty set) and SIGPIPE as
+	// a shell gives it (SETSIGDEF): the runtime changes both.
+	let attr = try libcZeroed(1024)
+	let _ = cSpawnattrInit(attr)
+	let _ = cSpawnattrSetsigdefault(attr, try libcPut([]byte{byte(0), byte(16)}.Concat(meter.Zeroed(126))))
+	let _ = cSpawnattrSetflags(attr, int16(2|4|8))
+	let actions = try libcZeroed(1024)
+	let _ = cActionsInit(actions)
+	let _ = cActionsAdddup2(actions, int32(2), int32(1))
+	if instructions.Fd >= int32(0) {
+		let _ = cActionsAdddup2(actions, instructions.Fd, int32(3))
+	}
+	if faults.Fd >= int32(0) {
+		let _ = cActionsAdddup2(actions, faults.Fd, int32(4))
+	}
+
+	// The bound is the soft limit of the meter for the spawn alone: the
+	// child starts with it, and the meter takes its own back.
+	let limits = try libcZeroed(16)
+	if cGetrlimit(int32(2), limits) != int32(0) {
+		fail Unable{"getrlimit: " + libcWhy()}
+	}
+	let hard = libcWord(limits, 8)
+	let mut w = objfmt.NewBuf()
+	w.U64(if o.Bytes < hard { o.Bytes } else { hard })
+	w.U64(hard)
+	let bound = try libcPut(w.Bytes())
+	let usage = try libcZeroed(256)
+	let own = try libcZeroed(256)
+	let clock = try libcZeroed(16)
+	let mut pid = int32(0)
+	let mut status = int32(0)
+
+	let before = libcNow(clock)
+	if cSetrlimit(int32(2), bound) != int32(0) {
+		fail Unable{"setrlimit: " + libcWhy()}
+	}
+	let refused = cPosixSpawn(&pid, path, actions, attr, argv, envp)
+	let _ = cSetrlimit(int32(2), limits)
+	let _ = cGetrusage(int32(0), own)
+	if refused != int32(0) {
+		let _ = cUnlink(markAt)
+		return outcome{Lines: meter.Lost(bench.RunIncomplete), Notes: notes.Append("\(o.Program[0]) did not start: " + os.ErrnoText(int(refused))), Whole: false}
+	}
+	let mut ended = cWait4(pid, &status, int32(0), usage)
+	for ended < int32(0) && libcErrno() == 4 {
+		ended = cWait4(pid, &status, int32(0), usage)
+	}
+	let after = libcNow(clock)
+	let left = mainGroupLives(pid)
+	let mark = libcAll(markFd).Text()
+	let _ = cUnlink(markAt)
+
+	if cGettid() != thread {
+		fail Unable{"the runtime moved the meter to another thread during the run: run it again"}
+	}
+	if ended != pid {
+		fail Unable{"wait4: " + libcWhy()}
+	}
+	if status != int32(0) || left {
+		let why = if status&int32(127) != int32(0) { "ended on signal \(int(status&int32(127)))" } else if status != int32(0) { "exited \(int(status>>uint8(8)))" } else { "left a process running in its group, now killed" }
+		return outcome{Lines: meter.Lost(bench.RunIncomplete), Notes: notes.Append(o.Program[0] + " " + why), Whole: false}
+	}
+	let ns = func(at int) uint64 needs c.Foreign { libcWord(usage, at)*uint64(1000000000) + libcWord(usage, at+8)*uint64(1000) }
+	let lines = []meter.Line{
+		mainCount(instructions),
+		mainCount(branches),
+		mainCount(faults),
+		meter.Line{Name: "PeakRSS", Of: meter.Peak(libcWord(usage, 32), libcWord(own, 32))},
+	}.Concat(meter.Start(mark, before)).Concat([]meter.Line{
+		meter.Line{Name: "CPU", Of: meter.Count{ns(0) + ns(16)}},
+		meter.Line{Name: "Wall", Of: meter.Count{after - before}},
+	}).Concat(mainFile(path))
+	outcome{Lines: lines, Notes: notes, Whole: true}
+}
+
+// mainGroupLives is whether a process of the ended child's group still
+// runs; it kills the group then. The group is the one this program made:
+// pid is above 1, or nothing is signalled.
+func mainGroupLives(pid int32) bool needs c.Foreign {
+	if pid <= int32(1) || cKill(-pid, int32(0)) != int32(0) {
+		return false
+	}
+	let _ = cKill(-pid, int32(9))
+	true
+}

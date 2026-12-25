@@ -1,0 +1,108 @@
+import strconv
+import strings
+
+// CpusOf is the CPUs of an affinity mask as sched_getaffinity writes it:
+// CPU n is bit n%8 of byte n/8.
+func CpusOf(mask []byte) []int {
+	let mut out = []int{}
+	for i, b in mask {
+		for n in 0..8 {
+			if (b>>uint8(n))&byte(1) == byte(1) {
+				out = out.Append(8*i + n)
+			}
+		}
+	}
+	out
+}
+
+// ParseCpus is the CPUs of a list as taskset writes one ("0-3,8"), or None
+// when text is no such list.
+func ParseCpus(text string) Option[[]int] {
+	let mut out = []int{}
+	for part in strings.Split(text, ",") {
+		let ends = strings.Split(strings.TrimSpace(part), "-")
+		if ends.Len() > 2 {
+			return None
+		}
+		let first = strconv.Atoi(ends[0]) catch { case strconv.Malformed | strconv.OutOfRange: return None }
+		let last = strconv.Atoi(ends[ends.Len()-1]) catch { case strconv.Malformed | strconv.OutOfRange: return None }
+		if first < 0 || last < first || last >= cpuLimit {
+			return None
+		}
+		for n in first..(last+1) {
+			out = out.Append(n)
+		}
+	}
+	Some[[]int]{out}
+}
+
+// cpuLimit is the number of CPUs an affinity mask of the meter holds.
+let cpuLimit = 1024
+
+// PickCpu is the CPU a child runs on: want when the caller names one, else
+// the one at turn, counted around, so meters that run at once spread out.
+// It is None when cpus, the mask the meter was given, does not hold it.
+func PickCpu(cpus []int, want Option[int], turn int) Option[int] {
+	match want {
+	case Some[int] as w:
+		for c in cpus {
+			if c == w.Value {
+				return want
+			}
+		}
+		None
+	case None:
+		if cpus.Len() == 0 {
+			return None
+		}
+		Some[int]{cpus[(turn%cpus.Len()+cpus.Len())%cpus.Len()]}
+	}
+}
+
+// CpuMask is the affinity mask that holds cpu alone.
+func CpuMask(cpu int) []byte {
+	let mut mask = []byte{}
+	for i in 0..(cpuLimit/8) {
+		mask = mask.Append(if i == cpu/8 { byte(1) << uint8(cpu%8) } else { byte(0) })
+	}
+	mask
+}
+
+// AChildsCpuIsOneOfTheMaskGiven: a child is pinned to one CPU that the mask
+// the meter was given holds, named by the caller or not, and to none when
+// the mask does not hold it.
+law AChildsCpuIsOneOfTheMaskGiven(mask []byte, turn int, want uint8) {
+	let given = mask[0:(if mask.Len() > 128 { 128 } else { mask.Len() })]
+	let holds = func(n int) bool { n/8 < given.Len() && (given[n/8]>>uint8(n%8))&byte(1) == byte(1) }
+	let mut any = false
+	for b in given {
+		any = any || b != byte(0)
+	}
+	let free = match PickCpu(CpusOf(given), None, turn) {
+	case Some[int] as c:
+		holds(c.Value) && CpusOf(CpuMask(c.Value)) == []int{c.Value}
+	case None:
+		!any
+	}
+	assert free
+	match PickCpu(CpusOf(given), Some[int]{int(want)}, turn) {
+	case Some[int] as c:
+		c.Value == int(want) && holds(c.Value)
+	case None:
+		!holds(int(want))
+	}
+}
+
+// ACpuListReadsAsTasksetsDoes: a list of two ranges is every CPU of both,
+// and a range that runs backwards is no list.
+law ACpuListReadsAsTasksetsDoes(a uint8, n uint8, b uint8) {
+	let first = int(a)
+	let last = first + int(n)%16
+	let mut want = []int{}
+	for c in first..(last+1) {
+		want = want.Append(c)
+	}
+	want = want.Append(int(b))
+	assert ParseCpus("\(first)-\(last),\(int(b))") == Some[[]int]{want}
+	ParseCpus("\(last+1)-\(first)") == None
+}

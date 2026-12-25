@@ -1,0 +1,169 @@
+// The C library the meter calls, bound by hand (docs/spec/interop.md, C
+// interop): the written signature is the whole contract. On linux/amd64
+// and linux/arm64 int is int32, long and size_t are 64 bits, and so is a
+// pointer. A pointer this package never reads is an int64 word: memory of
+// calloc's, which libcPut fills and libcGet reads; 0 is NULL. A []byte
+// argument passes (ptr, len) as two words, C's (void *, size_t).
+
+import compiler/objfmt
+import compiler/obs/meter
+import os
+
+// void *calloc(size_t n, size_t size);
+extern c libc.calloc func cCalloc(n int64, size int64) int64 needs c.Foreign
+
+// void *memcpy(void *dst, const void *src, size_t n);
+extern c libc.memcpy func cPut(dst int64, src []byte) int64 needs c.Foreign
+
+// void bcopy(const void *src, void *dst, size_t n);
+extern c libc.bcopy func cGet(src int64, dst mut []byte) needs c.Foreign
+
+// int *__errno_location(void);
+extern c libc.__errno_location func cErrnoAt() int64 needs c.Foreign
+
+// long syscall(long number, ...); perf_event_open(attr, pid, cpu,
+// group_fd, flags), which libc has no name for. The C function is variadic
+// and takes only integer words, which both ABIs pass as a fixed
+// signature's.
+extern c libc.syscall func cPerfEventOpen(number int64, attr int64, pid int64, cpu int64, group int64, flags int64) int64 needs c.Foreign
+
+// pid_t gettid(void);
+extern c libc.gettid func cGettid() int32 needs c.Foreign
+
+// pid_t getpid(void);
+extern c libc.getpid func cGetpid() int32 needs c.Foreign
+
+// int sched_getaffinity(pid_t pid, size_t size, cpu_set_t *mask);
+extern c libc.sched_getaffinity func cSchedGetaffinity(pid int32, size int64, mask int64) int32 needs c.Foreign
+
+// int sched_setaffinity(pid_t pid, size_t size, const cpu_set_t *mask);
+extern c libc.sched_setaffinity func cSchedSetaffinity(pid int32, size int64, mask int64) int32 needs c.Foreign
+
+// int getrlimit(int resource, struct rlimit *limit);
+extern c libc.getrlimit func cGetrlimit(resource int32, limit int64) int32 needs c.Foreign
+
+// int setrlimit(int resource, const struct rlimit *limit);
+extern c libc.setrlimit func cSetrlimit(resource int32, limit int64) int32 needs c.Foreign
+
+// int getrusage(int who, struct rusage *usage);
+extern c libc.getrusage func cGetrusage(who int32, usage int64) int32 needs c.Foreign
+
+// int clock_gettime(clockid_t clock, struct timespec *t);
+extern c libc.clock_gettime func cClockGettime(clock int32, t int64) int32 needs c.Foreign
+
+// int posix_spawnattr_init(posix_spawnattr_t *attr);
+extern c libc.posix_spawnattr_init func cSpawnattrInit(attr int64) int32 needs c.Foreign
+
+// int posix_spawnattr_setflags(posix_spawnattr_t *attr, short flags);
+extern c libc.posix_spawnattr_setflags func cSpawnattrSetflags(attr int64, flags int16) int32 needs c.Foreign
+
+// int posix_spawnattr_setsigdefault(posix_spawnattr_t *attr, const sigset_t *set);
+extern c libc.posix_spawnattr_setsigdefault func cSpawnattrSetsigdefault(attr int64, set int64) int32 needs c.Foreign
+
+// int posix_spawn_file_actions_init(posix_spawn_file_actions_t *actions);
+extern c libc.posix_spawn_file_actions_init func cActionsInit(actions int64) int32 needs c.Foreign
+
+// int posix_spawn_file_actions_adddup2(posix_spawn_file_actions_t *actions, int fd, int newfd);
+extern c libc.posix_spawn_file_actions_adddup2 func cActionsAdddup2(actions int64, fd int32, newfd int32) int32 needs c.Foreign
+
+// int posix_spawn(pid_t *pid, const char *path, const posix_spawn_file_actions_t *actions,
+//   const posix_spawnattr_t *attr, char *const argv[], char *const envp[]);
+extern c libc.posix_spawn func cPosixSpawn(pid mut int32, path int64, actions int64, attr int64, argv int64, envp int64) int32 needs c.Foreign
+
+// pid_t wait4(pid_t pid, int *status, int options, struct rusage *usage);
+extern c libc.wait4 func cWait4(pid int32, status mut int32, options int32, usage int64) int32 needs c.Foreign
+
+// int kill(pid_t pid, int signal);
+extern c libc.kill func cKill(pid int32, signal int32) int32 needs c.Foreign
+
+// int mkstemp(char *template);
+extern c libc.mkstemp func cMkstemp(template int64) int32 needs c.Foreign
+
+// int unlink(const char *path);
+extern c libc.unlink func cUnlink(path int64) int32 needs c.Foreign
+
+// int open(const char *path, int flags, ...); no flag here takes a mode.
+extern c libc.open func cOpen(path int64, flags int32) int32 needs c.Foreign
+
+// int fcntl(int fd, int command, ...);
+extern c libc.fcntl func cFcntl(fd int32, command int32, arg int64) int32 needs c.Foreign
+
+// int close(int fd);
+extern c libc.close func cClose(fd int32) int32 needs c.Foreign
+
+// off_t lseek(int fd, off_t offset, int whence);
+extern c libc.lseek func cLseek(fd int32, offset int64, whence int32) int64 needs c.Foreign
+
+// ssize_t read(int fd, void *buf, size_t n);
+extern c libc.read func cRead(fd int32, buf mut []byte) int64 needs c.Foreign
+
+// ssize_t pread(int fd, void *buf, size_t n, off_t offset);
+extern c libc.pread func cPread(fd int32, buf mut []byte, offset int64) int64 needs c.Foreign
+
+// NoMemory is calloc's refusal.
+type NoMemory {}
+
+// libcZeroed is n zero bytes of the C library's, never given back: the
+// meter is one run long.
+func libcZeroed(n int) int64 fails NoMemory needs c.Foreign {
+	let at = cCalloc(int64(1), int64(n))
+	if at == int64(0) {
+		fail NoMemory
+	}
+	at
+}
+
+// libcPut is a copy of bytes in the C library's memory, with at least one
+// zero byte after it.
+func libcPut(bytes []byte) int64 fails NoMemory needs c.Foreign {
+	let at = try libcZeroed(bytes.Len() + 8)
+	let _ = cPut(at, bytes)
+	at
+}
+
+// libcTexts is a NULL-ended array of C strings holding texts.
+func libcTexts(texts []string) int64 fails NoMemory needs c.Foreign {
+	let mut w = objfmt.NewBufCap(8 * (texts.Len() + 1))
+	for t in texts {
+		w.U64(uint64(try libcPut(t.Bytes())))
+	}
+	w.U64(uint64(0))
+	try libcPut(w.Bytes())
+}
+
+// libcWord is the 64-bit word at the byte offset off of at.
+func libcWord(at int64, off int) uint64 needs c.Foreign {
+	let mut b = meter.Zeroed(8)
+	cGet(at+int64(off), &b)
+	objfmt.ReadU64At(b, 0) catch { case objfmt.Short: uint64(0) }
+}
+
+// libcErrno is the number of the last failed call's error.
+func libcErrno() int needs c.Foreign {
+	let mut b = meter.Zeroed(4)
+	cGet(cErrnoAt(), &b)
+	let e = objfmt.ReadU32At(b, 0) catch { case objfmt.Short: uint32(0) }
+	int(e)
+}
+
+// libcWhy is the last failed call's error, in words.
+func libcWhy() string needs c.Foreign { os.ErrnoText(libcErrno()) }
+
+// libcNow is CLOCK_MONOTONIC in ns, read through the 16 bytes at t.
+func libcNow(t int64) uint64 needs c.Foreign {
+	let _ = cClockGettime(int32(1), t)
+	libcWord(t, 0)*uint64(1000000000) + libcWord(t, 8)
+}
+
+// libcAll is the whole of the file open at fd, from its start.
+func libcAll(fd int32) []byte needs c.Foreign {
+	let mut out = []byte{}
+	for {
+		let mut b = meter.Zeroed(4096)
+		let n = cPread(fd, &b, int64(out.Len()))
+		if n <= int64(0) {
+			return out
+		}
+		out = out.Concat(b[0:int(n)])
+	}
+}
