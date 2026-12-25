@@ -150,15 +150,9 @@ let outsideTestRoot = context fails NotFound | Denied | Failed | Escapes needs T
 // A test reads std through it, as a law fixture checks a program against the real std:
 // `context needs TestAmbient { fs.Files: fs.NewTestStd() }`.
 func NewTestStd() Files needs TestAmbient {
-	let found = testStdOf(os.TestSourceFolder(), confinedGetenv(TestStdVariable))
+	let found = testStdOf(os.TestSourceFolder(), os.TestStdNamed())
 	Host{root: if found == "" { TestFolder() } else { found }}
 }
-
-// TestStdVariable is the environment variable that names std to a test
-// with no std above its source folder.
-let TestStdVariable = "ERGO_STD"
-
-extern go github.com/cevr/ergo/runtime/v1.OSGetenv func confinedGetenv(key string) string
 
 // testStdOf is the std of a test whose source folder is source, links
 // resolved: the nearest one at or above source (testStdAbove), else named
