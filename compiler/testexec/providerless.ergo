@@ -2,9 +2,14 @@
 // imports binds is no obligation of any tier: the Go route prints one line
 // for it, in its place, and counts it as nothing (types.md, Laws 10).
 
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
 import compiler/eval
 import compiler/syntax
 import option
+import slices
+import strconv
 import strings
 
 // ProviderlessLine is the line the Go route prints for the member law title
@@ -124,4 +129,124 @@ law ProviderlessMemberLawIsALineNotAnObligation() {
 		return false
 	}
 	strings.HasPrefix(a.Stdout, ProviderlessLine("Free.Pos", "Free")+"\nok law Plain ") && strings.HasSuffix(a.Stdout, "PASS (1 tests)\n") && a.Exit == 0
+}
+
+// providerlessLeftOutSources is the packages m/dom and m/app: the provider P
+// of Q has a field a case draws when drawn, and m/app has the contexts onA,
+// onB and onC: digit i of ctxs in base 4 says that the context i is absent
+// (0), needs nothing (1), needs Cap (2) or Zed and Cap (3). Q and P are
+// m/dom's when away, else m/app's. free adds an operation type with a law
+// and no provider to m/app, plain a law of the package itself.
+func providerlessLeftOutSources(ctxs int, drawn bool, away bool, free bool, plain bool) (string, string) {
+	let q = "type Q {\n\tOne() int,\n\n\tlaw Same() { One() == One() },\n}\n\ntype P { V \(if drawn { "int" } else { "func() int" }) } implements Q\n\nfunc One(p P) int { 1 }\n\n"
+	let mut b = strings.NewBuilder()
+	if away {
+		b.WriteString("import m/dom\n\n")
+	}
+	b.WriteString("type Cap {\n\tUse() int,\n}\n\ntype Zed {\n\tGo() int,\n}\n\n")
+	if !away {
+		b.WriteString(q)
+	}
+	let at = if away { "dom." } else { "" }
+	let mut rest = ctxs
+	for name in []string{"onA", "onB", "onC"} {
+		if rest%4 > 0 {
+			b.WriteString("let \(name) = context \([]string{"", "", "needs Cap ", "needs Zed | Cap "}[rest%4]){ \(at)Q: \(at)P{V: \(if drawn { "1" } else { "func() int { 1 }" })} }\n\n")
+		}
+		rest = rest / 4
+	}
+	if free {
+		b.WriteString("type Free {\n\tF() int,\n\n\tlaw Pos() { F() >= 0 },\n}\n\n")
+	}
+	if plain {
+		b.WriteString("law Plain(a int) { a == a }\n")
+	}
+	(if away { q } else { "func Dom() int { 1 }\n" }, b.String())
+}
+
+// EveryLeftOutObligationPrintsItsReason: over the packages of
+// providerlessLeftOutSources, each run of m/app under a context that needs a
+// capability no case has prints one skip line, with the Go route's reason
+// (internal/stage0/check/lawcontexts.go), and counts as skipped, also where
+// it is the package's only run and another package's law. Nothing else gains
+// a line: a run "for P" the listing leaves out prints none, as on the Go
+// route, and Q.Same prints that no provider runs it only where it has no run
+// at all, left out or not. A run a case can feed is the second tier's, and
+// the skip lines stand among the decided. ListedStore is the same store with
+// the left-out runs removed, a law left with none by its bare label.
+// Mutants: testexec-skip-unprinted, testexec-left-out-run-not-counted,
+// testexec-left-out-provider-run-printed,
+// testexec-listed-store-keeps-a-left-out-run.
+law EveryLeftOutObligationPrintsItsReason(ctxs int where 0 <= ctxs && ctxs < 64, drawn bool, away bool, free bool, plain bool) {
+	let (dom, app) = providerlessLeftOutSources(ctxs, drawn, away, free, plain)
+	let raw = DiscoverObligationsWith([]SourcePackage{SourcePackage{Label: "m/app", Path: "m/app", Dir: "m/app", Files: []SourceFile{SourceFile{Path: "m/app/app.ergo", Content: app}}}}, []SourcePackage{SourcePackage{Label: "m/dom", Path: "m/dom", Dir: "m/dom", Files: []SourceFile{SourceFile{Path: "m/dom/dom.ergo", Content: dom}}}}) catch {
+	case ParseFailure:
+		return false
+	}
+	let loaded = load.LoadAll([]load.Unit{
+		load.UnitOf(load.TablesOf("", "@pkg prelude prelude 1\n"), []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse("func Id(x int) int { x }\n")}}, []string{"std/prelude/prelude.ergo"}),
+		load.UnitOf(load.TablesOf("", "@pkg dom m/dom 1\n"), []bind.File{bind.File{Name: "dom.ergo", Parsed: syntax.Parse(dom)}}, []string{"m/dom/dom.ergo"}),
+		load.UnitOf(load.TablesOf("", "@pkg app m/app 1\n"), []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(app)}}, []string{"m/app/app.ergo"}),
+	}, []types.Iface{}, 1)
+	let st = ListedStoreWithLeftOut(raw, loaded)
+	let left = LeftOutOf(st, uint32(0))
+	let names = providerlessLabels(st)
+	let same = if away { "dom.Q.Same" } else { "Q.Same" }
+	let mut want = []string{}
+	let mut runs = 0
+	let mut rest = ctxs
+	for name in []string{"onA", "onB", "onC"} {
+		if rest%4 >= 2 {
+			want = want.Append("skip law \(same) under \(name): context \(name) needs {\(if rest%4 == 2 { "Cap" } else { "Cap | Zed" })} from the with site that builds it, which a law case does not provide")
+		} else if rest%4 == 1 {
+			runs = runs + 1
+		}
+		rest = rest / 4
+	}
+	let skips = want.Len()
+	if drawn && !away {
+		runs = runs + 1
+	}
+	let mut listed = slices.Filter(names, func(n string) bool { left.Get(n) == option.None })
+	if runs == 0 && skips > 0 && !away {
+		listed = listed.Append("law Q.Same")
+	}
+	if !slices.Equal(slices.Sort(providerlessLabels(ListedStore(raw, loaded))), slices.Sort(listed)) {
+		return false
+	}
+	if names.Len() == 0 {
+		return away && ctxs == 0 && !free && !plain
+	}
+	if runs == 0 && skips == 0 && !away {
+		want = want.Append(ProviderlessLine("Q.Same", "Q"))
+	}
+	if free {
+		want = want.Append(ProviderlessLine("Free.Pos", "Free"))
+	}
+	if plain {
+		want = want.Append("ok law Plain (100 cases) (evaluated)")
+	}
+	if runs == 0 {
+		want = want.Append("PASS (\(if plain { "1" } else { "0" }) tests\(if skips > 0 { ", " + strconv.Itoa(skips) + " skipped" } else { "" }))")
+	}
+	let (prog0, _) = eval.CompileProgram(loaded)
+	let mut prog = prog0
+	let a = with context { VerdictSink: NewVerdictRecorder() } {
+		EvaluatePackageStates(&prog, "m/app", names, left, EvalSelection{Law: "", Run: ""}, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{}, 0) catch {
+		case Undecided as u:
+			EvalAnswer{Stdout: u.Decided, Stderr: "", Exit: -1, Ran: 1 + u.Others.Len(), Reported: 0, Reach: ""}
+		}
+	}
+	let open = if a.Exit < 0 { a.Ran } else { 0 }
+	let got = slices.Filter(strings.Split(a.Stdout, "\n"), func(l string) bool { l != "" })
+	open == runs && slices.Equal(slices.Sort(got), slices.Sort(want))
+}
+
+// providerlessLabels is the labels of the first package of st, in order.
+func providerlessLabels(st ObligationStore) []string {
+	let mut out = []string{}
+	for id in PackageObligationIDs(st, uint32(0)) {
+		out = out.Append(LabelAt(st, id))
+	}
+	out
 }

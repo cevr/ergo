@@ -1,0 +1,6 @@
+func two() (int, int) { (1, 2) }
+type P { A int }
+func a() { let (error, n) = two(); let _ = n } // want S108 "error is only the head of an error row"
+func c(xs []int) { for error in xs { let _ = xs } } // want S108 "error is only the head of an error row"
+func d(p P) int { match p { case P{A: error}: 1 } } // want S108 "error is only the head of an error row"
+func main() {}

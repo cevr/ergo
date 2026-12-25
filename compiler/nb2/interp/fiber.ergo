@@ -307,8 +307,9 @@ func call(m mut Machine, fi int, args []V) Result {
 // and is held for fb itself (fiberStopHeld). An exit action's frame ends by
 // it once its actions have run (fiberLeaveStops), as runtime/rt's ScopeExit
 // lets a stop win over a value or a failure; a defect stands. After a Ref's
-// Update, or a use of a Ref fb waited for (handleRefWaits), what follows runs
-// on (late) to the next wait fb parks in, however deep. A spent budget needs
+// Update, or a use of a Ref fb waited for (handleRefWaits), or a Push whose
+// value was taken before the stop (fiberPushTaken), what follows runs on
+// (late) to the next wait fb parks in, however deep. A spent budget needs
 // no wait: it ends each unmasked frame.
 func runFiber(m mut Machine, fb mut fiber) bool {
 	let mut r = fb.r
@@ -325,7 +326,7 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 		if kk == kUnwind {
 			let c = frameTake(&fb.st.at[n])
 			r = unwindStep(m, fb, c, r)
-		} else if n < fb.stopAt && (!late || fb.budget == -1) && !fiberMasked(*fb, n) && !(fb.sched && handleRefWaits(m, fb.st.at[n])) {
+		} else if n < fb.stopAt && (!late || fb.budget == -1) && !fiberMasked(*fb, n) && !(fb.sched && handleRefWaits(m, fb.st.at[n])) && !(fb.sched && fiberPushTaken(m, fb.st.at[n])) {
 			fiberStopBelow(m, *fb)
 			if fiberStopDrains(m, fb.st.at[n]) {
 				// A drain is a wait: with every other fiber waiting too,
@@ -1607,6 +1608,69 @@ law StoppedPushLeavesTheQueue(a int) {
 	got[0] == 0 && got[1] == a && got[2] == 1
 }
 
+// fiberGrantProg builds Main: a queue of one holding a and a Ref of 0; a
+// task Pushes a + 1, which parks in line as the queue is full, then sets the
+// Ref to 1 more than the Push's status; Main Polls, which lets the task's
+// value in, stops the task before it runs again, then reads the Ref, Polls
+// twice and gives local pick: 10 the Ref, 14 and 15 the first of these
+// Polls' status and value, 16 the second's status.
+func fiberGrantProg(a int, pick int) mir.Program {
+	let mut ints = []int{}
+	for _ in 0..17 {
+		ints = ints.Append(mir.TInt)
+	}
+	let main = mir.NewFunc("Main", 0, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 0, -1, -1, -1, 0, []int{}),
+		tasksIns(mir.OConst, 1, -1, -1, -1, mir.TInt, []int{}),
+		tasksIns(mir.OConst, 2, -1, -1, -1, 1, []int{}),
+		tasksExt("ergo_queue_new", 3, []int{1, 2}),
+		tasksExt("ergo_ref_new", 4, []int{0, 0}),
+		tasksIns(mir.OConst, 5, -1, -1, -1, a, []int{}),
+		tasksExt("ergo_queue_push", 6, []int{3, 5}),
+		tasksIns(mir.OClosure, 7, 1, -1, -1, 0, []int{3, 4}),
+		tasksExt("ergo_task_spawn", 8, []int{7, 0, 0}),
+		tasksExt("ergo_queue_poll", 9, []int{3}),
+		tasksExt("ergo_task_stop_join", -1, []int{8}),
+		tasksExt("ergo_ref_get", 10, []int{4}),
+		tasksExt("ergo_queue_poll", 11, []int{3}),
+		tasksExt("ergo_queue_poll", 12, []int{3}),
+		tasksIns(mir.OField, 14, 11, 0, -1, 0, []int{}),
+		tasksIns(mir.OField, 15, 11, 1, -1, 0, []int{}),
+		tasksIns(mir.OField, 16, 12, 0, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, pick, -1, -1, 0, []int{}),
+	}, 0)
+	let pusher = mir.NewFunc("pusher", 2, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 2, -1, -1, -1, a+1, []int{}),
+		tasksExt("ergo_queue_push", 3, []int{0, 2}),
+		tasksIns(mir.OConst, 4, -1, -1, -1, 1, []int{}),
+		tasksIns(mir.OBin, 5, 3, 4, mir.BAdd, 0, []int{}),
+		tasksExt("ergo_ref_set", -1, []int{1, 5}),
+		tasksIns(mir.ORet, -1, 3, -1, -1, 0, []int{}),
+	}, 0)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main, pusher}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// APushTakenBeforeAStopRunsOn: a task whose waiting Push was taken and that
+// is stopped before it runs again goes on past the Push (fiberPushTaken), as
+// ergo_queue.c's q_push_wait does: the Push gives 0, the task's next
+// instructions run, and its value stays in the queue, once.
+//
+// Kills 'interp-stop-leaves-an-accepted-push' (the stop unwinds the task at
+// the Push: the value is in the queue and the Ref is still 0, so std/sync's
+// With loses its permit).
+law APushTakenBeforeAStopRunsOn(a int) {
+	let mut got = []int{}
+	for pick in []int{10, 14, 15, 16} {
+		let mut m = New(fiberGrantProg(a, pick), 1000000)
+		let r = Run(&m, []V{})
+		if r.Kind != RValue {
+			return false
+		}
+		got = got.Append(r.V.N)
+	}
+	got[0] == 1 && got[1] == 0 && got[2] == a+1 && got[3] == 1
+}
+
 // fiberMaskProg builds Main: a Ref of 0 and an empty queue of one (the
 // gate); a task Updates the Ref with a function that Pops the gate, so
 // it parks inside the Update; Main pushes to the gate, stops the task
@@ -2098,6 +2162,21 @@ func fiberStopWithdraws(m mut Machine, c frame) {
 		}
 		m.senders[q] = kept
 	}
+}
+
+// fiberPushTaken is whether frame c waits in a Push whose value was taken: a
+// Pop, a Poll or the room one made settled it, and its fiber has not run
+// since. That Push is over, so a stop that comes after gives nothing back:
+// Push returns and the fiber runs on to its next wait, as ergo_queue.c's
+// q_wait gives Q_TAKEN before it reads the stop and runtime/v1's Push
+// returns once accepted (std/sync's With then holds its permit, and its exit
+// action gives it back).
+func fiberPushTaken(m mut Machine, c frame) bool {
+	if c.k.k != kRetry || c.k.c < 0 || c.k.c >= m.sent.Len() || c.pc >= m.P.Funcs[c.fi].Code.Len() {
+		return false
+	}
+	let ins = m.P.Funcs[c.fi].Code[c.pc]
+	ins.Op == mir.OExt && ins.S == "ergo_queue_push" && m.sent[c.k.c] == sentTaken
 }
 
 // fiberStopsItself is whether a Stop of task handle h on fiber fb stops
