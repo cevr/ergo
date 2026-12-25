@@ -1372,7 +1372,10 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 		}
 	}
 	try bindOwnerCap(pb, pkg, fn, f, &fb)
-	fb.result = try typeIn(pb, pkg, ops[n], targs)
+	fb.result = typeIn(pb, pkg, ops[n], targs) catch {
+	case Refused as r:
+		return typesLeftOutOf(r, "the result of \(pb.paths[pkg]).\(syntax.NameText(p, f.Name))")
+	}
 	fb.failset = try failsOf(pb, pkg, ops[n+1], targs)
 	fb.open = syntax.KindOf(p.Tree, f.Decl) == syntax.KLawDecl || syntax.KindOf(p.Tree, f.Decl) == syntax.KTestDecl
 	if fb.harnessFail >= 0 {
