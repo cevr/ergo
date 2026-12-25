@@ -331,21 +331,6 @@ func buildCmdSharedInit() []byte fails buildCmdSharedRefused {
 	case objfmt.UndefinedLabel:
 		fail buildCmdSharedRefused{Why: "shared init: an undefined label"}
 	}
-	// ergo_task.c calls ergo_actor_tls_get only when it is linked, by a weak
-	// reference, and the shared link refuses such a call left undefined. No
-	// hosted unit defines it, so this one answers NULL: a library's threads
-	// have no actor context, and the caller does the same for NULL as for no
-	// definition. The library does not export it. The row
-	// OBJFMT-LINKS-A-GUARDED-CALL-TO-A-WEAK-UNDEFINED-SYMBOL-AS-LD-DOES-WHERE-THE-SHARED-LINK-REFUSES-IT
-	// deletes this stand-in.
-	let mut none = objfmt.NewAmd64Asm()
-	none.Prologue(uint32(0))
-	none.MovImm64(objfmt.X64Rax, uint64(0))
-	none.Epilogue(uint32(0))
-	let _ = objfmt.EmitAmd64Func(&o, "ergo_actor_tls_get", objfmt.BindGlobal, &none) catch {
-	case objfmt.UndefinedLabel:
-		fail buildCmdSharedRefused{Why: "shared init: an undefined label"}
-	}
 	let raw = objfmt.WriteELF64(o) catch {
 	case objfmt.ObjError as e:
 		fail buildCmdSharedRefused{Why: "shared init: " + e.Reason}
