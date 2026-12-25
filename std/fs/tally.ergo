@@ -168,7 +168,7 @@ test TallyTreeMakesNoPathForAPlainFile {
 			}
 			let whole = allocs.Allocs.PerRun(5, func() {
 				let t = TallyTree(dir, o) catch {
-				case NotFound, Denied, Failed:
+				case NotFound | Denied | Failed:
 					ok = false
 					return
 				}
@@ -176,12 +176,12 @@ test TallyTreeMakesNoPathForAPlainFile {
 			})
 			let read = allocs.Allocs.PerRun(5, func() {
 				let _ = Pages.ReadEntry(dir) catch {
-				case NotFound, Denied, Failed:
+				case NotFound | Denied | Failed:
 					ok = false
 					return
 				}
 				let _ = Pages.ReadDirPage(dir, DirStart(), o.PageLimit) catch {
-				case NotFound, Denied, Failed:
+				case NotFound | Denied | Failed:
 					ok = false
 					return
 				}
