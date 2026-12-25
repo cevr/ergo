@@ -758,6 +758,9 @@ func ftoaRefVectorsHold() bool {
 		ftoaRefCase{F: math.Inf(1), Fmt: 'g', Prec: -1, Text: "+Inf"},
 		ftoaRefCase{F: math.Inf(-1), Fmt: 'e', Prec: 3, Text: "-Inf"},
 		ftoaRefCase{F: math.NaN(), Fmt: 'f', Prec: 2, Text: "NaN"},
+		ftoaRefCase{F: 1.5, Fmt: 'f', Prec: -1, Text: "1.5"},
+		ftoaRefCase{F: 9007199254740992.0, Fmt: 'f', Prec: -1, Text: "9007199254740992"},
+		ftoaRefCase{F: -100.0, Fmt: 'f', Prec: -1, Text: "-100"},
 	}
 	for c in cases {
 		if FormatFloat(c.F, c.Fmt, c.Prec) != c.Text {
