@@ -1380,21 +1380,50 @@ func appendExportedContext(st mut extractState, it declItem) uint32 {
 	st.sec.CtxNames = st.sec.CtxNames.Append(InternSym(&st.sec.Syms, it.Name))
 	st.sec.CtxFailStarts = st.sec.CtxFailStarts.Append(uint32(st.sec.CtxFailTypes.Len()))
 	st.sec.CtxNeedStarts = st.sec.CtxNeedStarts.Append(uint32(st.sec.CtxNeedTypes.Len()))
-	let mut binds = []uint32{}
-	let open = st.extractContextBinds(it.FileIdx, cd.Body, 0, &binds)
+	let mut rows = extractRows{Names: []uint32{}, Types: []uint32{}, Spans: []uint32{}}
+	let open = st.extractContextBinds(it.FileIdx, cd.Body, 0, &rows)
 	st.sec.CtxFlags = st.sec.CtxFlags.Append(if open { CtxFlagOpen } else { uint32(0) })
+	let mut binds = []uint32{}
+	for i in 0..rows.Types.Len() {
+		if rows.Names[i] == NoIdx {
+			binds = binds.Append(rows.Types[i])
+		}
+	}
 	for t in sortAndDedupeTypes(st.sec.Types, st.sec.Syms, binds) {
 		st.sec.CtxBindTypes = st.sec.CtxBindTypes.Append(t)
 	}
 	st.sec.CtxBindStarts = st.sec.CtxBindStarts.Append(uint32(st.sec.CtxBindTypes.Len()))
+	for i in 0..rows.Types.Len() {
+		st.sec.CtxEntryNames = st.sec.CtxEntryNames.Append(rows.Names[i])
+		st.sec.CtxEntrySpans = st.sec.CtxEntrySpans.Append(rows.Spans[i])
+	}
+	for t in rows.Types {
+		st.sec.CtxEntryTypes = st.sec.CtxEntryTypes.Append(t)
+	}
+	st.sec.CtxEntryStarts = st.sec.CtxEntryStarts.Append(uint32(st.sec.CtxEntryNames.Len()))
 	sub
 }
 
-// extractContextBinds adds to out the capabilities that the context body b
-// of the file fileIdx binds, those of the contexts it includes too, and is
+// extractRows is the rows of one context for the CtxEntry columns of its
+// section: Names is NoIdx for a key, Types is NoIdx for an include.
+type extractRows {
+	Names []uint32,
+	Types []uint32,
+	Spans []uint32,
+}
+
+func extractAddRow(r mut extractRows, name uint32, t uint32, span int) {
+	r.Names = r.Names.Append(name)
+	r.Types = r.Types.Append(t)
+	r.Spans = r.Spans.Append(uint32(span))
+}
+
+// extractContextBinds adds to out a row for each capability that the context
+// body b of the file fileIdx binds and each context it includes, the rows of
+// that one after it, all in source order, and is
 // whether one it includes is not known here: a with of the context then
 // binds all that is left (rows.WithFacts).
-func extractContextBinds(st mut extractState, fileIdx int, b dense.ID[syntax.Node], depth int, out mut []uint32) bool {
+func extractContextBinds(st mut extractState, fileIdx int, b dense.ID[syntax.Node], depth int, out mut extractRows) bool {
 	let p = st.unit.Parsed[fileIdx]
 	if depth > 16 || syntax.KindOf(p.Tree, b) != syntax.KContextBody {
 		return true
@@ -1408,19 +1437,25 @@ func extractContextBinds(st mut extractState, fileIdx int, b dense.ID[syntax.Nod
 		}
 		let e = syntax.ContextEntryOf(p.Tree, en)
 		if hasOptNode(e.Value) {
-			*out = (*out).Append(resolveNodeType(st, fileIdx, []string{}, e.Key))
-			for j in 0..syntax.Len(e.Keys) {
-				*out = (*out).Append(resolveNodeType(st, fileIdx, []string{}, syntax.Item(p.Tree, e.Keys, j)))
+			let more = syntax.Len(e.Keys)
+			out.extractAddRow(NoIdx, resolveNodeType(st, fileIdx, []string{}, e.Key), more+1)
+			for j in 0..more {
+				out.extractAddRow(NoIdx, resolveNodeType(st, fileIdx, []string{}, syntax.Item(p.Tree, e.Keys, j)), more-j)
 			}
 			continue
 		}
+		let at = out.Names.Len()
 		if syntax.KindOf(p.Tree, e.Key) == syntax.KSelectorExpr {
 			let sel = syntax.SelectorExprOf(p.Tree, e.Key)
 			let path = types.ImportPath(p, identNameText(p, sel.X))
-			open = st.extractImportedBinds(path, identNameText(p, sel.Sel), out) || open
+			let ctx = identNameText(p, sel.Sel)
+			out.extractAddRow(InternSym(&st.sec.Syms, path+"."+ctx), NoIdx, 1)
+			open = st.extractImportedBinds(path, ctx, out) || open
+			out.Spans[at] = uint32(out.Names.Len() - at)
 			continue
 		}
 		let name = identNameText(p, e.Key)
+		out.extractAddRow(InternSym(&st.sec.Syms, name), NoIdx, 1)
 		let mut found = false
 		for f, q in st.unit.Parsed {
 			for d in topDeclNodes(q) {
@@ -1435,20 +1470,22 @@ func extractContextBinds(st mut extractState, fileIdx int, b dense.ID[syntax.Nod
 			}
 		}
 		open = open || !found
+		out.Spans[at] = uint32(out.Names.Len() - at)
 	}
 	open
 }
 
 // extractImportedBinds is extractContextBinds of the context name of the
 // import path, read from its summary.
-func extractImportedBinds(st mut extractState, path string, name string, out mut []uint32) bool {
+func extractImportedBinds(st mut extractState, path string, name string, out mut extractRows) bool {
 	match findDepSummary(st.unit.Deps, path) {
 	case option.Some{Value: dep}:
 		let c = dep.Check
 		for i in 0..c.CtxNames.Len() {
 			if SymText(c.Syms, c.CtxNames[i]) == name {
-				for j in int(c.CtxBindStarts[i])..int(c.CtxBindStarts[i+1]) {
-					*out = (*out).Append(copyCanonType(&st.sec.Types, &st.sec.Syms, c.Types, c.Syms, c.CtxBindTypes[j]))
+				for j in int(c.CtxEntryStarts[i])..int(c.CtxEntryStarts[i+1]) {
+					let ctx = if c.CtxEntryNames[j] == NoIdx { NoIdx } else { InternSym(&st.sec.Syms, SymText(c.Syms, c.CtxEntryNames[j])) }
+					out.extractAddRow(ctx, copyCanonType(&st.sec.Types, &st.sec.Syms, c.Types, c.Syms, c.CtxEntryTypes[j]), int(c.CtxEntrySpans[j]))
 				}
 				return c.CtxFlags[i]&CtxFlagOpen != uint32(0)
 			}
