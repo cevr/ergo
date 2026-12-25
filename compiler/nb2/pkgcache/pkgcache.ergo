@@ -2071,9 +2071,8 @@ func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts, counts
 			}
 		}
 		missCount = finalMisses
-		if diagCount == 0 {
-			finalProg = prog0
-		} else {
+		finalProg = prog0
+		if diagCount != 0 {
 			let d = modcheck.DiagnoseLoaded(loaded, needDiag, false)
 			let mut allFindings = []modcheck.Finding{}
 			for found in d.Findings {
@@ -2093,7 +2092,6 @@ func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts, counts
 					Stats:   Stats{PkgHits: finalHits, PkgMisses: finalMisses, Diagnosed: diagCount, BuildHit: false, Checked: diagnosedNames},
 				}
 			}
-			finalProg = prog0
 			let loadedBy = pkgcacheLoadedMap(finalProg)
 			for ni in g.TopoOrder {
 				let nd = g.Nodes[ni]
