@@ -1291,6 +1291,7 @@ law ValidAcceptsAnElidedEmptyRow(n int) {
 // its type arguments takes the ones the match's subject fixes (subj,
 // types.Elided).
 func patterns(s mut store.Store, k Pkg, t mut Typer, l syntax.List, subj option.Option[dense.ID[store.TKey]]) {
+	letSpecErrorRowPatterns(s, k, t, l)
 	let tr = tree(k, t.file)
 	let mut stack = []dense.ID[syntax.Node]{}
 	let ln = syntax.Len(l)
@@ -3001,13 +3002,189 @@ func def(k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
 func letSpecErrorRowName(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) {
 	let tr = tree(k, t.file)
 	let v = syntax.VarSpecOf(tr, spec)
+	letSpecErrorRowSeveral(s, k, t, v)
 	if t.fn < 0 || isSome(dense.Unpack(v.Pattern)) || syntax.Len(v.Names) != 1 || isSome(store.Lookup(*s, "error")) {
 		return
 	}
 	let nm = syntax.Item(tr, v.Names, 0)
-	if nameAt(k, *t, nm) == "error" {
+	if nameAt(k, *t, nm) == "error" && !letSpecErrorRowEnclosed(k, *t, nm) {
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: nm, Code: "S108", Message: "error is only the head of an error row"})
 	}
+}
+
+// letSpecErrorRowSeveral is letSpecErrorRowName for the names of a let of
+// several names, and for those its pattern binds, a package let's too.
+func letSpecErrorRowSeveral(s mut store.Store, k Pkg, t mut Typer, v syntax.VarSpec) {
+	match dense.Unpack(v.Pattern) {
+	case option.Some{Value: pat}:
+		letSpecErrorRowPattern(s, k, t, pat)
+	case option.None:
+		if syntax.Len(v.Names) > 1 {
+			letSpecErrorRowPatterns(s, k, t, v.Names)
+		}
+	}
+}
+
+// letSpecErrorRowRange is letSpecErrorRowName for the binders of a for.
+func letSpecErrorRowRange(s mut store.Store, k Pkg, t mut Typer, r syntax.RangeStmt) {
+	match dense.Unpack(r.Key) {
+	case option.Some{Value: key}:
+		letSpecErrorRowPattern(s, k, t, key)
+	case option.None:
+	}
+	letSpecErrorRowPattern(s, k, t, r.Value)
+}
+
+// letSpecErrorRowPatterns is letSpecErrorRowPattern for each pattern of l.
+func letSpecErrorRowPatterns(s mut store.Store, k Pkg, t mut Typer, l syntax.List) {
+	let tr = tree(k, t.file)
+	for i in 0..syntax.Len(l) {
+		letSpecErrorRowPattern(s, k, t, syntax.Item(tr, l, i))
+	}
+}
+
+// letSpecErrorRowPattern reports each bare name error in the pattern root as
+// Stage 0 does (patternNameTests): the name tests the head of an error row,
+// whatever holds the pattern. An as-pattern's own name, a field's key and a
+// record's type are no such name, and a declaration of the package or an
+// enclosing binder named error hides the head.
+func letSpecErrorRowPattern(s mut store.Store, k Pkg, t mut Typer, root dense.ID[syntax.Node]) {
+	let tr = tree(k, t.file)
+	let mut stack = []dense.ID[syntax.Node]{root}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack.Slice(0, stack.Len()-1)
+		if syntax.KindOf(tr, x) == syntax.KIdent {
+			if types.NameText(k.Parsed[t.file], x) == "error" && !letSpecErrorRowDeclared(*s, k, *t, x) && !letSpecErrorRowEnclosed(k, *t, x) {
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "error is only the head of an error row"})
+			}
+			continue
+		}
+		match syntax.ViewOf(tr, x) {
+		case syntax.ParenExpr as e:
+			stack = stack.Append(e.X)
+		case syntax.AsPattern as e:
+			stack = stack.Append(e.X)
+		case syntax.KeyValueExpr as e:
+			stack = stack.Append(e.Value)
+		case syntax.TupleExpr as e:
+			for i in 0..syntax.Len(e.Elts) {
+				stack = stack.Append(syntax.Item(tr, e.Elts, i))
+			}
+		case syntax.CompositeLit as e:
+			for i in 0..syntax.Len(e.Elts) {
+				stack = stack.Append(syntax.Item(tr, e.Elts, i))
+			}
+		case syntax.OrPattern as e:
+			for i in 0..syntax.Len(e.Alts) {
+				stack = stack.Append(syntax.Item(tr, e.Alts, i))
+			}
+		case _:
+		}
+	}
+}
+
+// letSpecErrorRowDeclared is whether a declaration of the package named error
+// hides the head at the binder x. A package let's own binder is that
+// declaration and hides nothing.
+func letSpecErrorRowDeclared(s store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
+	isSome(store.Lookup(s, "error")) && letSpecErrorRowInBody(k, t, x)
+}
+
+// letSpecErrorRowInBody is whether the row x stands in a function's body, a
+// literal's of a package let included.
+func letSpecErrorRowInBody(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	let mut cur = pnode(k, t.file, x)
+	for {
+		match dense.Unpack(bind.ParentOf(k.Ps, cur)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(k.Ps, up)
+			let kd = syntax.KindOf(tr, syntax.NodeAt(tr, row))
+			if kd == syntax.KFuncDecl || kd == syntax.KFuncLit {
+				return true
+			}
+			cur = up
+		case option.None:
+			return false
+		}
+	}
+}
+
+// letSpecErrorRowEnclosed is whether a binder named error that Stage 0
+// admits encloses the binder x: a parameter, or an arm's as-pattern name.
+// The name then means that binder, and x is a shadow (diag.Shadowed).
+func letSpecErrorRowEnclosed(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	let at = syntax.NodePos(k.Parsed[t.file], x)
+	let mut cur = pnode(k, t.file, x)
+	for {
+		match dense.Unpack(bind.ParentOf(k.Ps, cur)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(k.Ps, up)
+			let named = match syntax.ViewOf(tr, syntax.NodeAt(tr, row)) {
+			case syntax.FuncDecl as d:
+				letSpecErrorRowParam(k, t, d.Type)
+			case syntax.FuncLit as d:
+				letSpecErrorRowParam(k, t, d.Type)
+			case syntax.CaseClause as c:
+				letSpecErrorRowAs(k, t, c.List, at)
+			case syntax.CatchArm as c:
+				letSpecErrorRowAs(k, t, c.Types, at)
+			case _:
+				false
+			}
+			if named {
+				return true
+			}
+			cur = up
+		case option.None:
+			return false
+		}
+	}
+}
+
+// letSpecErrorRowParam is whether the function type ft has a parameter named
+// error.
+func letSpecErrorRowParam(k Pkg, t Typer, ft dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	if syntax.KindOf(tr, ft) != syntax.KFuncType {
+		return false
+	}
+	match syntax.ViewOf(tr, syntax.FuncTypeOf(tr, ft).Params) {
+	case syntax.FieldList as fl:
+		for i in 0..syntax.Len(fl.List) {
+			match syntax.ViewOf(tr, syntax.Item(tr, fl.List, i)) {
+			case syntax.Field as fd:
+				for j in 0..syntax.Len(fd.Names) {
+					if nameAt(k, t, syntax.Item(tr, fd.Names, j)) == "error" {
+						return true
+					}
+				}
+			case _:
+			}
+		}
+		false
+	case _:
+		false
+	}
+}
+
+// letSpecErrorRowAs is whether one of an arm's patterns l is an as-pattern
+// that names its value error, the arm's body holding the offset at.
+func letSpecErrorRowAs(k Pkg, t Typer, l syntax.List, at int) bool {
+	let tr = tree(k, t.file)
+	for i in 0..syntax.Len(l) {
+		let x = syntax.Item(tr, l, i)
+		match syntax.ViewOf(tr, x) {
+		case syntax.AsPattern as ap:
+			if at >= syntax.NodeEnd(k.Parsed[t.file], x) && nameAt(k, t, ap.Name) == "error" {
+				return true
+			}
+		case _:
+		}
+	}
+	false
 }
 
 // letSpec types a let: its written type, or its value's.
@@ -3129,6 +3306,49 @@ law LetSpecRefusesALetNamedError(n int) {
 	diagAfterOffset(typerDiags(src)) == want
 }
 
+// EveryPatternBinderNamedErrorIsRefused: a name error bound by a let of
+// several names, a let's pattern, a for's key, value or pattern, or an arm's
+// record or tuple pattern is Stage 0's error-row head, one S108 at that name,
+// and err is none; so is it in a package let, and in a literal one holds. Where a
+// parameter or an arm's as-pattern named error encloses the binder, the name
+// is that one, and the typer says nothing (diag.Shadowed does). The seed
+// draws the binder's place, its name and what encloses it.
+law EveryPatternBinderNamedErrorIsRefused(n int) {
+	let places = []string{
+		"let (@, b) = two()",
+		"let (b, @) = two()",
+		"let P{A: @} = P{A: 1}",
+		"for @ in xs {}",
+		"for @, b in xs {}",
+		"for b, @ in xs {}",
+		"for (b, @) in ps {}",
+		"match p {\n\tcase P{A: @}:\n\t}",
+		"match p {\n\tcase P{@}:\n\t}",
+		"match two() {\n\tcase (b, @):\n\t}",
+	}
+	let m = (n%100 + 100) % 100
+	// A package holds only the lets.
+	let place = places[if m < 80 { m % 10 } else { m % 3 }]
+	let name = if m/10%2 == 0 { "error" } else { "err" }
+	let args = "p P, xs []int, ps [](int, int)"
+	let (head, foot) = match m / 20 {
+	case 0:
+		("func f(\(args)) {\n\t", "\n}\n")
+	case 1:
+		("let g = func(\(args)) {\n\t", "\n}\n")
+	case 2:
+		("func f(error int, \(args)) {\n\t", "\n}\n")
+	case 4:
+		("", "\n")
+	case _:
+		("func f(\(args)) {\n\tmatch p {\n\tcase P as error:\n\t", "\n\t}\n}\n")
+	}
+	let pre = "type P { A int }\n\nfunc two() (int, int) { (1, 2) }\n\n" + head
+	let src = pre + strings.ReplaceAll(place, "@", name) + foot
+	let want = if name == "error" && (m < 40 || m >= 80) { "\(pre.Len() + strings.Index(place, "@")) S108 error is only the head of an error row" } else { "" }
+	typerDiags(src) == want
+}
+
 // bindTuple gives the names of the let pattern x their types from ty: a
 // name takes ty, and a tuple pattern (a, b) of a tuple of its length gives
 // each element its part (the Go checker's tuple destructuring). Another
@@ -3156,6 +3376,7 @@ func bindTuple(s store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty de
 // rangeStmt types `for k, v in x`: a range a..b gives its bound's type, a
 // slice its index (int) and element.
 func rangeStmt(s mut store.Store, k Pkg, t mut Typer, r syntax.RangeStmt) {
+	letSpecErrorRowRange(s, k, t, r)
 	let tr = tree(k, t.file)
 	let p = k.Parsed[t.file]
 	let mut key option.Option[dense.ID[store.TKey]] = option.None
