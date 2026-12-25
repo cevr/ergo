@@ -377,8 +377,8 @@ func observe(given mir.Program, result string, cores int) string needs fs.Files 
 // values (emit/entry.ergo, authorities) but for the Console, which
 // interp.ConsoleEntry binds. Any other capability with an operation the
 // program calls — the checker keeps a capability's field only when a call
-// names it — is refused by name here, where no host provides it, rather
-// than read past its empty value.
+// names it — has no host, so it is refused by name here rather than read
+// past its empty value.
 func entryRefused(prog mir.Program, result string) string {
 	if result != "main" {
 		return ""
