@@ -508,8 +508,8 @@ let timeoutAfterRows = alarmLawRows + "github.com/cevr/ergo/runtime/v1.Timeline.
 // at*10 + s: After's value (-1 Expired, -2 Boom, -4 Dud), the time it
 // returned at and the Manual's Sleepers then. Kinds 4 to 9 are of a body
 // that can fail in three ways (wide): 4 to 7 end as 0 to 3 do, 8 fails Dud
-// at g and 9 with the Expired of its own After(g ns). Main advances 20 ns and gives the
-// consumer's value.
+// at g and 9 with the Expired of its own After(g ns), which is drawn
+// before d. Main advances 20 ns and gives the consumer's value.
 let timeoutAfterMain = "import queue\nimport task\nimport time\nimport timeout\n\ntype Boom {}\n\ntype Dud {}\n\nfunc die(z int) int { 10 / z }\n\nfunc body(kind int, g int, q queue.Queue[int]) int fails Boom needs time.Scheduler {\n\tif kind == 0 {\n\t\treturn q.Pop() catch {\n\t\tcase queue.Closed:\n\t\t\t-3\n\t\t}\n\t}\n\ttime.Scheduler.Sleep(duration(int64(g)))\n\tif kind == 2 {\n\t\tfail Boom\n\t}\n\tif kind == 3 {\n\t\treturn die(kind - 3)\n\t}\n\t9\n}\n\nfunc wide(kind int, g int, q queue.Queue[int]) int fails Boom | Dud | timeout.Expired needs time.Scheduler {\n\tif kind == 4 {\n\t\ttime.Scheduler.Sleep(duration(int64(g)))\n\t\tfail Dud\n\t}\n\tif kind == 5 {\n\t\treturn try timeout.After(duration(int64(g))) {\n\t\t\ttime.Scheduler.Sleep(duration(int64(100)))\n\t\t\t9\n\t\t}\n\t}\n\ttry body(kind, g, q)\n}\n\nfunc Main(kind int, d int, g int) int {\n\tlet m = time.NewManual(0)\n\twith context { time.Scheduler: m } {\n\t\tlet q = queue.New[int](1)\n\t\tlet p = task.Go() {\n\t\t\ttime.Scheduler.Sleep(duration(int64(g)))\n\t\t\tq.Push(7) catch {\n\t\t\tcase queue.Closed:\n\t\t\t}\n\t\t}\n\t\tlet c = task.Go() {\n\t\t\tlet v = if kind < 4 {\n\t\t\t\ttimeout.After(duration(int64(d))) { try body(kind, g, q) } catch {\n\t\t\t\tcase timeout.Expired:\n\t\t\t\t\t-1\n\t\t\t\tcase Boom:\n\t\t\t\t\t-2\n\t\t\t\t}\n\t\t\t} else {\n\t\t\t\ttimeout.After(duration(int64(d))) { try wide(kind-4, g, q) } catch {\n\t\t\t\tcase timeout.Expired:\n\t\t\t\t\t-1\n\t\t\t\tcase Boom:\n\t\t\t\t\t-2\n\t\t\t\tcase Dud:\n\t\t\t\t\t-4\n\t\t\t\t}\n\t\t\t}\n\t\t\t(v+10)*1000 + int(m.Mono())*10 + m.Sleepers()\n\t\t}\n\t\tm.Advance(duration(int64(20)))\n\t\tp.Wait()\n\t\tc.Wait()\n\t}\n}\n"
 
 // timeoutAfterWant is what Go's runtime/v1 gives timeoutAfterMain, its
@@ -531,8 +531,9 @@ func timeoutAfterWant(kind int, d int, g int) int {
 // task that an alarm stops at d (timeoutAfterTask), so on the interpreter
 // a body still parked at its deadline ends there, as on the Go route:
 // over drawn kinds of body (of one failure type and of three), deadlines
-// and instants g at which the body would end, After gives the model's value or failure, at the model's
-// time, with no alarm left armed; a body that dies by d is a defect. A
+// and instants g at which the body would end, After gives the model's
+// value or failure, at the model's time, with no alarm left armed; a body
+// that dies by d is a defect. A
 // failure at d itself is not drawn: Go's select then picks the failure or
 // Expired at random.
 //
@@ -545,8 +546,8 @@ func timeoutAfterWant(kind int, d int, g int) int {
 // to be told by).
 law AfterLowersAsATaskItsAlarmStops(kind uint8, d uint8, g uint8) {
 	let kk = int(kind % 10)
-	let dd = 1 + int(d%5)
 	let g0 = 1 + int(g%5)
+	let dd = 1 + int(d%5) + if kk == 9 { g0 } else { 0 }
 	let failing = kk == 2 || kk == 6 || kk > 7
 	let gg = if failing && g0 == dd { dd + 1 } else { g0 }
 	let (mp, err) = timeoutProgOver(timeoutAfterStd(), timeoutAfterRows, timeoutAfterMain)
