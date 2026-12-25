@@ -628,8 +628,9 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 				let mut x = modcheck.CallsUntyped(xs[i], units[i])
 				for li, lu in first.Units {
 					if lu == i {
-						let mut ty = load.TypeAt(first, li)
-						x = modcheck.CallsSecond(xs[i], units[i], &ty)
+						let ty = load.TypeAt(first, li)
+						let mut s = ty.S
+						x = modcheck.CallsSecond(xs[i], units[i], &s, ty.K, ty.T)
 					}
 				}
 				units[i] = x.Unit
@@ -638,8 +639,9 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 			for i in normalAt {
 				for li, lu in first.Units {
 					if lu == i {
-						let mut ty = load.TypeAt(first, li)
-						let x = modcheck.NormalSecond(modcheck.Expanded{..xs[i], Unit: units[i]}, &ty)
+						let ty = load.TypeAt(first, li)
+						let mut s = ty.S
+						let x = modcheck.NormalSecond(modcheck.Expanded{..xs[i], Unit: units[i]}, &s, ty.K, ty.T)
 						units[i] = x.Unit
 						xs[i] = x
 					}

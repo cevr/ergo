@@ -403,8 +403,9 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 			let mut x = CallsUntyped(expanded[i], units[ui])
 			for li, lu in first.Units {
 				if lu == ui {
-					let mut ty = load.TypeAt(first, li)
-					x = CallsSecond(expanded[i], units[ui], &ty)
+					let ty = load.TypeAt(first, li)
+					let mut s = ty.S
+					x = CallsSecond(expanded[i], units[ui], &s, ty.K, ty.T)
 				}
 			}
 			units[ui] = x.Unit
@@ -697,14 +698,14 @@ func CallsFirst(u load.Unit, derives []string) option.Option[load.Unit] {
 }
 
 // CallsSecond is x for the second pass: first is x's unit as CallsFirst
-// gives it and typed is first as the first pass typed it. The result's
+// gives it and s, k and t are first as the first pass typed it. The result's
 // unit holds the synthesized file (expr.CallsPlanOf) in the stub's place,
 // or no file there when the plan writes none, and the plan's refusals are
-// S108s. The plan's types are made in typed's store.
-func CallsSecond(x Expanded, first load.Unit, typed mut load.Typed) Expanded {
+// S108s. The plan's types are made in s.
+func CallsSecond(x Expanded, first load.Unit, s mut store.Store, k expr.Pkg, t expr.Typer) Expanded {
 	let n = first.Files.Len() - 1
 	let base = load.Unit{..first, Files: first.Files[0:n], Paths: first.Paths[0:n]}
-	let plan = expr.CallsPlanOf(&typed.S, typed.K, typed.T, n)
+	let plan = expr.CallsPlanOf(s, k, t, n)
 	withCallsPlan(x, if plan.Source == "" { base } else { withCallsFile(base, plan.Source) }, plan)
 }
 
@@ -740,14 +741,14 @@ func withCallsPlan(x Expanded, u load.Unit, plan expr.CallsPlan) Expanded {
 }
 
 // NormalSecond is x for the normal-form derive's second pass (types.md,
-// Maps 6): typed is x's unit as its first pass typed it. When the plan
+// Maps 6): s, k and t are x's unit as its first pass typed it. When the plan
 // writes pairs (expr.NormalPlanOf), x's unit holds their file after its
 // own, a generated one whose findings stand at the first provider's Hash;
-// else x is as it was. The plan's types are made in typed's store. Every
+// else x is as it was. The plan's types are made in s. Every
 // route that judges a claim on the prelude's Hashing takes it: Check's
 // LoadAll passes (checkNormalPasses) and StepPackage.
-func NormalSecond(x Expanded, typed mut load.Typed) Expanded {
-	let plan = expr.NormalPlanOf(&typed.S, typed.K, typed.T)
+func NormalSecond(x Expanded, s mut store.Store, k expr.Pkg, t expr.Typer) Expanded {
+	let plan = expr.NormalPlanOf(s, k, t)
 	if plan.Source == "" {
 		return x
 	}
@@ -763,8 +764,9 @@ func checkNormalPasses(units mut []load.Unit, expanded mut []Expanded, first loa
 		for li, lu in first.Units {
 			if lu == ui {
 				let own = ui >= bootstrapCount && ui-bootstrapCount < (*expanded).Len()
-				let mut ty = load.TypeAt(first, li)
-				let x = NormalSecond(if own { Expanded{..(*expanded)[ui-bootstrapCount], Unit: (*units)[ui]} } else { Unexpanded((*units)[ui], []string{}) }, &ty)
+				let ty = load.TypeAt(first, li)
+				let mut s = ty.S
+				let x = NormalSecond(if own { Expanded{..(*expanded)[ui-bootstrapCount], Unit: (*units)[ui]} } else { Unexpanded((*units)[ui], []string{}) }, &s, ty.K, ty.T)
 				(*units)[ui] = x.Unit
 				if own {
 					(*expanded)[ui-bootstrapCount] = x
@@ -792,14 +794,15 @@ func StepPackage(x Expanded, arts Map[string, option.Option[load.Art]], derives 
 		case option.None:
 			x.Unit
 		}
-		let mut fst = load.Step(firstUnit, arts, []types.Iface{}, threads, false)
+		let fst = load.Step(firstUnit, arts, []types.Iface{}, threads, false)
+		let mut s = fst.T.S
 		match calls {
 		case option.Some{fu}:
-			y = CallsSecond(y, fu, &fst.T)
+			y = CallsSecond(y, fu, &s, fst.T.K, fst.T.T)
 		case option.None:
 		}
 		if normal {
-			y = NormalSecond(y, &fst.T)
+			y = NormalSecond(y, &s, fst.T.K, fst.T.T)
 		}
 	}
 	(y, load.Step(y.Unit, arts, []types.Iface{}, threads, keep))
