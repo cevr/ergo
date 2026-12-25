@@ -4001,7 +4001,7 @@ func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[s
 // with wired[P]: the row Typer.Wired recorded for it, the last for at, as
 // check/rows and the lowering read it (nb2/fromcheck failuresOfCall;
 // wirecall.go wireRow). It is unknown when the call has no record.
-func matchChecksWiredRow(s store.Store, t Typer, at dense.ID[store.PNode]) ([]dense.ID[store.TKey], bool) {
+func matchChecksWiredRow(s store.Store, t mut Typer, at dense.ID[store.PNode]) ([]dense.ID[store.TKey], bool) {
 	let mut i = t.Wired.Len() - 1
 	for i >= 0 && t.Wired[i].Call != at {
 		i = i - 1
