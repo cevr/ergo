@@ -19,7 +19,7 @@
       "file": "std/hkdf/hkdf.ergo",
       "decl": "hkdfExpand",
       "from": "\t\tlet t, blocks = hkdfTag(keyed, message.Text())\n\t\twork = work + blocks",
-      "to": "\t\tlet again, more = hkdfKey(h, prk)\n\t\tlet t, blocks = hkdfTag(again, message.Text())\n\t\twork = work + blocks + more",
+      "to": "\t\tlet again, more = hkdfKey(h, prk)\n\t\tlet t, blocks = hkdfTag(if i == 0 { keyed } else { again }, message.Text())\n\t\twork = work + blocks + more",
       "rule": "Expand hashes its key's two pads once; the same bytes at two blocks more for each digest are only seen by the count.",
       "killers": [
         "std/hkdf:law:ExpandHashesItsKeyOnce"
