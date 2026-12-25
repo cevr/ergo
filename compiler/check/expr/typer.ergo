@@ -1291,7 +1291,7 @@ law ValidAcceptsAnElidedEmptyRow(n int) {
 // its type arguments takes the ones the match's subject fixes (subj,
 // types.Elided).
 func patterns(s mut store.Store, k Pkg, t mut Typer, l syntax.List, subj option.Option[dense.ID[store.TKey]]) {
-	letSpecErrorRowPatterns(*s, k, t, l)
+	letSpecErrorRowPatterns(s, k, t, l)
 	let tr = tree(k, t.file)
 	let mut stack = []dense.ID[syntax.Node]{}
 	let ln = syntax.Len(l)
@@ -3002,7 +3002,7 @@ func def(k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
 func letSpecErrorRowName(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) {
 	let tr = tree(k, t.file)
 	let v = syntax.VarSpecOf(tr, spec)
-	letSpecErrorRowSeveral(*s, k, t, v)
+	letSpecErrorRowSeveral(s, k, t, v)
 	if t.fn < 0 || isSome(dense.Unpack(v.Pattern)) || syntax.Len(v.Names) != 1 || isSome(store.Lookup(*s, "error")) {
 		return
 	}
@@ -3014,7 +3014,7 @@ func letSpecErrorRowName(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[sy
 
 // letSpecErrorRowSeveral is letSpecErrorRowName for the names of a let of
 // several names, and for those its pattern binds, a package let's too.
-func letSpecErrorRowSeveral(s store.Store, k Pkg, t mut Typer, v syntax.VarSpec) {
+func letSpecErrorRowSeveral(s mut store.Store, k Pkg, t mut Typer, v syntax.VarSpec) {
 	match dense.Unpack(v.Pattern) {
 	case option.Some{Value: pat}:
 		letSpecErrorRowPattern(s, k, t, pat)
@@ -3026,7 +3026,7 @@ func letSpecErrorRowSeveral(s store.Store, k Pkg, t mut Typer, v syntax.VarSpec)
 }
 
 // letSpecErrorRowRange is letSpecErrorRowName for the binders of a for.
-func letSpecErrorRowRange(s store.Store, k Pkg, t mut Typer, r syntax.RangeStmt) {
+func letSpecErrorRowRange(s mut store.Store, k Pkg, t mut Typer, r syntax.RangeStmt) {
 	match dense.Unpack(r.Key) {
 	case option.Some{Value: key}:
 		letSpecErrorRowPattern(s, k, t, key)
@@ -3036,7 +3036,7 @@ func letSpecErrorRowRange(s store.Store, k Pkg, t mut Typer, r syntax.RangeStmt)
 }
 
 // letSpecErrorRowPatterns is letSpecErrorRowPattern for each pattern of l.
-func letSpecErrorRowPatterns(s store.Store, k Pkg, t mut Typer, l syntax.List) {
+func letSpecErrorRowPatterns(s mut store.Store, k Pkg, t mut Typer, l syntax.List) {
 	let tr = tree(k, t.file)
 	for i in 0..syntax.Len(l) {
 		letSpecErrorRowPattern(s, k, t, syntax.Item(tr, l, i))
@@ -3048,14 +3048,14 @@ func letSpecErrorRowPatterns(s store.Store, k Pkg, t mut Typer, l syntax.List) {
 // whatever holds the pattern. An as-pattern's own name, a field's key and a
 // record's type are no such name, and a declaration of the package or an
 // enclosing binder named error hides the head.
-func letSpecErrorRowPattern(s store.Store, k Pkg, t mut Typer, root dense.ID[syntax.Node]) {
+func letSpecErrorRowPattern(s mut store.Store, k Pkg, t mut Typer, root dense.ID[syntax.Node]) {
 	let tr = tree(k, t.file)
 	let mut stack = []dense.ID[syntax.Node]{root}
 	for stack.Len() > 0 {
 		let x = stack[stack.Len()-1]
 		stack = stack.Slice(0, stack.Len()-1)
 		if syntax.KindOf(tr, x) == syntax.KIdent {
-			if nameAt(k, *t, x) == "error" && !letSpecErrorRowDeclared(s, k, *t, x) && !letSpecErrorRowEnclosed(k, *t, x) {
+			if types.NameText(k.Parsed[t.file], x) == "error" && !letSpecErrorRowDeclared(*s, k, *t, x) && !letSpecErrorRowEnclosed(k, *t, x) {
 				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "error is only the head of an error row"})
 			}
 			continue
@@ -3376,7 +3376,7 @@ func bindTuple(s store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty de
 // rangeStmt types `for k, v in x`: a range a..b gives its bound's type, a
 // slice its index (int) and element.
 func rangeStmt(s mut store.Store, k Pkg, t mut Typer, r syntax.RangeStmt) {
-	letSpecErrorRowRange(*s, k, t, r)
+	letSpecErrorRowRange(s, k, t, r)
 	let tr = tree(k, t.file)
 	let p = k.Parsed[t.file]
 	let mut key option.Option[dense.ID[store.TKey]] = option.None
