@@ -20,6 +20,7 @@ docs/conformance.md	-	delete: TOOLING (merged into its home)
 docs/decisions.md	-	delete: PRINCIPLES (each live decision to its home)
 docs/design.md	-	the high-level design: the pipeline and its seams as built
 docs/domain.md	-	how to model a domain in Ergo; every quote is held to examples/
+docs/receipts/check-expr-load-law-memory.md	-	the peak memory of the check/expr law that loads three small packages a case, its neighbour's, and what held it: the interpreter machine reused across cases
 docs/receipts/check-speed.md	-	delete: DEL-DEAD
 docs/receipts/check-summary-cost.md	-	the measured cost of a body-only dependency edit and the decision it gives
 docs/receipts/checker-maps.md	-	delete: DEL-DEAD
