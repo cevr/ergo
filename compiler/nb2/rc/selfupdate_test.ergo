@@ -102,6 +102,74 @@ test SelfUpdateFailureKeepsThePlace {
 	}
 }
 
+let callUpdatesSrc = "extern go append func pushTo[T](xs []T, x T) []T\n\ntype S { xs []int, n int }\n\ntype U { at S, n int }\n\nfunc add(xs []int, i int) []int { xs.Append(i) }\n\nfunc after(i int, xs []int) []int { xs.Append(i) }\n\nfunc total(s mut S, i int) { s.xs = pushTo(pushTo(s.xs, i), 5) }\n\nfunc Main(argc int) int {\n\tlet mut s = S{[]int{}, 0}\n\tlet mut u = U{at: S{[]int{}, 0}, n: 0}\n\tlet mut r = S{[]int{}, 0}\n\tfor i in 0..argc {\n\t\ts.xs = add(s.xs, i)\n\t\tu.at.xs = after(i, u.at.xs)\n\t\tu.at.xs = add(add(u.at.xs, i), 7)\n\t\ttotal(&r, i)\n\t}\n\ts.xs[3]*1000 + u.at.xs[3]*100 + u.at.xs[5]*10 + r.xs[1]\n}\n"
+
+// AnUpdateThroughACallCopiesNothing: a call that takes a field and is
+// assigned back to it, s.xs = add(s.xs, v), is given the field's only
+// count, so its append writes in place: at 16, 32 and 64 rounds the same
+// blocks are allocated. The field stands in a plain local, one field deep,
+// two deep and behind another argument, and under two calls in one; in a
+// mut parameter's record the callee is one that never defects (append).
+test AnUpdateThroughACallCopiesNothing {
+	with onRangeHost {
+		let p = stdProgram("callupdates", callUpdatesSrc, selfStd) catch {
+		case fromcheck.Refused as r:
+			assert r.Why == ""
+			return
+		case nb2.CheckFailed as c:
+			assert c.Findings.Len() == 0
+			return
+		}
+		let (r1, _, s1) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(16)}, 1000000)
+		let (r2, _, s2) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(32)}, 1000000)
+		let (r4, _, s4) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(64)}, 1000000)
+		assert r1.Kind == interp.RValue && r1.V.N == 3175 && r2.V.N == 3175 && r4.V.N == 3175
+		assert s2.TotalAllocs == s1.TotalAllocs
+		assert s4.TotalAllocs == s1.TotalAllocs
+		assert s1.Errors.Len() == 0 && s4.Errors.Len() == 0
+	}
+}
+
+let callFailSrc = "type E { N int }\n\ntype S { xs []int }\n\nfunc add(xs []int, v int) []int fails E {\n\tif v > 3 {\n\t\treturn E{v}\n\t}\n\txs.Append(v)\n}\n\nfunc put(s mut S, v int) fails E { s.xs = try add(s.xs, v) }\n\nfunc Main(argc int) int {\n\tlet mut s = S{[]int{argc}}\n\ts.xs = add(s.xs, 2) catch { case E: []int{} }\n\ts.xs = add(s.xs, 7) catch { case E: s.xs }\n\tput(&s, 9) catch { case E: }\n\ts.xs[0]*10 + s.xs[1]\n}\n"
+
+// AnUpdateThroughAFailingCallKeepsThePlace: s.xs = try add(s.xs, v) whose
+// call fails leaves s.xs as it was, in a local and through a mut
+// parameter, and the arm that catches the failure reads it: 12.
+test AnUpdateThroughAFailingCallKeepsThePlace {
+	with onRangeHost {
+		let p = stdProgram("callfail", callFailSrc, selfStd) catch {
+		case fromcheck.Refused as r:
+			assert r.Why == ""
+			return
+		case nb2.CheckFailed as c:
+			assert c.Findings.Len() == 0
+			return
+		}
+		let (r, _, s) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(1)}, 1000000)
+		assert r.Kind == interp.RValue && r.V.N == 12 && s.Errors.Len() == 0
+	}
+}
+
+let callReadsSrc = "type S { xs []int }\n\nfunc both(xs []int, s S) []int { xs.Append(s.xs[0] + 1) }\n\nfunc Main(argc int) int {\n\tlet mut s = S{[]int{argc}}\n\ts.xs = both(s.xs, s)\n\ts.xs[0]*10 + s.xs[1]\n}\n"
+
+// AnUpdateThroughACallKeepsAPlaceItsOperandReads: s.xs = both(s.xs, s)
+// passes the record the place is in too, so the callee reads s.xs as it
+// was: 12.
+test AnUpdateThroughACallKeepsAPlaceItsOperandReads {
+	with onRangeHost {
+		let p = stdProgram("callreads", callReadsSrc, selfStd) catch {
+		case fromcheck.Refused as r:
+			assert r.Why == ""
+			return
+		case nb2.CheckFailed as c:
+			assert c.Findings.Len() == 0
+			return
+		}
+		let (r, _, s) = interp.CallChecked(p, p.Entry, []interp.V{interp.IntV(1)}, 1000000)
+		assert r.Kind == interp.RValue && r.V.N == 12 && s.Errors.Len() == 0
+	}
+}
+
 let tagCompareSrc = embed.File[string]("testdata/tagcompare.ergo")
 
 // TagCompareIsEquality (the law of the tag-compare lowering,
