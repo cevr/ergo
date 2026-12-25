@@ -141,7 +141,7 @@ type routerAllocs {
 				gotMiss = match Match(routes, "GET", p) {
 				case NotFound:
 					true
-				case Found, MethodNotAllowed:
+				case Found | MethodNotAllowed:
 					false
 				}
 			})
@@ -149,7 +149,7 @@ type routerAllocs {
 				emptyMiss = match Match(empty, "GET", p) {
 				case NotFound:
 					true
-				case Found, MethodNotAllowed:
+				case Found | MethodNotAllowed:
 					false
 				}
 			})
@@ -165,7 +165,7 @@ type routerAllocHost { c allocs.Counter } implements routerAllocs
 
 func routerPerRun(h routerAllocHost, runs int, f func()) int { allocs.PerRun(h.c, runs, f) }
 
-let routerAllocCounts = context needs TestAmbient { routerAllocs: routerAllocHost{c: allocs.New()} }
+let routerAllocCounts = context needs TestAmbient { routerAllocs: routerAllocHost{allocs.New()} }
 
 // MatchIsSplitMatch: Match finds a route exactly when its path and the
 // asked path split into as many segments, each :name segment (with a
