@@ -93,13 +93,14 @@ func prebuiltFor(t emit.Target) [][]byte fails Refused {
 	}
 }
 
-// backendHostedDarwinWhy is why a darwin target has no hosted runtime.
-let backendHostedDarwinWhy = "hosted is Linux's form: a darwin image binds libSystem through dyld already"
+// backendHostedDarwinWhy is why a platform the native route does not link
+// (darwin/amd64 among them) has no hosted runtime.
+let backendHostedDarwinWhy = "no hosted runtime table: the native route links linux/amd64, linux/arm64, darwin/arm64 only"
 
 // HostedRuntimeFor is compiler/nativert's prebuilt hosted runtime for t
-// (HostedLinux()'s objects built for t's machine by prebuilt.sh), and
-// Refused by its fixed words for a target with none: hosted is Linux's
-// form.
+// (HostedLinux()'s objects built for t's machine by prebuilt.sh). A darwin
+// image binds libSystem through dyld with or without extern c, so darwin's
+// is the one runtime it has.
 func HostedRuntimeFor(t emit.Target) [][]byte fails Refused {
 	match t {
 	case emit.LinuxAmd64:
@@ -107,38 +108,50 @@ func HostedRuntimeFor(t emit.Target) [][]byte fails Refused {
 	case emit.LinuxArm64:
 		nativert.PrebuiltLinuxArm64Hosted()
 	case emit.DarwinArm64:
-		fail Refused{backendHostedDarwinWhy}
+		nativert.PrebuiltDarwinArm64()
+	}
+}
+
+// backendHostedTableOf is HostedRuntimeFor by platform name: refused by
+// name, with its fixed words, for a platform that is no emit.Target.
+func backendHostedTableOf(platform string) [][]byte fails Refused {
+	match emit.TargetOf(platform) {
+	case option.Some as named:
+		try HostedRuntimeFor(named.Value)
+	case option.None:
+		fail Refused{"\(platform): " + backendHostedDarwinWhy}
 	}
 }
 
 // HostedRuntimePickNamesItsPlatformsTable: for every platform ergo build
-// accepts that the native route builds (emit.TargetOf), HostedRuntimeFor
-// gives a table of ELF objects of that platform's machine when it is a
-// Linux platform, and the refusal with its fixed words when it is not:
-// never another platform's table.
+// accepts, HostedRuntimeFor gives a table of ELF objects of that
+// platform's machine for linux/amd64 and linux/arm64, one of arm64 Mach-O
+// objects for darwin/arm64, and any other platform is refused by name with
+// the fixed words: never another platform's table.
 law HostedRuntimePickNamesItsPlatformsTable() {
 	let mut ok = true
 	for p in testexec.KnownPlatforms() {
-		match emit.TargetOf(p) {
-		case option.Some as named:
-			ok = ok && backendHostedPickHolds(p, named.Value)
-		case option.None:
-		}
+		ok = ok && backendHostedPickHolds(p)
 	}
 	ok
 }
 
 // backendHostedPickHolds is HostedRuntimePickNamesItsPlatformsTable for
-// the one platform p, whose Target is t.
-func backendHostedPickHolds(p string, t emit.Target) bool {
-	let linux = strings.HasPrefix(p, "linux/")
+// the one platform p.
+func backendHostedPickHolds(p string) bool {
+	let linux = p == "linux/amd64" || p == "linux/arm64"
+	let darwin = p == "darwin/arm64"
 	let want = if strings.HasSuffix(p, "/arm64") { objfmt.ElfMachineAArch64 } else { objfmt.ElfMachineX86_64 }
-	let objs = HostedRuntimeFor(t) catch {
+	let objs = backendHostedTableOf(p) catch {
 	case Refused as r:
-		return !linux && r.Why == backendHostedDarwinWhy
+		return !linux && !darwin && r.Why == p+": "+backendHostedDarwinWhy
 	}
-	let mut ok = linux && objs.Len() > 0
+	let mut ok = (linux || darwin) && objs.Len() > 0
 	for o in objs {
+		if darwin {
+			ok = ok && o.Len() >= 20 && o[0] == byte(0xcf) && o[1] == byte(0xfa) && o[2] == byte(0xed) && o[3] == byte(0xfe) && o[4] == byte(0x0c) && o[5] == byte(0) && o[6] == byte(0) && o[7] == byte(1)
+			continue
+		}
 		ok = ok && o.Len() >= 20 && o[0] == byte(0x7f) && o[1] == byte('E') && o[2] == byte('L') && o[3] == byte('F') && (uint32(o[18])|uint32(o[19])<<uint32(8)) == want
 	}
 	ok

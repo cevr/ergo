@@ -450,6 +450,13 @@ ErgoSlice ergo_slice_append(ErgoSlice s, const ErgoTypeDesc *elem, const void *s
         }
     }
     __builtin_memmove(at, src, (size_t)n * size);
+    if (elem->nrefs != 0u && (ergo_rc_flags(s.ptr) & ERGO_RC_FLAG_SHARED) != 0u) {
+        /* A share walk stops at a cell already marked, so what a marked
+           block takes in is marked here, where it is stored. */
+        for (int64_t k = 0; k < n; k++) {
+            (void)ergo_desc_share(elem, at + (uint64_t)k * size);
+        }
+    }
     s.len += n;
     return s;
 }

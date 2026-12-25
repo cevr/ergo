@@ -294,6 +294,15 @@ func Settle(rt Router, h owner.Holder, cell owner.Cell, w owner.Write) (Router, 
 // idempotent retry included.
 law AppliedAtMostOnce(seed int) { try onMemory(seed, appliedAtMostOnce, sent) == objstore.Held }
 
+// AForwardUnansweredAtALapsedLeaseIsAppliedAtMostOnce: AppliedAtMostOnce
+// on two schedules that reach a forward unanswered at its owner's lapsed
+// lease after the owner applied it (seeds 37 and 44, the first two found):
+// an ingress that sent it again there would have it applied twice.
+law AForwardUnansweredAtALapsedLeaseIsAppliedAtMostOnce(pick bool) {
+	let seed = if pick { 44 } else { 37 }
+	try onMemory(seed, appliedAtMostOnce, sent) == objstore.Held
+}
+
 // AnsweredOrRefused: after the schedule, the fair steps answer the
 // request: applied, refused or unknown (the bounded form of the model's
 // leadsto).

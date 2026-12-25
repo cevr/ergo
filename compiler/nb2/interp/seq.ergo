@@ -95,14 +95,14 @@ func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		let mut mp = V{..unit(), Xs: []V{}}
 		let mut i = 0
 		for i+1 < ins.Xs.Len() {
-			mp = mapPutV(mp, interpMaterialize(*m, ls[ins.Xs[i]]), ls[ins.Xs[i+1]])
+			mp = mapPutV(mp, m.interpMaterializeMut(ls[ins.Xs[i]]), ls[ins.Xs[i+1]])
 			i = i + 2
 		}
 		return mp
 	}
 	if op == mir.OMapHas {
 		let mp = ls[ins.A]
-		let k = interpMaterialize(*m, ls[ins.B])
+		let k = m.interpMaterializeMut(ls[ins.B])
 		for e in xsOf(mp) {
 			if deepEq(xsOf(e)[0], k) {
 				return boolV(true)
@@ -111,10 +111,10 @@ func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		return boolV(false)
 	}
 	if op == mir.OMapPut {
-		return mapPutV(ls[ins.A], interpMaterialize(*m, ls[ins.B]), ls[ins.C])
+		return mapPutV(ls[ins.A], m.interpMaterializeMut(ls[ins.B]), ls[ins.C])
 	}
 	if op == mir.OMapDelete {
-		return mapDeleteV(ls[ins.A], interpMaterialize(*m, ls[ins.B]))
+		return mapDeleteV(ls[ins.A], m.interpMaterializeMut(ls[ins.B]))
 	}
 	if op == mir.OMapNext {
 		let mp = ls[ins.A]
@@ -789,7 +789,16 @@ func strOfRC(h mut rcHeap, v rv, ctx string) string {
 	if !checkCellLive(h, v.cell, ctx) {
 		return ""
 	}
-	h.cells[v.cell].str
+	let c = h.cells[v.cell]
+	if c.kind == rcKindSlice {
+		let n = if v.slen < c.elems.Len() { v.slen } else { c.elems.Len() }
+		let mut raw = MakeSlice[uint8](n)
+		for i in 0..n {
+			raw = raw.Append(uint8(c.elems[i].n))
+		}
+		return raw.Text()
+	}
+	c.str
 }
 
 func deepEqRC(h mut rcHeap, ty int, a rv, b rv) bool {
@@ -3275,8 +3284,27 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			continue
 		}
 		if op == mir.OBytesText {
+			if mir.LentLocal(f, ins.D) {
+				if counted[ins.A] {
+					if lrefs[ins.A] < 0 { rcErr(h, "bytestext-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+				}
+				let bs = ls[ins.A]
+				if bs.slen == 0 {
+					ls[ins.D] = rvZero()
+				} else {
+					let _ = checkCellLive(h, bs.cell, ctx)
+					ls[ins.D] = rv{..rvZero(), cell: bs.cell, slen: bs.slen}
+				}
+				continue
+			}
 			if counted[ins.A] {
-				if lrefs[ins.A] < 0 { rcErr(h, "bytestext-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "bytestext-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 { lrefs[ins.A] = -1 }
+				}
 			}
 			let bs = ls[ins.A]
 			let mut raw = MakeSlice[uint8](bs.slen)
@@ -3288,7 +3316,21 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
-			ls[ins.D] = allocStr(h, raw.Text())
+			if bs.slen == 0 {
+				if bs.cell != 0 {
+					dropCell(h, bs.cell, ctx)
+				}
+				ls[ins.D] = rvZero()
+			} else if bs.cell != 0 && isUniqueCell(*h, bs.cell) {
+				h.cells[bs.cell] = rcCell{..h.cells[bs.cell], kind: rcKindStr, str: raw.Text(), elems: []rv{}, elemTy: -1}
+				h.inPlace = h.inPlace + 1
+				ls[ins.D] = rv{..rvZero(), cell: bs.cell}
+			} else {
+				ls[ins.D] = allocStr(h, raw.Text())
+				if bs.cell != 0 {
+					dropCell(h, bs.cell, ctx)
+				}
+			}
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}
