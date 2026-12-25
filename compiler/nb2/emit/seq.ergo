@@ -457,6 +457,8 @@ func emitSetIndex[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 	let et = c.P.Types.Types[dt.Elem]
 	let stride = et.Size
 	let elemDesc = if et.Desc.Drop { try TypeDescSym(c, dt.Elem) } else { uint32(0) }
+	let ptr = c.regs.args[1]
+	let t = scratch(*c, 0)
 	if !c.rcMode {
 		// Pre-RC value semantics: copy into a fresh block so aliased views never see the write.
 		try emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)
@@ -495,9 +497,21 @@ func emitSetIndex[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 			}
 			e.Place(isUniq)
 		}
+		if et.Desc.Drop {
+			// A share walk stops at a block already marked shared, so the value
+			// stored into one is marked here, before the store.
+			let unshared = e.Label()
+			let flag = scratch(*c, 1)
+			loadTo(*c, e, ptr, ins.D, 0, 8, false)
+			e.Load(t, ptr, -12, 4, false)
+			e.MoveImm(flag, uint64(rcFlagShared))
+			e.Arith(objfmt.ArithAnd, t, flag)
+			e.CompareImm(t, 0)
+			e.JumpIf(objfmt.CondEq, unshared)
+			try callC(c, e, rtSym(c, "ergo_desc_share"), []CArg{ArgSym{Sym: elemDesc}, ArgAddr{V: ins.A}}, NoResult)
+			e.Place(unshared)
+		}
 	}
-	let ptr = c.regs.args[1]
-	let t = scratch(*c, 0)
 	loadTo(*c, e, idx, ins.B, 0, 8, true)
 	loadTo(*c, e, ptr, ins.D, 0, 8, false)
 	if stride > 1 {
@@ -785,7 +799,51 @@ func emitStringBytes[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 }
 
 func emitBytesText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	if !c.rcMode {
+		try callC(c, e, rtSym(c, "ergo_std_bytes_text"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}, ArgWord{V: ins.A, Off: 8, Width: 8, Signed: false}, ArgWord{V: ins.A, Off: 16, Width: 8, Signed: false}}, InRegs{D: ins.D})
+		return
+	}
+	let t0 = scratch(*c, 0)
+	if mir.LentLocal(c.P.Funcs[c.fn], ins.D) {
+		loadTo(*c, e, t0, ins.A, 0, 8, false)
+		storeFrom(*c, e, ins.D, 0, t0, 8)
+		loadTo(*c, e, t0, ins.A, 8, 8, false)
+		storeFrom(*c, e, ins.D, 8, t0, 8)
+		return
+	}
+	let empty = e.Label()
+	let shared = e.Label()
+	let done = e.Label()
+	loadTo(*c, e, t0, ins.A, 8, 8, false)
+	e.CompareImm(t0, 0)
+	e.JumpIf(objfmt.CondEq, empty)
+	try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)
+	e.CompareImm(c.regs.rets[0], 0)
+	e.JumpIf(objfmt.CondEq, shared)
+	loadTo(*c, e, t0, ins.A, 0, 8, false)
+	storeFrom(*c, e, ins.D, 0, t0, 8)
+	loadTo(*c, e, t0, ins.A, 8, 8, false)
+	storeFrom(*c, e, ins.D, 8, t0, 8)
+	e.Jump(done)
+	e.Place(shared)
+	let sp = stackOf(*e)
+	e.ArithImm(objfmt.ArithSub, sp, 16)
+	loadTo(*c, e, t0, ins.A, 0, 8, false)
+	e.Store(t0, sp, 0, 8)
 	try callC(c, e, rtSym(c, "ergo_std_bytes_text"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}, ArgWord{V: ins.A, Off: 8, Width: 8, Signed: false}, ArgWord{V: ins.A, Off: 16, Width: 8, Signed: false}}, InRegs{D: ins.D})
+	e.Load(c.regs.args[0], sp, 0, 8, false)
+	e.ArithImm(objfmt.ArithAdd, sp, 16)
+	e.MoveImm(c.regs.args[1], uint64(0))
+	e.Call(rtSym(c, "ergo_rc_drop"))
+	e.Jump(done)
+	e.Place(empty)
+	loadTo(*c, e, c.regs.args[0], ins.A, 0, 8, false)
+	e.MoveImm(c.regs.args[1], uint64(0))
+	e.Call(rtSym(c, "ergo_rc_drop"))
+	e.MoveImm(t0, uint64(0))
+	storeFrom(*c, e, ins.D, 0, t0, 8)
+	storeFrom(*c, e, ins.D, 8, t0, 8)
+	e.Place(done)
 }
 
 func emitBytesAppendStr[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {

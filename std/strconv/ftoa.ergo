@@ -122,6 +122,12 @@ func ftoa(dst []byte, f float64, fmt byte, prec int) []byte {
 		fmtB(dst, neg, mant, exp-52)
 	} else if fmt == 'x' || fmt == 'X' {
 		fmtX(dst, prec, fmt, neg, mant, exp)
+	} else if prec < 0 && fmt == 'f' && exp >= 0 && exp <= 52 && mant<<uint64(12+exp) == uint64(0) {
+		// A whole number below 2^53: the shift leaves only the bits below the
+		// point. Floats there are at most 1 apart, so its shortest text is its
+		// integer's, every digit.
+		let n = int64(mant >> uint64(52-exp))
+		AppendInt(dst, if neg { -n } else { n }, 10)
 	} else if prec < 0 {
 		shortest(dst, neg, mant, exp, 52, -1085, fmt)
 	} else {
@@ -752,6 +758,9 @@ func ftoaRefVectorsHold() bool {
 		ftoaRefCase{F: math.Inf(1), Fmt: 'g', Prec: -1, Text: "+Inf"},
 		ftoaRefCase{F: math.Inf(-1), Fmt: 'e', Prec: 3, Text: "-Inf"},
 		ftoaRefCase{F: math.NaN(), Fmt: 'f', Prec: 2, Text: "NaN"},
+		ftoaRefCase{F: 1.5, Fmt: 'f', Prec: -1, Text: "1.5"},
+		ftoaRefCase{F: 9007199254740992.0, Fmt: 'f', Prec: -1, Text: "9007199254740992"},
+		ftoaRefCase{F: -100.0, Fmt: 'f', Prec: -1, Text: "-100"},
 	}
 	for c in cases {
 		if FormatFloat(c.F, c.Fmt, c.Prec) != c.Text {

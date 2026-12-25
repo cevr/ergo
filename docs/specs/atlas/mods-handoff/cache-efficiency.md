@@ -127,3 +127,22 @@ Atlas document: `modules/atlas/cache/RULES.md` (with `docs/specs/atlas/spec.md` 
 - **Second, cold resumes, 4.28M:** 32 resumes after more than an hour's gap, 13 of them the first request after a restart but caused by a new message.
 - **What failed:** the draft analysis charged all 35 expired first requests after a restart to the restart. Reading what woke each session moved 13 of them to ordinary resumes. A "restored" mark in a cache ledger says when, not why; record the wake's cause beside it.
 - **Still open:** the system prompt has no freeze across installs; the tool text's freeze ends when its stamp changes.
+
+## Added Dec 24 (daily riff, three stores, 24 h to 11:00Z)
+
+- **What we measured:** efficiency 96.81% on the Mac, 97.20% on the Ergo box, 95.86% for the work user now on that same box. With new text and deliberate folds left out: 99.81, 99.76 and 99.65.
+- **A cause we had filed as the provider's is ours.** 22 requests rewrote their whole conversation (4.27M written) with an unchanged prefix, seconds to minutes after the one before, inside the lifetime. All 22 had 20 to 321 letters (worker reports, shell results) between the two requests; no hit had more than 19. The day before shows the same split: 6 misses at 23 to 37, hits up to 19. The provider looks back about 20 blocks from a cache marker, and we place one marker at the end of the messages. The lookback as the cause is inferred from that split; no request with a second marker has been tried.
+- **For Atlas:** place a marker where the last request ended as well as at the new end, whenever more than a few blocks were added. A runtime that delivers many letters at once needs this from the start. The marker on the tools can go, because the system marker after it covers them.
+- **What worked, the fold at a cold resume** (gap over an hour, prompt over 100k): 45 resumes before the install wrote 80k tokens each; 56 after it wrote 29k each. Open: the derived checkpoint can drop the file path, the decision and the failing test's name that a worker needs.
+- **What worked, frozen prompt and tool text:** one install, no running session's prefix broken, about 0.53M written, against 4.90M for five installs the day before.
+- **Folds pay.** Priced over the turns that followed each one, the day's folds and compactions saved about 195M input-price tokens net. About one worker fold in six on the Ergo box lost a little, because few turns followed.
+- **Still open:** new text is 75 to 86% of all writes (3.1k to 5.0k tokens per request). One worker received 321 shell results in a single turn, 98k tokens. Batch or shorten letters before they reach the prompt.
+
+## Added Dec 25 (daily riff, three stores, 24 h to 11:00Z)
+
+- **What we measured:** efficiency 96.51% on the Mac, 96.28% on the Ergo box, 96.62% for the work user on that same box. With new text, deliberate folds and uncached input left out: 99.82, 99.61 and 99.88.
+- **The second cache marker is installed, and its first case held.** Before the install, all 11 requests with 20 or more letters between them and the last request missed (2.08M written). After it there was one, with 119 letters: it read the whole earlier conversation and wrote only the new text. One case is thin proof.
+- **What failed, the fold's lower bound.** A cold worker starts from its fold only above 100k tokens. 25 cold prompts of 60k to 100k were sent whole: 1.96M written, 79k each. The 31 that shrank at the resume wrote 39k each. Expired caches cost 4.49M in all, the largest cost left that we control.
+- **What failed, a change of provider in mid-task.** 26 workers moved to another provider's model with their whole conversation: 2.09M written, 80k each. No cache survives such a move, so the fold costs nothing extra there.
+- **For Atlas:** start from the fold whenever the old prefix cannot be read again (expired, or another provider), and set the lower bound from the fold's own size, not a round number.
+- **Still open:** two workers' prefixes broke on tool text at an install although that text should be frozen (133k written). New text is 72 to 83% of all writes, about 4.0k tokens per request.
