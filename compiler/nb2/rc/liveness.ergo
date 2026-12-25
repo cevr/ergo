@@ -70,7 +70,7 @@ func insConsumesIn(f mir.Func, funcs []mir.Func, ins mir.Ins) []int {
 		}
 		return out
 	}
-	if op == mir.OMove && mir.LentLocal(f, ins.D) {
+	if (op == mir.OMove || op == mir.OBytesText) && mir.LentLocal(f, ins.D) {
 		return []int{}
 	}
 	insConsumes(ins)
@@ -91,7 +91,7 @@ func insBorrowsIn(f mir.Func, funcs []mir.Func, ins mir.Ins) []int {
 		}
 		return out
 	}
-	if op == mir.OMove && mir.LentLocal(f, ins.D) {
+	if (op == mir.OMove || op == mir.OBytesText) && mir.LentLocal(f, ins.D) {
 		return addLoc([]int{}, ins.A)
 	}
 	insBorrows(ins)
@@ -159,7 +159,7 @@ func insConsumes(ins mir.Ins) []int {
 		}
 		return addLoc([]int{}, ins.A)
 	}
-	if op == mir.OMove || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OSliceTakeAt || op == mir.OMapDelete || op == mir.OBytesAppendStr || op == mir.OBytesAppendFrom || op == mir.OSliceGrow {
+	if op == mir.OMove || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OSliceTakeAt || op == mir.OMapDelete || op == mir.OBytesAppendStr || op == mir.OBytesAppendFrom || op == mir.OSliceGrow || op == mir.OBytesText {
 		return addLoc([]int{}, ins.A)
 	}
 	if op == mir.OAppend {
@@ -207,7 +207,7 @@ func insBorrows(ins mir.Ins) []int {
 	if op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceCall {
 		return addLoc([]int{}, ins.A)
 	}
-	if op == mir.OMove || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OAppend || op == mir.OMapPut || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OCall || op == mir.OClosure || op == mir.OIfaceMake || op == mir.OSetGlobal || op == mir.ORefStore {
+	if op == mir.OMove || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OAppend || op == mir.OMapPut || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OCall || op == mir.OClosure || op == mir.OIfaceMake || op == mir.OSetGlobal || op == mir.ORefStore || op == mir.OBytesText {
 		return []int{}
 	}
 	insUses(ins)
@@ -263,7 +263,7 @@ func livenessBorrowRoots(f mir.Func, counted []bool) []int {
 	for ins in f.Code {
 		let d = insDef(ins)
 		if d >= 0 && d < nl && mir.LentLocal(f, d) {
-			if ins.Op == mir.OField || ins.Op == mir.OIndex || ins.Op == mir.OPayload || ins.Op == mir.OMove {
+			if ins.Op == mir.OField || ins.Op == mir.OIndex || ins.Op == mir.OPayload || ins.Op == mir.OMove || ins.Op == mir.OBytesText {
 				parent[d] = ins.A
 			}
 		}
