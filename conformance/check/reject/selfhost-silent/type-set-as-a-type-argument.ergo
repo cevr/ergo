@@ -1,0 +1,14 @@
+func pick[A, F](a A, g func() int fails F) int fails F { try g() }
+func id[A](a A) A { a }
+func outer[S, E](s S, g func() int fails E) int fails E {
+	_ = try pick[ordered, E](s, g) // want S108 "ordered has a type set, so it is a constraint only and no value has it"
+	_ = id[ordered](1)             // want S108 "ordered has a type set, so it is a constraint only and no value has it"
+	try pick[S, E](s, g)
+}
+type Held { O Option[ordered] } // want S108 "ordered has a type set, so it is a constraint only and no value has it"
+func bound() {
+	let x ordered = 1 // want S108 "ordered has a type set, so it is a constraint only and no value has it"
+	_ = x
+}
+func most[T ordered](a T, b T) T { if a > b { a } else { b } }
+func main()                      {}

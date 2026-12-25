@@ -927,11 +927,24 @@ test InspectPrintsApiMachineAndDeps {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/ws/app") catch { case fs.Denied | fs.Failed: assert false }
 	mem.MkdirAll("/ws/other") catch { case fs.Denied | fs.Failed: assert false }
-	mem.MkdirAll("/ws/std") catch { case fs.Denied | fs.Failed: assert false }
+	mem.MkdirAll("/ws/std/machines") catch { case fs.Denied | fs.Failed: assert false }
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
 	mem.WriteFile("/ws/std/ergo.mod", "module github.com/cevr/ergo/std\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/std/prelude.ergo", inspectTestPrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/std/machines/types.ergo", inspectTestMachines) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
 	mem.WriteFile("/ws/other/other.ergo", "func Other(n int) int {\n\tn + 1\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
 	mem.WriteFile("/ws/app/app.ergo", inspectTestSource) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	// The premise: the fixture itself has no finding.
+	let (premise, _, _, _) = with context { fs.Files: mem } {
+		inspectChecked([]string{"."}, "/ws/app", []string{}, "") catch {
+		case _:
+			assert false
+			return
+		}
+	}
+	let findings = if premise.Diagnostics.Len() == 0 { "" } else { inspectDiagnosticsText(premise) }
+	assert findings == ""
 	let tooling = MemoryTooling("process:inspect")
 	let recApi = io.NewRecorder()
 	let apiCode = with context { fs.Files: mem, io.Stdout: recApi, io.Stderr: recApi } {
@@ -1070,9 +1083,31 @@ func main() {
 }
 `
 
+// inspectTestPrelude is the part of std's prelude a fixture with a machine
+// reads: a step returns the prelude's Decision, never a type of its own.
+let inspectTestPrelude = `type Enter[S] { Next S }
+type Stay[S] { Next S }
+type Emit[S, O] { Next S, Output O }
+type Ignore {}
+type Reject {}
+type Done[O] { Output O }
+type Tell[S, O] { Next S, Output O }
+type Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O] | Ignore | Reject | Done[O] | Tell[S, O]
+`
+
+// inspectTestMachines is the part of std's machines beside
+// inspectTestPrelude: the names a fixture's step writes.
+let inspectTestMachines = `// ergo:alias Enter
+type Enter {}
+
+// ergo:alias Decision
+type Decision {}
+`
+
 // inspectTestSource is the law's module: one exported function that reads
 // an import, and one machine over declared state and signal unions.
-let inspectTestSource = `import sample/other
+let inspectTestSource = `import machines
+import sample/other
 
 type Count { Value int }
 
@@ -1080,13 +1115,8 @@ type Tick {}
 type Stop {}
 type Opd = Tick | Stop
 
-type Enter[S] { Next S }
-type Stay[S] { Next S }
-type Emit[S, O] { Next S, Output O }
-type Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O]
-
-func stepClock(c Count, s Opd) Decision[Count, int] {
-	Enter[Count]{Next: Count{Value: c.Value + 1}}
+func stepClock(c Count, s Opd) machines.Decision[Count, int] {
+	machines.Enter[Count]{Next: Count{Value: c.Value + 1}}
 }
 
 type Clock machine[Count, Opd] {
