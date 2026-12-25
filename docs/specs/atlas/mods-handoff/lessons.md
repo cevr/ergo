@@ -39,3 +39,8 @@
 - **A copied workspace kept its source's id,** so its removal was refused. A copy needs its own identity.
 - **A quota reading must be shared by the hosts that use it.** One host refused a start on a reading 102 minutes old while another held one 10 minutes old with room to spare.
 - **A cost test on a single CPU sample fails good code.** One such test made two of the day's four red merge checks, once on a quiet host. Take the least of several samples.
+
+## Lessons of Dec 25 (mods)
+
+- **A list that stops at its limit must say so.** A root moved all its workers to a new model from a list of 100 rows, reported it done, and found seven more later. The answer should give the total beside the rows.
+- **A fix can be proven by the first event it was made for.** The marker fix was installed at 08:14Z; at 08:37Z a request with 119 letters read its whole prefix. Name that event before the install, so that someone looks for it.
