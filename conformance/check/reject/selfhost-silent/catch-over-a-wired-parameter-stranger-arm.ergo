@@ -1,0 +1,18 @@
+// An arm for a failure outside the row of a call that decodes a type
+// parameter T is refused: wired[T] does not leave the row open.
+import json
+type Other {}
+func opts[T wire]() json.Codec[T] { json.Codec[T]{MaxBytes: 0, MaxDepth: 0} }
+func size[T wire](s string) int fails json.Malformed | wired[T] needs wired[T] {
+	_ = try opts[T]().Decode(s)
+	1
+}
+func stranger[T wire](s string) int needs wired[T] {
+	size[T](s) catch {
+	case Other: // want S108 "Other is not in the caught row {json.Malformed | WireWrongKind | wired[T]}"
+		0
+	case _:
+		1
+	}
+}
+func main() {}

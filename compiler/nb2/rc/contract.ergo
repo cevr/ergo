@@ -41,7 +41,7 @@ let opClasses = Map[uint8, string]{
 	mir.OFuncRef:     "borrow", mir.OTypeDesc: "borrow", mir.OGlobal: "borrow",
 	mir.OIfaceIs:     "borrow", mir.OIfaceData: "borrow", mir.OIfaceRef: "borrow",
 	mir.OMapHas:      "borrow", mir.OMapGet: "borrow", mir.OMapNext: "borrow", mir.OMapKeyAt: "borrow", mir.OMapValAt: "borrow",
-	mir.OSliceRepeat: "borrow", mir.OSliceClone: "borrow", mir.OSliceMake: "borrow", mir.OStringBytes: "borrow", mir.OBytesText: "borrow",
+	mir.OSliceRepeat: "borrow", mir.OSliceClone: "borrow", mir.OSliceMake: "borrow", mir.OStringBytes: "borrow", mir.OBytesText: "consume",
 	mir.OMove:        "consume", mir.OVariant: "consume", mir.ORec: "consume", mir.OSlice: "consume", mir.OMapLit: "consume",
 	mir.OAppend:      "consume", mir.OClosure: "consume", mir.OIfaceMake: "consume", mir.OMapDelete: "consume",
 	mir.OSliceTakeAt: "consume", mir.OBytesAppendStr: "consume", mir.OBytesAppendFrom: "consume", mir.OSliceGrow: "consume",
