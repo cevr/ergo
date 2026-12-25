@@ -271,7 +271,7 @@ type serveNativeReads { parts queue.Queue[string], pending string, ended bool, l
 
 // serveNativeNext is the next part of the input, or "" once it ended or
 // the phase's limit passed.
-func serveNativeNext(r *serveNativeReads) string {
+func serveNativeNext(r mut serveNativeReads) string {
 	if r.ended {
 		return ""
 	}
@@ -284,7 +284,7 @@ func serveNativeNext(r *serveNativeReads) string {
 
 // serveNativeLine is the next line of the input with its newline, or what
 // is left of it once it ended.
-func serveNativeLine(r *serveNativeReads) string {
+func serveNativeLine(r mut serveNativeReads) string {
 	for {
 		let cut = strings.IndexByte(r.pending, byte('\n'))
 		if cut >= 0 {
@@ -303,7 +303,7 @@ func serveNativeLine(r *serveNativeReads) string {
 
 // serveNativeHead is the header phase: the request's head, whole within
 // bound of the call. Its alarm on pump ends with the phase.
-func serveNativeHead(r *serveNativeReads, pump task.Task[bool, serveTaskEnds], max int, bound duration) Head fails HeadTooLarge | Malformed needs time.Scheduler {
+func serveNativeHead(r mut serveNativeReads, pump task.Task[bool, serveTaskEnds], max int, bound duration) Head fails HeadTooLarge | Malformed needs time.Scheduler {
 	let alarm task.Alarm = task.StopAfter(pump, bound)
 	let head = readRequestHead(func() string { r.serveNativeLine() }, max) catch {
 	case HeadTooLarge as f:
@@ -318,7 +318,7 @@ func serveNativeHead(r *serveNativeReads, pump task.Task[bool, serveTaskEnds], m
 }
 
 // serveNativeBodyRead reads the body that length and chunked declare.
-func serveNativeBodyRead(r *serveNativeReads, length int, chunked bool, max int) Body {
+func serveNativeBodyRead(r mut serveNativeReads, length int, chunked bool, max int) Body {
 	readBody(func() string {
 		if r.pending != "" {
 			let part = r.pending
@@ -332,7 +332,7 @@ func serveNativeBodyRead(r *serveNativeReads, length int, chunked bool, max int)
 // serveNativeBody is the body phase: the declared body, whole within bound
 // of the call, or a failed read. It arms an alarm only when a byte is
 // still to come, and the alarm ends with the phase.
-func serveNativeBody(r *serveNativeReads, pump task.Task[bool, serveTaskEnds], length int, chunked bool, max int, bound duration) Body needs time.Scheduler {
+func serveNativeBody(r mut serveNativeReads, pump task.Task[bool, serveTaskEnds], length int, chunked bool, max int, bound duration) Body needs time.Scheduler {
 	if !chunked && (length <= r.pending.Len() || length > max) {
 		return r.serveNativeBodyRead(length, chunked, max)
 	}
@@ -349,7 +349,7 @@ func serveNativeBody(r *serveNativeReads, pump task.Task[bool, serveTaskEnds], l
 
 // serveNativeDiscard reads and drops the next left bytes of the input, for
 // at most bound.
-func serveNativeDiscard(r *serveNativeReads, pump task.Task[bool, serveTaskEnds], left int, bound duration) needs time.Scheduler {
+func serveNativeDiscard(r mut serveNativeReads, pump task.Task[bool, serveTaskEnds], left int, bound duration) needs time.Scheduler {
 	let mut n = left - r.pending.Len()
 	r.pending = ""
 	if n <= 0 {
