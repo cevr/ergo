@@ -367,6 +367,30 @@
       "killers": [
         "compiler/nb2/cmd/nb2:StdProgramsAreToldByRealPaths"
       ]
+    },
+    {
+      "name": "nb2-cmd-go-route-marker-ignored",
+      "origin": "wf10 NB2-FROMCHECK-A-FAILURE-OF-A-TYPE-DEFINED-OVER-A-RECORD-KEEPS-ITS-OWN-NAME-WHERE-MAIN-REPORTS-THE-BASE r1",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "mainGoRefusal",
+      "from": "\t\tif strings.HasPrefix(line, mark) {\n",
+      "to": "\t\tif false && strings.HasPrefix(line, mark) {\n",
+      "rule": "a program marked as refused by the Go route is left out of its module: kept, it fails the module's build for every program.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:GoRouteNamesEveryProgramItLeavesOut"
+      ]
+    },
+    {
+      "name": "nb2-cmd-go-route-refusal-unnamed",
+      "origin": "wf10 NB2-FROMCHECK-A-FAILURE-OF-A-TYPE-DEFINED-OVER-A-RECORD-KEEPS-ITS-OWN-NAME-WHERE-MAIN-REPORTS-THE-BASE r1",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "goRoute",
+      "from": "\t\t\trefused.WriteString(\"\\(e.name) refused \\(why)\\n\")\n",
+      "to": "\t\t\tif why == \"extern c is native only\" { refused.WriteString(\"\\(e.name) refused \\(why)\\n\") }\n",
+      "rule": "a marked program left out of the Go route's module is named with its reason, so none leaves the oracle silently.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:GoRouteNamesEveryProgramItLeavesOut"
+      ]
     }
   ]
 }

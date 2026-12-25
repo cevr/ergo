@@ -625,6 +625,42 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 	d
 }
 
+// AFailureOfATypeDefinedOverARecordIsItsOwn: a function fails with a
+// record and with types defined over it (one step or two, of a plain or
+// of a generic record), the record and the first step declared in the
+// package or in one it imports: its row holds each apart, a try passes
+// each on, and each failure raised in turn reaches the arm that names it,
+// in any order of the arms, with its fields. Before, the lowering gave a
+// defined type its record's mir type: the native route refused the catch
+// and reported Base{…} for a Fault.
+// Kills 'fromcheck-failure-takes-the-base-name',
+// 'fromcheck-record-conversion-keeps-the-operands-type' and
+// 'fromcheck-defined-chain-stops-at-the-import'.
+law AFailureOfATypeDefinedOverARecordIsItsOwn(seed int) {
+	let by = (seed%4 + 4) % 4
+	let lib = "type Base { N int }\n\ntype Fault Base\n\ntype Box[T] { N T }\n\n"
+	for q in []string{"", "lib."} {
+		let names = []string{q + "Base", q + "Fault", "Twice", "Whole"}
+		let mut row = []string{}
+		let mut arms = strings.NewBuilder()
+		let mut want = []int{}
+		for i in 0..4 {
+			let k = (i + by) % 4
+			row = row.Append(names[k])
+			arms.WriteString("\tcase \(names[k]) as f:\n\t\t\(100 * (k + 1)) + f.N\n")
+			want = want.Append(100*(i+1) + 10 + i)
+		}
+		want = want.Append(-1)
+		let set = strings.Join(row, " | ")
+		let head = if q == "" { lib } else { "import m/lib\n\n" }
+		let decls = "type Twice \(q)Fault\n\ntype Whole \(q)Box[int]\n\n"
+		let raise = "func raise(i int) int fails \(set) {\n\tlet b = \(q)Base{N: 10 + i}\n\tif i == 0 {\n\t\tfail \(q)Base(\(q)Fault(b))\n\t}\n\tif i == 1 {\n\t\tfail \(q)Fault(b)\n\t}\n\tif i == 2 {\n\t\tfail Twice(\(q)Fault(b))\n\t}\n\tif i == 3 {\n\t\tfail Whole(\(q)Box[int]{N: 10 + i})\n\t}\n\t-1\n}\n\nfunc pass(i int) int fails \(set) { try raise(i) }\n\n"
+		let score = "func score(i int) int {\n\tpass(i) catch {\n\(arms.String())\t}\n}\n"
+		assert failuresRunsWith(lib, head+decls+raise+score, want) == ""
+	}
+	true
+}
+
 // CatchAllBindsWhatNoArmCaught: a catch whose last arm is case f: binds f
 // only at the failures no arm before it caught, as the checker types it
 // (match_checks.ergo, coveredTypes) and the Go route's type switch runs
@@ -739,11 +775,17 @@ func failuresWrite(g mut failuresGen) string {
 
 // failuresRunsEach is "" when src, checked and lowered with entry score,
 // gives want[i] for score(i), each i; else what went wrong.
-func failuresRunsEach(src string, want []int) string {
+func failuresRunsEach(src string, want []int) string { failuresRunsWith("", src, want) }
+
+// failuresRunsWith is failuresRunsEach of a program that may import the
+// package m/lib, whose source is lib.
+func failuresRunsWith(lib string, src string, want []int) string {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return "mkdir" }
 	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
 	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
+	mem.MkdirAll("/m/lib") catch { case fs.Denied | fs.Failed: return "mkdir" }
+	mem.WriteFile("/m/lib/lib.ergo", lib) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
 	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return "mkdir" }
 	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
 	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
