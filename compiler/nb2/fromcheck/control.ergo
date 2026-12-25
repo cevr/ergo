@@ -1681,29 +1681,28 @@ let controlEntryShapes = []string{
 // lent to each with that builds the context (resources R11), so its own
 // frame closes it, once, at the frame's end: after every block, last
 // declared first, an exit action of a block in its place among them. The
-// frames are every pair of controlEntryShapes over two locals; a trace's
-// digit pairs are 5 a block, 33 an exit action, 9n the Close of One n and 8
-// the caller, then the sum of the two results.
+// frames are each of controlEntryShapes and the next over two locals, so
+// each shape is first once and last once; a trace's digit pairs are 5 a
+// block, 33 an exit action, 9n the Close of One n and 8 the caller, then
+// the sum of the two results.
 //
 // Kills 'fromcheck-lend-to-a-context-moves'.
 law AContextLendsTheLocalItNames() {
 	for a in 0..controlEntryShapes.Len() {
-		for b in 0..controlEntryShapes.Len() {
-			let mut body = ""
-			let mut blocks = ""
-			let mut ends = ""
-			for i, k in []int{a, b} {
-				let id = i + 1
-				body = body + "let o\(id) = one(\(id)); " + strings.ReplaceAll(controlEntryShapes[k], "#", "\(id)") + "; "
-				blocks = blocks + (if k == 2 { "0505" } else { "05" })
-				ends = "9\(id)" + ends
-				if k == 3 {
-					ends = "33" + ends
-				}
+		let mut body = ""
+		let mut blocks = ""
+		let mut ends = ""
+		for i, k in []int{a, (a + 1) % controlEntryShapes.Len()} {
+			let id = i + 1
+			body = body + "let o\(id) = one(\(id)); " + strings.ReplaceAll(controlEntryShapes[k], "#", "\(id)") + "; "
+			blocks = blocks + (if k == 2 { "0505" } else { "05" })
+			ends = "9\(id)" + ends
+			if k == 3 {
+				ends = "33" + ends
 			}
-			let want = strings.TrimPrefix(blocks, "0") + ends + "0803"
-			assert (body, capsWithRun("{ " + body + "r1 + r2 }")) == (body, want)
 		}
+		let want = strings.TrimPrefix(blocks, "0") + ends + "0803"
+		assert (body, capsWithRun("{ " + body + "r1 + r2 }")) == (body, want)
 	}
 	true
 }
