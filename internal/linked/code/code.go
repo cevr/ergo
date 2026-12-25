@@ -36156,111 +36156,124 @@ func ergo__strconv__ftoaOwned(dst []uint8, f float64, fmt uint8, prec int) []uin
 				v_11 := ergo__strconv__fmtXOwned(dst, prec, fmt, neg, mant, exp)
 				return v_11
 			} else {
-				if prec < int(0) {
-					v_12 := ergo__strconv__shortestOwned(dst, neg, mant, exp, int(52), int(-1085), fmt)
-					return v_12
-				} else {
-					var fprec int = prec
-					var digits_1 int = prec
-					if fmt == uint8(102) {
-						if exp >= int(0) {
-							v_13 := strconv__log10Pow2((int(1) + exp))
-							digits_1 = ((int(1) + v_13) + prec)
-						} else {
-							t_1 := (int(1) + prec)
-							v_14 := strconv__log10Pow2((-exp))
-							digits_1 = (t_1 - v_14)
-						}
+				if ((((prec < int(0)) && (fmt == uint8(102))) && (exp >= int(0))) && (exp <= int(52))) && ((mant << ergo.Narrow[uint64, int]((int(12)+exp), "uint64", "std/strconv/ftoa.ergo:125:69")) == uint64(0)) {
+					var n int64 = ergo.Narrow[int64, uint64]((mant >> ergo.Narrow[uint64, int]((int(52)-exp), "uint64", "std/strconv/ftoa.ergo:129:25")), "int64", "std/strconv/ftoa.ergo:129:11")
+					t_1 := dst
+					var v_12 int64
+					if neg {
+						v_12 = (-n)
 					} else {
-						if (fmt == uint8(101)) || (fmt == uint8(69)) {
-							digits_1 = (digits_1 + int(1))
-						} else {
-							if (fmt == uint8(103)) || (fmt == uint8(71)) {
-								if fprec == int(0) {
-									fprec = int(1)
-								}
-								digits_1 = fprec
-							} else {
-								digits_1 = int(1)
-							}
-						}
+						v_12 = n
 					}
-					if (mant != uint64(0)) && (digits_1 > int(18)) {
-						var v_15 []uint8
-						{
-							var exp_2 int = (exp - int(52))
-							var prec0 int = fprec
-							var d strconv__decimal = strconv__decimal{d: [800]uint8{}, nd: int(0), dp: int(0), neg: false, trunc: false}
-							(&d).assignDecimal(mant)
-							(&d).shiftDecimal(exp_2)
-							var prec_1 int = prec0
-							if (fmt == uint8(101)) || (fmt == uint8(69)) {
-								(&d).roundDecimal((prec_1 + int(1)))
-							} else {
-								if fmt == uint8(102) {
-									(&d).roundDecimal((d.dp + prec_1))
-								} else {
-									if (fmt == uint8(103)) || (fmt == uint8(71)) {
-										if prec_1 == int(0) {
-											prec_1 = int(1)
-										}
-										(&d).roundDecimal(prec_1)
-									}
-								}
-							}
-							v_15 = ergo__strconv__fmtEFGOwned(dst, neg, d.d[int(0):int(800)], d.dp, d.nd, prec_1, fmt, false)
-
-						}
-						return v_15
+					v_13 := ergo__strconv__AppendIntOwned(t_1, v_12, strconv__Base(10))
+					return v_13
+				} else {
+					if prec < int(0) {
+						v_14 := ergo__strconv__shortestOwned(dst, neg, mant, exp, int(52), int(-1085), fmt)
+						return v_14
 					} else {
-						var buf [32]uint8 = [32]uint8{}
-						var dp int = int(0)
-						var nd int = int(0)
-						if (mant != uint64(0)) && (digits_1 > int(0)) {
-							var v_17 int
+						var fprec int = prec
+						var digits_1 int = prec
+						if fmt == uint8(102) {
+							if exp >= int(0) {
+								v_15 := strconv__log10Pow2((int(1) + exp))
+								digits_1 = ((int(1) + v_15) + prec)
+							} else {
+								t_2 := (int(1) + prec)
+								v_16 := strconv__log10Pow2((-exp))
+								digits_1 = (t_2 - v_16)
+							}
+						} else {
+							if (fmt == uint8(101)) || (fmt == uint8(69)) {
+								digits_1 = (digits_1 + int(1))
+							} else {
+								if (fmt == uint8(103)) || (fmt == uint8(71)) {
+									if fprec == int(0) {
+										fprec = int(1)
+									}
+									digits_1 = fprec
+								} else {
+									digits_1 = int(1)
+								}
+							}
+						}
+						if (mant != uint64(0)) && (digits_1 > int(18)) {
+							var v_17 []uint8
 							{
-								v_17 = bits__len64(mant)
+								var exp_2 int = (exp - int(52))
+								var prec0 int = fprec
+								var d strconv__decimal = strconv__decimal{d: [800]uint8{}, nd: int(0), dp: int(0), neg: false, trunc: false}
+								(&d).assignDecimal(mant)
+								(&d).shiftDecimal(exp_2)
+								var prec_1 int = prec0
+								if (fmt == uint8(101)) || (fmt == uint8(69)) {
+									(&d).roundDecimal((prec_1 + int(1)))
+								} else {
+									if fmt == uint8(102) {
+										(&d).roundDecimal((d.dp + prec_1))
+									} else {
+										if (fmt == uint8(103)) || (fmt == uint8(71)) {
+											if prec_1 == int(0) {
+												prec_1 = int(1)
+											}
+											(&d).roundDecimal(prec_1)
+										}
+									}
+								}
+								v_17 = ergo__strconv__fmtEFGOwned(dst, neg, d.d[int(0):int(800)], d.dp, d.nd, prec_1, fmt, false)
 
 							}
-							var s int = (int(64) - v_17)
-							var d_1 uint64
-							var p int
-							v_19 := strconv__fixedWidthFloat((mant << ergo.Narrow[uint64, int](s, "uint64", "std/strconv/ftoa.ergo:156:40")), ((exp - s) - int(52)), digits_1, fprec, fmt)
-							d_1, p = v_19.F0, v_19.F1
-							if d_1 != uint64(0) {
-								var v_20 int
+							return v_17
+						} else {
+							var buf [32]uint8 = [32]uint8{}
+							var dp int = int(0)
+							var nd int = int(0)
+							if (mant != uint64(0)) && (digits_1 > int(0)) {
+								var v_19 int
 								{
-									var v_21 int
-									{
-										v_21 = bits__len64(d_1)
-
-									}
-									v_20 = strconv__log10Pow2(v_21)
-									if d_1 >= strconv__uint64pow10[v_20] {
-										v_20 = (v_20 + int(1))
-										goto inl_3
-									}
+									v_19 = bits__len64(mant)
 
 								}
-							inl_3:
-								_ = 0
-								nd = strconv__putDigits((&buf), d_1, v_20)
-								dp = (v_20 + p)
+								var s int = (int(64) - v_19)
+								var d_1 uint64
+								var p int
+								v_21 := strconv__fixedWidthFloat((mant << ergo.Narrow[uint64, int](s, "uint64", "std/strconv/ftoa.ergo:162:40")), ((exp - s) - int(52)), digits_1, fprec, fmt)
+								d_1, p = v_21.F0, v_21.F1
+								if d_1 != uint64(0) {
+									var v_22 int
+									{
+										var v_23 int
+										{
+											v_23 = bits__len64(d_1)
+
+										}
+										v_22 = strconv__log10Pow2(v_23)
+										if d_1 >= strconv__uint64pow10[v_22] {
+											v_22 = (v_22 + int(1))
+											goto inl_3
+										}
+
+									}
+								inl_3:
+									_ = 0
+									nd = strconv__putDigits((&buf), d_1, v_22)
+									dp = (v_22 + p)
+								}
 							}
+							t_3 := dst
+							t_4 := neg
+							t_5 := buf[int(0):int(32)]
+							t_6 := dp
+							t_7 := nd
+							var v_27 int
+							if mant == uint64(0) {
+								v_27 = prec
+							} else {
+								v_27 = fprec
+							}
+							v_28 := ergo__strconv__fmtEFGOwned(t_3, t_4, t_5, t_6, t_7, v_27, fmt, false)
+							return v_28
 						}
-						t_2 := dst
-						t_3 := neg
-						t_4 := buf[int(0):int(32)]
-						t_5 := dp
-						t_6 := nd
-						var v_25 int
-						if mant == uint64(0) {
-							v_25 = prec
-						} else {
-							v_25 = fprec
-						}
-						v_26 := ergo__strconv__fmtEFGOwned(t_2, t_3, t_4, t_5, t_6, v_25, fmt, false)
-						return v_26
 					}
 				}
 			}
@@ -41939,7 +41952,7 @@ func ergo__strconv__fmtXOwned(dst0 []uint8, prec int, fmt uint8, neg bool, mant0
 		exp = (exp - int(1))
 	}
 	if (prec >= int(0)) && (prec < int(15)) {
-		var shift uint64 = ergo.Narrow[uint64, int]((prec * int(4)), "uint64", "std/strconv/ftoa.ergo:302:15")
+		var shift uint64 = ergo.Narrow[uint64, int]((prec * int(4)), "uint64", "std/strconv/ftoa.ergo:308:15")
 		var extra uint64 = ((mant << shift) & uint64(1152921504606846975))
 		mant = (mant >> (uint64(60) - shift))
 		if (extra | (mant & uint64(1))) > uint64(576460752303423488) {
@@ -41999,20 +42012,20 @@ func ergo__strconv__fmtXOwned(dst0 []uint8, prec int, fmt uint8, neg bool, mant0
 		dst = ergo__Append[uint8](dst, uint8(43))
 	}
 	if exp < int(100) {
-		v_14 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(10)), "byte", "std/strconv/ftoa.ergo:342:21") + uint8(48)))
-		v_15 := ergo__Append[uint8](v_14, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:342:48") + uint8(48)))
+		v_14 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(10)), "byte", "std/strconv/ftoa.ergo:348:21") + uint8(48)))
+		v_15 := ergo__Append[uint8](v_14, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:348:48") + uint8(48)))
 		return v_15
 	}
 	if exp < int(1000) {
-		v_16 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(100)), "byte", "std/strconv/ftoa.ergo:345:21") + uint8(48)))
-		v_17 := ergo__Append[uint8](v_16, (ergo.Narrow[uint8, int](((exp/int(10))%int(10)), "byte", "std/strconv/ftoa.ergo:345:49") + uint8(48)))
-		v_18 := ergo__Append[uint8](v_17, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:345:81") + uint8(48)))
+		v_16 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(100)), "byte", "std/strconv/ftoa.ergo:351:21") + uint8(48)))
+		v_17 := ergo__Append[uint8](v_16, (ergo.Narrow[uint8, int](((exp/int(10))%int(10)), "byte", "std/strconv/ftoa.ergo:351:49") + uint8(48)))
+		v_18 := ergo__Append[uint8](v_17, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:351:81") + uint8(48)))
 		return v_18
 	}
-	v_19 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(1000)), "byte", "std/strconv/ftoa.ergo:347:13") + uint8(48)))
-	v_20 := ergo__Append[uint8](v_19, ((ergo.Narrow[uint8, int]((exp/int(100)), "byte", "std/strconv/ftoa.ergo:347:42") % uint8(10)) + uint8(48)))
-	v_21 := ergo__Append[uint8](v_20, (ergo.Narrow[uint8, int](((exp/int(10))%int(10)), "byte", "std/strconv/ftoa.ergo:347:79") + uint8(48)))
-	v_22 := ergo__Append[uint8](v_21, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:347:111") + uint8(48)))
+	v_19 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(1000)), "byte", "std/strconv/ftoa.ergo:353:13") + uint8(48)))
+	v_20 := ergo__Append[uint8](v_19, ((ergo.Narrow[uint8, int]((exp/int(100)), "byte", "std/strconv/ftoa.ergo:353:42") % uint8(10)) + uint8(48)))
+	v_21 := ergo__Append[uint8](v_20, (ergo.Narrow[uint8, int](((exp/int(10))%int(10)), "byte", "std/strconv/ftoa.ergo:353:79") + uint8(48)))
+	v_22 := ergo__Append[uint8](v_21, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:353:111") + uint8(48)))
 	return v_22
 }
 
@@ -42252,12 +42265,12 @@ func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd in
 			dst = ergo__Append[uint8](dst, uint8(43))
 		}
 		if exp_1 < int(10) {
-			dst = append(dst, []uint8{uint8(48), (ergo.Narrow[uint8, int](exp_1, "byte", "std/strconv/ftoa.ergo:233:44") + uint8(48))}...)
+			dst = append(dst, []uint8{uint8(48), (ergo.Narrow[uint8, int](exp_1, "byte", "std/strconv/ftoa.ergo:239:44") + uint8(48))}...)
 		} else {
 			if exp_1 < int(100) {
-				dst = append(dst, []uint8{(ergo.Narrow[uint8, int]((exp_1/int(10)), "byte", "std/strconv/ftoa.ergo:235:39") + uint8(48)), (ergo.Narrow[uint8, int]((exp_1%int(10)), "byte", "std/strconv/ftoa.ergo:235:59") + uint8(48))}...)
+				dst = append(dst, []uint8{(ergo.Narrow[uint8, int]((exp_1/int(10)), "byte", "std/strconv/ftoa.ergo:241:39") + uint8(48)), (ergo.Narrow[uint8, int]((exp_1%int(10)), "byte", "std/strconv/ftoa.ergo:241:59") + uint8(48))}...)
 			} else {
-				dst = append(dst, []uint8{(ergo.Narrow[uint8, int]((exp_1/int(100)), "byte", "std/strconv/ftoa.ergo:237:39") + uint8(48)), ((ergo.Narrow[uint8, int]((exp_1/int(10)), "byte", "std/strconv/ftoa.ergo:237:60") % uint8(10)) + uint8(48)), (ergo.Narrow[uint8, int]((exp_1%int(10)), "byte", "std/strconv/ftoa.ergo:237:89") + uint8(48))}...)
+				dst = append(dst, []uint8{(ergo.Narrow[uint8, int]((exp_1/int(100)), "byte", "std/strconv/ftoa.ergo:243:39") + uint8(48)), ((ergo.Narrow[uint8, int]((exp_1/int(10)), "byte", "std/strconv/ftoa.ergo:243:60") % uint8(10)) + uint8(48)), (ergo.Narrow[uint8, int]((exp_1%int(10)), "byte", "std/strconv/ftoa.ergo:243:89") + uint8(48))}...)
 			}
 		}
 	} else {
