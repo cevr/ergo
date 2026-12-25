@@ -517,7 +517,7 @@ func compileAssignStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBu
 		case _:
 		}
 	}
-	if syntax.KindOf(tr, lhs) == syntax.KStarExpr && !option.IsSome(compileExprAliasOf(ctx, *fb, syntax.StarExprOf(tr, lhs).X)) {
+	if syntax.KindOf(tr, lhs) == syntax.KStarExpr && !option.IsSome(compileExprAliasOf(ctx, fb, syntax.StarExprOf(tr, lhs).X)) {
 		let targetExpr = syntax.StarExprOf(tr, lhs).X
 		let elemT = ResolveExprType(prog, ctx, fb, lhs, TypeVoid)
 		CompileExprNode(prog, ctx, fb, targetExpr, TypeVoid, false)
@@ -564,7 +564,7 @@ func compilePlaceChainAssign(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 	// A place rooted in an alias is rooted in the alias's place: its steps
 	// and its index operands come first, and a deref of the alias itself
 	// (*s = v, (*s).f) is the place.
-	let alias = compileExprAliasOf(ctx, *fb, cur)
+	let alias = compileExprAliasOf(ctx, fb, cur)
 	match alias {
 	case option.Some as al:
 		rootKind = al.Value.RootKind

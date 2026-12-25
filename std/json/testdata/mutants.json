@@ -11,8 +11,7 @@
       "rule": "A present field is Some.",
       "killers": [
         "std/json:law:OptionOfUndoesOptional"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "sft-json-float-exponent-zero-kept",
