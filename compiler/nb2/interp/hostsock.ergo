@@ -731,7 +731,7 @@ func hostsockWaitWhy(op string) string {
 // hostsockAsleep records that the head of m's queue waits on a socket in
 // the run of st, and reports whether every fiber of the queue now waits
 // on one with no socket changed since its wait: the run's deadlock.
-func hostsockAsleep(m Machine, st mut hostState) bool {
+func hostsockAsleep(m mut Machine, st mut hostState) bool {
 	let mut s = (*st).socks
 	s.blocked = s.blocked.Put(m.queue[0].id, s.epoch)
 	(*st).socks = s
@@ -1066,7 +1066,7 @@ func hostsockOnlyRun(m mut Machine, fi int, args []V, inits bool, loopback bool)
 				continue
 			}
 			if answer.Op == hostsockWaitOp {
-				if hostsockAsleep(*m, &st) && !timelineWake(m) {
+				if hostsockAsleep(m, &st) && !timelineWake(m) {
 					m.end = defect(hostsockWaitWhy(op))
 					m.queue = []fiber{}
 					more = false
