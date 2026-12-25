@@ -221,6 +221,25 @@ static void vclock_main(void *arg) {
     LAW("StoppedSleeperLeavesTheClock", ergo_timeline_sleepers(vclock) == 0);
     ergo_handle_drop(vclock);
     LAW("StoppedLastSleeperFreesTheClock", ergo_alloc_stats().live_blocks == live);
+
+    /* The same for an alarm: the last one canceled, the settle it armed
+       holds the clock no longer, while the run still goes on. */
+    static int64_t ran[4];
+    static int64_t nran;
+    Clo *b = clo_new(body, 0, ran, &nran);
+    void *t = ergo_task_spawn(b, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(b);
+    ergo_task_join(t);
+    live = ergo_alloc_stats().live_blocks;
+    void *clock = ergo_vtimeline_new(0, 0);
+    void *alarms = ergo_timeline_alarms(clock);
+    void *alarm = ergo_task_alarm_arm(alarms, t, 1);
+    int64_t canceled = ergo_task_alarm_cancel(alarm);
+    ergo_handle_drop(alarm);
+    ergo_handle_drop(alarms);
+    ergo_handle_drop(clock);
+    LAW("CanceledLastAlarmFreesTheClock", canceled == 1 && ergo_alloc_stats().live_blocks == live);
+    ergo_handle_drop(t);
 }
 
 static int64_t run_log[4 * TASKS];

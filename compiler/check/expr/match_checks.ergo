@@ -300,13 +300,13 @@ law RefutableLetPatternIsRefused(n int) {
 func checkVarSpecPattern(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, vs syntax.VarSpec) {
 	match dense.Unpack(vs.Pattern) {
 	case option.Some{Value: pat}:
-		if hasBadNode(k, *t, pat, uint8(3)) {
+		if hasBadNode(k, t, pat, uint8(3)) {
 			return
 		}
 		let mut valType option.Option[dense.ID[store.TKey]] = option.None
 		match dense.Unpack(vs.Value) {
 		case option.Some{Value: val}:
-			if hasBadNode(k, *t, val, uint8(3)) {
+			if hasBadNode(k, t, val, uint8(3)) {
 				return
 			}
 			valType = mcTypeAtUn(idx, k, t.file, val)
@@ -875,7 +875,7 @@ func checkYieldStmt(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 				return
 			}
 		}
-		if hasBadNode(k, *t, es.X, uint8(3)) {
+		if hasBadNode(k, t, es.X, uint8(3)) {
 			return
 		}
 		if exprIsNoValue(*s, k, *t, idx, t.file, es.X) {
@@ -3956,7 +3956,7 @@ func isNonConcreteErrElem(s store.Store, e dense.ID[store.TKey]) bool {
 	false
 }
 
-func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[syntax.Node], t Typer) ([]dense.ID[store.TKey], bool) {
+func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[syntax.Node], t mut Typer) ([]dense.ID[store.TKey], bool) {
 	let tr = tree(k, file)
 	let x = unparen(tr, x0)
 	if syntax.KindOf(tr, x) != syntax.KCallExpr {
@@ -3975,7 +3975,7 @@ func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[s
 		// is that call's (rows.md, With 6; Catch 4).
 		return matchChecksWithTailRow(s, k, idx, file, ce, t)
 	}
-	match substCallSig(s, k, idx, file, x, ce, t) {
+	match substCallSig(s, k, idx, file, x, ce, *t) {
 	case option.Some{Value: sig}:
 		match sigErrors(*s, sig) {
 		case option.Some{Value: errRow}:
@@ -4110,7 +4110,7 @@ test FailedOfAnErrorAliasIsAVariant {
 
 // matchChecksWithTailRow is the error row of the with call ce: its
 // block's last expression's when that is a call, else no row.
-func matchChecksWithTailRow(s mut store.Store, k Pkg, idx mcIndex, file int, ce syntax.CallExpr, t Typer) ([]dense.ID[store.TKey], bool) {
+func matchChecksWithTailRow(s mut store.Store, k Pkg, idx mcIndex, file int, ce syntax.CallExpr, t mut Typer) ([]dense.ID[store.TKey], bool) {
 	let tr = tree(k, file)
 	match dense.Unpack(ce.Trailing) {
 	case option.Some{Value: b}:
@@ -4269,9 +4269,9 @@ func checkCatchExpr(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 	let tr = p.Tree
 	let ce = syntax.CatchExprOf(tr, x)
 	walkExprControl(s, k, t, idx, ce.X, br)
-	let (row, rowOK) = exprErrorRow(s, k, idx, t.file, ce.X, *t)
+	let (row, rowOK) = exprErrorRow(s, k, idx, t.file, ce.X, t)
 	let an = syntax.Len(ce.Arms)
-	let mut valid = !hasBadNode(k, *t, ce.X, uint8(3))
+	let mut valid = !hasBadNode(k, t, ce.X, uint8(3))
 	let mut sp = newPatSpace(catchWritten(tr, ce))
 	let mut errCols = []int{}
 	let mut errColTypes = []dense.ID[store.TKey]{}
