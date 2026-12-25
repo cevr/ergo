@@ -959,14 +959,17 @@ func Gen(storeRoot string, cache string, nodes []Node, owned []string, env Child
 	(rep, err)
 }
 
-// genStrayLawRunner is CheckNamesAStrayFile's exec.Runner: its command
-// writes Texts, by path, below the folder it runs in.
+// genStrayLawRunner is CheckNamesAStrayFile's exec.Runner: it holds one
+// program, tool, which writes Texts, by path, below the folder it runs in.
 type genStrayLawRunner {
 	Mem   fstest.Memory,
 	Texts Map[string, string],
 } implements exec.Runner
 
 func Run(r genStrayLawRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	if c.Name != "tool" {
+		return exec.NotFound{Name: c.Name}
+	}
 	for path, text in r.Texts {
 		if !membergenLawWrite(r.Mem, filepath.Join([]string{c.Dir, path}), text) {
 			return exec.Failed{Name: c.Name, Reason: path + ": not written"}
