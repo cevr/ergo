@@ -3277,11 +3277,13 @@ type resolveAllocs {
 		let mut instance = []int{}
 		for count in []int{1, 8} {
 			for others in []int{4, 64} {
-				let mut q = resolveQuestionIn(others, count)
+				let q = resolveQuestionIn(others, count)
+				let e = q.e
+				let mut s = q.s
 				let mut found = false
-				known = known.Append(resolvePerRun(8, func() { found = found || IsKnownTypeName(q.s, q.e, q.name) }))
+				known = known.Append(resolvePerRun(8, func() { found = found || IsKnownTypeName(q.s, e, q.name) }))
 				instance = instance.Append(resolvePerRun(8, func() {
-					match callsInstanceType(&q.s, q.e, q.head, q.args) {
+					match callsInstanceType(&s, e, q.head, q.args) {
 					case option.Some:
 						found = true
 					case option.None:
