@@ -1,0 +1,206 @@
+import compiler/nb2/mir
+import compiler/objfmt
+import strings
+
+// externcdDraw is a drawn C signature of 9 to 14 integer arguments, words
+// of every width and sign among out slots and (ptr, len) pairs, so at
+// least one is on the stack.
+func externcdDraw(seed int) externcSig {
+	let widths = []int{1, 2, 4, 8}
+	let mut s = externcNext(((seed % 2147483648) + 2147483648) % 2147483648)
+	let n = 9 + (s>>8)%6
+	let mut args = []mir.CArgClass{}
+	let mut empties = []bool{}
+	for _ in 0..n {
+		s = externcNext(s)
+		let pick = (s >> 8) % 8
+		if pick == 6 {
+			args = args.Append(mir.CPtrLen)
+		} else if pick == 7 {
+			args = args.Append(mir.COut)
+		} else {
+			args = args.Append(mir.CWord{Width: widths[pick%4], Signed: (s>>16)%2 == 0})
+		}
+		empties = empties.Append(false)
+	}
+	externcSig{args: args, empties: empties, res: mir.CNone, resSize: 0}
+}
+
+// externcdObject is the ELF object of sig's call of sym emitted for
+// darwin/arm64 (the run reads ELF; the code and symbols are the target's),
+// or why it is refused.
+func externcdObject(sig externcSig, sym string) ([]byte, string) {
+	let (p, ins) = externcProgram(sig, sym)
+	let mut c = newCtx(p)
+	c.fn = 0
+	c.arch = objfmt.ArchARM64
+	c.target = DarwinArm64
+	c.Obj.Arch = objfmt.ArchARM64
+	c.regs = archRegs(objfmt.ArchARM64)
+	let mut homes = []Home{}
+	for v in 0..p.Funcs[0].Locals.Len() {
+		homes = homes.Append(Stack{Off: 32 * (v + 1)})
+	}
+	c.homes = homes
+	let mut a = objfmt.NewArm64Asm()
+	emitCall(&c, &a, ins, 0) catch {
+	case NotEmitted as n:
+		return ([]byte{}, n.Why)
+	}
+	let _ = objfmt.EmitFunc(&c.Obj, "externc_probe", objfmt.BindGlobal, &a) catch {
+	case objfmt.UndefinedLabel | objfmt.Unencodable:
+		return ([]byte{}, "not encoded")
+	}
+	let raw = objfmt.WriteELF64(c.Obj) catch {
+	case objfmt.ObjError:
+		return ([]byte{}, "not written")
+	}
+	(raw, "")
+}
+
+// externcdPlaced is whether, at the call, each argument of sig is where
+// Apple's arm64 ABI puts it: the first eight words in x0 to x7 extended to
+// 64 bits by their sign, every later one on the stack from sp up in
+// argument order, at its own size and alignment.
+func externcdPlaced(m mut externcaCpu, sig externcSig) bool {
+	if m.sp%uint64(16) != uint64(0) {
+		return false
+	}
+	let mut widths = []int{}
+	let mut words = []uint64{}
+	for i, a in sig.args {
+		let at = externcSlot(i)
+		match a {
+		case mir.CWord as w:
+			widths = widths.Append(w.Width)
+			words = words.Append(externcExt(m.externcaRead(at, w.Width), w.Width, w.Signed))
+		case mir.CPtrLen:
+			widths = widths.Append(8).Append(8)
+			words = words.Append(m.externcaRead(at, 8)).Append(m.externcaRead(at+uint64(8), 8))
+		case mir.COut:
+			widths = widths.Append(8)
+			words = words.Append(at)
+		case _:
+			return false
+		}
+	}
+	let mut at = uint64(0)
+	for k, want in words {
+		if k < 8 {
+			if m.x[k] != want {
+				return false
+			}
+			continue
+		}
+		let w = uint64(widths[k])
+		for at%w != uint64(0) {
+			at = at + uint64(1)
+		}
+		if m.externcaRead(m.sp+at, int(w)) != externcExt(want, int(w), false) {
+			return false
+		}
+		at = at + w
+	}
+	!m.bad
+}
+
+// externcdRun runs sig's call sequence for darwin/arm64 on a frame of
+// drawn bytes up to the C call, and is whether it reaches _abs, the C
+// symbol by its Mach-O name, with every argument placed (externcdPlaced)
+// and the frame's locals unchanged.
+func externcdRun(sig externcSig, seed int) bool {
+	let (raw, why) = externcdObject(sig, "abs")
+	if why != "" {
+		return false
+	}
+	let d = objfmt.DecodeELF64(raw) catch {
+	case objfmt.DecodeError:
+		return false
+	}
+	let (text, hasText) = objfmt.ELFSectionByName(d, ".text")
+	let (fnSym, hasFn) = objfmt.ELFSymbolIndex(d, "externc_probe")
+	if !hasText || !hasFn {
+		return false
+	}
+	let (code, patched) = externcaPatched(raw, d, text)
+	if !patched {
+		return false
+	}
+	let mut s = externcNext(((seed % 2147483648) + 2147483648) % 2147483648)
+	let mut x = []uint64{}
+	let mut v = []uint64{}
+	for k in 0..32 {
+		s = externcNext(s)
+		if k < 31 {
+			x = x.Append((uint64(0xdead) << uint64(48)) | uint64(s))
+		}
+		v = v.Append(uint64(s))
+	}
+	x[29] = externcRbp
+	let mut mem = []byte{}
+	for _ in 0..externcBelow {
+		s = externcNext(s)
+		mem = mem.Append(byte((s >> 16) & 0xff))
+	}
+	let mut m = externcaCpu{x: x, sp: externcRsp0, v: v, mem: mem, cl: uint64(0), cr: uint64(0), bad: false}
+	let mut pc = int(d.SymValues[int(fnSym)])
+	for _ in 0..2000 {
+		let w = objfmt.ReadU32At(code, pc) catch {
+		case objfmt.Short:
+			return false
+		}
+		let j = externcRelocAt(d, text, pc)
+		if j >= 0 && d.RelocTypes[j] == objfmt.RAArch64Call26 {
+			if d.SymNames[int(d.RelocSyms[j])] != externcFlushSym {
+				let first = int(externcSlot(sig.args.Len()) - externcRbp + uint64(externcBelow))
+				return d.SymNames[int(d.RelocSyms[j])] == "_abs" && m.externcdPlaced(sig) && m.mem[first:externcBelow].Text() == mem[first:externcBelow].Text()
+			}
+			for reg in 0..19 {
+				m.x[reg] = (uint64(0xc1088e7ed0) << uint64(24)) | uint64(reg)
+			}
+			pc = pc + 4
+			continue
+		}
+		let i = objfmt.DecodeA64(w) catch {
+		case objfmt.NotA64:
+			return false
+		}
+		pc = m.externcaStep(i, pc)
+		if pc < 0 || m.bad {
+			return false
+		}
+	}
+	false
+}
+
+// ExternCCallMatchesApplesArm64Stack: an OCCall of more integer words than
+// there are argument registers, emitted for darwin/arm64 and run from its
+// bytes, calls the C symbol by its Mach-O name with each word past x7 on
+// the stack at its own size and alignment, where linux/arm64 gives each 8
+// bytes (ExternCCallMatchesAapcs64Classes).
+law ExternCCallMatchesApplesArm64Stack(seed int) { externcdRun(externcdDraw(seed), seed) }
+
+// ADarwinCallOfAVariadicFunctionsRestIsRefused: for every variadic
+// function externCVariadicFixed knows here, a darwin/arm64 call passing
+// just the arguments C names is emitted and one passing more is refused by
+// name, never emitted with the rest in registers.
+law ADarwinCallOfAVariadicFunctionsRestIsRefused(more uint8) {
+	let word = mir.CWord{Width: 8, Signed: true}
+	let mut ok = true
+	for sym in []string{"printf", "open", "fcntl", "ioctl", "snprintf", "openat", "sqlite3_config"} {
+		let mut args = []mir.CArgClass{}
+		let mut empties = []bool{}
+		for _ in 0..externCVariadicFixed(sym) {
+			args = args.Append(word)
+			empties = empties.Append(false)
+		}
+		let (_, fixed) = externcdObject(externcSig{args: args, empties: empties, res: mir.CNone, resSize: 0}, sym)
+		for _ in 0..1+int(more)%3 {
+			args = args.Append(word)
+			empties = empties.Append(false)
+		}
+		let (_, rest) = externcdObject(externcSig{args: args, empties: empties, res: mir.CNone, resSize: 0}, sym)
+		ok = ok && fixed == "" && strings.HasPrefix(rest, "C's \(sym) is variadic after ")
+	}
+	ok
+}
