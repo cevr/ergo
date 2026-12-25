@@ -263,7 +263,7 @@ func livenessBorrowRoots(f mir.Func, counted []bool) []int {
 	for ins in f.Code {
 		let d = insDef(ins)
 		if d >= 0 && d < nl && mir.LentLocal(f, d) {
-			if ins.Op == mir.OField || ins.Op == mir.OIndex || ins.Op == mir.OPayload || ins.Op == mir.OMove {
+			if ins.Op == mir.OField || ins.Op == mir.OIndex || ins.Op == mir.OPayload || ins.Op == mir.OMove || ins.Op == mir.OSub {
 				parent[d] = ins.A
 			}
 		}
