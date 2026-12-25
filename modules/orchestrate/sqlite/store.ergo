@@ -209,7 +209,16 @@ func executeTx(env orchestrate.Envelope) orchestrate.ExecuteResult fails orchest
 				sql.Text{encodeEvent(ev)},
 			},
 		)
-		try applyEventSQL(ev, seq)
+		match ev {
+		case orchestrate.CommandAccepted as e:
+			if e.Command == env.Command {
+				try insertCommandTx(e, payloadJSON, digest)
+			} else {
+				try applyEventSQL(ev, seq)
+			}
+		case _:
+			try applyEventSQL(ev, seq)
+		}
 	}
 	orchestrate.ExecuteResult{Seq: seq, Events: events, Duplicate: events.Len() == 0}
 }
@@ -323,6 +332,26 @@ func CommandRows(s Store, env orchestrate.Envelope) orchestrate.State fails orch
 // CommandRows returns the rows env's command reads and writes, each by its key on WALStore.
 func CommandRows(w WALStore, env orchestrate.Envelope) orchestrate.State fails orchestrate.StoreFailed needs go.Foreign {
 	try readOn(w.db, w.err, func() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx { try commandRowsTx(env) })
+}
+
+// Standing reads the State without its logs, with the sessions of the scope, by the tables' own rows.
+func Standing(s Store, sessions option.Option[orchestrate.SessionScope]) orchestrate.State fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx { try standingTx(sessions) })
+}
+
+// Standing reads the State without its logs, with the sessions of the scope, by the tables' own rows on WALStore.
+func Standing(w WALStore, sessions option.Option[orchestrate.SessionScope]) orchestrate.State fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx { try standingTx(sessions) })
+}
+
+// Lanes returns every lane.
+func Lanes(s Store) Map[orchestrate.LaneKey, orchestrate.Lane] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() Map[orchestrate.LaneKey, orchestrate.Lane] fails orchestrate.StoreFailed needs sql.Tx { try lanesWhereTx("", []sql.Value{}) })
+}
+
+// Lanes returns every lane on WALStore.
+func Lanes(w WALStore) Map[orchestrate.LaneKey, orchestrate.Lane] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() Map[orchestrate.LaneKey, orchestrate.Lane] fails orchestrate.StoreFailed needs sql.Tx { try lanesWhereTx("", []sql.Value{}) })
 }
 
 // Runs returns every run the store holds a row of.

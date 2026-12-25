@@ -204,6 +204,10 @@ func RunStdioMCP(hub ControlHub, n mcp.Notifier, tr mcp.Transport) int {
 			}
 		case option.None:
 		}
+		if mcp.SubscribedURIs(subs).Len() == 0 && !broadcasts(hub) {
+			PassNewLedgerTransitions(hub)
+			continue
+		}
 		let entries = DrainNewLedgerTransitions(hub)
 		if entries.Len() > 0 {
 			if mcp.SubscribedURIs(subs).Len() > 0 {

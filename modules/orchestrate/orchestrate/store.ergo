@@ -42,6 +42,12 @@ type Store {
 	// CommandRows returns the rows env's command reads and writes, as they stand now, in a State that may lack every other row: what a resent command answers with, without a whole Snapshot.
 	CommandRows(env Envelope) State fails StoreFailed,
 
+	// Standing returns what stands now: StandingOf of the Snapshot, for the reads of open things and of the sessions asked, whose cost must not grow with the commands, events and other sessions behind them.
+	Standing(sessions option.Option[SessionScope]) State fails StoreFailed,
+
+	// Lanes returns every lane.
+	Lanes() Map[LaneKey, Lane] fails StoreFailed,
+
 	// Runs returns every run the store holds a row of, sorted by repo then run.
 	Runs() []RunKey fails StoreFailed,
 
@@ -189,16 +195,25 @@ type Store {
 		denseStoredEvents(stored) && Fold(EventList(stored)) == snap
 	},
 
-	// NarrowReadsMatchSnapshot verifies that the reads that take no whole Snapshot (LastSeq, CommandEvents, CommandRows, Runs) answer what the whole log and Snapshot hold.
+	// NarrowReadsMatchSnapshot verifies that the reads that take no whole Snapshot (LastSeq, CommandEvents, CommandRows, Standing, Lanes, Runs) answer what the whole log and Snapshot hold.
 	law NarrowReadsMatchSnapshot(tag int) {
+		let asked = (Snapshot() catch { case StoreFailed: return true }).NextQuestionID
+		let ask = AskQuestion{ID: option.None, Prompt: "p", Assumption: "a", ConcreteAction: "c", Session: json.Absent, Target: json.Absent, Meta: json.Absent, Refs: json.Absent, Repo: json.Present[string]{"repo"}}
 		let start = RecordStart{CallID: "nr-call-\(tag)", Session: "ses-root", Child: option.None, Agent: "implementor", Asked: option.None, Model: option.None, Outcome: StartStarted, Why: option.None, Until: option.None}
+		let seen = ReportSession{..lawReports([]int{0})[0], Session: "nr-in-\(tag)", Rev: 1, Repo: option.Some{"repo"}, Run: option.Some{"nr-\(tag)"}}
 		let cmds = []Command{
+			seen,
+			ReportSession{..seen, Session: "nr-away-\(tag)", Repo: option.Some{"nr-other"}},
+			ReportSession{..seen, Session: "nr-runless-\(tag)", Run: option.None},
 			OpenUnit{Key: UnitKey{Repo: "repo", Run: "nr-\(tag)", ID: "u"}, Title: "U", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None},
 			RecordRunReceipt{Repo: "repo", Run: "nr-\(tag)", Kind: "acceptance", Command: "gate", Head: "h", ExitCode: 0, ExitLines: "ok", Tree: json.Absent, DurationMs: json.Absent},
 			RecordLedgerEvent{Repo: "repo", Run: "nr-log-\(tag)", Kind: "k", UnitID: option.None, Summary: "s", SourceKey: option.Some{"sk"}, CreatedAt: option.None},
 			start,
 			RecordStart{..start, Outcome: StartHeld, Why: option.Some{"pace"}},
 			RecordStart{..start, CallID: "nr-other-\(tag)"},
+			ask,
+			ask,
+			AnswerQuestion{ID: asked, Answer: "yes", Withdraw: false, Close: json.Present[string]{"done"}},
 		}
 		let mut envs = []Envelope{}
 		let mut made = [][]Event{}
@@ -224,7 +239,18 @@ type Store {
 		let none = CommandEvents(CommandID("nr-none-\(tag)")) catch { case StoreFailed: return true }
 		let last = LastSeq() catch { case StoreFailed: return true }
 		let runs = Runs() catch { case StoreFailed: return true }
-		ok && none.Len() == 0 && last == stored.Len() && runs == RunsOf(snap)
+		let mut scopes = []option.Option[SessionScope]{option.None}
+		for repo in []option.Option[string]{option.None, option.Some{"repo"}, option.Some{"nr-other"}} {
+			for run in []option.Option[string]{option.None, option.Some{"nr-\(tag)"}} {
+				scopes = scopes.Append(option.Some{SessionScope{Repo: repo, Run: run}})
+			}
+		}
+		for scope in scopes {
+			let standing = Standing(scope) catch { case StoreFailed: return true }
+			ok = ok && standing == StandingOf(snap, scope)
+		}
+		let lanes = Lanes() catch { case StoreFailed: return true }
+		ok && none.Len() == 0 && last == stored.Len() && runs == RunsOf(snap) && lanes == snap.Lanes
 	},
 
 	// StoreIdempotentExecute verifies that resending an accepted Envelope is a duplicate no-op while reusing its CommandID with a different payload fails CommandReused.

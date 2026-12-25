@@ -378,6 +378,44 @@ func applyLaneLanded(state State, e LaneWasLanded) State {
 	}
 }
 
+// SessionScope names the sessions a read wants: those of Repo and of Run, each any when none.
+type SessionScope { Repo option.Option[string], Run option.Option[string] }
+
+// StandingOf is state without its logs and without what only a command reads: the units, commitments, queue entries, open questions, run plans, decisions, edges, verifications, reviews, closes and lanes, all that LeftoverRows reads, and the sessions of sessions, none without a scope, which DockRows reads too.
+func StandingOf(state State, sessions option.Option[SessionScope]) State {
+	let mut within = Map[string, Session]{}
+	match sessions {
+	case option.Some[SessionScope] as scope:
+		for id, s in state.Sessions {
+			if (scope.Value.Repo == option.None || s.Repo == scope.Value.Repo) && (scope.Value.Run == option.None || s.Run == scope.Value.Run) {
+				within = within.Put(id, s)
+			}
+		}
+	case option.None:
+	}
+	let mut open = Map[int, Question]{}
+	for id, q in state.Questions {
+		if q.Status == QuestionOpen {
+			open = open.Put(id, q)
+		}
+	}
+	State{
+		..EmptyState(),
+		Units:         state.Units,
+		Commitments:   state.Commitments,
+		Queue:         state.Queue,
+		Questions:     open,
+		RunMetas:      state.RunMetas,
+		Decisions:     state.Decisions,
+		Sessions:      within,
+		Edges:         state.Edges,
+		Verifications: state.Verifications,
+		Reviews:       state.Reviews,
+		Closes:        state.Closes,
+		Lanes:         state.Lanes,
+	}
+}
+
 // OpenThing is one open thing, with its repository and run ("" when it has none), its title and the owner and review time it carries itself (a decision's, a verification's owner).
 type OpenThing { Thing ThingRef, Repo string, Run string, Title string, Owner option.Option[string], ReviewBy option.Option[string] }
 
@@ -975,7 +1013,7 @@ func LaneReport(s Service, req LaneReportInput) Lane fails NotFound | AlreadyExi
 func LaneList(s Service, req LaneListInput) []Lane fails InvalidInput | StoreFailed {
 	let repo = try optTextFilter("repo", req.Repo)
 	let mut out = []Lane{}
-	for _, l in (try s.store.Snapshot()).Lanes {
+	for _, l in try s.store.Lanes() {
 		if repo == option.None || repo == (option.Some[string]{l.Repo}) {
 			out = out.Append(l)
 		}
@@ -992,7 +1030,7 @@ func LaneList(s Service, req LaneListInput) []Lane fails InvalidInput | StoreFai
 func Leftover(s Service, req LeftoverInput) []LeftoverRow fails InvalidInput | NoProject | StoreFailed {
 	let at = optionalOr(req.At, s.clock.Now().Format(time.RFC3339))
 	let project = try readProject(s, req.Repo)
-	ProjectLeftover(LeftoverRows(try s.store.Snapshot(), try unixAt(at)), project)
+	ProjectLeftover(LeftoverRows(try s.store.Standing(option.None), try unixAt(at)), project)
 }
 
 // ProjectLeftover is the rows of left of project (all when none); a row of no project shows in every project.

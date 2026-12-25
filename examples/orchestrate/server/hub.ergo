@@ -455,6 +455,28 @@ func DrainNewLedgerTransitions(hub ControlHub) []orchestrate.EventStreamEntry {
 	entries
 }
 
+// PassNewLedgerTransitions moves lastSeq past the unseen Store events without reading them, for a caller that has no one to send them to.
+func PassNewLedgerTransitions(hub ControlHub) {
+	let last = hub.Store.LastSeq() catch {
+	case orchestrate.StoreFailed:
+		return
+	}
+	if last > hub.lastSeq.Get() {
+		hub.lastSeq.Set(last)
+	}
+}
+
+// broadcasts is whether BroadcastLedgerTransitions has anyone to send to.
+func broadcasts(hub ControlHub) bool {
+	let http = match hub.httpSessions {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	http || hub.sseSubscribers.Get().slots.Len() > 0
+}
+
 // LedgerLogs is the log notification of each entry.
 func LedgerLogs(entries []orchestrate.EventStreamEntry) []mcp.Notification {
 	let mut out = []mcp.Notification{}

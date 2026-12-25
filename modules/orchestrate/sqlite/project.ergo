@@ -2,21 +2,25 @@ import github.com/cevr/ergo/modules/orchestrate/orchestrate
 import option
 import sql
 
+// insertCommandTx writes e's row of commands; payloadJSON is its command's text and digest that text's digest.
+func insertCommandTx(e orchestrate.CommandAccepted, payloadJSON string, digest string) fails orchestrate.StoreFailed needs sql.Tx {
+	let _ = try execTx(
+		"INSERT INTO commands (command_id, actor, at, payload_json, payload_digest) VALUES (?, ?, ?, ?, ?)",
+		[]sql.Value{
+			sql.Text{string(e.ID)},
+			sql.Text{e.Actor},
+			sql.Text{e.At},
+			sql.Text{payloadJSON},
+			sql.Text{digest},
+		},
+	)
+}
+
 func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed needs sql.Tx {
 	match ev {
 	case orchestrate.CommandAccepted as e:
 		let payloadJSON = encodeCommand(e.Command)
-		let digest = commandDigest(payloadJSON)
-		let _ = try execTx(
-			"INSERT INTO commands (command_id, actor, at, payload_json, payload_digest) VALUES (?, ?, ?, ?, ?)",
-			[]sql.Value{
-				sql.Text{string(e.ID)},
-				sql.Text{e.Actor},
-				sql.Text{e.At},
-				sql.Text{payloadJSON},
-				sql.Text{digest},
-			},
-		)
+		try insertCommandTx(e, payloadJSON, commandDigest(payloadJSON))
 	case orchestrate.UnitOpened as e:
 		let _ = try execTx(
 			"INSERT INTO units (repo, run, id, title, requires_json, lane, branch, status, head, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', NULL, ?, ?)",
@@ -317,18 +321,27 @@ let unitColumns = "SELECT repo, run, id, title, requires_json, lane, branch, sta
 
 let receiptColumns = "SELECT id, repo, run, unit_id, kind, command, head, exit_code, exit_lines, recorded_at, recorded_by, tree, duration_ms FROM receipts"
 
-func loadStateTx() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx {
+// standingTx is what stands now (orchestrate.StandingOf): the tables of the open things and the sessions of the scope, no log.
+func standingTx(of option.Option[orchestrate.SessionScope]) orchestrate.State fails orchestrate.StoreFailed needs sql.Tx {
+	let mut questions = Map[int, orchestrate.Question]{}
+	for q in try queryQuestionsTx(true) {
+		questions = questions.Put(q.ID, q)
+	}
+	let sessions = match of {
+	case option.Some[orchestrate.SessionScope] as scope:
+		try querySessionsTx(scope.Value)
+	case option.None:
+		Map[string, orchestrate.Session]{}
+	}
+	orchestrate.State{..try standingRowsTx(), Questions: questions, Sessions: sessions}
+}
+
+// standingRowsTx is the rows standingTx and loadStateTx both read, in a State without the others.
+func standingRowsTx() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx {
 	let mut units = Map[orchestrate.UnitKey, orchestrate.Unit]{}
 	for row in try queryTx(unitColumns+" ORDER BY repo, run, id", []sql.Value{}) {
 		let u = try scanUnit(row)
 		units = units.Put(u.Key, u)
-	}
-	let mut receipts = Map[string, orchestrate.Receipt]{}
-	let mut receiptOrder = []string{}
-	for row in try queryTx(receiptColumns+" ORDER BY seq_order ASC", []sql.Value{}) {
-		let r = try scanReceipt(row)
-		receipts = receipts.Put(r.ID, r)
-		receiptOrder = receiptOrder.Append(r.ID)
 	}
 	let mut commitments = Map[string, orchestrate.Commitment]{}
 	for c in try queryCommitmentsTx(option.None, option.None) {
@@ -337,6 +350,39 @@ func loadStateTx() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx 
 	let mut queue = Map[string, orchestrate.QueueItem]{}
 	for item in try queryQueueTx(option.None) {
 		queue = queue.Put(item.Key, item)
+	}
+	let mut runMetas = Map[orchestrate.RunKey, orchestrate.RunMeta]{}
+	for row in try queryTx("SELECT repo, run, main_head, updated_at, goal, plan FROM run_meta", []sql.Value{}) {
+		let m = try scanRunMeta(row)
+		runMetas = runMetas.Put(orchestrate.RunKey{Repo: m.Repo, Run: m.Run}, m)
+	}
+	let mut decisions = Map[orchestrate.DecisionKey, orchestrate.Decision]{}
+	for row in try queryTx("SELECT id, repo, run, category, scope, unit_id, title, body, status, supersedes, actor, created_at, refs_json, owner, review_by FROM decisions", []sql.Value{}) {
+		let d = try scanDecision(row)
+		decisions = decisions.Put(orchestrate.DecisionKey{Repo: d.Repo, Run: d.Run, ID: d.ID}, d)
+	}
+	orchestrate.State{
+		..orchestrate.EmptyState(),
+		Units:         units,
+		Commitments:   commitments,
+		Queue:         queue,
+		RunMetas:      runMetas,
+		Decisions:     decisions,
+		Edges:         try edgesWhereTx("", []sql.Value{}),
+		Verifications: try verificationsWhereTx("", []sql.Value{}),
+		Reviews:       try reviewsWhereTx("", []sql.Value{}),
+		Closes:        try closesWhereTx("", []sql.Value{}),
+		Lanes:         try lanesWhereTx("", []sql.Value{}),
+	}
+}
+
+func loadStateTx() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx {
+	let mut receipts = Map[string, orchestrate.Receipt]{}
+	let mut receiptOrder = []string{}
+	for row in try queryTx(receiptColumns+" ORDER BY seq_order ASC", []sql.Value{}) {
+		let r = try scanReceipt(row)
+		receipts = receipts.Put(r.ID, r)
+		receiptOrder = receiptOrder.Append(r.ID)
 	}
 	let mut questions = Map[int, orchestrate.Question]{}
 	let mut questionByCommand = Map[orchestrate.CommandID, int]{}
@@ -349,16 +395,6 @@ func loadStateTx() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx 
 		let cmdID = orchestrate.CommandID(try textAt(row, 1, "command_id"))
 		questions = questions.Put(q.ID, q)
 		questionByCommand = questionByCommand.Put(cmdID, q.ID)
-	}
-	let mut runMetas = Map[orchestrate.RunKey, orchestrate.RunMeta]{}
-	for row in try queryTx("SELECT repo, run, main_head, updated_at, goal, plan FROM run_meta", []sql.Value{}) {
-		let m = try scanRunMeta(row)
-		runMetas = runMetas.Put(orchestrate.RunKey{Repo: m.Repo, Run: m.Run}, m)
-	}
-	let mut decisions = Map[orchestrate.DecisionKey, orchestrate.Decision]{}
-	for row in try queryTx("SELECT id, repo, run, category, scope, unit_id, title, body, status, supersedes, actor, created_at, refs_json, owner, review_by FROM decisions", []sql.Value{}) {
-		let d = try scanDecision(row)
-		decisions = decisions.Put(orchestrate.DecisionKey{Repo: d.Repo, Run: d.Run, ID: d.ID}, d)
 	}
 	let mut landings = Map[orchestrate.LandingKey, orchestrate.Landing]{}
 	for row in try queryTx("SELECT repo, run, landing_number, group_id, head, tips_json, summary, log_path, landed_at, base_head, coverage_json FROM landings", []sql.Value{}) {
@@ -388,31 +424,22 @@ func loadStateTx() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx 
 		}
 	}
 	orchestrate.State{
-		Units:              units,
+		..try standingRowsTx(),
 		Receipts:           receipts,
 		ReceiptOrder:       receiptOrder,
-		Commitments:        commitments,
-		Queue:              queue,
 		Questions:          questions,
 		QuestionByCommand:  questionByCommand,
 		NextQuestionID:     try nextQuestionIDTx(),
-		RunMetas:           runMetas,
 		Leases:             try queryLeasesTx(option.None),
-		Decisions:          decisions,
 		Landings:           landings,
 		EventLog:           eventLog,
 		EventLogSourceKeys: eventSourceKeys,
 		NextEventID:        try nextEventIDTx(),
 		Commands:           commands,
-		Sessions:           try querySessionsTx(),
-		Edges:              try edgesWhereTx("", []sql.Value{}),
+		Sessions:           try querySessionsTx(orchestrate.SessionScope{Repo: option.None, Run: option.None}),
 		Signals:            try signalsWhereTx("", []sql.Value{}),
-		Verifications:      try verificationsWhereTx("", []sql.Value{}),
 		HandBacks:          try handBacksWhereTx("", []sql.Value{}),
 		Starts:             try startsWhereTx("", []sql.Value{}),
-		Reviews:            try reviewsWhereTx("", []sql.Value{}),
-		Closes:             try closesWhereTx("", []sql.Value{}),
-		Lanes:              try lanesWhereTx("", []sql.Value{}),
 		Projects:           try projectsTx(),
 		Documents:          try documentsWhereTx("", []sql.Value{}),
 		LandQueue:          try landQueueWhereTx("", []sql.Value{}),

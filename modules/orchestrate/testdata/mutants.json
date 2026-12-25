@@ -2067,6 +2067,30 @@
       "killers": [
         "modules/orchestrate/sqlite:law:orchestrate.Store.NarrowReadsMatchSnapshot"
       ]
+    },
+    {
+      "name": "orch-sqlite-standing-reads-closed-questions",
+      "origin": "wf10 CLIMB-ORCHESTRATE-OPUS",
+      "file": "modules/orchestrate/sqlite/project.ergo",
+      "decl": "standingTx",
+      "from": "queryQuestionsTx(true)",
+      "to": "queryQuestionsTx(false)",
+      "rule": "Standing holds the open questions only: the closed ones grow with the store and no reader of what stands now reads them.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:orchestrate.Store.NarrowReadsMatchSnapshot"
+      ]
+    },
+    {
+      "name": "orch-sqlite-standing-reads-other-runs",
+      "origin": "wf10 CLIMB-ORCHESTRATE-OPUS",
+      "file": "modules/orchestrate/sqlite/read.ergo",
+      "decl": "querySessionsTx",
+      "from": "where = where.Append(\"run = ?\")",
+      "to": "where = where.Append(\"run IS NOT ?\")",
+      "rule": "Standing holds the sessions of the scope asked, no other run's.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:orchestrate.Store.NarrowReadsMatchSnapshot"
+      ]
     }
   ]
 }

@@ -1182,7 +1182,7 @@ func QueueList(s Service, req QueueListInput) []QueueItem fails InvalidInput | N
 			items = items.Append(item)
 		}
 	}
-	LeftoverFirst(items, ProjectLeftover(LeftoverRows(try s.store.Snapshot(), try unixAt(s.clock.Now().Format(time.RFC3339))), project))
+	LeftoverFirst(items, ProjectLeftover(LeftoverRows(try s.store.Standing(option.None), try unixAt(s.clock.Now().Format(time.RFC3339))), project))
 }
 
 // QueueReplace executes ReplaceQueue and returns the session's queue as it stands after.

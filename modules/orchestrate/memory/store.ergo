@@ -125,6 +125,16 @@ func CommandRows(s Store, _ orchestrate.Envelope) orchestrate.State fails orches
 	s.cell.Get().state
 }
 
+// Standing is the State without its logs, with the sessions of the scope.
+func Standing(s Store, sessions option.Option[orchestrate.SessionScope]) orchestrate.State fails orchestrate.StoreFailed {
+	orchestrate.StandingOf(s.cell.Get().state, sessions)
+}
+
+// Lanes returns every lane.
+func Lanes(s Store) Map[orchestrate.LaneKey, orchestrate.Lane] fails orchestrate.StoreFailed {
+	s.cell.Get().state.Lanes
+}
+
 // Runs returns every run the State holds a row of.
 func Runs(s Store) []orchestrate.RunKey fails orchestrate.StoreFailed {
 	orchestrate.RunsOf(s.cell.Get().state)
