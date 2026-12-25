@@ -360,3 +360,6 @@ withtry=compiler/nb2/testdata/withtry.ergo
 nansharedbox=compiler/nb2/testdata/nansharedbox.ergo
 ifacemut=compiler/nb2/testdata/ifacemut.ergo
 netreadall=compiler/nb2/testdata/netreadall.ergo
+replacedproviderisreachable=compiler/nb2/testdata/replacedproviderisreachable.ergo
+unionofcloserscloses=compiler/nb2/testdata/unionofcloserscloses.ergo
+returnofafailureofanemptyrow=compiler/nb2/testdata/returnofafailureofanemptyrow.ergo

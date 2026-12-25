@@ -257,6 +257,7 @@ func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string,
 	let mut decided = []machinelawsOutcome{}
 	let pless = providerlessOf(*prog, pkgIdx)
 	let mut noted = []string{}
+	let mut walks = machinelawsWalksOf(want)
 	for w in want {
 		if seen.Get(w) == option.None && !undecidedNamed(undecided, w) {
 			if pless.Get(w) != option.None {
@@ -264,7 +265,7 @@ func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string,
 				continue
 			}
 			// A machine's law is decided on its graph (machinelaws.ergo).
-			let m = machinelawsDecide(prog, pkgIdx, w, source, budget, if states > 0 { states } else { machinelawsStates }, seed)
+			let m = machinelawsDecide(prog, &walks, pkgIdx, w, source, budget, if states > 0 { states } else { machinelawsStates }, seed)
 			if m.Decided {
 				VerdictSink.Verdict(m.Text + "\n")
 				decided = decided.Append(m)
