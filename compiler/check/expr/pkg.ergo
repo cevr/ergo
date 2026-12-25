@@ -762,7 +762,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 		match syntax.ViewOf(p.Tree, f.Decl) {
 		case syntax.FuncDecl as fd:
 			let env = types.NewEnv(*s, parsed, p, f.Params, kinds, ext, foreign, deps)
-			if writesWired(p, fd.Type) && types.WiredOfType(*s, env, fd.Type) {
+			if writesWired(p, fd.Type) && types.WiredOfType(s, env, fd.Type) {
 				continue
 			}
 			let bounds = types.SelfBounds(s, env, roles, fd.TypeParams)

@@ -1,0 +1,16 @@
+// Try over a with is a mistake when no failure is left for it: the block has
+// none, or a try inside it already passes it on (rows.md, Error rows 6).
+type Er {}
+type St { Get() int }
+type Mem {} implements St
+func Get(_ Mem) int { 1 }
+let L = context { St: Mem }
+func f(n int) int fails Er {
+	if n > 0 {
+		fail Er
+	}
+	n
+}
+func inner() int fails Er { try with L { try f(0); 1 } } // want S108
+func none() int { try with L { 1 } } // want S108
+func held() int fails Er { try with L { f(0) } }
