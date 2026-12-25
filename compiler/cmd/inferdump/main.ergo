@@ -223,7 +223,7 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		match syntax.ViewOf(p.Tree, f.Decl) {
 		case syntax.FuncDecl as fd:
 			let env = types.NewEnv(s, parsed, p, f.Params, kinds, ext, table, deps)
-			if types.WiredOfType(s, env, fd.Type) {
+			if types.WiredOfType(&s, env, fd.Type) {
 				continue
 			}
 			let sig = types.Resolve(&s, env, fd.Type)
