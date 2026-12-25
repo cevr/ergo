@@ -2,8 +2,10 @@ import compiler/nb2/mir
 import fs
 import fstest
 import option
+import os
 import strconv
 import strings
+import testing
 
 // Fibers (touched for U-SCHED-INTERP-FIBERS): every call the plain
 // interpreter makes is a frame on its fiber's heap stack, run by one
@@ -85,8 +87,14 @@ let rParked = 4
 // native build would overflow.
 let StackSlotBound = 4000000
 
-// stopped is the end of a fiber stopped while parked.
-let stopped = "nb2 interp: fiber stopped"
+// StopText is the end of a fiber a stop ended: the message of its RDefect,
+// a stop's and never a defect's report. It is the Go route's text of an
+// interruption (runtime/rt's Interrupted) behind "panic: ", the prefix by
+// which every reader of a Result tells a program's end from a refusal of
+// the interpreter's, so a run whose entry raised the stop fails by it. An
+// ODefect of it raises the stop in the running fiber (fromcheck's
+// tasksWaitEnded: Wait of a task a stop ended).
+let StopText = "panic: interrupted"
 
 // stack is a fiber's call frames, of either interpreter (frame here,
 // rcFrame in rcfiber.ergo): the live ones are at[0:top], innermost last
@@ -203,27 +211,78 @@ func newFiber(m mut Machine, fi int, args []V, sched bool) fiber {
 	fiber{..fb, st: stack[frame]{at: []frame{if sched { frame{..c, mark: 0, em: 0} } else { c }}, top: 1, spill: []frame{}}}
 }
 
-// swapIn makes fb's pinned slots, exit stack and context word the
-// machine's, keeping the machine's own in the returned fiber.
-func swapIn(m mut Machine, fb fiber) fiber {
-	let held = fiber{..fb, slots: m.slots, slotGens: m.slotGens, exits: m.exits, exitFrames: m.exitFrames, ctx: m.ctx}
-	m.ctx = fb.ctx
-	m.slots = fb.slots
-	m.slotGens = fb.slotGens
-	m.exits = fb.exits
-	m.exitFrames = fb.exitFrames
-	held
+// frameTake moves the frame out of c, which keeps an empty one: a frame is
+// taken off its fiber's stack with no copy of its locals.
+func frameTake(c mut frame) frame {
+	let got = *c
+	*c = frame{fi: 0, ls: []V{}, pins: Map[int, int]{}, pc: 0, mark: 0, em: 0, k: then{k: 0, fn: -1, c: -1, acc: []V{}, args: []V{}, name: "", msg: "", baseSec: 0, baseFirst: false, baseSiteSet: false, baseSite: "", taskSite: "", setMember: 0, setPhase: 0}}
+	got
+}
+
+// fiberTake moves the fiber out of f, which keeps an empty one: a fiber
+// leaves its place in the run queue with no copy of its frames. The empty
+// stack's type argument is left out: a literal that spells one is no take
+// to the lowering (plainFresh, moves.go), and the fiber would be copied.
+func fiberTake(f mut fiber) fiber {
+	let got = *f
+	*f = fiber{id: 0, st: stack{at: []frame{}, top: 0, spill: []frame{}}, r: Result{Kind: -1, V: V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}}, Fail: -1, Msg: "", Muts: []V{}}, done: false, sched: false, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}, cell: -1, set: false, ctx: V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}}, secondaries: 0, firstAction: false, defectSite: "", siteSet: false, body: V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}}, memberID: 0, tf: -1, tfAt: 0, budget: 0, path: "", held: []string{}, shielded: false}
+	got
+}
+
+// fiberQueueAt moves fb into the run queue at position at (at most its
+// length), the fibers from there on each one place later, none copied; fb
+// keeps an empty fiber.
+func fiberQueueAt(m mut Machine, at int, fb mut fiber) {
+	let last = m.queue.Len()
+	let put = fiberTake(fb)
+	m.queue = m.queue.Append(put)
+	for i in 0..last-at {
+		let before = fiberTake(&m.queue[last-i-1])
+		let after = fiberTake(&m.queue[last-i])
+		m.queue[last-i-1] = after
+		m.queue[last-i] = before
+	}
+}
+
+// swapSlices exchanges the values of a and b, copying neither.
+func swapSlices[T](a mut []T, b mut []T) {
+	let x = *a
+	*a = []T{}
+	let y = *b
+	*b = []T{}
+	*a = y
+	*b = x
+}
+
+// swapV exchanges the values of a and b, copying neither.
+func swapV(a mut V, b mut V) {
+	let x = *a
+	*a = V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}}
+	let y = *b
+	*b = V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}}
+	*a = y
+	*b = x
+}
+
+// swapIn exchanges fb's pinned slots, exit stack and context word with the
+// machine's: fb holds the machine's own while it runs, and a second call
+// gives each its own back.
+func swapIn(m mut Machine, fb mut fiber) {
+	swapV(&m.ctx, &fb.ctx)
+	swapSlices(&m.slots, &fb.slots)
+	swapSlices(&m.slotGens, &fb.slotGens)
+	swapSlices(&m.exits, &fb.exits)
+	swapSlices(&m.exitFrames, &fb.exitFrames)
 }
 
 // runSwapped runs the scheduled fiber fb on its own slots and exit stack.
 func runSwapped(m mut Machine, fb mut fiber) bool {
-	let held = swapIn(m, *fb)
+	swapIn(m, fb)
 	let outer = m.fiberNames.at
 	m.fiberNames.at = fb.path
 	let ended = runFiber(m, fb)
 	m.fiberNames.at = outer
-	let back = swapIn(m, held)
-	*fb = fiber{..*fb, slots: back.slots, slotGens: back.slotGens, exits: back.exits, exitFrames: back.exitFrames, ctx: back.ctx}
+	swapIn(m, fb)
 	ended
 }
 
@@ -256,13 +315,19 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 	let mut late = false
 	for fb.st.top > 0 {
 		let n = fb.st.top - 1
-		let c = fb.st.at[n]
+		// The frame is taken only where it runs on: a stop reads it where
+		// it lies, for a drain leaves it on the stack.
+		let fi = fb.st.at[n].fi
+		let mark = fb.st.at[n].mark
+		let em = fb.st.at[n].em
+		let kk = fb.st.at[n].k.k
 		fb.st.top = n
-		if c.k.k == kUnwind {
+		if kk == kUnwind {
+			let c = frameTake(&fb.st.at[n])
 			r = unwindStep(m, fb, c, r)
-		} else if n < fb.stopAt && (!late || fb.budget == -1) && !fiberMasked(*fb, n) && !(fb.sched && handleRefWaits(m, c)) {
+		} else if n < fb.stopAt && (!late || fb.budget == -1) && !fiberMasked(*fb, n) && !(fb.sched && handleRefWaits(m, fb.st.at[n])) {
 			fiberStopBelow(m, *fb)
-			if fiberStopDrains(m, c) {
+			if fiberStopDrains(m, fb.st.at[n]) {
 				// A drain is a wait: with every other fiber waiting too,
 				// virtual time moves on to the drained task's next sleep.
 				m.waited = true
@@ -271,21 +336,22 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 				return false
 			}
 			fb.stopAt = n
-			fiberStopWithdraws(m, c)
-			r = endFrame(m, fb, c.fi, c.mark, c.em, if fb.budget != -1 && r.Kind == RDefect && r.Msg != stopped && r.Msg != fiberOverSteps { defect(r.Msg) } else { fiberStopEnd(*fb) })
+			fiberStopWithdraws(m, fb.st.at[n])
+			r = endFrame(m, fb, fi, mark, em, if fb.budget != -1 && r.Kind == RDefect && r.Msg != StopText && r.Msg != fiberOverSteps { defect(r.Msg) } else { fiberStopEnd(*fb) })
 		} else {
 			if n < fb.stopAt && !late {
 				late = true
 				fiberStopHeld(m, fb)
 			}
-			let mut k = c.k
-			if k.k == kLeave && n < fb.stopAt && !fiberMasked(*fb, n-1) {
-				k = then{..k, c: fiberLeaveStops}
+			if kk == kLeave && n < fb.stopAt && !fiberMasked(*fb, n-1) {
+				fb.st.at[n].k.c = fiberLeaveStops
 			}
-			let fi = c.fi
-			let mark = c.mark
-			let em = c.em
-			r = callFrame(m, fb, fi, c.ls, c.pins, c.pc, mark, em, k, r)
+			let mut c = frameTake(&fb.st.at[n])
+			let ls = c.ls
+			c.ls = []V{}
+			let pins = c.pins
+			c.pins = Map[int, int]{}
+			r = callFrame(m, fb, fi, ls, pins, c.pc, mark, em, c.k, r)
 			if r.Kind == rPushed || r.Kind == rParked {
 				settle(&fb.st, n)
 			}
@@ -358,6 +424,100 @@ func endFrame(m mut Machine, fb mut fiber, fi int, mark int, em int, r Result) R
 	r
 }
 
+// fiberActionEnd is how a frame of fb whose end so far is msg ("" a value,
+// StopText a stop, else a defect's report) ends after one of its exit
+// actions ended with got. A stop the action raised stays a stop, no
+// defect's report and none counted: it ends a frame that had a value and
+// changes no other end. A defect beats a value and a stop, and is only
+// counted after another defect or a spent budget (docs/spec/runtime.md,
+// runtime/rt's Cause).
+func fiberActionEnd(msg string, fb mut fiber, got Result) string {
+	if got.Kind != RDefect || got.Msg == StopText && msg != "" {
+		return msg
+	}
+	if got.Msg == StopText {
+		return StopText
+	}
+	if msg == "" || msg == StopText {
+		fb.firstAction = true
+		return got.Msg + inAction
+	}
+	fb.secondaries = fb.secondaries + 1
+	msg
+}
+
+// fiberActionStopProg builds Main: it runs r as a task, waits for its end
+// and gives 10 times the end's status plus, of a defect, the number of
+// defects the end holds. r registers two exit actions, act last so that it
+// runs first: act raises the stop (what Wait of a task a stop ended
+// raises), other raises a defect when otherBad. r's own end is a value (0),
+// a defect (1) or the stop (2).
+func fiberActionStopProg(end int, otherBad bool) mir.Program {
+	let mut t = mir.NewTable()
+	let actTy = mir.FuncOf(&t, []int{}, mir.TUnit, false)
+	let bodyTy = mir.FuncOf(&t, []int{}, mir.TInt, false)
+	let taskTy = mir.Handle(&t, "task", mir.TInt)
+	let defectTy = mir.Handle(&t, "defect", mir.TUnit)
+	let pairTy = mir.TupleOf(&t, []int{mir.TInt, mir.TUnit})
+	let main = mir.NewFunc("Main", 0, []int{mir.TInt, mir.TInt, bodyTy, taskTy, pairTy, mir.TInt, mir.TInt, defectTy, mir.TInt, mir.TBool}, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OTypeDesc, 0, -1, -1, -1, mir.TInt, []int{}),
+		tasksIns(mir.OTypeDesc, 1, -1, -1, -1, mir.TUnit, []int{}),
+		tasksIns(mir.OClosure, 2, 1, -1, -1, 0, []int{}),
+		tasksExt("ergo_task_spawn", 3, []int{2, 0, 1}),
+		tasksExt("ergo_task_join", -1, []int{3}),
+		tasksExt("ergo_task_exit_contained", 4, []int{3}),
+		tasksIns(mir.OField, 5, 4, 0, -1, 0, []int{}),
+		tasksIns(mir.OConst, 6, -1, -1, -1, 10, []int{}),
+		tasksIns(mir.OBin, 6, 5, 6, mir.BMul, 0, []int{}),
+		tasksIns(mir.OConst, 8, -1, -1, -1, tasksStatusDefect, []int{}),
+		tasksIns(mir.OBin, 9, 5, 8, mir.BEq, 0, []int{}),
+		tasksIns(mir.OBranch, -1, 9, 0, 1, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		tasksExt("ergo_task_defect", 7, []int{3}),
+		tasksExt("ergo_defect_count", 8, []int{7}),
+		tasksIns(mir.OBin, 6, 6, 8, mir.BAdd, 0, []int{}),
+		tasksIns(mir.OJump, -1, 1, -1, -1, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 6, -1, -1, 0, []int{}),
+	}, 2)
+	let ends = if end == 0 {
+		[]mir.Ins{
+			tasksExt("ergo_exit_leave", -1, []int{}),
+			tasksIns(mir.OConst, 1, -1, -1, -1, 7, []int{}),
+			tasksIns(mir.ORet, -1, 1, -1, -1, 0, []int{}),
+		}
+	} else {
+		[]mir.Ins{tasksIns(mir.ODefect, -1, if end == 1 { 1 } else { 0 }, -1, -1, 0, []int{})}
+	}
+	let r = mir.NewFunc("r", 0, []int{actTy, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		tasksExt("ergo_exit_enter", -1, []int{}),
+		tasksIns(mir.OClosure, 0, if otherBad { 3 } else { 4 }, -1, -1, 0, []int{}),
+		tasksExt("ergo_on_exit", -1, []int{0}),
+		tasksIns(mir.OClosure, 0, 2, -1, -1, 0, []int{}),
+		tasksExt("ergo_on_exit", -1, []int{0}),
+	}.Concat(ends), 0)
+	let act = mir.NewFunc("act", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{tasksIns(mir.ODefect, -1, 0, -1, -1, 0, []int{})}, 0)
+	let bad = mir.NewFunc("bad", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{tasksIns(mir.ODefect, -1, 1, -1, -1, 0, []int{})}, 0)
+	let good = mir.NewFunc("good", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{tasksIns(mir.ORet, -1, -1, -1, -1, 0, []int{})}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{main, r, act, bad, good}, Strs: []string{StopText, "bad"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// AStopAnExitActionRaisesIsAStop: an exit action that raises a stop (it
+// waited for a task a stop ended) ends its task Stopped after a value and
+// after a stop, and leaves a defect of the body, or of a later action, the
+// task's end; the stop is no defect of that end's count.
+//
+// Kills 'interp-stop-raised-in-an-exit-action-is-a-defect' (the task ends
+// Defected by the stop's text).
+law AStopAnExitActionRaisesIsAStop(end uint8, otherBad bool) {
+	let e = int(end % 3)
+	let defects = (if e == 1 { 1 } else { 0 }) + (if otherBad { 1 } else { 0 })
+	let mut m = New(fiberActionStopProg(e, otherBad), 100000)
+	let r = Run(&m, []V{})
+	assert r.Kind == RValue
+	r.V.N == (if defects > 0 { 10*tasksStatusDefect + defects } else { 10 * tasksStatusStopped })
+}
+
 // unwindStep runs the next open exit action of frame c, which ended by
 // the defect c.k.msg, innermost first, as at a leave; a defect an action
 // raises is counted so the remaining actions run; once none is left its
@@ -367,12 +527,7 @@ func endFrame(m mut Machine, fb mut fiber, fi int, mark int, em int, r Result) R
 func unwindStep(m mut Machine, fb mut fiber, c0 frame, got Result) Result {
 	let mut c = c0
 	if c.k.acc.Len() > 0 {
-		if got.Kind == RDefect && c.k.msg == stopped {
-			c.k.msg = got.Msg + inAction
-			fb.firstAction = true
-		} else if got.Kind == RDefect {
-			fb.secondaries = fb.secondaries + 1
-		}
+		c.k.msg = fiberActionEnd(c.k.msg, fb, got)
 	}
 	for m.exitFrames.Len() > c.em {
 		let n = m.exitFrames.Len()
@@ -383,12 +538,7 @@ func unwindStep(m mut Machine, fb mut fiber, c0 frame, got Result) Result {
 			if p.Kind == rPushed {
 				return p
 			}
-			if p.Kind == RDefect && c.k.msg == stopped {
-				c.k.msg = p.Msg + inAction
-				fb.firstAction = true
-			} else if p.Kind == RDefect {
-				fb.secondaries = fb.secondaries + 1
-			}
+			c.k.msg = fiberActionEnd(c.k.msg, fb, p)
 		} else {
 			m.exitFrames = m.exitFrames[0 : n-1]
 		}
@@ -566,13 +716,7 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 		return valueOf(V{..unit(), Xs: []V{IntV(0), V{..unit(), Xs: acc}, unit()}})
 	}
 	// kLeave: the innermost segment's actions, last registered first.
-	let mut msg = t.msg
-	if got.Kind == RDefect && msg == "" {
-		msg = got.Msg + inAction
-		fb.firstAction = true
-	} else if got.Kind == RDefect {
-		fb.secondaries = fb.secondaries + 1
-	}
+	let msg = fiberActionEnd(t.msg, fb, got)
 	let n = m.exitFrames.Len()
 	if n == 0 {
 		return valueOf(unit())
@@ -722,7 +866,7 @@ func fiberTurns(m mut Machine) option.Option[(string, []V)] {
 		if fiberEndRefused(m) {
 			return option.None
 		}
-		let mut fb = m.queue[0]
+		let mut fb = fiberTake(&m.queue[0])
 		m.queue = m.queue[1:m.queue.Len()]
 		if m.resumed {
 			m.resumed = false
@@ -753,7 +897,7 @@ func fiberTurns(m mut Machine) option.Option[(string, []V)] {
 			} else if fb.cell >= 0 {
 				let restarted = fiberFinishEnd(m, &fb)
 				if restarted {
-					m.queue = []fiber{fb}.Concat(m.queue)
+					fiberQueueAt(m, 0, &fb)
 				} else {
 					m.ended = m.ended.Append(fb)
 				}
@@ -766,17 +910,19 @@ func fiberTurns(m mut Machine) option.Option[(string, []V)] {
 				}
 			}
 		} else {
-			let top = fb.st.at[fb.st.top-1].k
-			if top.k == kHost {
-				m.queue = []fiber{fb}.Concat(m.queue)
+			let parked = fb.st.at[fb.st.top-1].k.k
+			if parked == kHost {
+				let name = fb.st.at[fb.st.top-1].k.name
+				let args = fb.st.at[fb.st.top-1].k.args
+				fiberQueueAt(m, 0, &fb)
 				m.resumed = true
-				return option.Some{(top.name, top.args)}
+				return option.Some{(name, args)}
 			}
-			if top.k == kGiven {
+			if parked == kGiven {
 				m.idle = 0
-				m.queue = m.queue[0:1].Concat([]fiber{fb}).Concat(m.queue[1:m.queue.Len()])
+				fiberQueueAt(m, 1, &fb)
 			} else {
-				m.queue = m.queue.Append(fb)
+				fiberQueueAt(m, m.queue.Len(), &fb)
 				m.Waited = m.Waited + 1
 				m.idle = if m.waited && !m.moved && m.Steps == s0 { m.idle + 1 } else { 0 }
 				if m.idle >= m.queue.Len() && (timelineWake(m) || hosttapeLetGo(m)) {
@@ -906,9 +1052,71 @@ law AnUnperformedOperationRefusesTheRun(after uint8) {
 // resumeQueued gives the queue's head, parked at a host operation, the
 // operation's answer (resumeHost).
 func resumeQueued(m mut Machine, entry HostOp) {
-	let mut fb = m.queue[0]
+	let mut fb = fiberTake(&m.queue[0])
 	resumeHost(m, &fb, entry)
 	m.queue[0] = fb
+}
+
+// fiberCopiesCount is the heap allocations of one call of f after a warm-up
+// call: the work AHostCallsParkAndResumeCopyNoFiber counts.
+type fiberCopiesCount {
+	fiberCopiesOf(runs int, f func()) int,
+
+	// AHostCallsParkAndResumeCopyNoFiber: the allocations eight more host
+	// calls add to a run of CallHost are the same (within one a call)
+	// whether 2 or 16 frames wait below the one that asks, and whether
+	// each of those holds 2 records or 16: a park and a resume copy no
+	// frame of the fiber and no value it holds.
+	law AHostCallsParkAndResumeCopyNoFiber() {
+		let mut added = []int{}
+		for size in [](int, int){(2, 2), (16, 2), (2, 16)} {
+			let (depth, held) = size
+			let mut of = []int{}
+			for calls in []int{4, 12} {
+				let p = fiberCopiesProgram(calls, depth, held)
+				let mut answered = true
+				of = of.Append(fiberCopiesOf(5, func() {
+					let mut m = New(p, 100000)
+					let r = hostCopiesRun(&m)
+					answered = answered && r.Kind == RValue && r.V.N == 1 && m.Tape.Len() == calls
+				}))
+				assert answered
+			}
+			added = added.Append(of[1] - of[0])
+		}
+		assert added[1] <= added[0]+8
+		assert added[2] <= added[0]+8
+		true
+	},
+}
+
+type fiberCopiesHeap { allocs testing.Allocs } implements fiberCopiesCount
+
+func fiberCopiesOf(h fiberCopiesHeap, runs int, f func()) int { h.allocs.PerRun(runs, f) }
+
+func fiberCopiesNew() fiberCopiesHeap needs os.TestAmbient {
+	fiberCopiesHeap{allocs: testing.NewAllocCounter()}
+}
+
+let fiberCopiesOnHeap = context needs os.TestAmbient { fiberCopiesCount: fiberCopiesNew() }
+
+// fiberCopiesProgram is depth functions, each holding held records and
+// calling the next, over hostCopiesProgram's loop of calls host calls: the
+// frame that asks has one size, and depth frames wait below it.
+func fiberCopiesProgram(calls int, depth int, held int) mir.Program {
+	let leaf = hostCopiesProgram(calls)
+	let mut funcs = []mir.Func{}
+	for d in 0..depth {
+		let mut code = []mir.Ins{tasksIns(mir.OConst, 0, -1, -1, -1, 1, []int{})}
+		let mut locals = []int{mir.TInt}
+		for i in 0..held {
+			code = code.Append(tasksIns(mir.ORec, i+1, -1, -1, -1, 0, []int{0, 0}))
+			locals = locals.Append(mir.TInt)
+		}
+		code = code.Append(tasksIns(mir.OCall, 0, d+1, -1, -1, 0, []int{})).Append(tasksIns(mir.ORet, -1, 0, -1, -1, 0, []int{}))
+		funcs = funcs.Append(mir.NewFunc("Hold\(d)", 0, locals, mir.TInt, []int{}, code, 0))
+	}
+	mir.Program{..leaf, Funcs: funcs.Append(leaf.Funcs[0])}
 }
 
 // startTask starts the body of ergo_task_spawn(body, descT, descE) or
@@ -1083,15 +1291,15 @@ law TaskStopUnwindsAParkedFiber(k uint8, kind uint8) {
 func fiberStopBelow(m mut Machine, fb fiber) {
 	let pre = fb.path + "."
 	let mut shields = Map[string, bool]{}
-	for f in m.queue {
-		if f.shielded {
-			shields = shields.Put(f.path, true)
+	for i in 0..m.queue.Len() {
+		if m.queue[i].shielded {
+			shields = shields.Put(m.queue[i].path, true)
 		}
 	}
 	for i in 0..m.queue.Len() {
-		let f = m.queue[i]
-		if f.stopAt == 0 && strings.HasPrefix(f.path, pre) && !fiberStopShieldedFrom(shields, fb.path, f.path) {
-			m.queue[i] = fiber{..f, stopAt: f.st.top}
+		let path = m.queue[i].path
+		if m.queue[i].stopAt == 0 && strings.HasPrefix(path, pre) && !fiberStopShieldedFrom(shields, fb.path, path) {
+			m.queue[i].stopAt = m.queue[i].st.top
 			m.moved = true
 		}
 	}
@@ -1102,7 +1310,7 @@ func fiberStopBelow(m mut Machine, fb fiber) {
 let fiberLeaveStops = 1
 
 // fiberStopEnd is the end a stop gives a frame of fb.
-func fiberStopEnd(fb fiber) Result { defect(if fb.budget == -1 { fiberOverSteps } else { stopped }) }
+func fiberStopEnd(fb fiber) Result { defect(if fb.budget == -1 { fiberOverSteps } else { StopText }) }
 
 // fiberStopHeld is a stop of fb that met a masked wait: it reaches the tasks
 // below fb now, as rt's Interrupt does whatever the task itself masks, and
@@ -1148,11 +1356,10 @@ func fiberStopBirth(m mut Machine, fb fiber) {
 	if !fb.sched || fb.st.top == 0 || fb.st.at[fb.st.top-1].k.k != kGiven || m.queue.Len() == 0 || hosttapeParent(m.queue[0].path) != fb.path {
 		return
 	}
-	let kid = m.queue[0]
 	if fiberStopShields(fb) {
-		m.queue[0] = fiber{..kid, shielded: true}
-	} else if fb.stopAt != 0 && kid.stopAt == 0 {
-		m.queue[0] = fiber{..kid, stopAt: kid.st.top}
+		m.queue[0].shielded = true
+	} else if fb.stopAt != 0 && m.queue[0].stopAt == 0 {
+		m.queue[0].stopAt = m.queue[0].st.top
 	}
 }
 
@@ -1912,7 +2119,7 @@ func fiberFinishEnd(m mut Machine, fb mut fiber) bool {
 	if !fb.set {
 		if fb.r.Kind == RDefect {
 			let rec = tasksPlainRecordFrom(m, fb.r.Msg, fb.defectSite, "", fb.firstAction, fb.secondaries, 0)
-			let status = if fb.r.Msg == stopped { tasksStatusStopped } else if fb.r.Msg == fiberOverSteps { tasksStatusOverSteps } else { tasksStatusDefect }
+			let status = if fb.r.Msg == StopText { tasksStatusStopped } else if fb.r.Msg == fiberOverSteps { tasksStatusOverSteps } else { tasksStatusDefect }
 			tasksStoreTaskCellPlain(m, fb.cell, status, unit(), rec)
 		} else if fb.r.Kind == RFail {
 			tasksStoreTaskCellPlain(m, fb.cell, tasksStatusFailed, fb.r.V, tasksNoDefectRecord())
@@ -1922,7 +2129,7 @@ func fiberFinishEnd(m mut Machine, fb mut fiber) bool {
 		return false
 	}
 	m.running[fb.cell] = m.running[fb.cell] - 1
-	if fb.r.Kind == RDefect && fb.r.Msg == stopped {
+	if fb.r.Kind == RDefect && fb.r.Msg == StopText {
 		return false
 	}
 	let policy = tasksPlainSetPolicy(m, fb.cell)

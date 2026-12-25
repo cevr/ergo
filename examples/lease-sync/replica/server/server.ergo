@@ -266,7 +266,9 @@ let leases = replica.Source[lease.Pool, lease.Cmd, lease.Event, lease.Refusal]{I
 // StateIsLogReplay (A4): after any pushes, the state is Evolve folded over
 // the log's applied events, the positions are 1, 2, … and each client's
 // command numbers are 1, 2, … once each, so a refusal changes no state and
-// a resend or an out-of-order command keeps nothing.
+// an out-of-order command keeps nothing. Each record says what was decided,
+// a refusal included. A resend of every kept command is its first receipt
+// and changes neither the log nor the state.
 law StateIsLogReplay(ops []int) {
 	let s = pushAll(ops, 8)
 	let records = Records(s)
@@ -282,12 +284,28 @@ law StateIsLogReplay(ops []int) {
 		case option.None:
 			0
 		}
-		if replica.SeqOf(r.ID, o) != n+1 {
+		if replica.SeqOf(r.ID, o) != n+1 || r.Events.Len() == 0 {
 			return false
 		}
 		want = want.Put(o, n+1)
 	}
-	State(s) == Replay(leases, records)
+	let commands = s.book.Get().Commands
+	for r in records {
+		let c = match commands.Get(r.ID) {
+		case option.Some[lease.Cmd] as kept:
+			kept.Value
+		case option.None:
+			return false
+		}
+		let again = Push(s, domain.Envelope[lease.Cmd]{ID: r.ID, By: "resend", At: time.Unix(1, 0), Command: c}, time.Unix(1, 0)) catch {
+		case replica.OutOfOrder, replica.IDConflict:
+			return false
+		}
+		if again.ID != r.ID || again.Position != r.Position {
+			return false
+		}
+	}
+	Records(s) == records && State(s) == Replay(leases, records)
 }
 
 // SnapshotIsReplay (A5, with RPO1): a snapshot from any position is the

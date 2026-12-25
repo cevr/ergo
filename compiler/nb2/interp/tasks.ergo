@@ -1701,7 +1701,7 @@ func tasksTransformEnd(m mut Machine, fb fiber) {
 		let mut got = s.got
 		got[fb.tfAt] = fb.r.V
 		s = tasksTransform{..s, got: got}
-	} else if s.end.Kind == rNone && !(fb.r.Kind == RDefect && fb.r.Msg == stopped) {
+	} else if s.end.Kind == rNone && !(fb.r.Kind == RDefect && fb.r.Msg == StopText) {
 		s = tasksTransform{..s, end: fb.r}
 		for i in 0..m.queue.Len() {
 			let f = m.queue[i]

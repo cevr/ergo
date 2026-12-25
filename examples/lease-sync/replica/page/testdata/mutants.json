@@ -1,0 +1,60 @@
+{
+  "about": "lease-sync's paged window mutants (RPG1): each is killed by the law its killers name, run by bin/ergo-self.",
+  "mutants": [
+    {
+      "name": "rpg1-page-doubles-row",
+      "origin": "wf10/sync RPG1",
+      "file": "examples/lease-sync/replica/page/window.ergo",
+      "from": "\t\tif x.ID == r.ID || x.Key == r.Key {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A page that overlaps the window adds no row twice (rows are known by ID and key): replica/page WindowIsTheListsWindow.",
+      "killers": [
+        "examples/lease-sync/replica/page:law:WindowIsTheListsWindow"
+      ]
+    },
+    {
+      "name": "rpg1-live-row-in-gap",
+      "origin": "wf10/sync RPG1",
+      "file": "examples/lease-sync/replica/page/window.ergo",
+      "from": "\tif w.end {\n\t\treturn Window[K, T]{..w, rows: insert(w.rows, r)}\n",
+      "to": "\tif true {\n\t\treturn Window[K, T]{..w, rows: insert(w.rows, r)}\n",
+      "rule": "A live row joins only a window that holds the list's last row; any other window holds it: replica/page LiveRowStaysAfterLoadedEnd, ConfirmedLocalRowIsNotTwice, WindowIsTheListsWindow.",
+      "killers": [
+        "examples/lease-sync/replica/page:law:LiveRowStaysAfterLoadedEnd"
+      ]
+    },
+    {
+      "name": "rpg1-failed-page-drops-window",
+      "origin": "wf10/sync RPG1",
+      "file": "examples/lease-sync/replica/page/window.ergo",
+      "from": "{ Window[K, T]{..w, failed: true} }",
+      "to": "{ Window[K, T]{..w, rows: []Row[K, T]{}, failed: true} }",
+      "rule": "A failed page changes no row: replica/page FailedPageChangesNothing, WindowIsTheListsWindow.",
+      "killers": [
+        "examples/lease-sync/replica/page:law:FailedPageChangesNothing"
+      ]
+    },
+    {
+      "name": "rpg1-confirmed-local-twice",
+      "origin": "wf10/sync RPG1",
+      "file": "examples/lease-sync/replica/page/window.ergo",
+      "from": "\t\tif !holds(w.rows, p.ID) {\n",
+      "to": "\t\tif true {\n",
+      "rule": "A pending row whose confirmed row arrived is shown once: replica/page ConfirmedLocalRowIsNotTwice, WindowIsTheListsWindow.",
+      "killers": [
+        "examples/lease-sync/replica/page:law:ConfirmedLocalRowIsNotTwice"
+      ]
+    },
+    {
+      "name": "rpg1-page-leaves-gap",
+      "origin": "wf10/sync RPG1",
+      "file": "examples/lease-sync/replica/page/window.ergo",
+      "from": "\tif w.rows.Len() > 0 && !(atMost",
+      "to": "\tif false && w.rows.Len() > 0 && !(atMost",
+      "rule": "A page that does not touch the window changes nothing, so the rows have no gap: replica/page WindowIsTheListsWindow.",
+      "killers": [
+        "examples/lease-sync/replica/page:law:WindowIsTheListsWindow"
+      ]
+    }
+  ]
+}

@@ -412,7 +412,9 @@ func failOrDefect(pb mut Pb, fb mut Fb, e int, what string) {
 // waiter by ergo_task_exit or ergo_set_wait already; a task's spent step
 // budget (4) is the interpreter's refusal, not the program's defect; a
 // stop (3), the task ended by a stop not the waiter's, is raised in the
-// waiter as Go raises it, never handed to the row.
+// waiter as Go raises it, never handed to the row: the interpreter's own
+// stop (interp.StopText), as the runtime's ergo_task_exit raises it before
+// the status is read, so the waiter ends Stopped and not Defected.
 func tasksWaitEnded(pb mut Pb, fb mut Fb, st int, r int, ef int, es []int, what string) fails Refused {
 	if ef >= 0 {
 		let notFailed = newLabel(fb)
@@ -424,7 +426,7 @@ func tasksWaitEnded(pb mut Pb, fb mut Fb, st int, r int, ef int, es []int, what 
 	statusIs(fb, st, 4, notSpent)
 	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "nb2: \(what): the task's step budget ran out"), -1, -1))
 	label(fb, notSpent)
-	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: \(what) of a task a stop ended"), -1, -1))
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, interp.StopText), -1, -1))
 }
 
 // joinOf waits until the Task (or, when set, every member of the Set)
@@ -516,15 +518,45 @@ let tasksWaitSrc = "import queue\nimport task\n\nfunc park(q queue.Queue[int]) i
 // an exit that is not its lone typed failure (runtime/v1 task.go, law
 // R4: it delivers neither the value nor the typed failure), so a catch
 // of the row's failure never takes it: over a drawn number of stopped
-// tasks, Main ends in a defect, never in the catch's -1
-// (tasksWaitEnded).
+// tasks, Main ends by the stop (interp.StopText, made in interp's
+// fiber.ergo), never in the catch's -1 (tasksWaitEnded).
 //
 // Kills 'fromcheck-wait-treats-a-defect-as-the-rows-failure' (every
 // status but 0 is the row's failure: the stop is caught as Closed, -1).
 law TaskWaitOfAStoppedTaskIsNeverItsRowsFailure(n uint8) {
 	let k = 1 + int(n%4)
 	let files = tasksStopStd[0 : tasksStopStd.Len()-1].Append(tasksWaitSrc)
-	strings.HasPrefix(tasksStdRun(files, k), "run: panic: ")
+	tasksStdRun(files, k) == "run: "+interp.StopText
+}
+
+// tasksStoppedWaitMain is Main(d, adv) over a time.Manual: a waiter Waits
+// a task that is parked on a queue's Pop and that a StopAfter of d ns
+// stops; Main advances adv, pushes 5 and gives the waiter's end
+// (task.ExitInt: its value, -2 for a defect, -3 for Stopped).
+let tasksStoppedWaitMain = "import queue\nimport task\nimport time\n\nfunc parked(q queue.Queue[int]) int {\n\tq.Pop() catch {\n\tcase queue.Closed:\n\t\t-1\n\t}\n}\n\nfunc joined(q queue.Queue[int], armed queue.Queue[int], d int) int needs time.Scheduler {\n\tlet t = task.Go() { parked(q) }\n\tlet a = task.StopAfter(t, duration(int64(d)))\n\tarmed.Push(1) catch {\n\tcase queue.Closed:\n\t}\n\tlet v = t.Wait()\n\tlet _ = a.Cancel()\n\tv\n}\n\nfunc Main(d int, adv int) int {\n\tlet m = time.NewManual(0)\n\twith context { time.Scheduler: m } {\n\t\tlet q = queue.New[int](1)\n\t\tlet armed = queue.New[int](1)\n\t\tlet w = task.Go() { joined(q, armed, d) }\n\t\tlet _ = armed.Pop() catch {\n\t\tcase queue.Closed:\n\t\t\t-1\n\t\t}\n\t\tm.Advance(duration(int64(adv)))\n\t\tq.Push(5) catch {\n\t\tcase queue.Closed:\n\t\t}\n\t\ttask.ExitInt(w)\n\t}\n}\n"
+
+// AWaitOnAStoppedTaskIsNoDefectOfTheCompiler: a task that Waits a task an
+// alarm stopped ends Stopped, as Go's Task.Wait raises the interruption in
+// the waiter (runtime/v1 task.go), and not Defected by a text of nb2's; a
+// task the alarm did not reach gives its value through both.
+//
+// Kills 'fromcheck-wait-of-a-stopped-task-dies' (the status raises a
+// defect of the compiler's: the waiter is Defected).
+law AWaitOnAStoppedTaskIsNoDefectOfTheCompiler(d uint8, adv uint8) {
+	let dd = 1 + int(d%6)
+	let aa = int(adv % 8)
+	let (mp, err) = timeoutAlarmProg(tasksStoppedWaitMain)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut m = interp.New(prog, 1000000)
+	let r = interp.Run(&m, []interp.V{interp.IntV(dd), interp.IntV(aa)})
+	assert r.Kind == interp.RValue
+	r.V.N == (if dd <= aa { -3 } else { 5 })
 }
 
 // ATasksFailureOfARowOfSeveralIsTheMemberItsBodyFailedWith: a Task whose

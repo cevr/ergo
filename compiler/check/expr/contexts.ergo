@@ -1,0 +1,77 @@
+// The contexts of a package as its importers read them: Load fills the
+// column from the declarations, so finding what an import's context binds
+// reads none of the trees of the package it imports.
+
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+
+// CtxFace is a context the package declares: its name and each of its
+// entries, as written, so an entry's index is its place in Entries. It is
+// what an importer's with reads of the context (rows/withfacts.ergo).
+type CtxFace { Name string, Entries []CtxEntry }
+
+// CtxEntry is what one entry of a context binds:
+//   - CtxKeys: the capabilities it gives a provider, a replace entry's too, as
+//     types in the package's store;
+//   - CtxInclude: what the context Name of the import Path binds, Path ""
+//     for one of the package itself. An entry that names no context has no
+//     Name.
+type CtxEntry = CtxKeys{Keys []dense.ID[store.TKey]} | CtxInclude{Path string, Name string}
+
+// contextsOf is the contexts that parsed declares, in source order, their
+// keys resolved in s.
+func contextsOf(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds, ext []types.Ext, foreign []types.Foreign, deps []types.Iface) []CtxFace {
+	let mut out = []CtxFace{}
+	for p in parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KContextDecl {
+				continue
+			}
+			let cd = syntax.ContextDeclOf(p.Tree, d)
+			if syntax.KindOf(p.Tree, cd.Body) != syntax.KContextBody {
+				continue
+			}
+			let env = types.NewEnv(*s, parsed, p, []string{}, kinds, ext, foreign, deps)
+			let items = syntax.ContextBodyOf(p.Tree, cd.Body).Entries
+			let mut entries = []CtxEntry{}
+			for i in 0..syntax.Len(items) {
+				let e = syntax.ContextEntryOf(p.Tree, syntax.Item(p.Tree, items, i))
+				if !isSome(dense.Unpack(e.Value)) {
+					entries = entries.Append(contextsInclude(p, e.Key))
+					continue
+				}
+				let mut keys = []dense.ID[store.TKey]{types.Resolve(s, env, e.Key)}
+				for j in 0..syntax.Len(e.Keys) {
+					keys = keys.Append(types.Resolve(s, env, syntax.Item(p.Tree, e.Keys, j)))
+				}
+				entries = entries.Append(CtxKeys{Keys: keys})
+			}
+			out = out.Append(CtxFace{Name: types.NameText(p, cd.Name), Entries: entries})
+		}
+	}
+	out
+}
+
+// contextsInclude is the context that the entry x of a context of p, an
+// entry with no provider, names.
+func contextsInclude(p syntax.Parsed, x dense.ID[syntax.Node]) CtxEntry {
+	let kind = syntax.KindOf(p.Tree, x)
+	if kind == syntax.KIdent {
+		return CtxInclude{Path: "", Name: types.NameText(p, x)}
+	}
+	if kind == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(p.Tree, x)
+		if syntax.KindOf(p.Tree, sel.X) == syntax.KIdent {
+			let path = types.ImportPath(p, types.NameText(p, sel.X))
+			if path != "" {
+				return CtxInclude{Path: path, Name: types.NameText(p, sel.Sel)}
+			}
+		}
+	}
+	CtxInclude{Path: "", Name: ""}
+}

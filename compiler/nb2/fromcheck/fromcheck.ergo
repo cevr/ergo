@@ -109,6 +109,9 @@ type Pb {
 	// generic named type, by its mir type: the vector its key spells, for
 	// a constraint member's function at the instance (memberFunc).
 	instArgs Map[int, []int],
+	// typeDecls caches per-package TypeDecl metadata (opaque extern c
+	// names, extern targets, and hostType info) keyed by package index.
+	typeDecls typesDeclTable,
 }
 
 // slot is a provider's function fn of package pkg implementing the
@@ -125,6 +128,280 @@ type OpImpl { Pkg int, Fn int, Targs []int }
 func BindSelf(pb mut Pb, self int, ops Map[string, OpImpl]) {
 	pb.self = self
 	pb.ops = ops
+}
+
+// Reset clears pb's per-program lowering state (type table, functions,
+// pending queue, strings, globals, handles, Self binding and lazy
+// slots) and sets follow, while keeping the per-program caches that
+// depend only on pb's load.Program (typed packages, sides, package
+// lets, dep paths, source lines, extern rows and extern targets).
+func Reset(pb mut Pb, follow bool) {
+	pb.follow = follow
+	pb.lazy = false
+	pb.tab = mir.NewTable()
+	pb.opsOf = Map[string, []capOp]{}
+	pb.wired = Map[string, []int]{}
+	pb.instArgs = Map[int, []int]{}
+	pb.funcs = []mir.Func{}
+	pb.keys = []string{}
+	pb.byKey = Map[string, int]{}
+	pb.pending = []want{}
+	pb.strs = []string{}
+	pb.strAt = Map[string, int]{}
+	pb.bad = Map[string, string]{}
+	pb.gslot = Map[string, int]{}
+	pb.gtypes = []int{}
+	pb.gdecls = []letDecl{}
+	pb.owed = 0
+	pb.self = -1
+	pb.ops = Map[string, OpImpl]{}
+	pb.handles = Map[string, handleDecl]{}
+	pb.called = Map[string, bool]{}
+	pb.slots = []slot{}
+	pb.unheld = Map[string, string]{}
+}
+
+// ResetKeepsTypedCacheAndClearsProgramState: after lowering a first
+// program on a shared Pb across four dirty shapes (BindSelf with a
+// member law and globals, ProgramOn with wired[T] and generic instArgs
+// and handles, a partial lowering that is refused mid-way, and a
+// follow=false probe with every per-program field populated), Reset
+// clears every per-program field while keeping pb's cached package
+// typings, sides and extern rows, and a subsequent context-law and
+// function lowering produces the same MIR text and interpreter result as
+// a fresh NewPb.
+//
+// Kills 'fromcheck-reset-keeps-self', 'fromcheck-programon-resets-wired'
+// and 'fromcheck-programon-resets-instargs'.
+law ResetKeepsTypedCacheAndClearsProgramState(shape uint8, n int8) {
+	let p = match fromcheckResetProgram(n) {
+	case option.Some as prog:
+		prog.Value
+	case option.None:
+		return false
+	}
+	let rows = fromcheckResetRows()
+	let mut pb = NewPb(p, true)
+	SetRows(&pb, rows)
+	let at = pkgIndex(&pb, "m") catch { case Refused: return false }
+	let readAFn = pb.fromcheckResetFindFn(at, "ReadA") catch { case Refused: return false }
+	let checkFn = pb.fromcheckResetFindFn(at, "Check") catch { case Refused: return false }
+	let secondFn = pb.fromcheckResetFindFn(at, "Second") catch { case Refused: return false }
+	let refusedFn = pb.fromcheckResetFindFn(at, "RefusedEntry") catch { case Refused: return false }
+	let k = int(n)
+	let s = shape % 4
+	if s == 0 {
+		let fA = Func(&pb, at, readAFn, []int{}) catch { case Refused: return false }
+		let mut ops = Map[string, OpImpl]{}
+		ops = ops.Put("Read", OpImpl{Pkg: at, Fn: readAFn, Targs: []int{}})
+		BindSelf(&pb, fA.Locals[0], ops)
+		let lf = Func(&pb, at, checkFn, []int{}) catch { case Refused: return false }
+		let mut a = Assemble(&pb) catch { case Refused: return false }
+		let e = a.Append(lf)
+		let _ = a.Finish(e)
+	} else if s == 1 {
+		ProgramOn(&pb, "m", "First") catch { case Refused: return false }
+	} else if s == 2 {
+		let mut refused = false
+		let _ = pb.fromcheckResetTryRefused(at, refusedFn) catch {
+		case Refused:
+			refused = true
+			0
+		}
+		if !refused {
+			return false
+		}
+	} else {
+		pb.Reset(false)
+		let _ = Func(&pb, at, readAFn, []int{}) catch { case Refused: return false }
+		if pb.follow {
+			return false
+		}
+		ProgramOn(&pb, "m", "First") catch { case Refused: return false }
+		pb.fromcheckResetDirty(true)
+	}
+	let typedBefore = pb.typed.Len()
+	let sidesBefore = pb.sides.Len()
+	let rowsBefore = pb.rows.Len()
+	if typedBefore == 0 || sidesBefore == 0 || rowsBefore == 0 {
+		return false
+	}
+	let wantFollow = s != 3
+	if s == 3 {
+		pb.Reset(false)
+		if !pb.fromcheckResetIsClean(false) {
+			return false
+		}
+		if pb.typed.Len() != typedBefore || pb.sides.Len() != sidesBefore || pb.rows.Len() != rowsBefore {
+			return false
+		}
+		pb.fromcheckResetDirty(false)
+	}
+	pb.Reset(true)
+	if !pb.fromcheckResetIsClean(true) {
+		return false
+	}
+	if !wantFollow && !pb.follow {
+		return false
+	}
+	if pb.typed.Len() != typedBefore || pb.sides.Len() != sidesBefore || pb.rows.Len() != rowsBefore {
+		return false
+	}
+	let (reusedCtx, reusedSec) = pb.fromcheckResetLowerPair(at, checkFn, secondFn) catch { case Refused: return false }
+	if pb.typed.Len() < typedBefore {
+		return false
+	}
+	let mut freshPb = NewPb(p, true)
+	SetRows(&freshPb, rows)
+	let (freshCtx, freshSec) = freshPb.fromcheckResetLowerPair(at, checkFn, secondFn) catch { case Refused: return false }
+	if mir.Text(reusedCtx) != mir.Text(freshCtx) || mir.Text(reusedSec) != mir.Text(freshSec) {
+		return false
+	}
+	let wantCtx = k + 12
+	let gotRC = fromcheckResetEval(reusedCtx, wantCtx)
+	let gotFC = fromcheckResetEval(freshCtx, wantCtx)
+	let gotRS = fromcheckResetEval(reusedSec, k)
+	let gotFS = fromcheckResetEval(freshSec, k)
+	gotRC == option.Some{Value: 1} && gotRC == gotFC && gotRS == option.Some{Value: 2*k + 11} && gotRS == gotFS
+}
+
+func fromcheckResetRows() []nativert.Row {
+	let text = "github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\n" +
+		"github.com/cevr/ergo/runtime/v1.NewRef\tc\tergo_ref_new\tdesc,T\th\n" +
+		"github.com/cevr/ergo/runtime/v1.Ref.Get\tc\tergo_ref_get\th\tT\n"
+	Rows(text) catch { case Refused: []nativert.Row{} }
+}
+
+func fromcheckResetProgram(n int8) option.Option[load.Program] {
+	let syncSrc = "extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T] {\n\truntimeOnly(),\n\tGet() T,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n"
+	let src = "import sync\n\n" +
+		"type Pair { A int, B string }\n\n" +
+		"type Box[T own] { V T }\n\n" +
+		"func dec[T wire](k int) int fails wired[T] needs wired[T] { k }\n\n" +
+		"func g[T wire](k int) int needs wired[T] {\n\tdec[T](k) catch {\n\tcase _:\n\t\t-1\n\t}\n}\n\n" +
+		"type Counter {\n\tRead() int,\n\n\tlaw Check(want int) { Read() == want },\n}\n\n" +
+		"type ProvA { v int } implements Counter\n\n" +
+		"func ReadA(p ProvA) int { p.v + globA }\n\n" +
+		"func Read(p ProvA) int { ReadA(p) }\n\n" +
+		"type ProvB { v int } implements Counter\n\n" +
+		"func Read(p ProvB) int { p.v + 1 }\n\n" +
+		"let globA = \(n) + 7\n\n" +
+		"let globB = \(n) + 11\n\n" +
+		"let onB = context { Counter: ProvB{v: globB} }\n\n" +
+		"extern go example.com/missing.Unlowered func missingExt(k int) int\n\n" +
+		"func helperRefused(k int) int { k + globA }\n\n" +
+		"func RefusedEntry(k int) int {\n\tlet _ = \"stale\"\n\tlet a = helperRefused(k)\n\tmissingExt(a)\n}\n\n" +
+		"func First(k int) int {\n\tlet b = Box[int]{V: k}\n\tlet r = sync.NewRef(globA)\n\tlet _ = \"first\"\n\tg[Pair](k) + b.V + r.Get()\n}\n\n" +
+		"func Second(k int) int {\n\tlet _ = \"second\"\n\tk + globB\n}\n"
+	let mem = fstest.NewMemory()
+	for dir in []string{"/m", "/std/sync"} {
+		mem.MkdirAll(dir) catch { case fs.Denied | fs.Failed: return option.None }
+	}
+	let paths = []string{"/m/ergo.mod", "/m/p.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/sync/sync.ergo"}
+	let bodies = []string{"module m\n", src, "", wiredNeedsPrelude, syncSrc}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return option.None }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return option.None }
+		if !r.Checked {
+			return option.None
+		}
+		option.Some{Value: p}
+	}
+}
+
+func fromcheckResetFindFn(pb mut Pb, at int, name string) int fails Refused {
+	let d = try typedAt(pb, at)
+	for i, f in d.K.Fns {
+		if syntax.NameText(d.K.Parsed[f.File], f.Name) == name {
+			return i
+		}
+	}
+	refuse("no func \(name)")
+}
+
+func fromcheckResetTryRefused(pb mut Pb, at int, fn int) int fails Refused {
+	let _ = try Func(pb, at, fn, []int{})
+	let a = try Assemble(pb)
+	a.Close()
+	0
+}
+
+func fromcheckResetDirty(pb mut Pb, prevFollow bool) {
+	pb.follow = prevFollow
+	pb.lazy = true
+	let _ = mir.SliceOf(&pb.tab, mir.TInt)
+	pb.opsOf = pb.opsOf.Put("k", []capOp{})
+	pb.wired = pb.wired.Put("k", []int{mir.TInt})
+	pb.instArgs = pb.instArgs.Put(0, []int{mir.TInt})
+	pb.funcs = pb.funcs.Append(mir.NewFunc("stale", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0))
+	pb.keys = pb.keys.Append("stale")
+	pb.byKey = pb.byKey.Put("stale", 0)
+	pb.pending = pb.pending.Append(want{pkg: 0, fn: 0, targs: []int{}, at: 0})
+	pb.strs = pb.strs.Append("stale")
+	pb.strAt = pb.strAt.Put("stale", 0)
+	pb.bad = pb.bad.Put("k", "why")
+	pb.gslot = pb.gslot.Put("g", 0)
+	pb.gtypes = pb.gtypes.Append(mir.TInt)
+	pb.owed = 1
+	pb.self = 1
+	pb.ops = pb.ops.Put("Read", OpImpl{Pkg: 0, Fn: 0, Targs: []int{}})
+	pb.handles = pb.handles.Put("h", handleDecl{at: 0, name: "H", target: "t", params: 0, ergoAt: -1, ergoName: ""})
+	pb.called = pb.called.Put("cap:k\tOp", true)
+	pb.slots = pb.slots.Append(slot{op: "cap:k\tOp", pkg: 0, fn: 0})
+	pb.unheld = pb.unheld.Put("cap:k\tOp", "why")
+}
+
+func fromcheckResetIsClean(pb Pb, follow bool) bool {
+		pb.follow == follow &&
+		!pb.lazy &&
+		pb.tab.Types.Len() == mir.NewTable().Types.Len() &&
+		pb.opsOf.Len() == 0 &&
+		pb.wired.Len() == 0 &&
+		pb.instArgs.Len() == 0 &&
+		pb.funcs.Len() == 0 &&
+		pb.keys.Len() == 0 &&
+		pb.byKey.Len() == 0 &&
+		pb.pending.Len() == 0 &&
+		pb.strs.Len() == 0 &&
+		pb.strAt.Len() == 0 &&
+		pb.bad.Len() == 0 &&
+		pb.gslot.Len() == 0 &&
+		pb.gtypes.Len() == 0 &&
+		pb.gdecls.Len() == 0 &&
+		pb.owed == 0 &&
+		pb.self == -1 &&
+		pb.ops.Len() == 0 &&
+		pb.handles.Len() == 0 &&
+		pb.called.Len() == 0 &&
+		pb.slots.Len() == 0 &&
+		pb.unheld.Len() == 0
+}
+
+func fromcheckResetLowerPair(pb mut Pb, at int, checkFn int, secondFn int) (mir.Program, mir.Program) fails Refused {
+	pb.Reset(true)
+	let lf = try Func(pb, at, checkFn, try ContextLawTargs(pb, at, "onB", at, checkFn))
+	let cf = try ContextLawFunc(pb, at, "onB", at, checkFn, lf.Fails)
+	let mut a1 = try Assemble(pb)
+	let e1 = a1.Append(cf)
+	let ctxProg = a1.Finish(e1)
+	pb.Reset(true)
+	let sf = try Func(pb, at, secondFn, []int{})
+	let mut a2 = try Assemble(pb)
+	let e2 = a2.Append(sf)
+	let secProg = a2.Finish(e2)
+	(ctxProg, secProg)
+}
+
+func fromcheckResetEval(prog mir.Program, arg int) option.Option[int] {
+	let mut m = interp.New(prog, 100000)
+	let r = interp.Run(&m, []interp.V{interp.IntV(arg)})
+	if r.Kind != interp.RValue {
+		return option.None
+	}
+	option.Some{Value: r.V.N}
 }
 
 // Owed is how many calls lowering pb typed that the checker left untyped
@@ -439,7 +716,7 @@ func NewPb(p load.Program, follow bool) Pb {
 		ls = ls.Append(option.None)
 		dp = dp.Append([]string{})
 	}
-	Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}}
+	Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}, typeDecls: typesNewDeclTable()}
 }
 
 // Program lowers the program's entry: the function named entry (Main or
@@ -457,7 +734,7 @@ func Program(p load.Program, root string, entry string, rows []nativert.Row) mir
 		ls = ls.Append(option.None)
 		dp = dp.Append([]string{})
 	}
-	let mut pb = Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: true, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: true, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}}
+	let mut pb = Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: true, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: true, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}, typeDecls: typesNewDeclTable()}
 	SetRows(&pb, rows)
 	let at = try pkgIndex(&pb, root)
 	let d = try typedAt(&pb, at)
@@ -503,29 +780,8 @@ func LawProgramOn(pb mut Pb, root string, fn int) mir.Program fails Refused {
 func programOn(pb mut Pb, root string, entry string, fn int) mir.Program fails Refused {
 	let savedFollow = pb.follow
 	let savedLazy = pb.lazy
-	pb.follow = true
+	pb.Reset(true)
 	pb.lazy = true
-	pb.tab = mir.NewTable()
-	pb.opsOf = Map[string, []capOp]{}
-	pb.wired = Map[string, []int]{}
-	pb.instArgs = Map[int, []int]{}
-	pb.funcs = []mir.Func{}
-	pb.keys = []string{}
-	pb.byKey = Map[string, int]{}
-	pb.pending = []want{}
-	pb.strs = []string{}
-	pb.strAt = Map[string, int]{}
-	pb.bad = Map[string, string]{}
-	pb.gslot = Map[string, int]{}
-	pb.gtypes = []int{}
-	pb.gdecls = []letDecl{}
-	pb.owed = 0
-	pb.self = -1
-	pb.ops = Map[string, OpImpl]{}
-	pb.handles = Map[string, handleDecl]{}
-	pb.called = Map[string, bool]{}
-	pb.slots = []slot{}
-	pb.unheld = Map[string, string]{}
 	let at = pkgIndex(pb, root) catch {
 	case Refused as rf:
 		pb.follow = savedFollow

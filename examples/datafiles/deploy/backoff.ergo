@@ -19,10 +19,7 @@ func backoffCeiling(text string) Option[int] {
 	if text == "Infinity" {
 		return None
 	}
-	let n = strconv.Atoi(text) catch {
-	case strconv.Malformed | strconv.OutOfRange:
-		return None
-	}
+	let n = strconv.Atoi(text) catch { case strconv.Malformed | strconv.OutOfRange: return None }
 	Some{n}
 }
 
