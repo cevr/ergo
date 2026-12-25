@@ -190,6 +190,70 @@ func externCPlanOf(arch objfmt.Arch, c externCCallRegs, args []CArg, sret bool) 
 	externCCallPlan{regArgs: regArgs, floats: floats, stack: stack, copies: copies, cstrs: cstrs, words: words, copyBytes: copyBytes, cstrBytes: cstrBytes, area: area, bad: ""}
 }
 
+// externCStackWidth is the bytes stack argument a takes and is aligned to:
+// 8, but on darwin/arm64 a scalar word's own width (Apple's arm64 ABI
+// packs stack arguments). A word of an aggregate stays 8: clang passes one
+// as 8-byte words there too.
+func externCStackWidth(c Ctx, a CArg) int {
+	if c.target != DarwinArm64 {
+		return 8
+	}
+	match a {
+	case ArgWord as w:
+		let k = typeOf(c, w.V).Kind
+		if k == mir.KBool || k == mir.KInt || k == mir.KUint { w.Width } else { 8 }
+	case _:
+		8
+	}
+}
+
+// externCStackAts is the byte of the stack area each of plan's stack
+// arguments starts at, in order, each aligned to its externCStackWidth. The
+// last ends at or before plan.words, which counts 8-byte words, so a packed
+// call moves the stack pointer as far as an unpacked one.
+func externCStackAts(c Ctx, plan externCCallPlan) []int {
+	let mut ats = []int{}
+	let mut at = 0
+	for a in plan.stack {
+		let w = externCStackWidth(c, a)
+		at = roundTo(at, w)
+		ats = ats.Append(at)
+		at = at + (if w < 8 { w } else { stackBytes(a) })
+	}
+	ats
+}
+
+// externCVariadicFixed is how many arguments C names before the ... of the
+// variadic function sym of libc or SQLite, or -1 for any other.
+func externCVariadicFixed(sym string) int {
+	match sym {
+	case "printf", "scanf", "wprintf", "warn", "warnx", "syscall", "ulimit", "sqlite3_config", "sqlite3_mprintf", "sqlite3_test_control":
+		1
+	case "open", "fcntl", "ioctl", "fprintf", "dprintf", "sprintf", "asprintf", "fscanf", "sscanf", "fwprintf", "err", "errx", "syslog", "execl", "execle", "execlp", "sem_open", "shm_open", "sqlite3_db_config", "sqlite3_log", "sqlite3_str_appendf", "sqlite3_vtab_config":
+		2
+	case "openat", "snprintf", "swprintf", "semctl", "strfmon", "makecontext", "sqlite3_snprintf":
+		3
+	case "open_dprotected_np":
+		4
+	case _:
+		-1
+	}
+}
+
+// externCRefuseVariadic refuses a darwin/arm64 call that passes a C
+// function's variadic arguments: Apple's arm64 ABI passes each in an 8-byte
+// stack slot, where the function reads it, and callC passes it in a
+// register. extern c declares no variadic form, so a declaration that
+// names more arguments than C does is how a program asks for one.
+func externCRefuseVariadic(c Ctx, ins mir.Ins) fails NotEmitted {
+	let cc = mir.CCallOf(ins)
+	let fixed = externCVariadicFixed(cc.Sym)
+	let n = externCArgsOf(cc, mir.CCallArgLocals(ins), uint32(0)).Len()
+	if fixed >= 0 && n > fixed {
+		return refuse(c, "ccall", "C's \(cc.Sym) is variadic after \(fixed) arguments, and Apple's arm64 ABI passes the rest on the stack: a variadic C call is not emitted")
+	}
+}
+
 // callC calls the C function sym on args by the C ABI of c.arch (cAbi):
 // a result over 16 bytes through a hidden pointer (sretReg), INTEGER
 // words in the argument registers in order, the words past them and
@@ -213,6 +277,7 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 	let area = plan.area
 	subArea(*c, e, area)
 	let t = scratch(*c, 0)
+	let ats = externCStackAts(*c, plan)
 	let mut copyAt = plan.words
 	for a in plan.copies {
 		try copyToStack(c, e, t, a, copyAt)
@@ -220,8 +285,8 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 	}
 	let cbase = plan.words + plan.copyBytes
 	externCMakeCStrings(c, e, plan.cstrs, cbase)
-	let mut at = 0
-	for a in plan.stack {
+	for i, a in plan.stack {
+		let at = ats[i]
 		match a {
 		case ArgMem | ArgMemWords:
 			try copyToStack(c, e, t, a, at)
@@ -233,9 +298,8 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 			e.Store(t, sp, at, 8)
 		case _:
 			try argTo(c, e, t, a)
-			e.Store(t, sp, at, 8)
+			e.Store(t, sp, at, externCStackWidth(*c, a))
 		}
-		at = at + stackBytes(a)
 	}
 	match res {
 	case ThroughSret as s:
@@ -714,8 +778,9 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	try callC(c, e, rtSym(c, symName), args, res)
 }
 
-// externCCall emits an OCCall on x86-64 (System V AMD64) and on
-// linux/arm64 (AAPCS64; darwin/arm64 is refused at emitCall): a direct call
+// externCCall emits an OCCall on x86-64 (System V AMD64), linux/arm64
+// (AAPCS64) and darwin/arm64 (AAPCS64 with stack arguments packed,
+// externCStackAts): a direct call
 // by callC of the C symbol ins.S, undefined in the object for the link
 // and named as C names it (no ergo_ prefix), on each argument by its
 // class (docs/spec/interop.md, C interop: extern c, Types): an integer
@@ -759,7 +824,8 @@ func externCCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 	}
 	let zero = if hasPair { externCZero(c) } else { uint32(0) }
 	let args = externCArgsOf(cc, xs, zero)
-	let sym = rtSym(c, cc.Sym)
+	// Mach-O names a C symbol with a leading underscore.
+	let sym = rtSym(c, if c.target == DarwinArm64 { "_" + cc.Sym } else { cc.Sym })
 	externCFlushStdout(c, e)
 	match cc.Res {
 	case mir.CWord as w:

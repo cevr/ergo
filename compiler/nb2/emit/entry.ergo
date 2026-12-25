@@ -407,8 +407,10 @@ func objectWithUnique[E objfmt.Emitter](t Target, p mir.Program, fresh func() E,
 // reaching the thread block through the slot offset ergo_rt_init
 // publishes (compiler/nativeabi/thread.ergo, the hosted Linux form), and
 // its C-ABI entry named nativeabi.HostedEntrySymbol, which nativert's
-// hosted main calls after ergo_rt_init. linux/arm64 and darwin/arm64 are
-// refused.
+// hosted main calls after ergo_rt_init. For darwin/arm64 it is NativeFor's
+// own object: a darwin image binds libSystem through dyld already, so a
+// program with extern c differs only in what its link binds
+// (objfmt.LinkMachOForeign).
 func HostedObjectFor(t Target, p mir.Program) []byte fails NotEmitted {
 	let q = rc.Insert(p)
 	let bad = mir.ProgramLayoutErrs(q)
@@ -419,8 +421,10 @@ func HostedObjectFor(t Target, p mir.Program) []byte fails NotEmitted {
 	match t {
 	case LinuxAmd64:
 		try entryObject(t, q, objfmt.NewAmd64Asm, true, true, false, false, true)
-	case LinuxArm64, DarwinArm64:
+	case LinuxArm64:
 		try entryObject(t, q, objfmt.NewArm64Asm, true, true, false, false, true)
+	case DarwinArm64:
+		try entryObject(t, q, objfmt.NewArm64Asm, true, true, false, false, false)
 	}
 }
 
