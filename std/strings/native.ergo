@@ -512,7 +512,22 @@ func trimLeft(s string, cutset string) string {
 		}
 		return s.Slice(i, s.Len())
 	}
-	trimLeftWith(s, func(r rune) bool { indexRune(cutset, r) >= 0 })
+	trimLeftWith(s, func(r rune) bool { nativeHoldsRune(cutset, r) })
+}
+
+// nativeHoldsRune reports whether a rune of s is r, an invalid byte of s
+// being U+FFFD: containsRune for a decoded r, without the text of r, which
+// is a heap string on the native route.
+func nativeHoldsRune(s string, r rune) bool {
+	let mut i = 0
+	for i < s.Len() {
+		let d = nativeDecodeAt(s, i)
+		if d.Rune == r {
+			return true
+		}
+		i = i + d.Size
+	}
+	false
 }
 
 func trimRight(s string, cutset string) string {
@@ -1049,10 +1064,48 @@ type nativeAllocs {
 		let answersOk = keepPreHit && !keepPreMiss && keepSufHit && !keepSufMiss && (keepWord&uint64(0xFF)) == uint64(text[off]) && keepIdxHit >= 0 && keepIdxMiss == -1 && keepCnt >= 1
 		answersOk && aPreHit == 0 && aPreMiss == 0 && aSufHit == 0 && aSufMiss == 0 && aLoad == 0 && aIdxHit == 0 && aIdxMiss == 0 && aCnt == 0
 	},
+
+	// FieldsAndTrimsAllocateNothingARune: fields allocates what its result
+	// needs (each field's text and the list's growth, counted by building the
+	// same list from known offsets), and the trims from the left allocate the
+	// same for n runes as for 2n: no rune is decoded from a slice, which
+	// copies the text on the native route.
+	law FieldsAndTrimsAllocateNothingARune(k uint8) {
+		let n = 20 + int(k%uint8(20))
+		let mut fieldsOver = []int{}
+		let mut spaceOver = []int{}
+		let mut leftOver = []int{}
+		for m in []int{n, 2 * n} {
+			let line = repeat("word é世 ", m)
+			let wide = repeat("\u3000", m)
+			let mut kept = 0
+			let got = nativePerRun(3, func() { kept = fields(line).Len() })
+			let need = nativePerRun(3, func() { kept = kept + nativeFieldsAt(line, m).Len() })
+			assert kept >= 4*m
+			fieldsOver = fieldsOver.Append(got - need)
+			spaceOver = spaceOver.Append(nativePerRun(3, func() { kept = trimSpace(wide).Len() }))
+			leftOver = leftOver.Append(nativePerRun(3, func() { kept = trimLeft(wide, "\u3000").Len() }))
+		}
+		assert "fields \(fieldsOver[0]) \(fieldsOver[1])" == "fields 0 0"
+		assert "trimSpace \(spaceOver[1] - spaceOver[0])" == "trimSpace 0"
+		assert "trimLeft \(leftOver[1] - leftOver[0])" == "trimLeft 0"
+		true
+	},
 }
 
 type nativeAllocCounter { c allocs.Counter } implements nativeAllocs
 
 func nativePerRun(h nativeAllocCounter, runs int, f func()) int { h.c.PerRun(runs, f) }
+
+// nativeFieldsAt is the fields of m copies of "word é世 ", cut at their known
+// offsets: what fields allocates for its result and nothing else.
+func nativeFieldsAt(line string, m int) []string {
+	let mut out = MakeSlice[string](0)
+	for i in 0..m {
+		out = out.Append(line.Slice(i*11, i*11+4))
+		out = out.Append(line.Slice(i*11+5, i*11+10))
+	}
+	out
+}
 
 let nativeAllocCounts = context needs TestAmbient { nativeAllocs: nativeAllocCounter{c: allocs.New()} }
