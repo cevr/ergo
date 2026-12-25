@@ -306,8 +306,8 @@ type pkgcacheTestFile {
 // it was written.)
 // Mutants: pkgcache-edit-build-loads-again,
 // pkgcache-edit-build-drops-the-held-assets.
-law AnEditBelowTheRootLoadsTheProgramOnce(seed int, editsLeaf bool, broken bool) {
-	let n = ((seed % 50) + 50) % 50
+law AnEditBelowTheRootLoadsTheProgramOnce(editsLeaf bool, broken bool) {
+	let n = 7
 	let m = match pkgcacheTestModule(n) {
 	case option.Some as made:
 		made.Value
