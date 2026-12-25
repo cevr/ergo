@@ -5314,12 +5314,12 @@ func firstInstanceDiag(tr syntax.Tree, x dense.ID[syntax.Node], found []LookupDi
 // types x is an element of are marked with it, since stage 0 reads each as
 // invalid and says nothing more of it.
 func assignTypeSetRefused(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, env types.Env, pnames []string, x dense.ID[syntax.Node]) bool {
-	let name = assignTypeSetName(s, k, *t, p, env, pnames, x)
-	if name == "" || assignTypeSetIsConstraint(k, *t, x) {
+	let name = assignTypeSetName(s, k, t, p, env, pnames, x)
+	if name == "" || assignTypeSetIsConstraint(k, t, x) {
 		return false
 	}
 	let tr = p.Tree
-	match assignTypeSetPlaceOf(*s, k, *t, x) {
+	match assignTypeSetPlaceOf(s, k, t, x) {
 	case assignTypeSetValue as v:
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: v.At, Code: "S108", Message: "\(name) has a type set, so it is a constraint only and no value has it as its type; write a type parameter: [T \(name)] (types.md, Generics 2)"})
 	case assignTypeSetTerm as v:
@@ -5350,7 +5350,7 @@ func assignTypeSetRefused(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed
 // borrow (diag/members.ergo) or an argument of an unknown name.
 type assignTypeSetPlace = assignTypeSetValue{At dense.ID[syntax.Node]} | assignTypeSetTerm{At dense.ID[syntax.Node]} | assignTypeSetSaid{}
 
-func assignTypeSetPlaceOf(s store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) assignTypeSetPlace {
+func assignTypeSetPlaceOf(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) assignTypeSetPlace {
 	let tr = k.Parsed[t.file].Tree
 	let mut outer = x
 	let mut at = pnode(k, t.file, x)
@@ -5381,7 +5381,7 @@ func assignTypeSetPlaceOf(s store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]
 	}
 	if kinds.Len() > 0 && kinds[0] == syntax.KIndexExpr {
 		let head = unparenExpr(tr, syntax.IndexExprOf(tr, above[0]).X)
-		if syntax.KindOf(tr, head) == syntax.KIdent && !predeclared(s, k, types.NameText(k.Parsed[t.file], head)) {
+		if syntax.KindOf(tr, head) == syntax.KIdent && !predeclared(*s, k, types.NameText(k.Parsed[t.file], head)) {
 			match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, head)) {
 			case bind.Outside:
 				return assignTypeSetSaid
@@ -5405,7 +5405,8 @@ func assignTypeSetInArgument(s mut store.Store, k Pkg, t mut Typer, p syntax.Par
 		stack = stack.Slice(0, stack.Len()-1)
 		let kd = syntax.KindOf(tr, cur)
 		if kd == syntax.KIdent || kd == syntax.KSelectorExpr {
-			if assignTypeSetIsCallArgument(s, k, *t, env, cur) == call && assignTypeSetRefused(s, k, t, p, env, pnames, cur) { return true }
+			// A set's name first: whose argument cur is climbs to the call and reads the package's declarations.
+			if assignTypeSetName(s, k, t, p, env, pnames, cur) != "" && assignTypeSetIsCallArgument(s, k, t, env, cur) == call && assignTypeSetRefused(s, k, t, p, env, pnames, cur) { return true }
 			continue
 		}
 		let mut kids = []dense.ID[syntax.Node]{}
@@ -5449,7 +5450,7 @@ func assignTypeSetInArgument(s mut store.Store, k Pkg, t mut Typer, p syntax.Par
 // argument written on the function a call calls, at any depth: the call's
 // check reports it (callArgName), as it types nothing more of the call then.
 // The argument of a type's name (Box[ordered](b)) is no function's.
-func assignTypeSetIsCallArgument(s mut store.Store, k Pkg, t Typer, env types.Env, x dense.ID[syntax.Node]) bool {
+func assignTypeSetIsCallArgument(s mut store.Store, k Pkg, t mut Typer, env types.Env, x dense.ID[syntax.Node]) bool {
 	let tr = k.Parsed[t.file].Tree
 	let mut at = pnode(k, t.file, x)
 	let mut node = x
@@ -5500,7 +5501,7 @@ func assignTypeSetIsCallArgument(s mut store.Store, k Pkg, t Typer, env types.En
 // writes it, or "": a type parameter or a local of that name is nearer, and a name of
 // the prelude that is none of its sets is answered without reading this
 // package's alias directives.
-func assignTypeSetName(s mut store.Store, k Pkg, t Typer, p syntax.Parsed, env types.Env, pnames []string, x dense.ID[syntax.Node]) string {
+func assignTypeSetName(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, env types.Env, pnames []string, x dense.ID[syntax.Node]) string {
 	let kd = syntax.KindOf(p.Tree, x)
 	if kd != syntax.KIdent && kd != syntax.KSelectorExpr {
 		return ""
@@ -5535,7 +5536,7 @@ func assignTypeSetName(s mut store.Store, k Pkg, t Typer, p syntax.Parsed, env t
 // assignTypeSetIsConstraint is whether the type name x stands in a
 // constraint: in a type parameter list, at any depth of a constraint there,
 // or as a type an operation type includes (checker.inConstraint).
-func assignTypeSetIsConstraint(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
+func assignTypeSetIsConstraint(k Pkg, t mut Typer, x dense.ID[syntax.Node]) bool {
 	let tr = k.Parsed[t.file].Tree
 	let mut at = pnode(k, t.file, x)
 	let mut node = x
@@ -5712,7 +5713,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 					case option.None:
 					}
 					// A type set there is refused for itself, below.
-					let isSet = assignTypeSetName(s, k, *t, p, env, pnames, idxNode) != "" && !assignTypeSetIsConstraint(k, *t, idxNode)
+					let isSet = assignTypeSetName(s, k, t, p, env, pnames, idxNode) != "" && !assignTypeSetIsConstraint(k, t, idxNode)
 					if req.text != "" && !isSet && !hasInvalidT(*s, resolved[j], 0) {
 						let mut tmpT = *t
 						tmpT.fn = -1
@@ -5744,7 +5745,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 			}
 			continue
 		}
-		if mode == astModeType && (kd == syntax.KIdent || kd == syntax.KSelectorExpr) && !assignTypeSetIsCallArgument(s, k, *t, env, x) && assignTypeSetRefused(s, k, t, p, env, pnames, x) {
+		if mode == astModeType && (kd == syntax.KIdent || kd == syntax.KSelectorExpr) && assignTypeSetName(s, k, t, p, env, pnames, x) != "" && !assignTypeSetIsCallArgument(s, k, t, env, x) && assignTypeSetRefused(s, k, t, p, env, pnames, x) {
 			continue
 		}
 		if kd == syntax.KIdent && mode == astModeType {

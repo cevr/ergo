@@ -144,8 +144,22 @@ func machoImpWriteUleb(w mut Buf, v uint64) {
 	w.U8(uint32(x))
 }
 
-func machoImpBindSize(name string, off uint64) int {
-	1 + 1 + (1 + name.Len() + 1) + (1 + machoImpUlebLen(off)) + 1
+// machoImpDylibCmdSize is the cmdsize of name's LC_LOAD_DYLIB.
+func machoImpDylibCmdSize(name string) uint32 { uint32(AlignUpUint64(uint64(24)+uint64(name.Len())+uint64(1), uint32(8))) }
+
+// machoImpWriteOrdinal writes the bind opcode that picks dylib ord: up to
+// 15 in the opcode's low bits, a larger one in the ULEB form.
+func machoImpWriteOrdinal(w mut Buf, ord int) {
+	if ord <= 15 {
+		w.U8(uint32(0x10 | ord))
+		return
+	}
+	w.U8(uint32(0x20))
+	machoImpWriteUleb(w, uint64(ord))
+}
+
+func machoImpBindSize(ord int, name string, off uint64) int {
+	(if ord <= 15 { 1 } else { 1 + machoImpUlebLen(uint64(ord)) }) + 1 + (1 + name.Len() + 1) + (1 + machoImpUlebLen(off)) + 1
 }
 
 func machoExecSegCmd(w mut Buf, name string, vmAddr uint64, vmSize uint64, fileOff uint64, fileSize uint64, maxProt uint32, initProt uint32, secs []machoExecSec) {
@@ -508,12 +522,98 @@ func machoExecReached(ins []machoExecIn, entry string) []machoExecIn {
 }
 
 func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
+	try linkMachOBinding(objs, entry, []MachOLib{})
+}
+
+// MachOLib is a dylib a program binds C symbols from: Install its install
+// name (the path LC_LOAD_DYLIB records) and Symbols the symbols the
+// program declares in it, as C names them (no leading underscore).
+type MachOLib { Install string, Symbols []string }
+
+// LinkMachOForeign links the darwin/arm64 objects objs, whose C entry
+// symbol is entry, with a start object that runs ergo_rt_init first
+// (MachOStartArm64), binding each symbol of libs from its own dylib. It is
+// LinkHostedExecutable's Mach-O namesake for a program with extern c.
+func LinkMachOForeign(objs [][]byte, entry string, libs []MachOLib) Linked fails NotLinked {
+	let start = MachOStartArm64(entry, "ergo_rt_init") catch {
+	case UndefinedLabel:
+		return linkRefuse("start", "the darwin/arm64 start object jumps to a label never placed")
+	case Unencodable as u:
+		return linkRefuse("start", "the darwin/arm64 start object cannot encode \(u.Op) \(u.Field) \(u.Value)")
+	}
+	let raw = WriteMachO64(start) catch {
+	case ObjError as o:
+		return linkRefuse("start", o.Reason)
+	}
+	try linkMachOBinding([][]byte{raw}.Concat(objs), "_main", libs)
+}
+
+// machoLibSystem is libSystem's install name, dylib ordinal 1 of every image.
+let machoLibSystem = "/usr/lib/libSystem.B.dylib"
+
+// machoImpOrdinals is the image's dylibs in ordinal order (libSystem is 1,
+// then libs' in order, one for each install name) and the ordinal each
+// symbol of libs binds from, by its Mach-O name. A two-level bind names one
+// library, so a symbol declared in two of them, or in another library than
+// the libSystem the runtime binds it from, is refused; so is a library
+// with no path, as a Linux soname is on a line with no darwin name.
+func machoImpOrdinals(libs []MachOLib) ([]string, Map[string, int]) fails NotLinked {
+	let mut dylibs = []string{machoLibSystem}
+	let mut ords = Map[string, int]{}
+	for lib in libs {
+		if !strings.HasPrefix(lib.Install, "/") && !strings.HasPrefix(lib.Install, "@") {
+			return linkRefuse("import", "library \(lib.Install) is not a darwin install name (link c LIB shared SONAME darwin INSTALLNAME)")
+		}
+		let mut at = machoImpIndex(dylibs, lib.Install)
+		if at < 0 {
+			at = dylibs.Len()
+			dylibs = dylibs.Append(lib.Install)
+		}
+		// n_desc holds the ordinal in 8 bits, 254 and 255 reserved.
+		if at+1 > 253 {
+			return linkRefuse("import", "more than 253 libraries")
+		}
+		for s in lib.Symbols {
+			let name = "_" + s
+			let was = match ords.Get(name) {
+			case option.Some{Value: v}:
+				v
+			case option.None:
+				if machoImpIndex(libSystemSymbols, name) >= 0 { 1 } else { at + 1 }
+			}
+			if was != at+1 {
+				return linkRefuse("import", "symbol \(s) is bound from \(dylibs[was-1]) and from \(lib.Install): one image binds a name from one library")
+			}
+			ords[name] = at + 1
+		}
+	}
+	(dylibs, ords)
+}
+
+// machoImpOrdinal is the dylib ordinal name binds from: ords' for a symbol
+// the program declares, 1 for one libSystemSymbols lists, 0 for a name
+// this link does not bind.
+func machoImpOrdinal(ords Map[string, int], name string) int {
+	match ords.Get(name) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		if machoImpIndex(libSystemSymbols, name) >= 0 { 1 } else { 0 }
+	}
+}
+
+// linkMachOBinding is linkMachOExecutable for objects that also bind the
+// symbols of libs (machoImpOrdinals), each library a further LC_LOAD_DYLIB.
+func linkMachOBinding(objs [][]byte, entry string, libs []MachOLib) Linked fails NotLinked {
+	let (dylibs, ords) = try machoImpOrdinals(libs)
 	let page = uint64(16384)
 	let textBase = uint64(0x100000000)
 	let dyldName = "/usr/lib/dyld"
 	let dyldCmdSize = uint32(AlignUpUint64(uint64(12)+uint64(dyldName.Len())+uint64(1), uint32(8)))
-	let dylibName = "/usr/lib/libSystem.B.dylib"
-	let dylibCmdSize = uint32(AlignUpUint64(uint64(24)+uint64(dylibName.Len())+uint64(1), uint32(8)))
+	let mut dylibCmdSizes = uint32(0)
+	for name in dylibs {
+		dylibCmdSizes = dylibCmdSizes + machoImpDylibCmdSize(name)
+	}
 	let mut ins = MakeSlice[machoExecIn](objs.Len())
 	for i, raw in objs {
 		let d = DecodeMachO64(raw) catch {
@@ -625,7 +725,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			// libSystem symbol: the start object's bare write stub
 			// calls _write, and marking _write defined would make
 			// that stub call itself instead of binding libSystem.
-			if !isDef && machoImpIndex(libSystemSymbols, name) < 0 {
+			if !isDef && machoImpOrdinal(ords, name) == 0 {
 				match definedNames.Get(machoSymAlias(name)) {
 				case option.Some{Value: v2}:
 					isDef = v2
@@ -635,7 +735,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			if isDef {
 				continue
 			}
-			if machoImpIndex(libSystemSymbols, name) < 0 {
+			if machoImpOrdinal(ords, name) == 0 {
 				return linkRefuse("import", "input \(i): undefined symbol \(name) is not one this linker binds from libSystem (\(strings.Join(libSystemSymbols, ", ")))")
 			}
 			if machoImpIndex(imps, name) < 0 {
@@ -671,8 +771,8 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 	if hasData {
 		sizeofcmds = sizeofcmds + uint32(72) + uint32(dataSecs.Len())*uint32(80)
 	}
-	sizeofcmds = sizeofcmds + uint32(72) + LcSymtabSize + uint32(80) + dyldCmdSize + uint32(24) + uint32(24) + dylibCmdSize + uint32(24) + uint32(48) + uint32(16)
-	let ncmds = if hasData { uint32(13) } else { uint32(12) }
+	sizeofcmds = sizeofcmds + uint32(72) + LcSymtabSize + uint32(80) + dyldCmdSize + uint32(24) + uint32(24) + dylibCmdSizes + uint32(24) + uint32(48) + uint32(16)
+	let ncmds = (if hasData { uint32(12) } else { uint32(11) }) + uint32(dylibs.Len())
 	let mut cursor = uint64(32) + uint64(sizeofcmds)
 	for k in 0..textSecs.Len() {
 		let sc = textSecs[k]
@@ -764,7 +864,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			let off = gotSc.vmAddr + uint64(8*k) - dataVmAddr
 			bindNames = bindNames.Append(imps[k])
 			bindOffsets = bindOffsets.Append(off)
-			bindSize = bindSize + machoImpBindSize(imps[k], off)
+			bindSize = bindSize + machoImpBindSize(machoImpOrdinal(ords, imps[k]), imps[k], off)
 		}
 		let (tvSc, okTv) = machoExecSecOf(textSecs, dataSecs, "__DATA", "__thread_vars")
 		if okTv {
@@ -785,7 +885,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 					let off = tvSc.vmAddr + ins[i].off[secIdx] + uint64(d.RelocAddrs[r]) - dataVmAddr
 					bindNames = bindNames.Append("__tlv_bootstrap")
 					bindOffsets = bindOffsets.Append(off)
-					bindSize = bindSize + machoImpBindSize("__tlv_bootstrap", off)
+					bindSize = bindSize + machoImpBindSize(1, "__tlv_bootstrap", off)
 				}
 			}
 		}
@@ -970,15 +1070,17 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 	w.U32(uint32(24))
 	w.U64(entryOff)
 	w.U64(uint64(0))
-	let dylibStart = w.Size()
-	w.U32(lcLoadDylib)
-	w.U32(dylibCmdSize)
-	w.U32(uint32(24))
-	w.U32(uint32(0))
-	w.U32(uint32(0))
-	w.U32(uint32(0))
-	w.RawText(dylibName)
-	w.Zeros(dylibStart + int(dylibCmdSize) - w.Size())
+	for name in dylibs {
+		let dylibStart = w.Size()
+		w.U32(lcLoadDylib)
+		w.U32(machoImpDylibCmdSize(name))
+		w.U32(uint32(24))
+		w.U32(uint32(0))
+		w.U32(uint32(0))
+		w.U32(uint32(0))
+		w.RawText(name)
+		w.Zeros(dylibStart + int(machoImpDylibCmdSize(name)) - w.Size())
+	}
 	let dyldInfoAt = w.Size()
 	w.U32(lcDyldInfoOnly)
 	w.U32(uint32(48))
@@ -1006,7 +1108,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 	if imps.Len() > 0 {
 		w.Zeros(int(linkeditFileOff+rebaseReserve) - w.Size())
 		for k in 0..bindNames.Len() {
-			w.U8(uint32(0x11))
+			machoImpWriteOrdinal(&w, machoImpOrdinal(ords, bindNames[k]))
 			w.U8(uint32(0x51))
 			w.U8(uint32(0x40))
 			w.RawText(bindNames[k])
@@ -1022,7 +1124,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			w.U32(strx)
 			w.U8(uint32(1))
 			w.U8(uint32(0))
-			w.U16(uint32(0x0100))
+			w.U16(uint32(machoImpOrdinal(ords, imps[k]) << 8))
 			w.U64(uint64(0))
 			strx = strx + uint32(imps[k].Len()) + uint32(1)
 		}
@@ -1194,12 +1296,13 @@ func machoExecSeededMain() Object fails UndefinedLabel | Unencodable {
 
 // libSystemSymbols is every symbol a Mach-O executable linkMachOExecutable
 // writes may leave to dyld: it binds each from libSystem (dylib ordinal 1),
-// and refuses an undefined name not listed here, so a misspelt import
+// and refuses an undefined name not listed here (nor declared by the
+// program's extern c, LinkMachOForeign), so a misspelt import
 // fails at the link, not at dyld. Mach-O names carry C's leading
 // underscore (WriteMachO64 adds none).
 let libSystemSymbols = []string{
 	"__NSGetExecutablePath", "___error", "__exit", "__tlv_bootstrap", "_abort", "_accept", "_arc4random_buf",
-	"_bind", "_bzero", "_calloc", "_chdir", "_clock_gettime", "_clock_gettime_nsec_np",
+	"_bcopy", "_bind", "_bzero", "_calloc", "_chdir", "_clock_gettime", "_clock_gettime_nsec_np",
 	"_clonefile", "_close", "_closedir", "_connect", "_dup",
 	"_dup2", "_execve", "_exit", "_faccessat", "_fchmod", "_fchmodat", "_fclonefileat", "_fcntl", "_fdopendir",
 	"_flock", "_fork", "_free", "_fstat", "_fstatat", "_fsync", "_getcwd", "_getenv", "_getfsstat", "_getpagesize",
@@ -1282,6 +1385,12 @@ func MachOImageIsWellFormed(img []byte, entry uint64) bool {
 }
 
 func machoImageLayoutOf(img []byte, entry uint64) (machoImageLayout, bool) {
+	machoImageLayoutBinding(img, entry, []string{})
+}
+
+// machoImageLayoutBinding is machoImageLayoutOf for an image that also
+// leaves the Mach-O names foreign to dyld.
+func machoImageLayoutBinding(img []byte, entry uint64, foreign []string) (machoImageLayout, bool) {
 	let none = machoImageLayout{textVmAddr: uint64(0), textFileOff: uint64(0), entryOff: uint64(0)}
 	let (magic, okMagic) = machoExecU32(img, 0)
 	let (cpu, okCpu) = machoExecU32(img, 4)
@@ -1451,7 +1560,7 @@ func machoImageLayoutOf(img []byte, entry uint64) (machoImageLayout, bool) {
 			name = name.Append(img[at])
 			at = at + 1
 		}
-		if machoImpIndex(libSystemSymbols, name.Text()) < 0 {
+		if machoImpIndex(libSystemSymbols, name.Text()) < 0 && machoImpIndex(foreign, name.Text()) < 0 {
 			return (none, false)
 		}
 	}
