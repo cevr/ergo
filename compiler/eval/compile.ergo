@@ -1570,9 +1570,13 @@ func compileProgramTracked(loadProg0 load.Program, passed Map[string, ExternBody
 		prog.RootPkg = uint32(nPkgs - 1)
 	}
 	wireIndex(&prog)
-	ExtractWitnessMetadata(prog, loadProg, &prog.Witnesses, &prog.RefSpecs)
-	memberlawName(&prog, memberBound)
-	(prog, errs, peakLiveCtxs)
+	// The tables are filled beside prog, which nothing writes from here on,
+	// so the extraction reads it in place.
+	let mut witnesses = NewWitnessTable()
+	let mut refSpecs = NewRefinementTable()
+	ExtractWitnessMetadata(prog, loadProg, &witnesses, &refSpecs)
+	memberlawName(prog, &witnesses, memberBound)
+	(Program{..prog, Witnesses: witnesses, RefSpecs: refSpecs}, errs, peakLiveCtxs)
 }
 
 func isValidTypePoolEntry(tp TypePool, id uint32) bool {
