@@ -639,6 +639,7 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 law AFailureOfATypeDefinedOverARecordIsItsOwn(seed int) {
 	let by = (seed%4 + 4) % 4
 	let lib = "type Base { N int }\n\ntype Fault Base\n\ntype Box[T] { N T }\n\n"
+	let own = "func Raised(i int) int fails Base | Fault {\n\tif i == 1 {\n\t\tfail Fault(Base{N: i})\n\t}\n\tfail Base{N: i}\n}\n"
 	for q in []string{"", "lib."} {
 		let names = []string{q + "Base", q + "Fault", "Twice", "Whole"}
 		let mut row = []string{}
@@ -656,7 +657,7 @@ law AFailureOfATypeDefinedOverARecordIsItsOwn(seed int) {
 		let decls = "type Twice \(q)Fault\n\ntype Whole \(q)Box[int]\n\n"
 		let raise = "func raise(i int) int fails \(set) {\n\tlet b = \(q)Base{N: 10 + i}\n\tif i == 0 {\n\t\tfail \(q)Base(\(q)Fault(b))\n\t}\n\tif i == 1 {\n\t\tfail \(q)Fault(b)\n\t}\n\tif i == 2 {\n\t\tfail Twice(\(q)Fault(b))\n\t}\n\tif i == 3 {\n\t\tfail Whole(\(q)Box[int]{N: 10 + i})\n\t}\n\t-1\n}\n\nfunc pass(i int) int fails \(set) { try raise(i) }\n\n"
 		let score = "func score(i int) int {\n\tpass(i) catch {\n\(arms.String())\t}\n}\n"
-		assert failuresRunsWith(lib, head+decls+raise+score, want) == ""
+		assert failuresRunsWith(lib+own, head+decls+raise+score, want) == ""
 	}
 	true
 }
