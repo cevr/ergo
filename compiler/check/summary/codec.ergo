@@ -222,6 +222,10 @@ func encodeCheckExtras(w mut byteWriter, c CheckSection) {
 	writeU32Slice(w, c.CtxFlags)
 	writeU32Slice(w, c.CtxBindStarts)
 	writeU32Slice(w, c.CtxBindTypes)
+	writeU32Slice(w, c.CtxEntryStarts)
+	writeU32Slice(w, c.CtxEntryNames)
+	writeU32Slice(w, c.CtxEntryTypes)
+	writeU32Slice(w, c.CtxEntrySpans)
 	writeU32Slice(w, c.LawNames)
 	writeU32Slice(w, c.LawTParamStart)
 	writeU32Slice(w, c.LawParamStart)
@@ -700,6 +704,10 @@ func decodeCheckExtras(r mut byteReader, c mut CheckSection) fails Malformed {
 	c.CtxFlags = try readU32Slice(r)
 	c.CtxBindStarts = try readU32Slice(r)
 	c.CtxBindTypes = try readU32Slice(r)
+	c.CtxEntryStarts = try readU32Slice(r)
+	c.CtxEntryNames = try readU32Slice(r)
+	c.CtxEntryTypes = try readU32Slice(r)
+	c.CtxEntrySpans = try readU32Slice(r)
 	c.LawNames = try readU32Slice(r)
 	c.LawTParamStart = try readU32Slice(r)
 	c.LawParamStart = try readU32Slice(r)
@@ -885,6 +893,13 @@ func validateCheckExtras(c CheckSection, symCount int, typeCount int, tokCount i
 	}
 	try checkStarts(c.CtxBindStarts, nCtx, c.CtxBindTypes.Len(), "check.ctxBindStarts")
 	try checkTypesInRange(c.CtxBindTypes, typeCount, false, "check.ctxBindTypes")
+	let nEntry = c.CtxEntryNames.Len()
+	if c.CtxEntryTypes.Len() != nEntry || c.CtxEntrySpans.Len() != nEntry {
+		return OutOfBounds{Section: "check.ctxEntries"}
+	}
+	try checkStarts(c.CtxEntryStarts, nCtx, nEntry, "check.ctxEntryStarts")
+	try checkSymsInRange(c.CtxEntryNames, symCount, true, "check.ctxEntryNames")
+	try checkTypesInRange(c.CtxEntryTypes, typeCount, true, "check.ctxEntryTypes")
 	let nLaw = c.LawNames.Len()
 	if c.LawFlags.Len() != nLaw || c.LawTokStarts.Len() != nLaw || c.LawTokEnds.Len() != nLaw || c.LawTPNames.Len() != c.LawTPCons.Len() || c.LawParamNames.Len() != c.LawParamTypes.Len() {
 		return OutOfBounds{Section: "check.laws"}

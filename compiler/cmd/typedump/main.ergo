@@ -365,7 +365,7 @@ func dumpTypes(extText string, foreignText string, paths []string, std string, k
 		case syntax.FuncDecl as fd:
 			let env = types.NewEnv(s, parsed, p, f.Params, kinds, ext2, table, deps)
 			let names = types.Names{Params: f.Params, Foreign: table, Pkg: pkgName, Deps: deps}
-			if types.WiredOfType(s, env, fd.Type) {
+			if types.WiredOfType(&s, env, fd.Type) {
 				// Not resolved yet: the agreement test skips it, by the
 				// same rule on the Go side.
 				out = out.Append("func \(f.Name) ?")
