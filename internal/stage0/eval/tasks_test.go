@@ -120,6 +120,36 @@ func TestEvalTasksAgreeWithModel(t *testing.T) {
 	}
 }
 
+// TestEvalPushEndedBeforeStop runs the law of
+// conformance/native/push-ended-before-stop: a Push that End refused still
+// returns Closed when its task is stopped before it runs again
+// (runtime.md, Queues 5). It is a Go test because its subject is this
+// evaluator, which the self-hosted tool does not run.
+//
+// Mutant only it kills (testdata/mutants.json):
+// eval-queue-push-stop-hides-the-refusal.
+func TestEvalPushEndedBeforeStop(t *testing.T) {
+	src, err := os.ReadFile("../../../conformance/native/push-ended-before-stop/main.ergo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := syntax.Parse(string(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, diags := check.Check("main", []*syntax.File{f}, nil)
+	if len(diags) > 0 {
+		t.Fatalf("check: %v", diags)
+	}
+	rep, err := Run(pkg, DefaultBudget())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Results) != 1 || rep.Results[0].Name != "ARefusedPushIsClosed" || rep.Results[0].Status != Passed {
+		t.Fatalf("ARefusedPushIsClosed did not pass: %+v", rep.Results)
+	}
+}
+
 // taskForms lists every form a run of seeds must reach.
 var taskForms = []string{"sleep", "say", "loop", "push", "own", "cap0", "capN", "stop", "deadlock", "interleaved"}
 
