@@ -1,7 +1,12 @@
 // The engine: a body's effects through a run's journal, asked before sent.
 
+import hex
 import option
+import queue
+import sha256
+import scope
 import sync
+import task
 import time
 
 // Key names one call of a run for the receiver of its effect: the run, the
@@ -17,29 +22,208 @@ type Answer = Answered{Result string} | Refused{Failure string}
 // holds at At: Kept is the journal's call there, Asked the body's.
 type Diverged { At int, Kept string, Asked string }
 
-// Replay joins a recording provider to the Run that answers it. One Replay
-// serves one Run.
-type Replay { run RunID }
+type engineSaid =
+	| engineAsking{Op string, Input string}
+	| engineAnswering{Op string, N int, Answer Answer}
+	| engineEnding{}
+
+type engineTold = engineSending{Key Key} | engineHeld{Answer Answer} | engineRecorded{}
+
+// Replay joins a recording provider to the Run that answers it: a queue of
+// what the body's task says, and one of what Run tells it. One Replay serves
+// one Run, and its calls come one at a time: a body that performs two calls
+// at once has no order to replay.
+type Replay { said queue.Queue[engineSaid], told queue.Queue[engineTold] }
 
 // NewReplay is a Replay for the next Run.
-func NewReplay() Replay { Replay{run: "r"} }
+func NewReplay() Replay { Replay{said: queue.New[engineSaid](2), told: queue.New[engineTold](1)} }
 
-// Run is body over the payload the run of c recorded. The journal is not
-// asked yet: the laws beside this function are red.
-func Run[T, E, R](s Store, c Claimed, _ Replay, body pure own func(payload string) T fails E needs R) T fails E | Diverged | Fenced | Failed needs R {
+// engineAnswerOf is the answer e records for the n-th call of op, when it
+// is that.
+func engineAnswerOf(e Event, op string, n int) option.Option[Answer] {
+	match e {
+	case StepDone as d:
+		if d.Op == op && d.N == n { option.Some[Answer]{Value: Answered{Result: d.Result}} } else { option.None }
+	case StepFailed as f:
+		if f.Op == op && f.N == n { option.Some[Answer]{Value: Refused{Failure: f.Failure}} } else { option.None }
+	case _:
+		option.None
+	}
+}
+
+// engineShown is a step event as Diverged shows it.
+func engineShown(e Event) string {
+	match e {
+	case StepAsked as a:
+		"\(a.Op)#\(a.N)(\(a.Input))"
+	case StepDone as d:
+		"done \(d.Op)#\(d.N)"
+	case StepFailed as f:
+		"failed \(f.Op)#\(f.N)"
+	case _:
+		"no step"
+	}
+}
+
+// engineKeep is the cursor after e, committed after the events the run has: a
+// signal admitted since moves the cursor and is no divergence.
+func engineKeep(s Store, c Claimed, from Cursor, e Event) Cursor fails Fenced | Failed {
+	let mut at = from
+	for {
+		let mut behind = false
+		at = s.Commit(c, at, []Event{e}, option.None) catch {
+		case Conflict as k:
+			behind = true
+			k.Actual
+		case Fenced as f:
+			return f
+		case Failed as f:
+			return f
+		}
+		if !behind {
+			return at
+		}
+	}
+}
+
+// Run is body over the payload that the run of c recorded when it started,
+// with every call that body performs through r answered from the run's
+// journal. A call the journal does not hold is recorded as asked, sent with
+// its key, and its answer recorded, in that order; a call the journal holds
+// with its answer is not sent; a call asked and not answered is sent again
+// under the same key, so a receiver that keeps its answers by key performs
+// it once.
+//
+// A body that asks something else than the journal holds at that entry, or
+// ends before the entries do, makes Run fail with Diverged. Run does not
+// answer such a call: it stops the body's task, and no catch of the body
+// sees a stop. A stop reaches the body where it waits, so a body that loops
+// without a call is not stopped. A signal admitted during the run moves the
+// cursor and is no divergence.
+//
+// Run writes no Ended event and does not settle c: its caller does both.
+// What body reads must come from its payload and its contract: a value it
+// captures is not in the journal, and a replay cannot tell that it changed.
+// Until the checker enforces the pure clause, that is the caller's to keep.
+//
+// The layout: one list of the run's step events, one index into it, one
+// cursor and one count per operation. A replayed call commits nothing and a
+// new one commits two events, one a commit.
+func Run[T, E, R](s Store, c Claimed, r Replay, body pure own func(payload string) T fails E needs R) T fails E | Diverged | Fenced | Failed needs R {
+	let l = try s.Load(GrantOf(c).Run, 0)
+	let mut cursor = l.Next
+	let mut steps = []Event{}
 	let mut payload = ""
-	for e in (try s.Load(GrantOf(c).Run, 0)).Events {
+	for e in l.Events {
 		match e {
 		case Started as x:
 			payload = x.Payload
+		case StepAsked | StepDone | StepFailed:
+			steps = steps.Append(e)
 		case _:
 		}
 	}
-	try body(payload)
+	let given = payload
+	let t = task.Go() {
+		scope.OnExit() {
+			r.said.Push(engineEnding) catch {
+			case queue.Closed:
+			}
+		}
+		try body(given)
+	}
+	let mut counts = Map[string, int]{}
+	let mut next = 0
+	for {
+		let ask = r.said.Pop() catch {
+		case queue.Closed:
+			engineEnding
+		}
+		match ask {
+		case engineEnding:
+			if next < steps.Len() {
+				return Diverged{At: next, Kept: engineShown(steps[next]), Asked: "the end"}
+			}
+			return try t.Wait()
+		case engineAsking as a:
+			let n = (match counts.Get(a.Op) {
+			case option.Some{Value: x}:
+				x
+			case option.None:
+				0
+			}) + 1
+			counts[a.Op] = n
+			let digest = hex.Encode(sha256.Sum(a.Input))
+			if next < steps.Len() {
+				let fits = match steps[next] {
+				case StepAsked as k:
+					k.Op == a.Op && k.N == n && k.Digest == digest
+				case _:
+					false
+				}
+				if !fits {
+					return Diverged{At: next, Kept: engineShown(steps[next]), Asked: "\(a.Op)#\(n)(\(a.Input))"}
+				}
+			} else {
+				cursor = try engineKeep(s, c, cursor, StepAsked{Op: a.Op, N: n, Digest: digest, Input: a.Input})
+			}
+			next = next + 1
+			let mut reply engineTold = engineSending{Key: Key{Run: GrantOf(c).Run, Op: a.Op, N: n}}
+			if next < steps.Len() {
+				match engineAnswerOf(steps[next], a.Op, n) {
+				case option.Some{Value: x}:
+					reply = engineHeld{Answer: x}
+					next = next + 1
+				case option.None:
+					return Diverged{At: next, Kept: engineShown(steps[next]), Asked: "the answer of \(a.Op)#\(n)"}
+				}
+			}
+			r.engineTell(reply)
+		case engineAnswering as d:
+			let e Event = match d.Answer {
+			case Answered as x:
+				StepDone{Op: d.Op, N: d.N, Result: x.Result}
+			case Refused as x:
+				StepFailed{Op: d.Op, N: d.N, Failure: x.Failure}
+			}
+			cursor = try engineKeep(s, c, cursor, e)
+			next = next + 1
+			r.engineTell(engineRecorded)
+		}
+	}
 }
 
-// Perform is send's answer: nothing is recorded and nothing is replayed.
-func Perform(r Replay, op string, _ string, send func(key Key) Answer) Answer { send(Key{Run: r.run, Op: op, N: 1}) }
+func engineTell(r Replay, x engineTold) {
+	r.told.Push(x) catch {
+	case queue.Closed:
+	}
+}
+
+func engineHear(r Replay, x engineSaid) engineTold {
+	r.said.Push(x) catch {
+	case queue.Closed:
+	}
+	r.told.Pop() catch {
+	case queue.Closed:
+		engineRecorded
+	}
+}
+
+// Perform is the answer of the next call of op, for a recording provider:
+// the journal's, or send's under the call's key, recorded before Perform
+// returns it.
+func Perform(r Replay, op string, input string, send func(key Key) Answer) Answer {
+	match r.engineHear(engineAsking{Op: op, Input: input}) {
+	case engineHeld as k:
+		k.Answer
+	case engineRecorded:
+		Refused{Failure: "no Run answers this Replay"}
+	case engineSending as x:
+		let a = send(x.Key)
+		let _ = r.engineHear(engineAnswering{Op: op, N: x.Key.N, Answer: a})
+		a
+	}
+}
 
 // engineDeclined is the typed failure of the laws' contract.
 type engineDeclined { Amount string }
