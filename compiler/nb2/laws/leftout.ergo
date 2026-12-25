@@ -254,8 +254,8 @@ law AMachinesLawIsNamedByItsType() {
 	let decisions = "type Enter[S] { Next S }\n\ntype Stay[S] { Next S }\n\ntype Emit[S, O] { Next S, Output O }\n\ntype Ignore {}\n\ntype Reject {}\n\ntype Done[O] { Output O }\n\ntype Tell[S, O] { Next S, Output O }\n\ntype Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O] | Ignore | Reject | Done[O] | Tell[S, O]\n"
 	let src = "type St { N int }\n\ntype Go {}\n\nfunc step(s St, e Go) Decision[St, int] { Stay[St]{Next: s} }\n\ntype A machine[St, Go] {\n\tinitial: St{N: 0},\n\tstep:    step,\n\n\tlaw L(n int where n > 10) { n > 10 },\n\n\tlaw Q(c T) { c.Get() == 3 },\n}\n\ntype B machine[St, Go] {\n\tinitial: St{N: 0},\n\tstep:    step,\n\n\tlaw L(n int where n < 5) { n > 10 },\n}\n\nlaw L(n int) { n == n }\n\ntype T {\n\tGet() int,\n\n\tlaw L() { Get() == 3 },\n}\n\ntype box {} implements T\n\nfunc Get(_ box) int { 3 }\n"
 	let mem = fstest.NewMemory()
-	let paths = []string{"/std/prelude.ergo", "/ws/ergo.mod", "/ws/demo/demo.ergo"}
-	for i, body in []string{decisions, "module demo\n", src} {
+	let paths = []string{"/std/ergo.mod", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/ergo.mod", "/ws/demo/demo.ergo"}
+	for i, body in []string{"module github.com/cevr/ergo/std\n", "", decisions, "module demo\n", src} {
 		mem.MkdirAll(filepath.Dir(paths[i])) catch { case fs.Denied | fs.Failed: return false }
 		mem.WriteFile(paths[i], body) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	}

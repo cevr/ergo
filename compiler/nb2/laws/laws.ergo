@@ -788,7 +788,7 @@ func lawsTypeCacheFixture(withRef bool, variants int, nLaws int) option.Option[L
 	for i in 0..variants {
 		let fty = if withRef && i%2 == 0 { "Small" } else { "int" }
 		depSrc = depSrc + "type R" + strconv.Itoa(i) + " { A " + fty + " }\n"
-		parts = parts.Append("dep.R" + strconv.Itoa(i))
+		parts = parts.Append("W" + strconv.Itoa(i) + "{ V dep.R" + strconv.Itoa(i) + " }")
 	}
 	let mut appSrc = "import demo/dep\n\ntype Req = " + strings.Join(parts, " | ") + "\n\n"
 	for li in 0..nLaws {
@@ -816,7 +816,7 @@ func lawsTypeCacheFixture(withRef bool, variants int, nLaws int) option.Option[L
 }
 
 // BuildParamRefCallsTypeAtAtMostOncePerPackage: across a 2-package program
-// whose laws take an n-variant union of foreign records, buildParamRef and
+// whose laws take a union of n variants that each hold a foreign record, buildParamRef and
 // selectLaws perform 0 foreign load.TypeAt calls when refs is empty, and at
 // most one load.TypeAt call per package (<= loaded.Program.Loaded.Len()) when
 // refinements exist, while producing identical ParamRef trees.
@@ -902,7 +902,8 @@ law BuildParamRefCallsTypeAtAtMostOncePerPackage() {
 		} else {
 			emptyParamRef()
 		}
-		wantCh = wantCh.Append(ParamRef{Key: "", Children: []ParamRef{leaf}})
+		let record = ParamRef{Key: "", Children: []ParamRef{leaf}}
+		wantCh = wantCh.Append(ParamRef{Key: "", Children: []ParamRef{record}})
 	}
 	let wantPR = ParamRef{Key: "", Children: wantCh}
 	for c in ownFull {

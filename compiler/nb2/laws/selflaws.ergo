@@ -3558,7 +3558,7 @@ law MemberLawRunsUnderTheNamedContextThatBuildsItsProvider() {
 // no line that says so).
 law AnIncludedBindingGivesTheIncluderItsObligation() {
 	let meter = "type Meter {\n\tRead() int,\n\n\tlaw Pos() { Read() > 0 },\n\tlaw Two() { Read() == 2 },\n}\n\ntype gauge { n int, f func() int } implements Meter\n\nfunc Read(g gauge) int { g.n }\n\ntype dial { n int, f func() int } implements Meter\n\nfunc Read(d dial) int { d.n }\n\nfunc zero() int { 0 }\n\n"
-	let got = match selflawsIncludeRuns(meter + "let inner = context { Meter: gauge{n: 1, f: zero} }\n\nlet outer = context { inner }\n\nlet outmost = context { outer }\n\nlet after = context { inner, replace Meter: dial{n: 2, f: zero} }\n\nlet before = context { replace Meter: dial{n: 2, f: zero}, inner }\n", "") {
+	let got = match selflawsIncludeRuns(meter+"let inner = context { Meter: gauge{n: 1, f: zero} }\n\nlet outer = context { inner }\n\nlet outmost = context { outer }\n\nlet after = context { inner, replace Meter: dial{n: 2, f: zero} }\n\nlet before = context { replace Meter: dial{n: 2, f: zero}, inner }\n", "") {
 	case option.Some as s:
 		s.Value
 	case option.None:
@@ -3579,7 +3579,7 @@ law AnIncludedBindingGivesTheIncluderItsObligation() {
 	if slices.Sort(runs) != slices.Sort(want) || !selflawsUnlistedAs(got, "law Meter.Pos for dial", true, "") {
 		return false
 	}
-	let cycle = match selflawsIncludeRuns(meter + "let one = context { two, Meter: gauge{n: 1, f: zero} }\n\nlet two = context { one }\n", "S108") {
+	let cycle = match selflawsIncludeRuns(meter+"let one = context { two, Meter: gauge{n: 1, f: zero} }\n\nlet two = context { one }\n", "S108") {
 	case option.Some as s:
 		s.Value
 	case option.None:
