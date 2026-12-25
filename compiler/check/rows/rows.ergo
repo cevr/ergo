@@ -284,14 +284,21 @@ func RowsSteps(s store.Store, k expr.Pkg, t expr.Typer) uint32 {
 // RowsWithLimit runs the row pass against limit across at most threads workers
 // and joins the per-body meters deterministically in declaration order.
 func RowsWithLimit(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int) ([]diag.Diag, store.BudgetVerdict) {
-	let (ds, v, _) = rowsPass(s, k, t, limit, threads)
+	let mut tally = walksTally{made: 0}
+	let (ds, v, _) = rowsPass(s, k, t, limit, threads, &tally)
 	(ds, v)
 }
 
 // RowsAndWiths is RowsWithLimit and the with facts of the bodies it
 // walks, in declaration order; none when the pass is refused.
 func RowsAndWiths(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int) ([]diag.Diag, store.BudgetVerdict, []WithFact) {
-	let (ds, v, seen) = rowsPass(s, k, t, limit, threads)
+	let mut tally = walksTally{made: 0}
+	rowsAndWithsTallied(s, k, t, limit, threads, &tally)
+}
+
+// rowsAndWithsTallied is RowsAndWiths, its walks counted in tally.
+func rowsAndWithsTallied(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int, tally mut walksTally) ([]diag.Diag, store.BudgetVerdict, []WithFact) {
+	let (ds, v, seen) = rowsPass(s, k, t, limit, threads, tally)
 	(ds, v, seen.withfactsAcquired(s, k, seen.bodies))
 }
 
@@ -356,8 +363,9 @@ law LawWithsAreFacts(n int) {
 	withs.Len() == 2 && withs[0].Caps.Len() == 1 && withs[1].Caps.Len() == 1
 }
 
-func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int) ([]diag.Diag, store.BudgetVerdict, withfactsSeen) {
-	walksCounted(s)
+// rowsPass is one walk of the package k, counted in the caller's tally.
+func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int, tally mut walksTally) ([]diag.Diag, store.BudgetVerdict, withfactsSeen) {
+	tally.made = tally.made + 1
 	let rows = packageNodes(k)
 	let mut ts = dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](rows)
 	let mut cs = dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](rows)
