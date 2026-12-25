@@ -1122,7 +1122,7 @@ func unwindCachedSlotMeta(t mir.Table, ty int) (uint32, string) {
 	(unwindDropDesc, typeKeyAt(t, ty))
 }
 
-func buildCachedFunc(c Ctx, code []byte, rels []objfmt.AsmReloc, dbg objfmt.AsmDebug, uwSlots []cachedUnwindSlot, uwSites []cachedUnwindSite, fnByName Map[string, int], symToFn Map[uint32, int], symToClo Map[uint32, int], symToBoxed Map[uint32, int], symToGlobal Map[uint32, int]) option.Option[cachedFunc] {
+func buildCachedFunc(c mut Ctx, code []byte, rels []objfmt.AsmReloc, dbg objfmt.AsmDebug, uwSlots []cachedUnwindSlot, uwSites []cachedUnwindSite, fnByName Map[string, int], symToFn Map[uint32, int], symToClo Map[uint32, int], symToBoxed Map[uint32, int], symToGlobal Map[uint32, int]) option.Option[cachedFunc] {
 	if c.recPoison {
 		return option.None
 	}
@@ -1611,10 +1611,9 @@ func objectWithCached[E objfmt.Emitter](t Target, p mir.Program, fresh func() E,
 		let mut uwSlots = []cachedUnwindSlot{}
 		let mut uwSites = []cachedUnwindSite{}
 		if c.rcMode && !c.probing && c.P.Funcs[fi].UnwindSlots.Len() > 0 && c.P.Funcs[fi].UnwindSites.Len() > 0 {
-			let f = c.P.Funcs[fi]
-			for l in f.UnwindSlots {
+			for l in c.P.Funcs[fi].UnwindSlots {
 				let fpOff = slotOff(c.homes[l])
-				let (dk, tk) = unwindCachedSlotMeta(c.P.Types, f.Locals[l])
+				let (dk, tk) = unwindCachedSlotMeta(c.P.Types, c.P.Funcs[fi].Locals[l])
 				uwSlots = uwSlots.Append(cachedUnwindSlot{FpOff: fpOff, DropKind: dk, DescTypeKey: tk})
 			}
 			match try unwindFinishFunc(&c, fi, c.fnSyms[fi]) {
@@ -1628,7 +1627,7 @@ func objectWithCached[E objfmt.Emitter](t Target, p mir.Program, fresh func() E,
 		}
 		emitted = emitted + 1
 		if cacheOn {
-			match buildCachedFunc(c, code, rels, dbg, uwSlots, uwSites, fnByName, symToFn, symToClo, symToBoxed, symToGlobal) {
+			match buildCachedFunc(&c, code, rels, dbg, uwSlots, uwSites, fnByName, symToFn, symToClo, symToBoxed, symToGlobal) {
 			case option.Some as cf:
 				let encoded = encodeCachedFunc(cf.Value)
 				if writeFuncCacheRaw(cache.Root, key, encoded, writeSeq) {
