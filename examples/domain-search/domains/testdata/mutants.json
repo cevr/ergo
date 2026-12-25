@@ -12,6 +12,44 @@
       "killers": [
         "examples/domain-search/domains:law:BoundsAreTheCatalog"
       ]
+    },
+    {
+      "name": "fd1-featured-out-of-order",
+      "origin": "wf10/fd1a",
+      "file": "examples/domain-search/domains/catalog.ergo",
+      "from": "\t\"com\", \"dev\", \"app\",",
+      "to": "\t\"dev\", \"com\", \"app\",",
+      "rule": "The featured TLDs come first in the original's order (WireAgreesWithOrigin, case search-top).",
+      "anchor": {
+        "tests": [
+          "examples:domain-search"
+        ]
+      },
+      "killers": [
+        "examples:domain-search"
+      ]
+    },
+    {
+      "name": "fkre-upper-label",
+      "origin": "wf10/fkre",
+      "file": "examples/domain-search/domains/listing.ergo",
+      "from": "`[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?`",
+      "to": "`[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?`",
+      "rule": "An upper-case label does not decode (WireAgreesWithOrigin, 11-upper; case not-a-label).",
+      "killers": [
+        "examples/domain-search/domains:law:AnUpperCaseLabelIsRefused"
+      ]
+    },
+    {
+      "name": "fd1-zero-limit",
+      "origin": "wf10/fd1a",
+      "file": "examples/domain-search/domains/listing.ergo",
+      "from": "type Limit int where 1 <= it && it <= 556",
+      "to": "type Limit int where 0 <= it && it <= 556",
+      "rule": "A limit of 0 does not decode (WireAgreesWithOrigin, 14-zero-limit).",
+      "killers": [
+        "examples/domain-search/domains:law:BoundsAreTheCatalog"
+      ]
     }
   ]
 }

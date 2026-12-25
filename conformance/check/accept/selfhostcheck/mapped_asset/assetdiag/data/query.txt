@@ -1,2 +1,2 @@
 SELECT a
-FROM BAD
+FROM BAD // want S108 "BAD is refused"

@@ -621,11 +621,13 @@ func law_runnerOver(prog mut Program, out0 LawVerdict, fm FnMeta, fnIdx uint32, 
 		out.Steps = steps
 		let (line, _) = FormatVerdictLine(out, cfg.Source)
 		out.VerdictLine = line
+		RewindValArena(&prog.Arena, caseMark)
 		return out
 	}
 	out.Steps = steps
 	let (line, _) = FormatVerdictLine(out, cfg.Source)
 	out.VerdictLine = line
+	RewindValArena(&prog.Arena, caseMark)
 	out
 }
 
@@ -782,9 +784,9 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 	out.Pins = uint32(pinCases.Len())
 	// Each case's values die when the next case starts, as in stage 0, where
 	// each case runs in its own interpreter: the case loops below rewind the
-	// arena to caseMark first. A case that ends the run (a refutation, a
-	// witness, the shrinker's drawn case) returns before the next case, so
-	// its values stay for its verdict.
+	// arena to caseMark first. A case that ends the run formats its verdict
+	// and paste lines while its values stay live, then rewinds the arena to
+	// caseMark before returning so later laws inherit no leaked values.
 	let caseMark = MarkValArena(prog.Arena)
 	for pi, pinFns in pinCases {
 		RewindValArena(&prog.Arena, caseMark)
@@ -813,6 +815,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 		out.Steps = totalSteps
 		let (line, _) = FormatVerdictLine(out, cfg.Source)
 		out.VerdictLine = line
+		RewindValArena(&prog.Arena, caseMark)
 		return out
 	}
 	// Replay ergo.cases' stored shrunk tapes BEFORE the seeded draws
@@ -834,6 +837,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 					out.Reason = if r.Exhausted { stopWhy } else { storedCaseNote(qualName, si, sc) }
 					out.Evidence = ""
 					out.Steps = totalSteps
+					RewindValArena(&prog.Arena, caseMark)
 					return out
 				}
 				let (svm, spass, sesc, sbf, sreason, smsg, ssite, sinit) = law_runnerCase(prog, fm, fnIdx, cfg.Budget, svals, isLaw, false)
@@ -870,6 +874,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 				}
 				let (line, _) = FormatVerdictLine(out, cfg.Source)
 				out.VerdictLine = line
+				RewindValArena(&prog.Arena, caseMark)
 				return out
 			}
 		case option.None:
@@ -890,6 +895,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 				out.Reason = stopWhy
 				out.Evidence = ""
 				out.Steps = totalSteps
+				RewindValArena(&prog.Arena, caseMark)
 				return out
 			}
 			vals = drawnVals
@@ -919,6 +925,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 				out.Steps = totalSteps
 				let (line, _) = FormatVerdictLine(out, cfg.Source)
 				out.VerdictLine = line
+				RewindValArena(&prog.Arena, caseMark)
 				return out
 			}
 			if bodyFalse {
@@ -1000,6 +1007,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 			out.Steps = totalSteps
 			let (line, _) = FormatVerdictLine(out, cfg.Source)
 			out.VerdictLine = line
+			RewindValArena(&prog.Arena, caseMark)
 			return out
 		}
 		if vm.MapIterated && isLaw {
@@ -1010,6 +1018,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 				out.Reason = "for loop iterated Map in unspecified order"
 				out.Evidence = ""
 				out.Steps = totalSteps
+				RewindValArena(&prog.Arena, caseMark)
 				return out
 			}
 		}
@@ -1024,6 +1033,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 		out.Steps = totalSteps
 		let (line, _) = FormatVerdictLine(out, cfg.Source)
 		out.VerdictLine = line
+		RewindValArena(&prog.Arena, caseMark)
 		return out
 	}
 	let (smMsg, smSite, smOk) = CheckSometimesMissed(smState, out.CasesRun)
@@ -1038,6 +1048,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 	out.Steps = totalSteps
 	let (line, _) = FormatVerdictLine(out, cfg.Source)
 	out.VerdictLine = line
+	RewindValArena(&prog.Arena, caseMark)
 	out
 }
 
@@ -1052,21 +1063,51 @@ func law_runnerArenaGrowth(src string, name string, cases uint32) (uint64, bool)
 	(ArenaBytes(prog.Arena) - before, v.Status == StatusPassed)
 }
 
+// law_runnerArenaPeak is the peak arena growth (peak ArenaBytes - before)
+// reached during a run of cases cases of the law name of src, and whether
+// the run passed.
+func law_runnerArenaPeak(src string, name string, cases uint32) (uint64, bool) {
+	let (prog0, fnIdx) = law_runnerLawProgram(src, name)
+	let mut prog = prog0
+	let before = ArenaBytes(prog.Arena)
+	prog.Arena.peakBytes = before
+	let cfg = LawRunConfig{..DefaultLawRunConfig(DefaultBudget(), uint64(1)), CaseLimit: cases}
+	let v = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, cfg)
+	let after = ArenaBytes(prog.Arena)
+	let peak = if prog.Arena.peakBytes > after { prog.Arena.peakBytes } else { after }
+	(peak - before, v.Status == StatusPassed)
+}
+
 // The arena does not grow across the cases of a law run: a case's values
 // die when the next case starts (stage 0 runs each case in its own
-// interpreter), so after any number of cases of Grows, which appends a
-// drawn number of elements under 200 and builds a global table, the arena
-// holds no more than one run of Largest, its biggest case. Before, every
-// case's values stayed to the end of the run: std/strconv's laws grew by
-// its tables, about 24,000 slots, each case.
+// interpreter), so across any number of cases of Grows, which appends a
+// drawn number of elements under 200 and builds a global table, the arena's
+// peak growth is no more than one run of Largest, its biggest case. Before,
+// every case's values stayed to the end of the run: std/strconv's laws grew
+// by its tables, about 24,000 slots, each case.
 // Mutant: eval-the-arena-is-not-released-between-cases.
 law TheArenaDoesNotGrowAcrossCases(k int) {
 	let src = "let table = []int{1, 2, 3, 4, 5, 6, 7, 8}\n\nfunc fill(m int) bool {\n\tlet mut xs = []int{}\n\tfor i in 0..m {\n\t\txs = xs.Append(i + table[i%8])\n\t}\n\txs.Len() == m\n}\n\nlaw Grows(n int) { fill(((n%200)+200)%200) }\n\nlaw Largest() { fill(199) }\n"
 	let cases = uint32(2) + uint32(((k%24)+24)%24)
-	let (grown, grewOk) = law_runnerArenaGrowth(src, "Grows", cases)
-	let (largest, largestOk) = law_runnerArenaGrowth(src, "Largest", uint32(1))
+	let (grown, grewOk) = law_runnerArenaPeak(src, "Grows", cases)
+	let (largest, largestOk) = law_runnerArenaPeak(src, "Largest", uint32(1))
 	assert grewOk && largestOk
 	grown <= largest
+}
+
+// PassingLawRewindsArena: a passing RunPropertyTarget (universal or
+// existential) rewinds prog.Arena back to its entry mark before returning
+// so net ArenaBytes growth is zero and later laws in the same package
+// inherit no leaked values.
+// Mutant: eval-passing-law-does-not-rewind-arena.
+law PassingLawRewindsArena(k int) {
+	let m = 10 + ((k%80)+80)%80
+	let src = "func fill(n int) bool {\n\tlet mut xs = []int{}\n\tfor i in 0..n {\n\t\txs = xs.Append(i)\n\t}\n\txs.Len() == n\n}\n\nlaw Univ(n int) { fill(\(m) + (((n%16)+16)%16)) }\n\nlaw Witness sometimes(n int) { fill(\(m)) && n >= 0 }\n"
+	let cases = uint32(1) + uint32(((k%6)+6)%6)
+	let (grownU, okU) = law_runnerArenaGrowth(src, "Univ", cases)
+	let (grownE, okE) = law_runnerArenaGrowth(src, "Witness", cases)
+	assert okU && okE
+	grownU == uint64(0) && grownE == uint64(0)
 }
 
 // boundRunOf compiles src and runs its law name with Bound b.
