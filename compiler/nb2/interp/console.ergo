@@ -1,0 +1,129 @@
+import compiler/nb2/mir
+
+// The host Console a func main takes (std prelude.ergo; std io re-exports
+// it as io.Console). fromcheck gives main one capability parameter for it,
+// with a slot for each operation the program calls, and the entry binds
+// it: natively emit/entry.ergo's hostConsoleDesc, here ConsoleEntry, as
+// nb2/laws' caseAmbient binds a test's TestAmbient. Println is its one
+// operation; a capability with a slot for any other is not provided, so
+// the caller refuses it by name and no operation is silently dropped.
+
+let consoleKey = "cap:prelude.Console"
+
+let consoleOp = "Println"
+
+func consoleIns(op uint8, d int, a int, xs []int, s string) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s}
+}
+
+// ConsoleProvides is whether ConsoleEntry binds every operation of the
+// capability ty: the prelude's Console, called through Println alone.
+func ConsoleProvides(ty mir.Type) bool {
+	if ty.Kind != mir.KCap || ty.Key != consoleKey {
+		return false
+	}
+	for op in ty.Fields {
+		if op.Name != consoleOp {
+			return false
+		}
+	}
+	true
+}
+
+// consolePrintln is the host Println: the line, then the line feed that
+// is string nl of the program, on standard output (ergo_io_print).
+func consolePrintln(nl int) mir.Func {
+	let code = []mir.Ins{
+		consoleIns(mir.OExt, -1, -1, []int{1}, "ergo_io_print"),
+		consoleIns(mir.OStr, 2, nl, []int{}, ""),
+		consoleIns(mir.OExt, -1, -1, []int{2}, "ergo_io_print"),
+		consoleIns(mir.ORet, -1, -1, []int{}, ""),
+	}
+	mir.Func{..mir.NewFunc("nb2.host.console.println", 2, []int{mir.TUnit, mir.TString, mir.TString}, mir.TUnit, []int{}, code, 0), MutArgs: []bool{false, false}}
+}
+
+// consoleBind makes the Console over function fn into local cap, with
+// locals held and op for the value it holds and its reference to fn.
+func consoleBind(fn int, held int, op int, cap int) []mir.Ins {
+	[]mir.Ins{
+		consoleIns(mir.OConst, held, -1, []int{}, ""),
+		consoleIns(mir.OFuncRef, op, fn, []int{}, ""),
+		consoleIns(mir.OIfaceMake, cap, held, []int{op}, ""),
+	}
+}
+
+// ConsoleEntry is prog (not in SSA form) with its func main's capabilities
+// bound: its entry is a copy of main that takes nothing and begins by
+// making the Console, and the empty value of every other capability (the
+// caller has refused one the program calls: ConsoleProvides). A prog whose
+// main calls no Console is given back as it is.
+func ConsoleEntry(prog mir.Program) mir.Program {
+	let main = prog.Funcs[prog.Entry]
+	let fn = prog.Funcs.Len()
+	let mut locals = main.Locals
+	let mut code = []mir.Ins{}
+	let mut bound = false
+	for i in 0..main.Params {
+		let ty = prog.Types.Types[main.Locals[i]]
+		if ty.Fields.Len() == 0 || !ConsoleProvides(ty) {
+			code = code.Append(consoleIns(mir.OZero, i, -1, []int{}, ""))
+			continue
+		}
+		bound = true
+		let at = locals.Len()
+		locals = locals.Concat([]int{mir.TInt, ty.Fields[0].T})
+		code = code.Concat(consoleBind(fn, at, at+1, i))
+	}
+	if !bound {
+		return prog
+	}
+	let entry = mir.Func{..main, Params: 0, MutArgs: []bool{}, Locals: locals, Code: code.Concat(main.Code)}
+	mir.Program{..prog, Strs: prog.Strs.Append("\n"), Funcs: prog.Funcs.Concat([]mir.Func{consolePrintln(prog.Strs.Len()), entry}), Entry: fn + 1}
+}
+
+// consoleType is the prelude's Console in t with the one operation op.
+func consoleType(t mut mir.Table, op string) int {
+	let sig = mir.FuncOf(t, []int{mir.TString}, mir.TUnit, false)
+	mir.Intern(t, mir.Type{Kind: mir.KCap, Name: "Console", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: op, T: sig, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: consoleKey})
+}
+
+// consoleCounted is f with a drop of each local of ds before its return,
+// as rc.Insert (which imports this package) ends a function that owns them.
+func consoleCounted(f mir.Func, ds []int) mir.Func {
+	let mut code = f.Code[0 : f.Code.Len()-1]
+	for d in ds {
+		code = code.Append(consoleIns(mir.ODrop, -1, d, []int{}, ""))
+	}
+	mir.Func{..f, Code: code.Append(f.Code[f.Code.Len()-1])}
+}
+
+// ConsoleMainPrintsItsLine: a func main that takes the Console and prints
+// a line leaves that line and one line feed in the run's output, and the
+// counted run of it prints the same and ends with no live cell. Mutant
+// interp-main-console-unbound.
+law ConsoleMainPrintsItsLine(line string) {
+	let mut t = mir.NewTable()
+	let console = consoleType(&t, consoleOp)
+	let main = mir.NewFunc("prog.main", 1, []int{console, mir.TString, mir.TUnit}, mir.TUnit, []int{}, []mir.Ins{
+		consoleIns(mir.OStr, 1, 0, []int{}, ""),
+		consoleIns(mir.OIfaceCall, 2, 0, []int{1}, consoleOp),
+		consoleIns(mir.ORet, -1, -1, []int{}, ""),
+	}, 0)
+	let p = ConsoleEntry(mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{line}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	let mut m = New(p, 1000)
+	let r = Call(&m, p.Entry, []V{})
+	let out = m.Out.String()
+	let counted = mir.Program{..p, Funcs: []mir.Func{main, consoleCounted(p.Funcs[1], []int{1, 2}), consoleCounted(p.Funcs[2], []int{0})}}
+	r.Kind == RValue && out == line+"\n" && CheckRC(counted, []V{}, r, out) == ""
+}
+
+// ConsoleProvidesPrintlnAlone: a Console called through any other
+// operation is not provided, so the entry refuses it by name instead of
+// running it with an empty slot. Mutant interp-console-provides-any-operation.
+law ConsoleProvidesPrintlnAlone(op string) {
+	let mut t = mir.NewTable()
+	let println = consoleType(&t, consoleOp)
+	let mut u = mir.NewTable()
+	let other = consoleType(&u, op+"f")
+	ConsoleProvides(t.Types[println]) && !ConsoleProvides(u.Types[other])
+}

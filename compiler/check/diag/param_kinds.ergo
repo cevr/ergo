@@ -20,6 +20,12 @@ func ParamKinds(k []syntax.Parsed) []Diag {
 			continue
 		}
 		out = out.Concat(paramKindsLawTwice(f, p))
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, x) == syntax.KFuncLit {
+				out = out.Concat(paramKindsLitTwice(f, p, x))
+			}
+		}
 		for d in syntax.TopDecls(p) {
 			if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
 				continue
@@ -72,6 +78,61 @@ func paramKindsFuncTwice(f int, p syntax.Parsed, fd syntax.FuncDecl) []Diag {
 	case _:
 	}
 	out
+}
+
+// paramKindsLitTwice is S108 at each parameter of a function literal of
+// the file p whose name an earlier parameter of the same literal has
+// (stage 0's body, internal/stage0/check/call.go); _ binds nothing.
+func paramKindsLitTwice(f int, p syntax.Parsed, x dense.ID[syntax.Node]) []Diag {
+	let mut out = []Diag{}
+	let fl = syntax.FuncLitOf(p.Tree, x)
+	let ft = syntax.FuncTypeOf(p.Tree, fl.Type)
+	let mut seen = Map[string, bool]{}
+	match syntax.ViewOf(p.Tree, ft.Params) {
+	case syntax.FieldList as fls:
+		for j in 0..syntax.Len(fls.List) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fls.List, j)) {
+			case syntax.Field as fld:
+				for e in 0..syntax.Len(fld.Names) {
+					let id = syntax.Item(p.Tree, fld.Names, e)
+					let name = syntax.NodeText(p, id)
+					if name == "_" {
+						continue
+					}
+					match seen.Get(name) {
+					case option.Some:
+						let at = syntax.NodePos(p, id)
+						out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, id) - at, Code: CodeType, Message: "\(name) is already a parameter"})
+					case option.None:
+						seen[name] = true
+					}
+				}
+			case _:
+			}
+		}
+	case _:
+	}
+	out
+}
+
+// ALiteralsParameterNamedTwiceIsRefused: a function literal naming a
+// parameter twice is S108 at the second, as stage 0's body reports it, and
+// so is a literal inside a literal; a declaration keeps its own message and
+// _ twice is no finding. Seed n draws the name and the holder.
+law ALiteralsParameterNamedTwiceIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let name = if m%2 == 0 { "x" } else { "h" }
+	let holder = m / 2 % 3
+	let src = if holder == 0 {
+		"func F(\(name) int, \(name) int) int { 1 }\n"
+	} else if holder == 1 {
+		"func F() int {\n\tlet k = func(\(name) int, \(name) int) int { 1 }\n\tk(1, 2)\n}\n"
+	} else {
+		"func F() int {\n\tlet k = func(\(name) int) int {\n\t\tlet j = func(\(name) int, \(name) int) int { 1 }\n\t\tj(1, 2)\n\t}\n\tk(1)\n}\n"
+	}
+	let at = strings.LastIndex(src, "\(name) int")
+	let msg = if holder == 0 { "\(name) is already a parameter of F" } else { "\(name) is already a parameter" }
+	ParamKinds([]syntax.Parsed{syntax.Parse(src)}) == []Diag{Diag{File: 0, Offset: at, Length: name.Len(), Code: CodeType, Message: msg}} && ParamKinds([]syntax.Parsed{syntax.Parse("func F() int {\n\tlet k = func(_ int, _ int) int { 1 }\n\tk(1, 2)\n}\n")}) == []Diag{}
 }
 
 // AParameterNamedTwiceIsRefused: a function naming a parameter twice is
