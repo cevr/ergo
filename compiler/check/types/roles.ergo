@@ -465,8 +465,8 @@ func RoleInDep(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Stor
 	option.Some{Value: Role{..role, Members: members, Includes: includes}}
 }
 
-func appendLayout(s store.Store, layouts mut []store.ClaimLayout, typ dense.ID[store.TKey], count int) {
-	match (Nominal(s, typ), Positions(s, store.OperandsOf(s, typ), count)) {
+func appendLayout(s mut store.Store, layouts mut []store.ClaimLayout, typ dense.ID[store.TKey], count int) {
+	match (Nominal(*s, typ), Positions(*s, store.OperandsOf(*s, typ), count)) {
 	case (option.Some{Value: op}, option.Some{Value: positions}):
 		*layouts = (*layouts).Append(store.ClaimLayout{Op: op, Positions: positions})
 	case _:
@@ -478,14 +478,14 @@ func layoutsWith(s mut store.Store, roles []Role, deps []Iface, foreign []Foreig
 	match ReadRole(s, deps, foreign, roles, typ) {
 	case option.Some{Value: role}:
 		if !selfOnly || role.Self == 2 {
-			appendLayout(*s, &layouts, typ, count)
+			appendLayout(s, &layouts, typ, count)
 			let args = store.OperandsOf(*s, typ)
 			for inc in role.Includes {
 				let parent = store.TSubst(s, inc, args)
 				match RoleAt(*s, roles, deps, parent) {
 				case option.Some{Value: included}:
 					if !selfOnly || included.Self == 2 {
-						appendLayout(*s, &layouts, parent, count)
+						appendLayout(s, &layouts, parent, count)
 					}
 				case option.None:
 				}
