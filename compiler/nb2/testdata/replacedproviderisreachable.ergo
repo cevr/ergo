@@ -1,0 +1,93 @@
+// replacedproviderisreachable: a named context's replace whose provider
+// uses the capability it replaces is built over the provider the embedded
+// context binds, which is built before it and closed after it; a replaced
+// provider its replacement does not use is not built, so it opens and
+// closes nothing (docs/spec/rows.md, Context 7). Each line is the trace of
+// one with: +n an open, -n its Close, =n the block's reading.
+import sync
+
+type Src { Log() sync.Ref[string] }
+
+type held { c sync.Ref[string] } implements Src
+
+func Log(h held) sync.Ref[string] { h.c }
+
+type Meter { Read() int }
+
+type Step { Size() int }
+
+type gauge { n int, log sync.Ref[string] } implements Meter, Closer
+
+func Read(g gauge) int { g.n }
+
+func Close(g gauge) { g.log.Update(func(v string) string { "\(v) -\(g.n)" }) }
+
+type stride { n int, log sync.Ref[string] } implements Step, Closer
+
+func Size(s stride) int { s.n }
+
+func Close(s stride) { s.log.Update(func(v string) string { "\(v) -\(s.n)" }) }
+
+func note(text string) needs Src { Src.Log().Update(func(v string) string { "\(v) \(text)" }) }
+
+func open(n int) gauge needs Src {
+	note("+\(n)")
+	gauge{n: n, log: Src.Log()}
+}
+
+func stepping(n int) stride needs Src {
+	note("+\(n)")
+	stride{n: n, log: Src.Log()}
+}
+
+func over() gauge needs Src | Meter { open(Meter.Read()*10 + 1) }
+
+func overBoth() gauge needs Src | Meter | Step { open(Meter.Read()*10 + Step.Size()) }
+
+func sized() stride needs Src | Meter { stepping(Meter.Read() + 500) }
+
+let base = context needs Src { Meter: open(1), Step: stepping(2) }
+
+let wrapped = context needs Src { base, replace Meter: over() }
+
+let plain = context needs Src { base, replace Meter: open(3) }
+
+let twice = context needs Src { wrapped, replace Meter: overBoth() }
+
+let through = context needs Src { base }
+
+let deep = context needs Src { through, replace Meter: over() }
+
+let cut = context needs Src { wrapped, replace Meter: open(4) }
+
+let after = context needs Src { cut, replace Meter: over() }
+
+let seen = context needs Src { base, replace Step: sized(), replace Meter: over() }
+
+func reading() needs Src | Meter | Step { note("=\(Meter.Read()),\(Step.Size())") }
+
+func shown(name string, body func() needs Src) string {
+	let log = sync.NewRef[string]("")
+	with context { Src: held{c: log} } { body() }
+	"\(name):\(log.Get())\n"
+}
+
+func Main(argc int) string {
+	let mut out = ""
+	out = out + shown("base", func() { with base { reading() } })
+	out = out + shown("wrapped", func() { with wrapped { reading() } })
+	out = out + shown("plain", func() { with plain { reading() } })
+	out = out + shown("twice", func() { with twice { reading() } })
+	out = out + shown("deep", func() { with deep { reading() } })
+	out = out + shown("cut", func() { with cut { reading() } })
+	out = out + shown("after", func() { with after { reading() } })
+	out = out + shown("seen", func() { with seen { reading() } })
+	out = out + shown("around", func() {
+		with plain {
+			reading()
+			with wrapped { reading() }
+			reading()
+		}
+	})
+	out
+}

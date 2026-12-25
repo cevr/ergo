@@ -1,0 +1,148 @@
+// unionofcloserscloses: the resource the variant of a union holds is closed
+// once, at the end of the union's owner and not before, and a plain variant
+// closes nothing. Main writes one part per owner (a let, a let a return
+// leaves, a let a defect unwinds, an own parameter, a record's field, a let
+// of a union that holds a union, a let its own frame matches) and in it one
+// entry per variant (a Closer, a record that holds two, an operation type's
+// value in a record, plain): the log while the owner runs, then after its
+// end.
+import core
+import sync
+import task
+
+type res { Id int, Log sync.Ref[int] } implements Closer
+
+func Close(r res) { r.Log.Update(func(v int) int { v*100 + r.Id }) }
+
+type pair { A res, B res }
+
+type Running {
+	..core.Closer,
+	Id() int,
+}
+
+type proc { N int, Log sync.Ref[int] } implements Running
+
+func Id(p proc) int { p.N }
+
+func Close(p proc) { p.Log.Update(func(v int) int { v*100 + p.N }) }
+
+type hosted { H Running }
+
+type plain { N int }
+
+type held = res | pair | hosted | plain
+
+type wrapped { In held }
+
+type outer = wrapped | plain
+
+type Box { U held } implements Closer
+
+func Close(b Box) { let _ = b.U }
+
+func mk(log sync.Ref[int], v int) held {
+	if v == 0 {
+		return res{Id: 11, Log: log}
+	}
+	if v == 1 {
+		return pair{A: res{Id: 21, Log: log}, B: res{Id: 22, Log: log}}
+	}
+	if v == 2 {
+		return hosted{H: proc{N: 31, Log: log}}
+	}
+	plain{N: 41}
+}
+
+func read(u held) int {
+	match u {
+	case res as r:
+		r.Id
+	case pair as p:
+		p.B.Id
+	case hosted as h:
+		h.H.Id()
+	case plain as p:
+		p.N
+	}
+}
+
+func readOuter(o outer) int {
+	match o {
+	case wrapped as w:
+		read(w.In)
+	case plain as p:
+		p.N
+	}
+}
+
+func kept(log sync.Ref[int], v int) string {
+	let u = mk(log, v)
+	"\(read(u)):\(log.Get())"
+}
+
+func returned(log sync.Ref[int], v int) string {
+	let u = mk(log, v)
+	if v >= 0 {
+		return "\(read(u)):\(log.Get())"
+	}
+	"none"
+}
+
+func matched(log sync.Ref[int], v int) string {
+	let u = mk(log, v)
+	let n = match u {
+	case res:
+		1
+	case plain as p:
+		p.N
+	case _:
+		2
+	}
+	"\(n):\(log.Get())"
+}
+
+func boom(n int) string {
+	let xs = []string{"x"}
+	xs[n+3]
+}
+
+func unwound(log sync.Ref[int], v int) string {
+	let u = mk(log, v)
+	boom(read(u))
+}
+
+func take(u own held, log sync.Ref[int]) string { "\(read(u)):\(log.Get())" }
+
+func taken(log sync.Ref[int], v int) string { take(mk(log, v), log) }
+
+func field(log sync.Ref[int], v int) string {
+	let b = Box{U: mk(log, v)}
+	"\(read(b.U)):\(log.Get())"
+}
+
+func nested(log sync.Ref[int], v int) string {
+	let o outer = wrapped{In: mk(log, v)}
+	"\(readOuter(o)):\(log.Get())"
+}
+
+func Main(argc int) string {
+	let owners = []func(log sync.Ref[int], v int) string{kept, returned, unwound, taken, field, nested, matched}
+	let mut out = ""
+	for i, own in owners {
+		out = out + "\(i)"
+		for v in 0..4 {
+			let log = sync.NewRef(0)
+			let t = task.Go() { own(log, v+argc-1) }
+			let how = match task.ExitOf(t) {
+			case task.Done[string] as d:
+				d.Value
+			case _:
+				"defect"
+			}
+			out = out + " \(how):\(log.Get())"
+		}
+		out = out + "\n"
+	}
+	out
+}
