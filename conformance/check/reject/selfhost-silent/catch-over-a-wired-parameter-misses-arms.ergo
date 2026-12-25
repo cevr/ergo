@@ -1,0 +1,16 @@
+// Where the decoded type is itself a type parameter T, its failures are the
+// member wired[T], which no arm names: a catch without a rest arm misses it.
+import json
+type Other {}
+func opts[T wire]() json.Codec[T] { json.Codec[T]{MaxBytes: 0, MaxDepth: 0} }
+func size[T wire](s string) int fails json.Malformed | wired[T] needs wired[T] {
+	_ = try opts[T]().Decode(s)
+	1
+}
+func missing[T wire](s string) int needs wired[T] {
+	size[T](s) catch { // want S103 "this catch does not handle {WireWrongKind | wired[T]}"
+	case json.Malformed:
+		0
+	}
+}
+func main() {}
