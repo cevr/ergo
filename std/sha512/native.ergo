@@ -30,25 +30,16 @@ let roundK = []uint64{
 
 func rotr(x uint64, n int) uint64 { (x >> uint64(n)) | (x << uint64(64-n)) }
 
-// sum512 is Go's sha512.Sum512(b): the 64-byte digest of b.
-func sum512(s string) string {
-	let n = s.Len()
-	let mut m = MakeSlice[byte](n + 144)
-	for i in 0..n {
-		m = m.Append(s[i])
-	}
-	m = m.Append(byte(0x80))
-	for m.Len()%128 != 112 {
-		m = m.Append(byte(0))
-	}
-	let bitLen = uint64(n) * uint64(8)
-	for _ in 0..8 {
-		m = m.Append(byte(0))
-	}
-	for i in 0..8 {
-		m = m.Append(byte((bitLen >> uint64(56-8*i)) & 0xff))
-	}
-	let mut h = []uint64{0x6A09E667F3BCC908, 0xBB67AE8584CAA73B, 0x3C6EF372FE94F82B, 0xA54FF53A5F1D36F1, 0x510E527FADE682D1, 0x9B05688C2B3E6C1F, 0x1F83D9ABFB41BD6B, 0x5BE0CD19137E2179}
+// start512 is SHA-512's initial hash value (FIPS 180-4 section 5.3.5).
+let start512 = [8]uint64{0x6A09E667F3BCC908, 0xBB67AE8584CAA73B, 0x3C6EF372FE94F82B, 0xA54FF53A5F1D36F1, 0x510E527FADE682D1, 0x9B05688C2B3E6C1F, 0x1F83D9ABFB41BD6B, 0x5BE0CD19137E2179}
+
+// nativeCompress is the chaining words after the whole 128-byte blocks of m
+// from the words start, and how many blocks it compressed. Every SHA-2 sum
+// of 64-bit words runs these rounds: the sums differ in their start words
+// and in how many of the last words they keep.
+func nativeCompress(start [8]uint64, m []byte) ([8]uint64, int) {
+	let mut h = start
+	let mut blocks = 0
 	let mut w = [80]uint64{}
 	let mut at = 0
 	for at < m.Len() {
@@ -90,19 +81,44 @@ func sum512(s string) string {
 		h[6] = h[6] + g
 		h[7] = h[7] + hh
 		at = at + 128
+		blocks = blocks + 1
 	}
-	let mut out = [64]byte{}
+	(h, blocks)
+}
+
+// nativeDigest pads and hashes tail and then s from the words start, which
+// hashed before whole blocks already, and keeps the first keep words as
+// big-endian bytes; the int is the blocks it compressed itself.
+func nativeDigest(start [8]uint64, before int, tail string, s string, keep int) (string, int) {
+	let n = tail.Len() + s.Len()
+	let mut m = MakeSlice[byte](n + 144)
+	m = m.AppendString(tail)
+	m = m.AppendString(s)
+	m = m.Append(byte(0x80))
+	for m.Len()%128 != 112 {
+		m = m.Append(byte(0))
+	}
+	let bitLen = uint64(before*128+n) * uint64(8)
+	for _ in 0..8 {
+		m = m.Append(byte(0))
+	}
 	for i in 0..8 {
-		out[8*i] = byte(h[i] >> uint64(56))
-		out[8*i+1] = byte((h[i] >> uint64(48)) & uint64(0xff))
-		out[8*i+2] = byte((h[i] >> uint64(40)) & uint64(0xff))
-		out[8*i+3] = byte((h[i] >> uint64(32)) & uint64(0xff))
-		out[8*i+4] = byte((h[i] >> uint64(24)) & uint64(0xff))
-		out[8*i+5] = byte((h[i] >> uint64(16)) & uint64(0xff))
-		out[8*i+6] = byte((h[i] >> uint64(8)) & uint64(0xff))
-		out[8*i+7] = byte(h[i] & uint64(0xff))
+		m = m.Append(byte((bitLen >> uint64(56-8*i)) & 0xff))
 	}
-	strings.FromBytes(out[:])
+	let h, blocks = nativeCompress(start, m)
+	let mut out = MakeSlice[byte](8 * keep)
+	for i in 0..keep {
+		for k in 0..8 {
+			out = out.Append(byte((h[i] >> uint64(56-8*k)) & uint64(0xff)))
+		}
+	}
+	(out.Text(), blocks)
+}
+
+// sum512 is Go's sha512.Sum512(b): the 64-byte digest of b.
+func sum512(s string) string {
+	let d, _ = nativeDigest(start512, 0, "", s, 8)
+	d
 }
 
 // nativeVector is one FIPS 180-4 SHA-512 test vector: the message text and

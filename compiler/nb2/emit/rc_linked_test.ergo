@@ -1623,3 +1623,435 @@ test BorrowedProjectionsRunNativelyAndForcedBitFails {
 		}
 	}
 }
+
+// rcLinkedBtEmitProg builds two minimal functions for inspecting emitBytesText:
+//   1: btBorrowed(0: bs []byte) int    -> OBytesText (LentLocal=true) + OLen
+//   2: btOwned(0: bs []byte) string    -> OBytesText (LentLocal=false) + ORet
+func rcLinkedBtEmitProg() mir.Program {
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let bsT = mir.SliceOf(&t, u8)
+	let fnBorrowed = mir.Func{
+		..mir.NewFunc("btBorrowed", 1, []int{bsT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mkIns(mir.OBytesText, 1, 0, -1, -1),
+			mkIns(mir.OLen, 2, 1, -1, -1),
+			mkIns(mir.ORet, -1, 2, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let fnOwned = mir.Func{
+		..mir.NewFunc("btOwned", 1, []int{bsT, mir.TString}, mir.TString, []int{}, []mir.Ins{
+			mkIns(mir.OBytesText, 1, 0, -1, -1),
+			mkIns(mir.ORet, -1, 1, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let main = mir.Func{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, bsT, mir.TInt, mir.TString, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mkIns(mir.OStr, 1, 0, -1, -1),
+			mkIns(mir.OStringBytes, 2, 1, -1, -1),
+			mir.Ins{..mkIns(mir.OCall, 3, 1, -1, -1), Xs: []int{2}},
+			mir.Ins{..mkIns(mir.OCall, 4, 2, -1, -1), Xs: []int{2}},
+			mkIns(mir.OLen, 5, 4, -1, -1),
+			mkIns(mir.OBin, 6, 3, 5, mir.BAdd),
+			mkIns(mir.ORet, -1, 6, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{main, fnBorrowed, fnOwned}, Strs: []string{"hello"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// rcLinkedBtInspectFunc emits fi and returns (isUniqueRelocs, bytesTextRelocs,
+// dropRelocs, hasCondJeBetweenUniqueAndCopy).
+func rcLinkedBtInspectFunc(fe mut FuncEmitter, fi int) (int, int, int, bool) {
+	let mut a = objfmt.NewAmd64Asm()
+	EmitFuncIn(fe, &a, fi) catch {
+	case NotEmitted:
+		return (-1, -1, -1, false)
+	}
+	let (code, rels) = a.Finish() catch {
+	case objfmt.UndefinedLabel:
+		return (-1, -1, -1, false)
+	case objfmt.Unencodable:
+		return (-1, -1, -1, false)
+	}
+	let o = fe.c.Obj
+	let mut nUniq = 0
+	let mut nBT = 0
+	let mut nDrop = 0
+	let mut uniqOff = -1
+	let mut btOff = -1
+	for r in rels {
+		let sym = o.SymName(r.Sym)
+		if sym == "ergo_rc_is_unique" {
+			nUniq = nUniq + 1
+			if uniqOff < 0 {
+				uniqOff = int(r.Off)
+			}
+		} else if sym == "ergo_std_bytes_text" {
+			nBT = nBT + 1
+			if btOff < 0 {
+				btOff = int(r.Off)
+			}
+		} else if sym == "ergo_rc_drop" {
+			nDrop = nDrop + 1
+		}
+	}
+	let mut hasJe = false
+	if uniqOff >= 0 && btOff > uniqOff+4 && btOff <= code.Len() {
+		let mut i = uniqOff + 4
+		for i+1 < btOff {
+			if code[i] == uint8(0x0f) && code[i+1] == uint8(0x84) {
+				hasJe = true
+				break
+			}
+			i = i + 1
+		}
+	}
+	(nUniq, nBT, nDrop, hasJe)
+}
+
+// rcLinkedBtAllocDeltaProg builds a linked native program measuring
+// ergo_alloc_stats().allocs around each OBytesText mode (Conditions 2, 4-7)
+// and returning a formatted summary string verifying both exact allocation
+// deltas and Go-route string values.
+func rcLinkedBtNativeCaseProg(mode int) mir.Program {
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let bsT = mir.SliceOf(&t, u8)
+	let statsT = mir.TupleOf(&t, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt})
+	let bldT = mkRecType(&t, "BtBld", []mir.Field{mir.Field{Name: "buf", T: bsT, Off: 0}})
+	let fnOwned = mir.Func{
+		..mir.NewFunc("btOwned", 1, []int{bsT, mir.TString}, mir.TString, []int{}, []mir.Ins{
+			mkIns(mir.OBytesText, 1, 0, -1, -1),
+			mkIns(mir.ORet, -1, 1, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let fnBString = mir.Func{
+		..mir.NewFunc("btBString", 1, []int{bldT, bsT, mir.TString}, mir.TString, []int{}, []mir.Ins{
+			mkIns(mir.OField, 1, 0, 0, -1),
+			mkIns(mir.OBytesText, 2, 1, -1, -1),
+			mkIns(mir.ORet, -1, 2, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let fnBWriteByte = mir.Func{
+		..mir.NewFunc("btBWriteByte", 2, []int{bldT, u8, bsT, bsT, mir.TUnit}, mir.TUnit, []int{}, []mir.Ins{
+			mkIns(mir.OField, 2, 0, 0, -1),
+			mkIns(mir.OAppend, 3, 2, 1, -1),
+			mkIns(mir.OSetField, 0, 3, 0, -1),
+			mkIns(mir.OZero, 4, -1, -1, -1),
+			mkIns(mir.ORet, -1, 4, -1, -1),
+		}, 0),
+		MutArgs: []bool{true, false},
+	}
+	let fnReadLen = mir.Func{
+		..mir.NewFunc("btReadLen", 1, []int{mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mkIns(mir.OLen, 1, 0, -1, -1),
+			mkIns(mir.ORet, -1, 1, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	if mode == 0 {
+		// Borrowed read-only OBytesText: 0 allocs across OBytesText + OLen + lent call; write AFTER last read.
+		// 0: argc, 1: "hello", 2: bs, 3: st0, 4: a0, 5: s (borrowed), 6: n, 7: st1, 8: a1, 9: delta, 10: c0, 11: 'X', 12: ch, 13: res
+		let main = mir.Func{
+			..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, bsT, statsT, mir.TInt, mir.TString, mir.TInt, statsT, mir.TInt, mir.TInt, mir.TInt, u8, u8, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				mkIns(mir.OStr, 1, 0, -1, -1),
+				mkIns(mir.OStringBytes, 2, 1, -1, -1),
+				mir.Ins{..mkIns(mir.OExt, 3, -1, -1, -1), S: "ergo_alloc_stats"},
+				mkIns(mir.OField, 4, 3, 2, -1),
+				mkIns(mir.OBytesText, 5, 2, -1, -1),
+				mir.Ins{..mkIns(mir.OCall, 6, 4, -1, -1), Xs: []int{5}},
+				mir.Ins{..mkIns(mir.OExt, 7, -1, -1, -1), S: "ergo_alloc_stats"},
+				mkIns(mir.OField, 8, 7, 2, -1),
+				mkIns(mir.OBin, 9, 8, 4, mir.BSub),
+				mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 0},
+				mir.Ins{..mkIns(mir.OConst, 11, -1, -1, -1), K: 88},
+				mkIns(mir.OSetIndex, 2, 11, 10, -1),
+				// Encode delta*100 + len (want 5: delta==0, len==5)
+				mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 100},
+				mkIns(mir.OBin, 13, 9, 10, mir.BMul),
+				mkIns(mir.OBin, 13, 13, 6, mir.BAdd),
+				mkIns(mir.ORet, -1, 13, -1, -1),
+			}, 0),
+			MutArgs: []bool{false},
+		}
+		return mir.Program{Types: t, Funcs: []mir.Func{main, fnOwned, fnBString, fnBWriteByte, fnReadLen}, Strs: []string{"hello"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	}
+	if mode == 1 {
+		// Unique dead []byte -> btOwned: 0 allocs; returns delta*100 + len (want 4)
+		let main = mir.Func{
+			..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, bsT, statsT, mir.TInt, mir.TString, statsT, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				mkIns(mir.OStr, 1, 0, -1, -1),
+				mkIns(mir.OStringBytes, 2, 1, -1, -1),
+				mir.Ins{..mkIns(mir.OExt, 3, -1, -1, -1), S: "ergo_alloc_stats"},
+				mkIns(mir.OField, 4, 3, 2, -1),
+				mir.Ins{..mkIns(mir.OCall, 5, 1, -1, -1), Xs: []int{2}},
+				mir.Ins{..mkIns(mir.OExt, 6, -1, -1, -1), S: "ergo_alloc_stats"},
+				mkIns(mir.OField, 7, 6, 2, -1),
+				mkIns(mir.OBin, 8, 7, 4, mir.BSub),
+				mkIns(mir.OLen, 9, 5, -1, -1),
+				mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 100},
+				mkIns(mir.OBin, 11, 8, 10, mir.BMul),
+				mkIns(mir.OBin, 11, 11, 9, mir.BAdd),
+				mkIns(mir.ORet, -1, 11, -1, -1),
+			}, 0),
+			MutArgs: []bool{false},
+		}
+		return mir.Program{Types: t, Funcs: []mir.Func{main, fnOwned, fnBString, fnBWriteByte, fnReadLen}, Strs: []string{"move"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	}
+	if mode == 2 {
+		// Unique dead Builder wrapper -> btBString: 0 allocs; returns delta*100 + len (want 3)
+		let main = mir.Func{
+			..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, bsT, bldT, statsT, mir.TInt, mir.TString, statsT, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				mkIns(mir.OStr, 1, 0, -1, -1),
+				mkIns(mir.OStringBytes, 2, 1, -1, -1),
+				mir.Ins{..mkIns(mir.ORec, 3, -1, -1, -1), Xs: []int{2}},
+				mir.Ins{..mkIns(mir.OExt, 4, -1, -1, -1), S: "ergo_alloc_stats"},
+				mkIns(mir.OField, 5, 4, 2, -1),
+				mir.Ins{..mkIns(mir.OCall, 6, 2, -1, -1), Xs: []int{3}},
+				mir.Ins{..mkIns(mir.OExt, 7, -1, -1, -1), S: "ergo_alloc_stats"},
+				mkIns(mir.OField, 8, 7, 2, -1),
+				mkIns(mir.OBin, 9, 8, 5, mir.BSub),
+				mkIns(mir.OLen, 10, 6, -1, -1),
+				mir.Ins{..mkIns(mir.OConst, 11, -1, -1, -1), K: 100},
+				mkIns(mir.OBin, 12, 9, 11, mir.BMul),
+				mkIns(mir.OBin, 12, 12, 10, mir.BAdd),
+				mkIns(mir.ORet, -1, 12, -1, -1),
+			}, 0),
+			MutArgs: []bool{false},
+		}
+		return mir.Program{Types: t, Funcs: []mir.Func{main, fnOwned, fnBString, fnBWriteByte, fnReadLen}, Strs: []string{"bld"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	}
+	if mode == 3 {
+		// Condition 7: String(); WriteByte('!'); String() -> returns s1 + "|" + s2 ("ab|ab!")
+		let main = mir.Func{
+			..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, bsT, bldT, mir.TString, u8, mir.TUnit, mir.TString, mir.TString, mir.TString, mir.TString}, mir.TString, []int{}, []mir.Ins{
+				mkIns(mir.OStr, 1, 0, -1, -1),
+				mkIns(mir.OStringBytes, 2, 1, -1, -1),
+				mir.Ins{..mkIns(mir.ORec, 3, -1, -1, -1), Xs: []int{2}},
+				mir.Ins{..mkIns(mir.OCall, 4, 2, -1, -1), Xs: []int{3}},
+				mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 33},
+				mir.Ins{..mkIns(mir.OCall, 6, 3, -1, -1), Xs: []int{3, 5}},
+				mir.Ins{..mkIns(mir.OCall, 7, 2, -1, -1), Xs: []int{3}},
+				mkIns(mir.OStr, 8, 1, -1, -1),
+				mkIns(mir.OBin, 9, 4, 8, mir.BAdd),
+				mkIns(mir.OBin, 10, 9, 7, mir.BAdd),
+				mkIns(mir.ORet, -1, 10, -1, -1),
+			}, 0),
+			MutArgs: []bool{false},
+		}
+		return mir.Program{Types: t, Funcs: []mir.Func{main, fnOwned, fnBString, fnBWriteByte, fnReadLen}, Strs: []string{"ab", "|"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	}
+	if mode == 4 {
+		// Condition 4: view b[1:4] (i > 0 -> fresh block from ergo_slice_sub -> moves with 0 allocs in btOwned)
+		let main = mir.Func{
+			..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, bsT, mir.TInt, mir.TInt, bsT, statsT, mir.TInt, mir.TString, statsT, mir.TInt, mir.TInt, mir.TString, mir.TBool, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				mkIns(mir.OStr, 1, 0, -1, -1),
+				mkIns(mir.OStringBytes, 2, 1, -1, -1),
+				mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 1},
+				mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 4},
+				mkIns(mir.OSub, 5, 2, 3, 4),
+				mir.Ins{..mkIns(mir.OExt, 6, -1, -1, -1), S: "ergo_alloc_stats"},
+				mkIns(mir.OField, 7, 6, 2, -1),
+				mir.Ins{..mkIns(mir.OCall, 8, 1, -1, -1), Xs: []int{5}},
+				mir.Ins{..mkIns(mir.OExt, 9, -1, -1, -1), S: "ergo_alloc_stats"},
+				mkIns(mir.OField, 10, 9, 2, -1),
+				mkIns(mir.OBin, 11, 10, 7, mir.BSub),
+				mkIns(mir.OStr, 12, 1, -1, -1),
+				mkIns(mir.OBin, 13, 8, 12, mir.BEq),
+				// delta*10 + (eq ? 1 : 0), want 1 (delta==0, s=="bcd")
+				mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 10},
+				mkIns(mir.OBin, 14, 11, 3, mir.BMul),
+				mkIns(mir.OBranch, -1, 13, 0, 1),
+				mkIns(mir.OLabel, -1, 0, -1, -1),
+				mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 1},
+				mkIns(mir.OBin, 14, 14, 4, mir.BAdd),
+				mkIns(mir.OLabel, -1, 1, -1, -1),
+				mkIns(mir.ORet, -1, 14, -1, -1),
+			}, 2),
+			MutArgs: []bool{false},
+		}
+		return mir.Program{Types: t, Funcs: []mir.Func{main, fnOwned, fnBString, fnBWriteByte, fnReadLen}, Strs: []string{"abcde", "bcd"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	}
+	if mode == 5 {
+		// Condition 4: prefix view b[:3] (i == 0, spare cap, b stays live -> rc==2 -> copies (delta==1); mutating b leaves text unchanged)
+		let main = mir.Func{
+			..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, bsT, mir.TString, bsT, mir.TInt, mir.TInt, bsT, statsT, mir.TInt, mir.TString, statsT, mir.TInt, mir.TInt, u8, bsT, mir.TString, mir.TBool, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 16},
+				mkIns(mir.OSliceMake, 2, 1, -1, -1),
+				mkIns(mir.OStr, 3, 0, -1, -1),
+				mkIns(mir.OBytesAppendStr, 4, 2, 3, -1),
+				mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 0},
+				mir.Ins{..mkIns(mir.OConst, 6, -1, -1, -1), K: 3},
+				mkIns(mir.OSub, 7, 4, 5, 6),
+				mir.Ins{..mkIns(mir.OExt, 8, -1, -1, -1), S: "ergo_alloc_stats"},
+				mkIns(mir.OField, 9, 8, 2, -1),
+				mir.Ins{..mkIns(mir.OCall, 10, 1, -1, -1), Xs: []int{7}},
+				mir.Ins{..mkIns(mir.OExt, 11, -1, -1, -1), S: "ergo_alloc_stats"},
+				mkIns(mir.OField, 12, 11, 2, -1),
+				mkIns(mir.OBin, 13, 12, 9, mir.BSub),
+				mir.Ins{..mkIns(mir.OConst, 14, -1, -1, -1), K: 90},
+				mkIns(mir.OSetIndex, 4, 14, 5, -1),
+				mkIns(mir.OAppend, 15, 4, 14, -1),
+				mkIns(mir.OStr, 16, 1, -1, -1),
+				mkIns(mir.OBin, 17, 10, 16, mir.BEq),
+				// delta*10 + (eq ? 1 : 0), want 11 (delta==1, s=="abc")
+				mir.Ins{..mkIns(mir.OConst, 6, -1, -1, -1), K: 10},
+				mkIns(mir.OBin, 18, 13, 6, mir.BMul),
+				mkIns(mir.OBranch, -1, 17, 0, 1),
+				mkIns(mir.OLabel, -1, 0, -1, -1),
+				mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 1},
+				mkIns(mir.OBin, 18, 18, 5, mir.BAdd),
+				mkIns(mir.OLabel, -1, 1, -1, -1),
+				mkIns(mir.ORet, -1, 18, -1, -1),
+			}, 2),
+			MutArgs: []bool{false},
+		}
+		return mir.Program{Types: t, Funcs: []mir.Func{main, fnOwned, fnBString, fnBWriteByte, fnReadLen}, Strs: []string{"abcd", "abc"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	}
+	if mode == 6 {
+		// Condition 4: unique dead spare-capacity slice (cap 32, len 3) moves (delta==0) + empty non-nil (cap 16) + nil (delta==0)
+		let main = mir.Func{
+			..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, bsT, mir.TString, bsT, mir.TInt, bsT, bsT, statsT, mir.TInt, mir.TString, mir.TString, mir.TString, statsT, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 32},
+				mkIns(mir.OSliceMake, 2, 1, -1, -1),
+				mkIns(mir.OStr, 3, 0, -1, -1),
+				mkIns(mir.OBytesAppendStr, 4, 2, 3, -1),
+				mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 16},
+				mkIns(mir.OSliceMake, 6, 5, -1, -1),
+				mir.Ins{..mkIns(mir.OSlice, 7, -1, -1, -1), Xs: []int{}},
+				mir.Ins{..mkIns(mir.OExt, 8, -1, -1, -1), S: "ergo_alloc_stats"},
+				mkIns(mir.OField, 9, 8, 2, -1),
+				mir.Ins{..mkIns(mir.OCall, 10, 1, -1, -1), Xs: []int{4}},
+				mir.Ins{..mkIns(mir.OCall, 11, 1, -1, -1), Xs: []int{6}},
+				mir.Ins{..mkIns(mir.OCall, 12, 1, -1, -1), Xs: []int{7}},
+				mir.Ins{..mkIns(mir.OExt, 13, -1, -1, -1), S: "ergo_alloc_stats"},
+				mkIns(mir.OField, 14, 13, 2, -1),
+				mkIns(mir.OBin, 15, 14, 9, mir.BSub),
+				mkIns(mir.OLen, 16, 10, -1, -1),
+				mkIns(mir.OLen, 17, 11, -1, -1),
+				mkIns(mir.OLen, 18, 12, -1, -1),
+				mkIns(mir.OBin, 16, 16, 17, mir.BAdd),
+				mkIns(mir.OBin, 16, 16, 18, mir.BAdd),
+				// delta*100 + totalLen, want 3 (delta==0, len("cap")+0+0==3)
+				mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 100},
+				mkIns(mir.OBin, 15, 15, 1, mir.BMul),
+				mkIns(mir.OBin, 15, 15, 16, mir.BAdd),
+				mkIns(mir.ORet, -1, 15, -1, -1),
+			}, 0),
+			MutArgs: []bool{false},
+		}
+		return mir.Program{Types: t, Funcs: []mir.Func{main, fnOwned, fnBString, fnBWriteByte, fnReadLen}, Strs: []string{"cap"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	}
+	if mode == 7 {
+		// Condition 5: shared dead []byte (b = a; s = btOwned(a) copies (delta==1) & drops a's ref; mutating/appending b leaves s unchanged)
+		let main = mir.Func{
+			..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, bsT, bsT, statsT, mir.TInt, mir.TString, statsT, mir.TInt, mir.TInt, mir.TInt, u8, bsT, mir.TString, mir.TString, mir.TString, mir.TString, mir.TBool, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				mkIns(mir.OStr, 1, 0, -1, -1),
+				mkIns(mir.OStringBytes, 2, 1, -1, -1),
+				mkIns(mir.OMove, 3, 2, -1, -1),
+				mir.Ins{..mkIns(mir.OExt, 4, -1, -1, -1), S: "ergo_alloc_stats"},
+				mkIns(mir.OField, 5, 4, 2, -1),
+				mir.Ins{..mkIns(mir.OCall, 6, 1, -1, -1), Xs: []int{2}},
+				mir.Ins{..mkIns(mir.OExt, 7, -1, -1, -1), S: "ergo_alloc_stats"},
+				mkIns(mir.OField, 8, 7, 2, -1),
+				mkIns(mir.OBin, 9, 8, 5, mir.BSub),
+				mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 0},
+				mir.Ins{..mkIns(mir.OConst, 11, -1, -1, -1), K: 88},
+				mkIns(mir.OSetIndex, 3, 11, 10, -1),
+				mir.Ins{..mkIns(mir.OConst, 11, -1, -1, -1), K: 33},
+				mkIns(mir.OAppend, 12, 3, 11, -1),
+				mir.Ins{..mkIns(mir.OCall, 13, 1, -1, -1), Xs: []int{12}},
+				mkIns(mir.OStr, 14, 1, -1, -1),
+				mkIns(mir.OBin, 15, 6, 14, mir.BAdd),
+				mkIns(mir.OBin, 15, 15, 13, mir.BAdd),
+				mkIns(mir.OStr, 16, 2, -1, -1),
+				mkIns(mir.OBin, 17, 15, 16, mir.BEq),
+				// delta*10 + (eq ? 1 : 0), want 11 (delta==1, "sh|Xh!")
+				mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 10},
+				mkIns(mir.OBin, 18, 9, 10, mir.BMul),
+				mkIns(mir.OBranch, -1, 17, 0, 1),
+				mkIns(mir.OLabel, -1, 0, -1, -1),
+				mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 1},
+				mkIns(mir.OBin, 18, 18, 10, mir.BAdd),
+				mkIns(mir.OLabel, -1, 1, -1, -1),
+				mkIns(mir.ORet, -1, 18, -1, -1),
+			}, 2),
+			MutArgs: []bool{false},
+		}
+		return mir.Program{Types: t, Funcs: []mir.Func{main, fnOwned, fnBString, fnBWriteByte, fnReadLen}, Strs: []string{"sh", "|", "sh|Xh!"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	}
+	// mode == 8: Condition 2 & 6 write-after-OBytesText (bs[0] = 'X' while s live; returns s[0], want 'a' = 97; forced borrow returns 'X' = 88)
+	let main = mir.Func{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, bsT, mir.TString, mir.TInt, u8, u8, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mkIns(mir.OStr, 1, 0, -1, -1),
+			mkIns(mir.OStringBytes, 2, 1, -1, -1),
+			mkIns(mir.OBytesText, 3, 2, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 0},
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 88},
+			mkIns(mir.OSetIndex, 2, 5, 4, -1),
+			mkIns(mir.OIndex, 6, 3, 4, -1),
+			mkIns(mir.OConv, 7, 6, -1, -1),
+			mkIns(mir.ORet, -1, 7, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{main, fnOwned, fnBString, fnBWriteByte, fnReadLen}, Strs: []string{"ab"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// BytesTextMovesUniqueAndBorrowsReadOnly: emitBytesText emits zero calls to
+// ergo_std_bytes_text or ergo_rc_is_unique for a borrowed LentLocal
+// OBytesText; for an owned OBytesText it emits a conditional ergo_rc_is_unique
+// branch (je rel32) to skip ergo_std_bytes_text on unique buffers and drops
+// the consumed slice on both the shared copy path and the empty path.
+law BytesTextMovesUniqueAndBorrowsReadOnly() {
+	let rcP = rc.Insert(rcLinkedBtEmitProg())
+	assert mir.LentLocal(rcP.Funcs[1], 1) && !mir.LentLocal(rcP.Funcs[2], 1)
+	let mut fe = NewFuncEmitter(rcP, true) catch {
+	case NotEmitted:
+		return false
+	}
+	let (bUniq, bBT, _, _) = rcLinkedBtInspectFunc(&fe, 1)
+	assert bUniq == 0 && bBT == 0
+	let (oUniq, oBT, oDrop, oHasJe) = rcLinkedBtInspectFunc(&fe, 2)
+	assert oUniq == 1 && oBT == 1 && oDrop == 2 && oHasJe
+	let rt = nativert.PrebuiltLinuxAmd64()
+	let img = LinkedRC(rcP, rt, true) catch {
+	case NotEmitted:
+		[]byte{}
+	}
+	img.Len() >= 64
+}
+
+// BytesTextMovesUniqueAndBorrowsReadOnlyNatively links and executes all
+// OBytesText modes natively under LinkedRC(..., checkLeak=true), asserting
+// exact runtime ergo_alloc_stats deltas, 0 live blocks at exit, Go-route
+// string equality, and forced-borrow corruption detection.
+test BytesTextMovesUniqueAndBorrowsReadOnlyNatively {
+	let plat = os.Current()
+	let rt = nativert.PrebuiltLinuxAmd64()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let wantInts = []int{5, 4, 3, -1, 1, 11, 3, 11, 97}
+		for mode in 0..9 {
+			let p = rcLinkedBtNativeCaseProg(mode)
+			let rcp = rc.Insert(p)
+			let (st, out, err) = try runNativeRC("bt_mode_\(mode)", rcp, rt, true)
+			if mode == 3 {
+				assert nativeObs(st, out, err, true) == "str:ab|ab!"
+			} else {
+				assert "\(st)|\(out)|\(err)" == "0|\(wantInts[mode])\n|"
+			}
+		}
+		// Forced-borrow negative check on mode 8 (write past borrow): must corrupt 'a'(97) to 'X'(88).
+		let writeP = rcLinkedBtNativeCaseProg(8)
+		let forced = rcLinkedForceInsert(writeP, 0, 3)
+		let (stBad, outBad, _) = try runNativeRC("bt_write_forced", forced, rt, true)
+		assert stBad != 0 || outBad != "97\n"
+	}
+}
