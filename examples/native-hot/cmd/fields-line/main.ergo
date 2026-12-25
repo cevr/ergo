@@ -1,0 +1,24 @@
+// fields-line N cuts one line of N runes, a quarter of them past ASCII, with
+// strings.Fields and prints how many fields it holds. The instructions
+// between two values of N are the cost of one more rune of one line, which
+// does not grow with the line:
+//
+//	perf stat -e instructions:u -- fields-line 100000
+
+import io
+import os
+import strconv
+import strings
+
+func main() fails os.Exit needs io.Console | os.Ambient {
+	let args = os.NewHost().Args()
+	if args.Len() != 1 {
+		return os.Exit{Code: 2, Message: "usage: fields-line N"}
+	}
+	let n = strconv.Atoi(args[0]) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return os.Exit{Code: 2, Message: "N is not a number"}
+	}
+	let line = strings.Repeat("word é世 ", n/8)
+	io.Console.Println("fields \(strings.Fields(line).Len())")
+}
