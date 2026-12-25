@@ -1919,9 +1919,9 @@ func addUsedSig(s mut store.Store, t mut Typer, sig dense.ID[store.TKey]) {
 
 let typerHotCheckSources = embed.File[embed.FS]("*.ergo")
 
-let typerHotCheckHelpers = []string{"sigParts", "dropsSite", "resultOf", "callNotError", "assignRefusal", "assignTakesWhy", "exprErrorRow", "hasBadNode", "addUsedSig", "wireNeedsEach"}
+let typerHotCheckHelpers = []string{"sigParts", "dropsSite", "resultOf", "callNotError", "assignRefusal", "assignTakesWhy", "exprErrorRow", "hasBadNode", "addUsedSig", "wireNeedsEach", "substCallSig", "satisfiesConstraint", "typerUsedWithBlock", "assignWrittenOwn", "callOwnIsKnown", "wireEach"}
 
-let typerHotCheckDeclFiles = []string{"call.ergo", "call.ergo", "call.ergo", "call.ergo", "assign.ergo", "assign.ergo", "match_checks.ergo", "typer.ergo", "typer.ergo", "wire.ergo"}
+let typerHotCheckDeclFiles = []string{"call.ergo", "call.ergo", "call.ergo", "call.ergo", "assign.ergo", "assign.ergo", "match_checks.ergo", "typer.ergo", "typer.ergo", "wire.ergo", "match_checks.ergo", "assign.ergo", "typer.ergo", "assign.ergo", "call.ergo", "wire.ergo"}
 
 func typerHotCheckIsIdentByte(b byte) bool {
 	(b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
@@ -2272,10 +2272,10 @@ func typerHotCheckScanShard(hi int, shard int, shards int) string {
 }
 
 func typerHotCheckDrawnAgreement(k int) string {
-	if k < 50 {
-		return typerHotCheckScanShard(k/5, k%5, 5)
+	if k < 48 {
+		return typerHotCheckScanShard(k/3, k%3, 3)
 	}
-	let v = k - 50
+	let v = k - 48
 	let kind = v % 7
 	if kind == 0 {
 		let src = "func add(a int, b int) int { a + b }\nfunc id[T](x T) T { x }\nfunc run() int { id(add(\(v), \(v + 1))) }\n"
@@ -2342,7 +2342,9 @@ func typerHotCheckDrawnAgreement(k int) string {
 
 // HotCheckHelpersPassNoTyperOrStoreByValue: the hot checker helpers
 // (sigParts, dropsSite, resultOf, callNotError, assignRefusal,
-// assignTakesWhy, exprErrorRow, hasBadNode, addUsedSig, wireNeedsEach)
+// assignTakesWhy, exprErrorRow, hasBadNode, addUsedSig, wireNeedsEach,
+// substCallSig, satisfiesConstraint, typerUsedWithBlock, assignWrittenOwn,
+// callOwnIsKnown, wireEach)
 // take mut Typer and mut store.Store rather than by value, no call site
 // across compiler/check/expr/ passes a *t/*s value copy to them, and
 // expr.Check produces the expected types and diagnostics on drawn
@@ -3956,7 +3958,7 @@ func typerUsedWith(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 		}
 	}
 	let mut paths = typerUsedWithPaths{Tails: []dense.ID[syntax.Node]{}, Calls: []dense.ID[syntax.Node]{}, Ends: []int{}, NoneFirst: false}
-	typerUsedWithBlock(k, *t, noValue, c, &paths)
+	typerUsedWithBlock(k, t, noValue, c, &paths)
 	if paths.Calls.Len() == 0 && paths.Ends.Len() == 0 {
 		return out
 	}
@@ -4006,7 +4008,7 @@ func typerUsedWith(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 }
 
 // typerUsedWithBlock reads the paths of the block of the with c.
-func typerUsedWithBlock(k Pkg, t Typer, noValue Map[int, bool], c syntax.CallExpr, out mut typerUsedWithPaths) {
+func typerUsedWithBlock(k Pkg, t mut Typer, noValue Map[int, bool], c syntax.CallExpr, out mut typerUsedWithPaths) {
 	let tr = tree(k, t.file)
 	match dense.Unpack(c.Trailing) {
 	case option.Some{Value: b}:
@@ -4020,7 +4022,7 @@ func typerUsedWithBlock(k Pkg, t Typer, noValue Map[int, bool], c syntax.CallExp
 
 // typerUsedWithList reads the paths of a statement list that ends at the
 // token end: its last statement's (tails.go yieldList).
-func typerUsedWithList(k Pkg, t Typer, noValue Map[int, bool], l syntax.List, end int, out mut typerUsedWithPaths) {
+func typerUsedWithList(k Pkg, t mut Typer, noValue Map[int, bool], l syntax.List, end int, out mut typerUsedWithPaths) {
 	let n = syntax.Len(l)
 	if n == 0 {
 		out.Ends = out.Ends.Append(end)
@@ -4031,7 +4033,7 @@ func typerUsedWithList(k Pkg, t Typer, noValue Map[int, bool], l syntax.List, en
 
 // typerUsedWithStmt reads the paths of the last statement x of a list that
 // ends at the token end (tails.go yieldStmt).
-func typerUsedWithStmt(k Pkg, t Typer, noValue Map[int, bool], x dense.ID[syntax.Node], end int, out mut typerUsedWithPaths) {
+func typerUsedWithStmt(k Pkg, t mut Typer, noValue Map[int, bool], x dense.ID[syntax.Node], end int, out mut typerUsedWithPaths) {
 	let tr = tree(k, t.file)
 	let kd = syntax.KindOf(tr, x)
 	if kd == syntax.KReturnStmt || kd == syntax.KDieStmt || kd == syntax.KBranchStmt {
@@ -4052,7 +4054,7 @@ func typerUsedWithStmt(k Pkg, t Typer, noValue Map[int, bool], x dense.ID[syntax
 		for syntax.KindOf(tr, inner) == syntax.KTryExpr || syntax.KindOf(tr, inner) == syntax.KCatchExpr {
 			inner = unparen(tr, if syntax.KindOf(tr, inner) == syntax.KTryExpr { syntax.TryExprOf(tr, inner).X } else { syntax.CatchExprOf(tr, inner).X })
 		}
-		if withBlockCall(k, t, inner) {
+		if withBlockCall(k, *t, inner) {
 			typerUsedWithBlock(k, t, noValue, syntax.CallExprOf(tr, inner), out)
 			return
 		}

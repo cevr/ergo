@@ -2097,7 +2097,7 @@ func isRefusedType(s store.Store, t Typer, ty dense.ID[store.TKey]) bool {
 func assignTakesWhy(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], got dense.ID[store.TKey], want dense.ID[store.TKey]) string {
 	let gs = infer.Unmarked(*s, got)
 	let ws = infer.Unmarked(*s, want)
-	if store.KindOfType(*s, gs) != store.KSig || store.KindOfType(*s, ws) != store.KSig || !assignTakesDiffer(s, k, assignWrittenOwn(s, k, *t, x, gs, ws), ws) {
+	if store.KindOfType(*s, gs) != store.KSig || store.KindOfType(*s, ws) != store.KSig || !assignTakesDiffer(s, k, assignWrittenOwn(s, k, t, x, gs, ws), ws) {
 		return ""
 	}
 	if !assignWantIsWritten(*t) && !assignTakesDiffer(s, k, gs, ws) {
@@ -2133,15 +2133,18 @@ law OwnThatInferenceLosesRefusesNothing(drawn uint8) {
 // without them, and so is a let of that name. A function literal that
 // writes none takes w's, the function type it is given to (call.go
 // funcLit; L8 A3, Gap 39).
-func assignWrittenOwn(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], g dense.ID[store.TKey], w dense.ID[store.TKey]) dense.ID[store.TKey] {
+func assignWrittenOwn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], g dense.ID[store.TKey], w dense.ID[store.TKey]) dense.ID[store.TKey] {
 	let tr = tree(k, t.file)
 	if syntax.KindOf(tr, x) == syntax.KFuncLit {
 		return if assignWritesOwn(*s, g) { g } else { assignOwnAs(s, k, g, w) }
 	}
 	let u = unparenExpr(tr, x)
 	if syntax.KindOf(tr, u) == syntax.KSelectorExpr {
-		let mut reader = t
-		return match importedFn(s, k, &reader, dense.OptOf(syntax.SelectorExprOf(tr, u).Sel)) {
+		// The row budget (rows/rows.ergo) reads t.steps, so this read leaves it as it was.
+		let steps = t.steps
+		let named = importedFn(s, k, t, dense.OptOf(syntax.SelectorExprOf(tr, u).Sel))
+		t.steps = steps
+		return match named {
 		case option.Some{Value: f}:
 			ownShown(s, f, g)
 		case option.None:
@@ -2157,7 +2160,7 @@ func assignWrittenOwn(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]
 		if f >= 0 {
 			return ownShown(s, k.Fns[f], g)
 		}
-		match dense.Unpack(assignLetValue(k, t, d.At)) {
+		match dense.Unpack(assignLetValue(k, *t, d.At)) {
 		case option.Some{Value: v}:
 			if syntax.KindOf(tr, unparenExpr(tr, v)) == syntax.KFuncLit { g } else { assignWrittenOwn(s, k, t, v, g, w) }
 		case option.None:
@@ -2210,10 +2213,10 @@ func assignWritesOwn(s store.Store, g dense.ID[store.TKey]) bool {
 
 // assignShown is the text of got, the type of the value x, with the own
 // marks a declared function's name is typed without.
-func assignShown(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], got dense.ID[store.TKey]) string {
+func assignShown(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], got dense.ID[store.TKey]) string {
 	let g = infer.Unmarked(*s, got)
 	let shown = if store.KindOfType(*s, g) == store.KSig { assignWrittenOwn(s, k, t, x, g, g) } else { g }
-	typePrint(*s, k, t, shown)
+	typePrint(*s, k, *t, shown)
 }
 
 // assignOwnAs is the signature g with w's own mark, or none, on each
@@ -2447,7 +2450,7 @@ func assignRefusal(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 	}
 	let takes = assignTakesWhy(s, k, t, x, ug0, uw0)
 	if takes != "" {
-		return "cannot use \(assignShown(s, k, *t, x, ug0)) as \(typePrint(*s, k, *t, uw0)) in \(assignWhat(*t)): \(takes)"
+		return "cannot use \(assignShown(s, k, t, x, ug0)) as \(typePrint(*s, k, *t, uw0)) in \(assignWhat(*t)): \(takes)"
 	}
 	if identicalType(*s, k, ug0, uw0) || (hasImportAlias(*s, k, uw0, 0) || hasImportAlias(*s, k, ug0, 0)) && typePrint(*s, k, *t, ug0) == typePrint(*s, k, *t, uw0) {
 		return ""
@@ -2486,7 +2489,7 @@ func assignRefusal(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 		if store.KindOfType(*s, ug0) == store.KParam {
 			let pcons = currentParamCons(k, *t)
 			let pi = store.ArgOf(*s, ug0)
-			if pi >= 0 && pi < pcons.Len() && satisfiesConstraint(s, k, *t, pcons, ug0, paramCons{name: "", text: role.Name, isComp: false, isWire: false, terms: []tsTerm{}, hasSet: false, set: "", role: dense.OptOf(uw0)}) == "" {
+			if pi >= 0 && pi < pcons.Len() && satisfiesConstraint(s, k, t, pcons, ug0, paramCons{name: "", text: role.Name, isComp: false, isWire: false, terms: []tsTerm{}, hasSet: false, set: "", role: dense.OptOf(uw0)}) == "" {
 				return ""
 			}
 		}
@@ -4260,18 +4263,18 @@ func assignDeclaredSetDiags(path string, depSrc string, src string) []LookupDiag
 	Check(&s, k).LookupDiags
 }
 
-func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCons, arg dense.ID[store.TKey], req paramCons) string {
+func satisfiesConstraint(s mut store.Store, k Pkg, t mut Typer, callerCons []paramCons, arg dense.ID[store.TKey], req paramCons) string {
 	let u = infer.Unmarked(*s, arg)
 	if hasInvalidT(*s, u, 0) || anyGoForeign(*s, k, u, 0) || req.text == "" {
 		return ""
 	}
 	if req.isWire {
-		return WireReason(s, k, t, callerCons, u)
+		return WireReason(s, k, *t, callerCons, u)
 	}
-	let argTxt = typePrint(*s, k, t, u)
+	let argTxt = typePrint(*s, k, *t, u)
 	if req.hasSet {
 		if !assignInSet(s, k, callerCons, u, req.terms) {
-			return if req.set == "" { "\(argTxt) does not match \(req.text)" } else { "\(argTxt) is not in \(req.set)'s type set, \(assignSetText(*s, k, t, req.terms))" }
+			return if req.set == "" { "\(argTxt) does not match \(req.text)" } else { "\(argTxt) is not in \(req.set)'s type set, \(assignSetText(*s, k, *t, req.terms))" }
 		}
 	}
 	if req.isComp {
@@ -4295,13 +4298,13 @@ func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCo
 					case option.None:
 					}
 				}
-				return "\(argTxt) does not implement \(typePrint(*s, k, t, rt))"
+				return "\(argTxt) does not implement \(typePrint(*s, k, *t, rt))"
 			}
 			if store.KindOfType(*s, u) == store.KSelf || store.KindOfType(*s, u) == store.KReapplied {
 				// Self in a member law is the operation type at the receiver's
 				// arguments (self.go receiverOperationType, roleOf), so it
 				// satisfies a constraint that operation type meets.
-				match roleOf(s, k, t, u) {
+				match roleOf(s, k, *t, u) {
 				case option.Some{Value: sr}:
 					if roleMatchesOrIncluded(s, k, sr, rt) {
 						return ""
@@ -4315,7 +4318,7 @@ func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCo
 			if typeDeclImplements(s, k, k.facts, u, rt) {
 				return ""
 			}
-			return "\(argTxt) does not declare that it implements \(typePrint(*s, k, t, rt))"
+			return "\(argTxt) does not declare that it implements \(typePrint(*s, k, *t, rt))"
 		}
 	case option.None:
 	}
@@ -4458,7 +4461,7 @@ func checkCallConstraints(s mut store.Store, k Pkg, t mut Typer, callNode dense.
 		if req.text == "" {
 			continue
 		}
-		let why = satisfiesConstraint(s, k, *t, pcons, targs[i], req)
+		let why = satisfiesConstraint(s, k, t, pcons, targs[i], req)
 		if why != "" {
 			let argTxt = typePrint(*s, k, *t, targs[i])
 			let suffix = if strings.HasSuffix(why, "(types.md, Generics 2)") { why } else { "\(why) (types.md, Generics 2)" }
@@ -5714,15 +5717,17 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 					// A type set there is refused for itself, below.
 					let isSet = assignTypeSetName(s, k, *t, p, env, pnames, idxNode) != "" && !assignTypeSetIsConstraint(k, *t, idxNode)
 					if req.text != "" && !isSet && !hasInvalidT(*s, resolved[j], 0) {
-						let mut tmpT = *t
-						tmpT.fn = -1
 						let argTxt = types.Text(*s, types.Names{Params: pnames, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, resolved[j])
 						let mut why = ""
 						if req.isComp {
 							let (ok, _) = isComparableType(s, k, pcons, resolved[j])
 							if !ok { why = "\(argTxt) is not comparable" }
 						} else {
-							why = satisfiesConstraint(s, k, tmpT, pcons, resolved[j], req)
+							// The constraint is judged outside the function being typed.
+							let fn = t.fn
+							t.fn = -1
+							why = satisfiesConstraint(s, k, t, pcons, resolved[j], req)
+							t.fn = fn
 						}
 						if why != "" {
 							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: idxNode, Code: "S108", Message: "\(argTxt) does not satisfy \(req.text): \(why)"})
