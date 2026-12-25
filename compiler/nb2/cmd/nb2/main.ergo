@@ -339,15 +339,20 @@ func mainUnlinked(plan backend.HostedPlan, out string) fails os.Exit needs fs.Wr
 	}
 }
 
-// observe is the interpreter's observation of prog (Main(1) for an int or
+// observe is the interpreter's observation of given (Main(1) for an int or
 // string result, func main otherwise), in both forms: the SSA form must
 // verify and observe the same. cores is the host's processor count for the
 // interpreter's ergo_os_num_cpu.
-func observe(prog mir.Program, result string, cores int) string needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | interpDisk | io.Stderr | os.Process | os.Self | time.Clock | exec.Runner | rand.Random | rand.Secure {
-	let bad = mir.ProgramLayoutErrs(prog)
+func observe(given mir.Program, result string, cores int) string needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | interpDisk | io.Stderr | os.Process | os.Self | time.Clock | exec.Runner | rand.Random | rand.Secure {
+	let bad = mir.ProgramLayoutErrs(given)
 	if bad.Len() > 0 {
 		return "refused layout: " + bad[0]
 	}
+	let why = entryRefused(given, result)
+	if why != "" {
+		return why
+	}
+	let prog = if result == "main" { interp.ConsoleEntry(given) } else { given }
 	let pre = run(prog, result, cores)
 	if strings.HasPrefix(pre, "refused ") {
 		return pre
@@ -369,10 +374,11 @@ func observe(prog mir.Program, result string, cores int) string needs fs.Files |
 
 // entryRefused is why the interpreter cannot run prog's entry, "" when it
 // can: a func main takes its capabilities as the entry passes them, zero
-// values (emit/entry.ergo, authorities), so a capability with an operation
-// the program calls — the checker keeps a capability's field only when a
-// call names it — is refused by name here, where no host provides it,
-// rather than read past its empty value.
+// values (emit/entry.ergo, authorities) but for the Console, which
+// interp.ConsoleEntry binds. Any other capability with an operation the
+// program calls — the checker keeps a capability's field only when a call
+// names it — has no host, so it is refused by name here rather than read
+// past its empty value.
 func entryRefused(prog mir.Program, result string) string {
 	if result != "main" {
 		return ""
@@ -380,7 +386,7 @@ func entryRefused(prog mir.Program, result string) string {
 	let f = prog.Funcs[prog.Entry]
 	for i in 0..f.Params {
 		let ty = prog.Types.Types[f.Locals[i]]
-		let bad = ty.Kind != mir.KCap || ty.Fields.Len() > 0 && ty.Key != "cap:prelude.Ambient"
+		let bad = ty.Kind != mir.KCap || ty.Fields.Len() > 0 && ty.Key != "cap:prelude.Ambient" && !interp.ConsoleProvides(ty)
 		if bad {
 			return "refused func main takes \(ty.Name), which the interpreter does not provide"
 		}
@@ -388,15 +394,15 @@ func entryRefused(prog mir.Program, result string) string {
 	""
 }
 
-// consoleMain is a program whose entry is prog.main(Console): a capability
-// with one operation, a field a capability keeps only because a call names
-// it (fromcheck's dropUncalled keeps no other).
-func consoleMain() mir.Program {
+// gaugeMain is a program whose entry is prog.main(Gauge): a capability no
+// host provides with one operation, a field a capability keeps only
+// because a call names it (fromcheck's dropUncalled keeps no other).
+func gaugeMain() mir.Program {
 	let mut t = mir.NewTable()
-	let console = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "Console", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "Println", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:prelude.Console"})
-	let f = mir.NewFunc("prog.main", 1, []int{console, mir.TInt, mir.TUnit}, mir.TUnit, []int{}, []mir.Ins{
+	let gauge = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "Gauge", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "Set", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:prog.Gauge"})
+	let f = mir.NewFunc("prog.main", 1, []int{gauge, mir.TInt, mir.TUnit}, mir.TUnit, []int{}, []mir.Ins{
 		mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 7, F: 0.0, Xs: []int{}, S: ""},
-		mir.Ins{Op: mir.OIfaceCall, D: 2, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: "Println"},
+		mir.Ins{Op: mir.OIfaceCall, D: 2, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: "Set"},
 		mir.Ins{Op: mir.ORet, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 	}, 0)
 	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
@@ -482,12 +488,12 @@ let onNb2Test = context needs os.TestAmbient {
 }
 
 // StageRefusesAMainWhoseCapabilitiesItCalls: the interpreter runs a func
-// main's capabilities as the zero values the entry passes, so one whose
-// operation the program calls is refused by name, never read past its
-// empty value (the panic it replaces).
+// main's capabilities but the Console as the zero values the entry passes,
+// so one whose operation the program calls is refused by name, never read
+// past its empty value (the panic it replaces).
 test StageRefusesAMainWhoseCapabilitiesItCalls {
-	let why = with onNb2Test { run(consoleMain(), "main", 1) }
-	assert why == "refused func main takes Console, which the interpreter does not provide"
+	let why = with onNb2Test { observe(gaugeMain(), "main", 1) }
+	assert why == "refused func main takes Gauge, which the interpreter does not provide"
 }
 
 // mainFsProbeProgram is Main writing Strs[1] to the file Strs[0]
@@ -548,10 +554,6 @@ test FsWritesStatAndBoundedMapObservedOnTestHost {
 // run is the interpreter's observation of prog; cores answers its
 // ergo_os_num_cpu.
 func run(prog mir.Program, result string, cores int) string needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | interpDisk | io.Stderr | os.Process | os.Self | time.Clock | exec.Runner | rand.Random | rand.Secure {
-	let why = entryRefused(prog, result)
-	if why != "" {
-		return why
-	}
 	let args = if result == "main" { []interp.V{} } else { []interp.V{interp.IntV(1)} }
 	// touched for POLY: the host entry answers the program's host reads.
 	// The full host entry (interp.RunHostFull( before the host-tape
