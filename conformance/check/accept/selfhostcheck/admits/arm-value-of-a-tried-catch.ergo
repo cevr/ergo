@@ -1,0 +1,18 @@
+type Er {}
+type D {}
+type St { Get() int }
+type Mem {} implements St
+func Get(_ Mem) int { 1 }
+let L = context { St: Mem }
+func f(n int) int fails Er { if n > 0 { fail Er }; n }
+func d(n int) int fails D { if n > 0 { fail D }; n }
+func ok(n int) int { n }
+func g() int fails Er {
+	try d(0) catch {
+	case D: f(0)
+	}
+}
+func h() int fails Er {
+	try f(1) catch { case Er: f(2) }
+}
+func main() {}
