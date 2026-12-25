@@ -799,7 +799,51 @@ func emitStringBytes[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 }
 
 func emitBytesText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	if !c.rcMode {
+		try callC(c, e, rtSym(c, "ergo_std_bytes_text"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}, ArgWord{V: ins.A, Off: 8, Width: 8, Signed: false}, ArgWord{V: ins.A, Off: 16, Width: 8, Signed: false}}, InRegs{D: ins.D})
+		return
+	}
+	let t0 = scratch(*c, 0)
+	if mir.LentLocal(c.P.Funcs[c.fn], ins.D) {
+		loadTo(*c, e, t0, ins.A, 0, 8, false)
+		storeFrom(*c, e, ins.D, 0, t0, 8)
+		loadTo(*c, e, t0, ins.A, 8, 8, false)
+		storeFrom(*c, e, ins.D, 8, t0, 8)
+		return
+	}
+	let empty = e.Label()
+	let shared = e.Label()
+	let done = e.Label()
+	loadTo(*c, e, t0, ins.A, 8, 8, false)
+	e.CompareImm(t0, 0)
+	e.JumpIf(objfmt.CondEq, empty)
+	try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)
+	e.CompareImm(c.regs.rets[0], 0)
+	e.JumpIf(objfmt.CondEq, shared)
+	loadTo(*c, e, t0, ins.A, 0, 8, false)
+	storeFrom(*c, e, ins.D, 0, t0, 8)
+	loadTo(*c, e, t0, ins.A, 8, 8, false)
+	storeFrom(*c, e, ins.D, 8, t0, 8)
+	e.Jump(done)
+	e.Place(shared)
+	let sp = stackOf(*e)
+	e.ArithImm(objfmt.ArithSub, sp, 16)
+	loadTo(*c, e, t0, ins.A, 0, 8, false)
+	e.Store(t0, sp, 0, 8)
 	try callC(c, e, rtSym(c, "ergo_std_bytes_text"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}, ArgWord{V: ins.A, Off: 8, Width: 8, Signed: false}, ArgWord{V: ins.A, Off: 16, Width: 8, Signed: false}}, InRegs{D: ins.D})
+	e.Load(c.regs.args[0], sp, 0, 8, false)
+	e.ArithImm(objfmt.ArithAdd, sp, 16)
+	e.MoveImm(c.regs.args[1], uint64(0))
+	e.Call(rtSym(c, "ergo_rc_drop"))
+	e.Jump(done)
+	e.Place(empty)
+	loadTo(*c, e, c.regs.args[0], ins.A, 0, 8, false)
+	e.MoveImm(c.regs.args[1], uint64(0))
+	e.Call(rtSym(c, "ergo_rc_drop"))
+	e.MoveImm(t0, uint64(0))
+	storeFrom(*c, e, ins.D, 0, t0, 8)
+	storeFrom(*c, e, ins.D, 8, t0, 8)
+	e.Place(done)
 }
 
 func emitBytesAppendStr[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {

@@ -1,0 +1,53 @@
+{
+  "about": "Mutants of std hkdf, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "hkdf-counter-starts-at-zero",
+      "origin": "STD-SHA512-HAS-SUM384-AND-STD-HKDF r1",
+      "file": "std/hkdf/hkdf.ergo",
+      "decl": "hkdfExpand",
+      "from": "let mut i = 1",
+      "to": "let mut i = 0",
+      "rule": "RFC 5869 2.3 counts T(i) from 1; from 0 the first digest is another key.",
+      "killers": [
+        "std/hkdf:law:HkdfOfTheRfcVectors"
+      ]
+    },
+    {
+      "name": "hkdf-key-hashed-for-each-digest",
+      "origin": "STD-SHA512-HAS-SUM384-AND-STD-HKDF r1",
+      "file": "std/hkdf/hkdf.ergo",
+      "decl": "hkdfExpand",
+      "from": "\t\tlet t, blocks = hkdfTag(keyed, message.Text())\n\t\twork = work + blocks",
+      "to": "\t\tlet again, more = hkdfKey(h, prk)\n\t\tlet t, blocks = hkdfTag(if i == 0 { keyed } else { again }, message.Text())\n\t\twork = work + blocks + more",
+      "rule": "Expand hashes its key's two pads once; the same bytes at two blocks more for each digest are only seen by the count.",
+      "killers": [
+        "std/hkdf:law:ExpandHashesItsKeyOnce"
+      ]
+    },
+    {
+      "name": "hkdf-sha384-chain-cut-at-32-bytes",
+      "origin": "STD-SHA512-HAS-SUM384-AND-STD-HKDF r1",
+      "file": "std/hkdf/hkdf.ergo",
+      "decl": "hkdfExpand",
+      "from": "\t\tlast = t",
+      "to": "\t\tlast = t[0:32]",
+      "rule": "T(i) hashes the whole T(i-1); a chain cut at SHA-256's 32 bytes is wrong only for SHA-384 past one digest, which no RFC vector reaches.",
+      "killers": [
+        "std/hkdf:law:ExpandChainsHmac"
+      ]
+    },
+    {
+      "name": "hkdf-expands-256-digests",
+      "origin": "STD-SHA512-HAS-SUM384-AND-STD-HKDF r1",
+      "file": "std/hkdf/hkdf.ergo",
+      "decl": "Expand",
+      "from": "255*Size(h)",
+      "to": "256*Size(h)",
+      "rule": "The counter is one byte, so 255 digests is the most Expand gives; the 256th would hash the byte 0.",
+      "killers": [
+        "std/hkdf:law:LengthsPastTheirBoundFail"
+      ]
+    }
+  ]
+}
