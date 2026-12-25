@@ -1,6 +1,6 @@
 // Package saved keeps one fetched text in a file between launches, so a
 // start shows the last launch's answer instead of waiting for a fetch
-// (docs/spec/stdlib.md, cache/saved). Get gives the saved answer as Old,
+// (docs/spec/stdlib.md, Saved answers). Get gives the saved answer as Old,
 // with the time its fetch began, or fetches and gives it as Fresh: the two
 // are variants, so no caller uses an old answer without a case for it.
 // Refresh fetches and replaces the file; a program that got an Old starts
@@ -30,7 +30,7 @@ import time
 // exists, and Key, everything the answer depends on (the account, the
 // address, the version of the program that reads it). An answer saved
 // under another Key is never given. The file holds Key as it is, so Key
-// names a secret and does not hold it.
+// names a secret and does not hold it (stdlib.md, Saved answers 1).
 type Place { Path string, Key string }
 
 // Answer is what Get found. Fresh is fetched now. Old is a saved one, and
@@ -40,12 +40,12 @@ type Answer = Fresh{Value string} | Old{Value string, At time.Time}
 
 // Unsaved is the failure of a fetched Value that the file at Path could not
 // be made to hold. Value is good: a caller that can go on without the file
-// uses it.
+// uses it (stdlib.md, Saved answers 5).
 type Unsaved { Value string, Path string, Reason string }
 
 // Get is the answer saved at place, as Old, and then it fetches nothing; or
 // else fetch's, as Fresh, which it saves. A file that cannot be read counts
-// as no answer. A failure of fetch saves nothing.
+// as no answer. A failure of fetch saves nothing (stdlib.md, Saved answers 2).
 func Get[E, R](place Place, fetch func() string fails E needs R) Answer fails E | Unsaved needs fs.Files | fs.Writes | time.Clock | R {
 	match place.savedOld() {
 	case option.Some[Old] as saved:
@@ -57,7 +57,8 @@ func Get[E, R](place Place, fetch func() string fails E needs R) Answer fails E 
 
 // Refresh is fetch's answer, which replaces the one saved at place whatever
 // its age. A reader sees the whole old file or the whole new one. When
-// fetch fails, the saved answer stays. Of two at once the last to end wins.
+// fetch fails, the saved answer stays. Of two at once the last to end wins
+// (stdlib.md, Saved answers 4).
 func Refresh[E, R](place Place, fetch func() string fails E needs R) string fails E | Unsaved needs fs.Writes | time.Clock | R {
 	let began = time.Clock.Now()
 	let text = try fetch()
@@ -73,12 +74,14 @@ func Refresh[E, R](place Place, fetch func() string fails E needs R) string fail
 }
 
 // savedHead is the head line of text, fetched at began for place's key.
-// strconv.Quote escapes a line feed, so the head is one line.
+// strconv.Quote escapes a line feed, so the head is one line
+// (stdlib.md, Saved answers 6).
 func savedHead(place Place, began time.Time, text string) string {
 	"ergo-saved-1 \(began.UnixSeconds()) \(began.Nanosecond()) \(text.Len()) \(strconv.Quote(place.Key))\n"
 }
 
-// savedOld is the answer the file at place holds for its key.
+// savedOld is the answer the file at place holds for its key, or None for
+// a file that holds none (stdlib.md, Saved answers 3).
 func savedOld(place Place) option.Option[Old] needs fs.Files {
 	let file = fs.Files.ReadFile(place.Path) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:

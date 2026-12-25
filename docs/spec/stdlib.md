@@ -266,9 +266,9 @@ Std `cache` (std-spike C1) remembers the value of a lookup per key, with a capac
 
 *Prior art:* Effect's `Cache` and `ScopedCache`; Go's `singleflight.Group.Do` and `hashicorp/golang-lru`'s `expirable.LRU`; Caffeine's `LoadingCache` (one load per key, `expireAfterWrite`, `expireAfterAccess`, a removal listener). Gleam, ReScript and Elixir have no cache in their standard library: Elixir programs use `Cachex` or an ETS table owned by a process, and Gleam programs an actor holding a dictionary, each a process that serialises the lookups as the `sync.Ref` does here.
 
-## cache/saved
+## Saved answers
 
-Std `cache/saved` keeps one fetched text in a file between launches, so a start that would wait for a fetch shows the last launch's answer and says how old it is. `cache` above remembers values inside one process.
+Std `cache/saved` keeps one fetched text in a file between launches, so a start that would wait for a fetch shows the last launch's answer and says how old it is. [`cache`](#cache) remembers values inside one process.
 
 | Name | Signature |
 | --- | --- |
