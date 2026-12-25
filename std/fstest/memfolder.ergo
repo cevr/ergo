@@ -13,6 +13,7 @@
 import fs
 import maps
 import option
+import queue
 import strings
 import sync
 import task
@@ -441,22 +442,26 @@ law MemoryFolderLooksUpTwoNames(depth uint8) {
 	looked(func(d mut memfolderDesk) memfolderAnswer { d.memfolderHolding(ino, "f") }) == 1 && looked(func(d mut memfolderDesk) memfolderAnswer { d.memfolderMaking(ino, "g", 0) }) == 1 && looked(func(d mut memfolderDesk) memfolderAnswer { d.memfolderRemoving(ino, "f") }) == 1 && looked(func(d mut memfolderDesk) memfolderAnswer { d.memfolderMoving([]string{}, ino, "f", ino, "g") }) == 2
 }
 
-// RenamesNeverFallInsideAnOperation: while another task renames an opened
-// folder back and forth, each Make in it succeeds and is there at the end.
-law RenamesNeverFallInsideAnOperation(count uint8) {
-	let n = 8 + int(count%8)
+// RenamesNeverFallInsideAnOperation: a rename of an opened folder that
+// another task asks for in the middle of an operation takes its turn after
+// it, and both are there afterwards.
+law RenamesNeverFallInsideAnOperation(perm uint8) {
 	let m = NewMemory()
 	try m.MkdirAll("d")
-	let f = try m.OpenFolder("d")
+	let ino = (try m.ReadEntry("d")).ID.Ino()
+	let inside = queue.New[bool](1)
+	let asked = queue.New[bool](1)
 	let renamer = task.Go() {
-		for _ in 0..n {
-			try m.Rename("d", "e")
-			try m.Rename("e", "d")
-		}
+		let _ = try inside.Pop()
+		try asked.Push(true)
+		try m.Rename("d", "e")
 	}
-	for i in 0..n {
-		try f.Make("n\(i)", fs.PrivateDir())
-	}
+	let f = MemoryFolder{m: m, mark: m.memfolderMark(), ino: ino}
+	let answer = f.memfolderStep(func(d mut memfolderDesk) memfolderAnswer {
+		inside.Push(true) catch { case queue.Closed: return FolderMissing{"d"} }
+		let _ = asked.Pop() catch { case queue.Closed: return FolderMissing{"d"} }
+		d.memfolderMaking(ino, "n", int(perm))
+	})
 	try renamer.Wait()
-	(try m.ReadDir("d")).Len() == n && (try m.ReadDir(".")) == []string{"d"}
+	answer == FolderDone && (try m.ReadDir(".")) == []string{"e"} && (try m.ReadDir("e")) == []string{"n"}
 }
