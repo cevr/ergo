@@ -5470,19 +5470,48 @@ func boundOnce(fb mut Fb, l int) int {
 	c
 }
 
-// bindName binds the name n to a copy of l for one loop turn.
+// bindName binds the loop pattern n (a name, _, or a tuple of patterns)
+// to copies of l's parts for one loop turn, as a let of n does.
 func bindName(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], l int) fails Refused {
-	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, n) {
-	case syntax.Name:
-		if try text(pb, fb, n) == "_" {
-			return
-		}
-		let c = newLocal(fb, fb.locals[l])
-		emit(fb, ins(mir.OMove, c, l, -1, -1))
-		fb.vars = fb.vars.Put(try pnodeIx(pb, fb, n), c)
-	case _:
-		refuse("range: a pattern binding")
+	try bindPattern(pb, fb, n, l)
+}
+
+// AForBindsAPatternAsALetDoes: over a slice, a Map and a range function of
+// pairs, flat or nested with "_" inside, the for that destructures its
+// element gives what the for whose body destructures it by a let gives,
+// and both give the sum the pairs hold. Kills
+// fromcheck-for-pattern-binds-the-first-part-twice.
+law AForBindsAPatternAsALetDoes(a int, b int, c int, over uint8, nested bool) {
+	let x = (a%50 + 50) % 50
+	let y = (b%50 + 50) % 50
+	let z = (c%50 + 50) % 50
+	let want = (x+y+z)*101 + 150
+	let (out, _) = refreshChainRun(controlForPatternSrc([]int{x, y, z}, int(over%3), nested))
+	assert out == "\(want) \(want)"
+	true
+}
+
+// controlForPatternSrc is AForBindsAPatternAsALetDoes's program: the pairs
+// of each of ds and the next one plus 50, in a slice (over 0), a Map (1)
+// or a range function (2). The parts differ by place, so a part read for
+// another changes the sum.
+func controlForPatternSrc(ds []int, over int, nested bool) string {
+	let t = if nested { "(int, (int, int))" } else { "(int, int)" }
+	let pat = if nested { "(p, (_, q))" } else { "(p, q)" }
+	let mut lits = []string{}
+	for i, d in ds {
+		let q = ds[(i+1)%ds.Len()] + 50
+		lits = lits.Append(if nested { "(\(d), (9, \(q)))" } else { "(\(d), \(q))" })
 	}
+	let xs = if over == 0 {
+		"[]\(t){\(strings.Join(lits, ", "))}"
+	} else if over == 1 {
+		"Map[string, \(t)]{\"a\": \(lits[0]), \"b\": \(lits[1]), \"c\": \(lits[2])}"
+	} else {
+		"three(\(strings.Join(lits, ", ")))"
+	}
+	let key = if over == 1 { "_, " } else { "" }
+	"type Seq[T own] func(yield func(v T) bool)\n\nfunc three(a \(t), b \(t), c \(t)) Seq[\(t)] {\n\tSeq[\(t)](func(yield func(v \(t)) bool) {\n\t\tif yield(a) && yield(b) {\n\t\t\tlet _ = yield(c)\n\t\t}\n\t})\n}\n\nfunc Main(argc int) string {\n\tlet xs = \(xs)\n\tlet mut f = 0\n\tfor \(key)\(pat) in xs {\n\t\tf = f + p*100 + q\n\t}\n\tlet mut l = 0\n\tfor \(key)v in xs {\n\t\tlet \(pat) = v\n\t\tl = l + p*100 + q\n\t}\n\t\"\\(f) \\(l)\"\n}\n"
 }
 
 func lowerMemProg(src string) mir.Program fails Refused { try lowerMemEntry(src, "Main") }
