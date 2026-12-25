@@ -1,3 +1,4 @@
+import compiler/check/bind
 import compiler/check/expr
 import compiler/check/facts
 import compiler/check/infer
@@ -1404,49 +1405,32 @@ func typesBasicTypeWhy(n int) string {
 	""
 }
 
-// typesResultWhy is the refusal text of the function Open of a package m
-// whose result, or whose result's one field, is a type the checker left out
-// (held is whether it is the field); "" when it lowers.
-func typesResultWhy(held bool) string {
-	let mut pb = match genericOrderPb("type DB {\n\traw int,\n}\n\nfunc Open() DB { DB{raw: 0} }\n\nfunc Main() int { 0 }\n") {
-	case option.Some as p:
-		p.Value
-	case option.None:
-		return "unchecked"
-	}
+// typesOpenWhy is the refusal text of the function Open of a package m
+// that holds src, loaded whatever the checker finds in it; "" when it
+// lowers.
+func typesOpenWhy(src string) string {
+	let mut u = load.UnitOf(load.TablesOf("", "@pkg m m 1\n"), []bind.File{bind.File{Name: "m.ergo", Parsed: syntax.Parse(src)}}, []string{"m.ergo"})
+	u.Path = "m"
+	let mut pb = NewPb(load.LoadAll([]load.Unit{u}, []types.Iface{}, 1), false)
 	let at = pkgIndex(&pb, "m") catch { case Refused: return "not loaded" }
 	let d = typedAt(&pb, at) catch { case Refused: return "not typed" }
-	let mut s = d.S
-	let none = store.TBasic(&s, 0)
-	let recs = slices.Transform(d.K.Recs, func(r expr.Rec) expr.Rec {
-		expr.Rec{..r, Fields: slices.Transform(r.Fields, func(f expr.Field) expr.Field { expr.Field{..f, T: none} })}
-	})
-	let mut fns = d.K.Fns
-	let mut open = -1
 	for i, f in d.K.Fns {
 		if syntax.NameText(d.K.Parsed[f.File], f.Name) == "Open" {
-			open = i
-			let ops = store.OperandsOf(s, f.Sig)
-			if !held {
-				fns[i] = expr.Fn{..f, Sig: store.TSig(&s, []dense.ID[store.TKey]{}, none, ops[1], ops[2])}
+			let _ = Func(&pb, at, i, []int{}) catch {
+			case Refused as r:
+				return r.Why
 			}
+			return ""
 		}
 	}
-	if open < 0 {
-		return "no Open"
-	}
-	pb.typed[at] = load.Typed{..d, S: s, K: expr.Pkg{..d.K, Recs: recs, Fns: fns}}
-	let _ = Func(&pb, at, open, []int{}) catch {
-	case Refused as r:
-		return r.Why
-	}
-	""
+	"no Open"
 }
 
 // ATypeTheCheckerLeftOutIsRefusedByName: a type the checker left out (basic
 // ordinal 0) is refused as one, naming the record's field or the function
 // whose result it is, the innermost of the two; any other basic type
-// basicType does not lower is refused by its name.
+// basicType does not lower is refused by its name. A name that resolves to
+// nothing is such a type in the program the checker still loads.
 //
 // Kills mutants 'fromcheck-basic-zero-unnamed' (the zero is refused
 // by its number again), 'fromcheck-left-out-field-unnamed' and
@@ -1456,8 +1440,7 @@ law ATypeTheCheckerLeftOutIsRefusedByName() {
 	let zeroWhy = typesBasicTypeWhy(0)
 	let c64Why = typesBasicTypeWhy(16)
 	let c128Why = typesBasicTypeWhy(17)
-	let fieldWhy = typesResultWhy(true)
-	let resultWhy = typesResultWhy(false)
+	let fieldWhy = typesOpenWhy("type DB {\n\traw Missing,\n}\n\nfunc Open(d DB) DB { d }\n")
+	let resultWhy = typesOpenWhy("func Open() Missing { Open() }\n")
 	zeroWhy == "type: the checker left a type out" && c64Why == "type: complex64" && c128Why == "type: complex128" && fieldWhy == "type: the checker left the type of field raw of m.DB out" && resultWhy == "type: the checker left the type of the result of m.Open out"
 }
-
