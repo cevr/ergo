@@ -1,4 +1,4 @@
-import ../data/names.txt
+import ../data/names.txt // want S110
 
 // Count is two.
 func Count() int { 2 }

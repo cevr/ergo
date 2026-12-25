@@ -1481,21 +1481,22 @@ func handleSlotsBadSource() string {
 	"extern go example.com/slots.GroupArgs type GroupArgs {\n\truntimeOnly(),\n}\n\nextern go example.com/slots.New func newSlots() GroupArgs\nextern go example.com/slots.At0 func atSlot0(m GroupArgs, slot int) int\n\nfunc Main(argc int) int {\n\tlet h = newSlots()\n\tatSlot0(h, 0)\n}\n"
 }
 
-// handleSlotsLower lowers src with rowsText as package m's rows: Some
+// handleSlotsLower lowers src with rowsText as package pkg's rows: Some
 // program and "" when it lowers, None and why when it does not.
-func handleSlotsLower(src string, rowsText string) (option.Option[mir.Program], string) {
+func handleSlotsLower(src string, rowsText string, pkg string) (option.Option[mir.Program], string) {
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
-	mem.WriteFile("/m/ergo.mod", "module m\ntrust go m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "ergo.mod") }
-	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	let dir = "/" + pkg
+	mem.MkdirAll(dir) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile(dir+"/ergo.mod", "module "+pkg+"\ntrust go "+pkg+"\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "ergo.mod") }
+	mem.WriteFile(dir+"/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
-		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		let st = driver.Discover(dir, []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, dir, "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
 		if !r.Checked {
 			return (option.None, "diag: \(r.Diagnostics[0].File):\(r.Diagnostics[0].Line):\(r.Diagnostics[0].Column): " + r.Diagnostics[0].Message)
 		}
 		let rows = Rows(rowsText) catch { case Refused as rf: return (option.None, "rows: " + rf.Why) }
-		let prog = Program(p, "m", "Main", rows) catch { case Refused as rf: return (option.None, rf.Why) }
+		let prog = Program(p, pkg, "Main", rows) catch { case Refused as rf: return (option.None, rf.Why) }
 		(option.Some{prog}, "")
 	}
 }
@@ -1578,7 +1579,7 @@ func handleSlotsRcProgram(p mir.Program) mir.Program {
 // interp.CheckRC of handleSlotsRcProgram with zero leaked cell, and
 // handleSlotsBadSource refuses its non-generic desc row; else the cause.
 func handleSlotsReport(a int, s string) string {
-	let (lowered, why) = handleSlotsLower(handleSlotsSource(a, s), handleSlotsRows)
+	let (lowered, why) = handleSlotsLower(handleSlotsSource(a, s), handleSlotsRows, "m")
 	if why != "" {
 		return "lower: " + why
 	}
@@ -1603,7 +1604,7 @@ func handleSlotsReport(a int, s string) string {
 	if plain.V.N != 18 {
 		return "score: \(plain.V.N)"
 	}
-	let (rcLowered, rcWhy) = handleSlotsLower(handleSlotsRcSource(a, s), handleSlotsRows)
+	let (rcLowered, rcWhy) = handleSlotsLower(handleSlotsRcSource(a, s), handleSlotsRows, "m")
 	if rcWhy != "" {
 		return "rc lower: " + rcWhy
 	}
@@ -1623,7 +1624,7 @@ func handleSlotsReport(a int, s string) string {
 	if rcErr != "" {
 		return "rc: " + rcErr
 	}
-	let (bad, badWhy) = handleSlotsLower(handleSlotsBadSource(), handleSlotsRows)
+	let (bad, badWhy) = handleSlotsLower(handleSlotsBadSource(), handleSlotsRows, "m")
 	match bad {
 	case option.Some:
 		return "non-generic desc lowered"
