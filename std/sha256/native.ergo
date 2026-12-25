@@ -6,15 +6,18 @@ import testing/allocs
 // FIPS 180-4 SHA-256 over 64-byte blocks, as Go's sha256 computes it.
 // SumAgreesWithGo holds it to FIPS 180-4's vectors and New's digest.
 
-let roundK = []uint32{
-	uint32(0x428A2F98), uint32(0x71374491), uint32(0xB5C0FBCF), uint32(0xE9B5DBA5), uint32(0x3956C25B), uint32(0x59F111F1), uint32(0x923F82A4), uint32(0xAB1C5ED5),
-	uint32(0xD807AA98), uint32(0x12835B01), uint32(0x243185BE), uint32(0x550C7DC3), uint32(0x72BE5D74), uint32(0x80DEB1FE), uint32(0x9BDC06A7), uint32(0xC19BF174),
-	uint32(0xE49B69C1), uint32(0xEFBE4786), uint32(0x0FC19DC6), uint32(0x240CA1CC), uint32(0x2DE92C6F), uint32(0x4A7484AA), uint32(0x5CB0A9DC), uint32(0x76F988DA),
-	uint32(0x983E5152), uint32(0xA831C66D), uint32(0xB00327C8), uint32(0xBF597FC7), uint32(0xC6E00BF3), uint32(0xD5A79147), uint32(0x06CA6351), uint32(0x14292967),
-	uint32(0x27B70A85), uint32(0x2E1B2138), uint32(0x4D2C6DFC), uint32(0x53380D13), uint32(0x650A7354), uint32(0x766A0ABB), uint32(0x81C2C92E), uint32(0x92722C85),
-	uint32(0xA2BFE8A1), uint32(0xA81A664B), uint32(0xC24B8B70), uint32(0xC76C51A3), uint32(0xD192E819), uint32(0xD6990624), uint32(0xF40E3585), uint32(0x106AA070),
-	uint32(0x19A4C116), uint32(0x1E376C08), uint32(0x2748774C), uint32(0x34B0BCB5), uint32(0x391C0CB3), uint32(0x4ED8AA4A), uint32(0x5B9CCA4F), uint32(0x682E6FF3),
-	uint32(0x748F82EE), uint32(0x78A5636F), uint32(0x84C87814), uint32(0x8CC70208), uint32(0x90BEFFFA), uint32(0xA4506CEB), uint32(0xBEF9A3F7), uint32(0xC67178F2),
+// roundK is FIPS 180-4's sixty-four round constants, two to a word: the
+// constant of round 2i in the low half of roundK[i], round 2i+1's in the
+// high half, so one read serves two rounds.
+let roundK = []uint64{
+	uint64(0x71374491428A2F98), uint64(0xE9B5DBA5B5C0FBCF), uint64(0x59F111F13956C25B), uint64(0xAB1C5ED5923F82A4),
+	uint64(0x12835B01D807AA98), uint64(0x550C7DC3243185BE), uint64(0x80DEB1FE72BE5D74), uint64(0xC19BF1749BDC06A7),
+	uint64(0xEFBE4786E49B69C1), uint64(0x240CA1CC0FC19DC6), uint64(0x4A7484AA2DE92C6F), uint64(0x76F988DA5CB0A9DC),
+	uint64(0xA831C66D983E5152), uint64(0xBF597FC7B00327C8), uint64(0xD5A79147C6E00BF3), uint64(0x1429296706CA6351),
+	uint64(0x2E1B213827B70A85), uint64(0x53380D134D2C6DFC), uint64(0x766A0ABB650A7354), uint64(0x92722C8581C2C92E),
+	uint64(0xA81A664BA2BFE8A1), uint64(0xC76C51A3C24B8B70), uint64(0xD6990624D192E819), uint64(0x106AA070F40E3585),
+	uint64(0x1E376C0819A4C116), uint64(0x34B0BCB52748774C), uint64(0x4ED8AA4A391C0CB3), uint64(0x682E6FF35B9CCA4F),
+	uint64(0x78A5636F748F82EE), uint64(0x8CC7020884C87814), uint64(0xA4506CEB90BEFFFA), uint64(0xC67178F2BEF9A3F7),
 }
 
 // sum256 is Go's sha256.Sum256(b): the 32-byte digest of b, streaming
@@ -24,16 +27,9 @@ func sum256(b []byte) [32]byte {
 	let mut st = newHasher()
 	st.len = uint64(n)
 	let mut i = 0
-	if i+64 <= n {
-		let mut w = [64]uint32{}
-		for i+64 <= n {
-			for t in 0..16 {
-				let j = i + 4*t
-				w[t] = (uint32(b[j]) << uint32(24)) | (uint32(b[j+1]) << uint32(16)) | (uint32(b[j+2]) << uint32(8)) | uint32(b[j+3])
-			}
-			w = st.h.compressWords(w)
-			i = i + 64
-		}
+	for i+64 <= n {
+		st.h.compressSlice(b[i : i+64])
+		i = i + 64
 	}
 	for i < n {
 		st.buf[st.n] = b[i]
@@ -119,60 +115,239 @@ func newHasher() hasher {
 	}
 }
 
-func compressWords(h mut nativeState, w [64]uint32) [64]uint32 {
-	let mut ws = w
-	for t in 16..64 {
-		let x0 = ws[t-15]
-		let s0 = ((x0 >> uint32(7)) | (x0 << uint32(25))) ^ ((x0 >> uint32(18)) | (x0 << uint32(14))) ^ (x0 >> uint32(3))
-		let x1 = ws[t-2]
-		let s1 = ((x1 >> uint32(17)) | (x1 << uint32(15))) ^ ((x1 >> uint32(19)) | (x1 << uint32(13))) ^ (x1 >> uint32(10))
-		ws[t] = ws[t-16] + s0 + ws[t-7] + s1
-	}
+// compressWords folds one 64-byte block, its sixteen big-endian words
+// m0..m15, into st: FIPS 180-4's sixty-four rounds, sixteen to a turn of
+// the loop, on scalars alone (no array is read but roundK, none is
+// written).
+//
+// Each word lives in a uint64 whose two halves both hold it (x * twice),
+// so a plain right shift by n leaves the word rotated right by n in the
+// low half, with no masking between operators: ((x>>14 ^ x)>>5 ^ x)>>6 is
+// rotations by 25, 11 and 6. Sums carry garbage in the high half; "& low"
+// drops it where a word is stored again; v0..v15 are the schedule's words
+// alone, w0..w15 the same words held twice. The eight state words change
+// roles from round to round instead of moving, and x and y hold a^b of
+// this round and the last (the next round's b^c), which majority shares.
+// The shift counts are named because a literal count costs the native
+// route an instruction at each use.
+func compressWords(st mut nativeState, m0 uint64, m1 uint64, m2 uint64, m3 uint64, m4 uint64, m5 uint64, m6 uint64, m7 uint64, m8 uint64, m9 uint64, m10 uint64, m11 uint64, m12 uint64, m13 uint64, m14 uint64, m15 uint64) {
+	let low uint64 = 0xFFFFFFFF
+	let twice uint64 = 0x100000001
+	let r2 uint64 = 2
+	let r3 uint64 = 3
+	let r4 uint64 = 4
+	let r5 uint64 = 5
+	let r6 uint64 = 6
+	let r7 uint64 = 7
+	let r9 uint64 = 9
+	let r10 uint64 = 10
+	let r11 uint64 = 11
+	let r14 uint64 = 14
+	let r32 uint64 = 32
+	let mut v0 = m0
+	let mut w0 = m0 * twice
+	let mut v1 = m1
+	let mut w1 = m1 * twice
+	let mut v2 = m2
+	let mut w2 = m2 * twice
+	let mut v3 = m3
+	let mut w3 = m3 * twice
+	let mut v4 = m4
+	let mut w4 = m4 * twice
+	let mut v5 = m5
+	let mut w5 = m5 * twice
+	let mut v6 = m6
+	let mut w6 = m6 * twice
+	let mut v7 = m7
+	let mut w7 = m7 * twice
+	let mut v8 = m8
+	let mut w8 = m8 * twice
+	let mut v9 = m9
+	let mut w9 = m9 * twice
+	let mut v10 = m10
+	let mut w10 = m10 * twice
+	let mut v11 = m11
+	let mut w11 = m11 * twice
+	let mut v12 = m12
+	let mut w12 = m12 * twice
+	let mut v13 = m13
+	let mut w13 = m13 * twice
+	let mut v14 = m14
+	let mut w14 = m14 * twice
+	let mut v15 = m15
+	let mut w15 = m15 * twice
+	let mut a = uint64(st.h0) * twice
+	let mut b = uint64(st.h1) * twice
+	let mut c = uint64(st.h2) * twice
+	let mut d = uint64(st.h3) * twice
+	let mut e = uint64(st.h4) * twice
+	let mut f = uint64(st.h5) * twice
+	let mut g = uint64(st.h6) * twice
+	let mut h = uint64(st.h7) * twice
 	let rk = roundK
-	let mut a = h.h0
-	let mut bb = h.h1
-	let mut c = h.h2
-	let mut d = h.h3
-	let mut e = h.h4
-	let mut f = h.h5
-	let mut g = h.h6
-	let mut hh = h.h7
-	for t in 0..64 {
-		let s1 = ((e >> uint32(6)) | (e << uint32(26))) ^ ((e >> uint32(11)) | (e << uint32(21))) ^ ((e >> uint32(25)) | (e << uint32(7)))
-		let t1 = hh + s1 + ((e & f) ^ (^e & g)) + rk[t] + ws[t]
-		let s0 = ((a >> uint32(2)) | (a << uint32(30))) ^ ((a >> uint32(13)) | (a << uint32(19))) ^ ((a >> uint32(22)) | (a << uint32(10)))
-		let t2 = s0 + ((a & bb) ^ (a & c) ^ (bb & c))
-		hh = g
-		g = f
-		f = e
-		e = d + t1
-		d = c
-		c = bb
-		bb = a
-		a = t1 + t2
+	let mut x = a ^ b
+	let mut y = b ^ c
+	let mut t = 0
+	for {
+		let mut k = rk[t]
+		h = h + ((((e>>r14 ^ e) >> r5) ^ e) >> r6) + ((f^g)&e ^ g) + k + w0
+		d = ((d + h) & low) * twice
+		x = a ^ b
+		h = ((h + ((((a>>r9 ^ a) >> r11) ^ a) >> r2) + (x&y ^ b)) & low) * twice
+		g = g + ((((d>>r14 ^ d) >> r5) ^ d) >> r6) + ((e^f)&d ^ f) + (k >> r32) + w1
+		c = ((c + g) & low) * twice
+		y = h ^ a
+		g = ((g + ((((h>>r9 ^ h) >> r11) ^ h) >> r2) + (y&x ^ a)) & low) * twice
+		k = rk[t+1]
+		f = f + ((((c>>r14 ^ c) >> r5) ^ c) >> r6) + ((d^e)&c ^ e) + k + w2
+		b = ((b + f) & low) * twice
+		x = g ^ h
+		f = ((f + ((((g>>r9 ^ g) >> r11) ^ g) >> r2) + (x&y ^ h)) & low) * twice
+		e = e + ((((b>>r14 ^ b) >> r5) ^ b) >> r6) + ((c^d)&b ^ d) + (k >> r32) + w3
+		a = ((a + e) & low) * twice
+		y = f ^ g
+		e = ((e + ((((f>>r9 ^ f) >> r11) ^ f) >> r2) + (y&x ^ g)) & low) * twice
+		k = rk[t+2]
+		d = d + ((((a>>r14 ^ a) >> r5) ^ a) >> r6) + ((b^c)&a ^ c) + k + w4
+		h = ((h + d) & low) * twice
+		x = e ^ f
+		d = ((d + ((((e>>r9 ^ e) >> r11) ^ e) >> r2) + (x&y ^ f)) & low) * twice
+		c = c + ((((h>>r14 ^ h) >> r5) ^ h) >> r6) + ((a^b)&h ^ b) + (k >> r32) + w5
+		g = ((g + c) & low) * twice
+		y = d ^ e
+		c = ((c + ((((d>>r9 ^ d) >> r11) ^ d) >> r2) + (y&x ^ e)) & low) * twice
+		k = rk[t+3]
+		b = b + ((((g>>r14 ^ g) >> r5) ^ g) >> r6) + ((h^a)&g ^ a) + k + w6
+		f = ((f + b) & low) * twice
+		x = c ^ d
+		b = ((b + ((((c>>r9 ^ c) >> r11) ^ c) >> r2) + (x&y ^ d)) & low) * twice
+		a = a + ((((f>>r14 ^ f) >> r5) ^ f) >> r6) + ((g^h)&f ^ h) + (k >> r32) + w7
+		e = ((e + a) & low) * twice
+		y = b ^ c
+		a = ((a + ((((b>>r9 ^ b) >> r11) ^ b) >> r2) + (y&x ^ c)) & low) * twice
+		k = rk[t+4]
+		h = h + ((((e>>r14 ^ e) >> r5) ^ e) >> r6) + ((f^g)&e ^ g) + k + w8
+		d = ((d + h) & low) * twice
+		x = a ^ b
+		h = ((h + ((((a>>r9 ^ a) >> r11) ^ a) >> r2) + (x&y ^ b)) & low) * twice
+		g = g + ((((d>>r14 ^ d) >> r5) ^ d) >> r6) + ((e^f)&d ^ f) + (k >> r32) + w9
+		c = ((c + g) & low) * twice
+		y = h ^ a
+		g = ((g + ((((h>>r9 ^ h) >> r11) ^ h) >> r2) + (y&x ^ a)) & low) * twice
+		k = rk[t+5]
+		f = f + ((((c>>r14 ^ c) >> r5) ^ c) >> r6) + ((d^e)&c ^ e) + k + w10
+		b = ((b + f) & low) * twice
+		x = g ^ h
+		f = ((f + ((((g>>r9 ^ g) >> r11) ^ g) >> r2) + (x&y ^ h)) & low) * twice
+		e = e + ((((b>>r14 ^ b) >> r5) ^ b) >> r6) + ((c^d)&b ^ d) + (k >> r32) + w11
+		a = ((a + e) & low) * twice
+		y = f ^ g
+		e = ((e + ((((f>>r9 ^ f) >> r11) ^ f) >> r2) + (y&x ^ g)) & low) * twice
+		k = rk[t+6]
+		d = d + ((((a>>r14 ^ a) >> r5) ^ a) >> r6) + ((b^c)&a ^ c) + k + w12
+		h = ((h + d) & low) * twice
+		x = e ^ f
+		d = ((d + ((((e>>r9 ^ e) >> r11) ^ e) >> r2) + (x&y ^ f)) & low) * twice
+		c = c + ((((h>>r14 ^ h) >> r5) ^ h) >> r6) + ((a^b)&h ^ b) + (k >> r32) + w13
+		g = ((g + c) & low) * twice
+		y = d ^ e
+		c = ((c + ((((d>>r9 ^ d) >> r11) ^ d) >> r2) + (y&x ^ e)) & low) * twice
+		k = rk[t+7]
+		b = b + ((((g>>r14 ^ g) >> r5) ^ g) >> r6) + ((h^a)&g ^ a) + k + w14
+		f = ((f + b) & low) * twice
+		x = c ^ d
+		b = ((b + ((((c>>r9 ^ c) >> r11) ^ c) >> r2) + (x&y ^ d)) & low) * twice
+		a = a + ((((f>>r14 ^ f) >> r5) ^ f) >> r6) + ((g^h)&f ^ h) + (k >> r32) + w15
+		e = ((e + a) & low) * twice
+		y = b ^ c
+		a = ((a + ((((b>>r9 ^ b) >> r11) ^ b) >> r2) + (y&x ^ c)) & low) * twice
+		t = t + 8
+		if t == 32 {
+			break
+		}
+		v0 = (w0 + ((((w1>>r11 ^ w1) >> r4) ^ v1) >> r3) + w9 + ((((w14>>r2 ^ w14) >> r7) ^ v14) >> r10)) & low
+		w0 = v0 * twice
+		v1 = (w1 + ((((w2>>r11 ^ w2) >> r4) ^ v2) >> r3) + w10 + ((((w15>>r2 ^ w15) >> r7) ^ v15) >> r10)) & low
+		w1 = v1 * twice
+		v2 = (w2 + ((((w3>>r11 ^ w3) >> r4) ^ v3) >> r3) + w11 + ((((w0>>r2 ^ w0) >> r7) ^ v0) >> r10)) & low
+		w2 = v2 * twice
+		v3 = (w3 + ((((w4>>r11 ^ w4) >> r4) ^ v4) >> r3) + w12 + ((((w1>>r2 ^ w1) >> r7) ^ v1) >> r10)) & low
+		w3 = v3 * twice
+		v4 = (w4 + ((((w5>>r11 ^ w5) >> r4) ^ v5) >> r3) + w13 + ((((w2>>r2 ^ w2) >> r7) ^ v2) >> r10)) & low
+		w4 = v4 * twice
+		v5 = (w5 + ((((w6>>r11 ^ w6) >> r4) ^ v6) >> r3) + w14 + ((((w3>>r2 ^ w3) >> r7) ^ v3) >> r10)) & low
+		w5 = v5 * twice
+		v6 = (w6 + ((((w7>>r11 ^ w7) >> r4) ^ v7) >> r3) + w15 + ((((w4>>r2 ^ w4) >> r7) ^ v4) >> r10)) & low
+		w6 = v6 * twice
+		v7 = (w7 + ((((w8>>r11 ^ w8) >> r4) ^ v8) >> r3) + w0 + ((((w5>>r2 ^ w5) >> r7) ^ v5) >> r10)) & low
+		w7 = v7 * twice
+		v8 = (w8 + ((((w9>>r11 ^ w9) >> r4) ^ v9) >> r3) + w1 + ((((w6>>r2 ^ w6) >> r7) ^ v6) >> r10)) & low
+		w8 = v8 * twice
+		v9 = (w9 + ((((w10>>r11 ^ w10) >> r4) ^ v10) >> r3) + w2 + ((((w7>>r2 ^ w7) >> r7) ^ v7) >> r10)) & low
+		w9 = v9 * twice
+		v10 = (w10 + ((((w11>>r11 ^ w11) >> r4) ^ v11) >> r3) + w3 + ((((w8>>r2 ^ w8) >> r7) ^ v8) >> r10)) & low
+		w10 = v10 * twice
+		v11 = (w11 + ((((w12>>r11 ^ w12) >> r4) ^ v12) >> r3) + w4 + ((((w9>>r2 ^ w9) >> r7) ^ v9) >> r10)) & low
+		w11 = v11 * twice
+		v12 = (w12 + ((((w13>>r11 ^ w13) >> r4) ^ v13) >> r3) + w5 + ((((w10>>r2 ^ w10) >> r7) ^ v10) >> r10)) & low
+		w12 = v12 * twice
+		v13 = (w13 + ((((w14>>r11 ^ w14) >> r4) ^ v14) >> r3) + w6 + ((((w11>>r2 ^ w11) >> r7) ^ v11) >> r10)) & low
+		w13 = v13 * twice
+		v14 = (w14 + ((((w15>>r11 ^ w15) >> r4) ^ v15) >> r3) + w7 + ((((w12>>r2 ^ w12) >> r7) ^ v12) >> r10)) & low
+		w14 = v14 * twice
+		v15 = (w15 + ((((w0>>r11 ^ w0) >> r4) ^ v0) >> r3) + w8 + ((((w13>>r2 ^ w13) >> r7) ^ v13) >> r10)) & low
+		w15 = v15 * twice
 	}
-	h.h0 = h.h0 + a
-	h.h1 = h.h1 + bb
-	h.h2 = h.h2 + c
-	h.h3 = h.h3 + d
-	h.h4 = h.h4 + e
-	h.h5 = h.h5 + f
-	h.h6 = h.h6 + g
-	h.h7 = h.h7 + hh
-	ws
+	st.h0 = st.h0 + uint32(a&low)
+	st.h1 = st.h1 + uint32(b&low)
+	st.h2 = st.h2 + uint32(c&low)
+	st.h3 = st.h3 + uint32(d&low)
+	st.h4 = st.h4 + uint32(e&low)
+	st.h5 = st.h5 + uint32(f&low)
+	st.h6 = st.h6 + uint32(g&low)
+	st.h7 = st.h7 + uint32(h&low)
 }
 
-func nativeCompressBuf(h mut nativeState, w [64]uint32, m [64]byte) [64]uint32 {
-	let mut ws = w
-	for t in 0..16 {
-		let j = 4 * t
-		ws[t] = (uint32(m[j]) << uint32(24)) | (uint32(m[j+1]) << uint32(16)) | (uint32(m[j+2]) << uint32(8)) | uint32(m[j+3])
-	}
-	h.compressWords(ws)
+// compressText folds the 64 bytes of s into st.
+func compressText(st mut nativeState, s string) {
+	let m0 = (uint64(s[0]) << 24) | (uint64(s[1]) << 16) | (uint64(s[2]) << 8) | uint64(s[3])
+	let m1 = (uint64(s[4]) << 24) | (uint64(s[5]) << 16) | (uint64(s[6]) << 8) | uint64(s[7])
+	let m2 = (uint64(s[8]) << 24) | (uint64(s[9]) << 16) | (uint64(s[10]) << 8) | uint64(s[11])
+	let m3 = (uint64(s[12]) << 24) | (uint64(s[13]) << 16) | (uint64(s[14]) << 8) | uint64(s[15])
+	let m4 = (uint64(s[16]) << 24) | (uint64(s[17]) << 16) | (uint64(s[18]) << 8) | uint64(s[19])
+	let m5 = (uint64(s[20]) << 24) | (uint64(s[21]) << 16) | (uint64(s[22]) << 8) | uint64(s[23])
+	let m6 = (uint64(s[24]) << 24) | (uint64(s[25]) << 16) | (uint64(s[26]) << 8) | uint64(s[27])
+	let m7 = (uint64(s[28]) << 24) | (uint64(s[29]) << 16) | (uint64(s[30]) << 8) | uint64(s[31])
+	let m8 = (uint64(s[32]) << 24) | (uint64(s[33]) << 16) | (uint64(s[34]) << 8) | uint64(s[35])
+	let m9 = (uint64(s[36]) << 24) | (uint64(s[37]) << 16) | (uint64(s[38]) << 8) | uint64(s[39])
+	let m10 = (uint64(s[40]) << 24) | (uint64(s[41]) << 16) | (uint64(s[42]) << 8) | uint64(s[43])
+	let m11 = (uint64(s[44]) << 24) | (uint64(s[45]) << 16) | (uint64(s[46]) << 8) | uint64(s[47])
+	let m12 = (uint64(s[48]) << 24) | (uint64(s[49]) << 16) | (uint64(s[50]) << 8) | uint64(s[51])
+	let m13 = (uint64(s[52]) << 24) | (uint64(s[53]) << 16) | (uint64(s[54]) << 8) | uint64(s[55])
+	let m14 = (uint64(s[56]) << 24) | (uint64(s[57]) << 16) | (uint64(s[58]) << 8) | uint64(s[59])
+	let m15 = (uint64(s[60]) << 24) | (uint64(s[61]) << 16) | (uint64(s[62]) << 8) | uint64(s[63])
+	st.compressWords(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15)
 }
 
-func compressBytes(h mut nativeState, m [64]byte) {
-	let _ = h.nativeCompressBuf([64]uint32{}, m)
+// compressSlice folds the 64 bytes of s into st.
+func compressSlice(st mut nativeState, s []byte) {
+	let m0 = (uint64(s[0]) << 24) | (uint64(s[1]) << 16) | (uint64(s[2]) << 8) | uint64(s[3])
+	let m1 = (uint64(s[4]) << 24) | (uint64(s[5]) << 16) | (uint64(s[6]) << 8) | uint64(s[7])
+	let m2 = (uint64(s[8]) << 24) | (uint64(s[9]) << 16) | (uint64(s[10]) << 8) | uint64(s[11])
+	let m3 = (uint64(s[12]) << 24) | (uint64(s[13]) << 16) | (uint64(s[14]) << 8) | uint64(s[15])
+	let m4 = (uint64(s[16]) << 24) | (uint64(s[17]) << 16) | (uint64(s[18]) << 8) | uint64(s[19])
+	let m5 = (uint64(s[20]) << 24) | (uint64(s[21]) << 16) | (uint64(s[22]) << 8) | uint64(s[23])
+	let m6 = (uint64(s[24]) << 24) | (uint64(s[25]) << 16) | (uint64(s[26]) << 8) | uint64(s[27])
+	let m7 = (uint64(s[28]) << 24) | (uint64(s[29]) << 16) | (uint64(s[30]) << 8) | uint64(s[31])
+	let m8 = (uint64(s[32]) << 24) | (uint64(s[33]) << 16) | (uint64(s[34]) << 8) | uint64(s[35])
+	let m9 = (uint64(s[36]) << 24) | (uint64(s[37]) << 16) | (uint64(s[38]) << 8) | uint64(s[39])
+	let m10 = (uint64(s[40]) << 24) | (uint64(s[41]) << 16) | (uint64(s[42]) << 8) | uint64(s[43])
+	let m11 = (uint64(s[44]) << 24) | (uint64(s[45]) << 16) | (uint64(s[46]) << 8) | uint64(s[47])
+	let m12 = (uint64(s[48]) << 24) | (uint64(s[49]) << 16) | (uint64(s[50]) << 8) | uint64(s[51])
+	let m13 = (uint64(s[52]) << 24) | (uint64(s[53]) << 16) | (uint64(s[54]) << 8) | uint64(s[55])
+	let m14 = (uint64(s[56]) << 24) | (uint64(s[57]) << 16) | (uint64(s[58]) << 8) | uint64(s[59])
+	let m15 = (uint64(s[60]) << 24) | (uint64(s[61]) << 16) | (uint64(s[62]) << 8) | uint64(s[63])
+	st.compressWords(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15)
 }
 
 // writeCount hashes s into st and returns how many 64-byte compression
@@ -192,22 +367,15 @@ func writeCount(st mut hasher, s string) int {
 			i = i + 1
 		}
 		if st.n == 64 {
-			st.h.compressBytes(st.buf)
+			st.h.compressSlice(st.buf[:])
 			st.n = 0
 			calls = calls + 1
 		}
 	}
-	if i+64 <= nn {
-		let mut w = [64]uint32{}
-		for i+64 <= nn {
-			for t in 0..16 {
-				let j = i + 4*t
-				w[t] = (uint32(s[j]) << uint32(24)) | (uint32(s[j+1]) << uint32(16)) | (uint32(s[j+2]) << uint32(8)) | uint32(s[j+3])
-			}
-			w = st.h.compressWords(w)
-			i = i + 64
-			calls = calls + 1
-		}
+	for i+64 <= nn {
+		st.h.compressText(s[i : i+64])
+		i = i + 64
+		calls = calls + 1
 	}
 	for i < nn {
 		st.buf[st.n] = s[i]
@@ -235,13 +403,12 @@ func nativeDigestBytes(st hasher) [32]byte {
 	let bitLen = st.len * uint64(8)
 	buf[n] = byte(0x80)
 	n = n + 1
-	let mut w = [64]uint32{}
 	if n > 56 {
 		for n < 64 {
 			buf[n] = byte(0)
 			n = n + 1
 		}
-		w = h.nativeCompressBuf(w, buf)
+		h.compressSlice(buf[:])
 		n = 0
 	}
 	for n < 56 {
@@ -251,7 +418,7 @@ func nativeDigestBytes(st hasher) [32]byte {
 	for k in 0..8 {
 		buf[56+k] = byte((bitLen >> uint64(56-8*k)) & uint64(0xff))
 	}
-	let _ = h.nativeCompressBuf(w, buf)
+	h.compressSlice(buf[:])
 	let mut out = [32]byte{}
 	nativePutWord(&out, 0, h.h0)
 	nativePutWord(&out, 4, h.h1)
@@ -316,9 +483,9 @@ type nativeAllocs {
 	// inputs of n, 2n and 4n bytes (including one- and two-block tails),
 	// with matching digests and no copy buffer of the input. The floor is
 	// measured on whichever route runs the law as making a hasher, writing
-	// one 64-byte block through the same unexported write (so the loop's
-	// single hoisted w [64]uint32 is included alongside the hasher's buf,
-	// digest tail w and out), and finishing with nativeDigestBytes.
+	// one 64-byte block through the same unexported write, and finishing
+	// with nativeDigestBytes: the hasher's buf, its copy and out. A block
+	// itself allocates nothing.
 	law SumAllocatesNoCopyOfItsInput(k uint8) {
 		let n = 128 + int(k%uint8(4))*64 + int((k/uint8(4))%uint8(64))
 		let oneBlock = strings.Repeat("x", 64)
