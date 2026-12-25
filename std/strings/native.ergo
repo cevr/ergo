@@ -194,6 +194,70 @@ func indexRune(s string, r rune) int {
 
 func containsRune(s string, r rune) bool { indexRune(s, r) >= 0 }
 
+// nativeDecodeAt is the rune of s that starts at i (i < s.Len()) and its
+// size, as utf8.DecodeRuneInString of the rest of s. It reads the bytes
+// where they stand: a slice of the rest copies it on the native route. A
+// continuation byte is 0x80 to 0xBF, so its exclusive or with 0x80 is its six
+// bits, and any other byte's is above 0x3F.
+func nativeDecodeAt(s string, i int) utf8.Decoded {
+	let c = s[i]
+	if c < byte(0x80) {
+		return utf8.Decoded{Rune: rune(c), Size: 1}
+	}
+	let left = s.Len() - i
+	if c < byte(0xC2) || c > byte(0xF4) || left < 2 {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	let r2 = rune(s[i+1] ^ byte(0x80))
+	if r2 > rune(0x3F) {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	if c < byte(0xE0) {
+		return utf8.Decoded{Rune: (rune(c&byte(0x1F)) << rune(6)) | r2, Size: 2}
+	}
+	if left < 3 {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	let r3 = rune(s[i+2] ^ byte(0x80))
+	if r3 > rune(0x3F) {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	if c < byte(0xF0) {
+		let r = (rune(c&byte(0x0F)) << rune(12)) | (r2 << rune(6)) | r3
+		if r < rune(0x800) || (r >= rune(0xD800) && r <= rune(0xDFFF)) {
+			return utf8.Decoded{Rune: runeError, Size: 1}
+		}
+		return utf8.Decoded{Rune: r, Size: 3}
+	}
+	if left < 4 {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	let r4 = rune(s[i+3] ^ byte(0x80))
+	if r4 > rune(0x3F) {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	let r = (rune(c&byte(0x07)) << rune(18)) | (r2 << rune(12)) | (r3 << rune(6)) | r4
+	if r < rune(0x10000) || r > rune(0x10FFFF) {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	utf8.Decoded{Rune: r, Size: 4}
+}
+
+// NativeDecodeAtAgrees: for each lead byte past ASCII, before second bytes
+// at the edges of Go's accept ranges, nativeDecodeAt reads the rune and the
+// size utf8.DecodeRuneInString reads from the rest of the text, whole or cut.
+law NativeDecodeAtAgrees(s string, second int, c3 byte, c4 byte, cut int) {
+	let seconds = []byte{byte(0x7F), byte(0x80), byte(0x8F), byte(0x90), byte(0x9F), byte(0xA0), byte(0xBF), byte(0xC0)}
+	for lead in 0x80..0x100 {
+		let seq = []byte{byte(lead), seconds[second&7], byte(0x80) | (c3 & byte(0x7F)), byte(0x80) | (c4 & byte(0x7F))}
+		let text = s + seq.Text().Slice(0, 4-(cut&3))
+		let got = nativeDecodeAt(text, s.Len())
+		let want = utf8.DecodeRuneInString(text.Slice(s.Len(), text.Len()))
+		assert "\(lead) \(got.Rune) \(got.Size)" == "\(lead) \(want.Rune) \(want.Size)"
+	}
+	true
+}
+
 // decodeLast is the last rune of s[:end] and its size, as Go's
 // DecodeLastRuneInString: (U+FFFD, 1) when the bytes before end end no
 // valid sequence.
@@ -348,7 +412,7 @@ func fields(s string) []string {
 	let mut start = -1
 	let mut i = 0
 	for i < s.Len() {
-		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		let d = nativeDecodeAt(s, i)
 		if utf8.IsSpace(d.Rune) {
 			if start >= 0 {
 				out = out.Append(s.Slice(start, i))
@@ -370,7 +434,7 @@ func fields(s string) []string {
 func trimLeftWith(s string, cut func(r rune) bool) string {
 	let mut i = 0
 	for i < s.Len() {
-		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		let d = nativeDecodeAt(s, i)
 		if !cut(d.Rune) {
 			return s.Slice(i, s.Len())
 		}
@@ -849,7 +913,7 @@ law BorrowLendsAnEmptyBuffer(s string, t string) {
 func trimLeftSpace(s string) string {
 	let mut i = 0
 	for i < s.Len() {
-		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		let d = nativeDecodeAt(s, i)
 		if !utf8.IsSpace(d.Rune) {
 			return s.Slice(i, s.Len())
 		}
