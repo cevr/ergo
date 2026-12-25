@@ -164,7 +164,7 @@ func authFirstFns(k expr.Pkg) Map[string, int] {
 law TheFirstFunctionOfANameIsTheOneCalled(picks []int) {
 	let mut src = ""
 	for i, x in picks {
-		src = src + "type T\(i) {}\nfunc F\((x%4+4)%4)(_ T\(i)) int { \(i) }\n"
+		src = src + "type T\(i) {}\nfunc F\((x%4 + 4) % 4)(_ T\(i)) int { \(i) }\n"
 	}
 	let k = diag9Typed([]bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}).K
 	let places = authFirstFns(k)
