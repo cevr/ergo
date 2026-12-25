@@ -144,7 +144,7 @@ func runOneAssert(pb mut fromcheck.Pb, c assertCandidate, steps int, folder stri
 	let ssaR = assertsReplay(ssa, args, tape, steps, host)
 	let preFail = if preR.Kind == interp.RFail { assertFailValueText(prog, preR) } else { preR.Msg }
 	let ssaFail = if ssaR.Kind == interp.RFail { assertFailValueText(ssa, ssaR) } else { ssaR.Msg }
-	if ssaR.Kind != preR.Kind || ssaFail != preFail {
+	if !assertsAgree(ssaR, ssaFail, preR, preFail) {
 		return AssertResult{
 			Pkg:    c.pkg,
 			Name:   c.name,
@@ -261,12 +261,49 @@ func assertsReplay(ssa mir.Program, args []interp.V, tape []interp.HostOp, steps
 	interp.Result{..r, Msg: assertsBudgetWhy(r, steps, steps-m.Steps)}
 }
 
+// assertsSpent is whether r ended because it spent the interpreter's step
+// budget: no verdict of its body.
+func assertsSpent(r interp.Result) bool { r.Kind == interp.RDefect && strings.HasPrefix(r.Msg, "nb2 interp: step budget spent") }
+
+// assertsAgree is whether the SSA replay ssa of a test ended as its pre-SSA
+// run pre did, each with its message. Two runs that spent the step budget
+// agree, however many steps each counted.
+func assertsAgree(ssa interp.Result, ssaWhy string, pre interp.Result, preWhy string) bool {
+	assertsSpent(ssa) && assertsSpent(pre) || ssa.Kind == pre.Kind && ssaWhy == preWhy
+}
+
+// TwoSpentBudgetsAreNoDisagreement: a replay and a run that both spent the
+// step budget agree, whatever each counted, and the test goes on to its
+// refusal; one that spent it against one that ended (a value, a failure, a
+// panic) disagrees, either way round. Mutant:
+// laws-two-spent-budgets-disagree.
+law TwoSpentBudgetsAreNoDisagreement(a uint32, b uint32, end uint8) {
+	let value = interp.Result{Kind: interp.RValue, V: interp.IntV(1), Fail: -1, Msg: "", Muts: []interp.V{}}
+	let spent = interp.Result{..value, Kind: interp.RDefect, Msg: "nb2 interp: step budget spent"}
+	let one = interp.Result{..spent, Msg: assertsBudgetWhy(spent, int(a), int(a)+1)}
+	let two = interp.Result{..spent, Msg: assertsBudgetWhy(spent, int(b), int(b)+1)}
+	let k = int(end) % 3
+	let ended = if k == 0 {
+		value
+	} else if k == 1 {
+		interp.Result{..value, Kind: interp.RFail, Fail: 0}
+	} else {
+		interp.Result{..value, Kind: interp.RDefect, Msg: "panic: b"}
+	}
+	let refused = match assertsVerdict(assertCandidate{pkg: "p", name: "Drawn", fn: 0}, ambientBody(), one, "").Status {
+	case AssertRefused:
+		true
+	case AssertPass | AssertFail | AssertDisagree:
+		false
+	}
+	assertsAgree(one, one.Msg, two, two.Msg) && refused && !assertsAgree(one, one.Msg, ended, ended.Msg) && !assertsAgree(ended, ended.Msg, two, two.Msg)
+}
+
 // assertsBudgetWhy is r's message, with the steps a run that spent the
 // interpreter's step budget used: the refusal names the budget and its
-// count (the same text on the pre-SSA run and the SSA replay, which both
-// stop at steps+1 instructions), never a bare line.
+// count, never a bare line.
 func assertsBudgetWhy(r interp.Result, steps int, used int) string {
-	if r.Kind == interp.RDefect && strings.HasPrefix(r.Msg, "nb2 interp: step budget spent") {
+	if assertsSpent(r) {
 		return r.Msg + " (budget " + strconv.Itoa(steps) + " steps; used " + strconv.Itoa(used) + ")"
 	}
 	r.Msg
@@ -482,11 +519,15 @@ law FailingAssertReportsFailLine() {
 // defect's "panic: ...") stops natively with exit status 2 and, as its
 // first line on standard error, that report after "panic: ", as the Go
 // route's panic of the assertion. A difference is a disagree; a native
-// refusal keeps the interpreter's result.
+// refusal keeps the interpreter's result. A run the runner's bound or
+// another's SIGKILL cut (nativeCut) judged nothing: a test the interpreter
+// passed is refused by that reason, as a law is (runnerLawNativeOutcome),
+// and one it failed keeps its failure.
 func RunAssertsNative(loaded Loaded, opts Options) AssertSummary needs fs.Files | fs.Writes | exec.Runner {
 	let s = RunAsserts(loaded, opts)
 	let mut out = []AssertResult{}
 	let mut disagree = s.Disagree
+	let mut refused = s.Refused
 	let mut passed = s.Passed
 	let mut failed = s.Failed
 	for i, r in s.Results {
@@ -500,10 +541,15 @@ func RunAssertsNative(loaded Loaded, opts Options) AssertSummary needs fs.Files 
 			-1
 		}
 		if pass >= 0 {
-			let why = assertNative(loaded, r, pass == 1, opts, "assert_\(i)")
-			if why != "" {
-				res = AssertResult{..r, Status: AssertDisagree, Msg: why}
+			res = r.assertsNativeVerdict(assertNative(loaded, r, pass == 1, opts, "assert_\(i)"))
+			match res.Status {
+			case AssertRefused:
+				refused = refused + 1
+			case AssertDisagree:
 				disagree = disagree + 1
+			case AssertPass | AssertFail:
+			}
+			if res.Status != r.Status {
 				if pass == 1 {
 					passed = passed - 1
 				} else {
@@ -513,13 +559,82 @@ func RunAssertsNative(loaded Loaded, opts Options) AssertSummary needs fs.Files 
 		}
 		out = out.Append(res)
 	}
-	AssertSummary{..s, Results: out, Passed: passed, Failed: failed, Disagree: disagree}
+	AssertSummary{..s, Results: out, Passed: passed, Failed: failed, Refused: refused, Disagree: disagree}
+}
+
+// assertsNativeVerdict is r, a test the interpreter passed or failed, after
+// a native run that differs by why ("" for none): RunAssertsNative's rule.
+func assertsNativeVerdict(r AssertResult, why string) AssertResult {
+	let cut = nativeCutOf(why, "") != ""
+	if why == "" || cut && r.Status == AssertFail {
+		return r
+	}
+	AssertResult{..r, Status: if cut { AssertRefused } else { AssertDisagree }, Msg: why}
+}
+
+// assertsNativeLine is the outcome the report prints of r.
+func assertsNativeLine(r AssertResult) string {
+	match r.Status {
+	case AssertPass:
+		"ok"
+	case AssertFail:
+		"FAIL " + r.Msg
+	case AssertRefused:
+		"REFUSED " + r.Msg
+	case AssertDisagree:
+		"DISAGREE " + r.Msg
+	}
+}
+
+// ATestAndALawEndByTheSameNamedBound: at each end of an image that is not
+// held (the CPU bound, the memory bound, another's SIGKILL, a crash, a
+// defect, another exit) a test and a law the interpreter held print the same word and the
+// same reason, so a cut run is refused by the bound's name in both, never a
+// disagreement or an ok. A test the interpreter failed keeps its failure
+// under a cut, and disagrees at any other of these ends. One
+// image is linked, for RunAssertsNative's own answer to a cut: a link is
+// most of the law's cost. Mutant: laws-asserts-own-limits.
+law ATestAndALawEndByTheSameNamedBound() {
+	let b = nativeDefaultBound
+	let cpu = exec.Result{Status: 128 + 24, Stdout: "", Stderr: ""}
+	let ends = [](exec.Result, bool){
+		(cpu, true),
+		(exec.Result{Status: 2, Stdout: "", Stderr: "fatal error: nb2: cannot map a task's stack\n"}, true),
+		(exec.Result{Status: 128 + 9, Stdout: "", Stderr: ""}, true),
+		(exec.Result{Status: 128 + 11, Stdout: "", Stderr: "SIGSEGV\n"}, false),
+		(exec.Result{Status: 2, Stdout: "", Stderr: "panic: boom\n"}, false),
+		(exec.Result{Status: 3, Stdout: "", Stderr: "gone\n"}, false),
+	}
+	let held = AssertResult{Pkg: "p", Name: "N", Status: AssertPass, Msg: "", Folder: ""}
+	let fell = AssertResult{..held, Status: AssertFail, Msg: "assert failed at p.ergo:1"}
+	for e in ends {
+		let (x, cut) = e
+		let judged = nativeCutLine(b.classifyNode(b.nativeSeconds(1), x, 1, false).Res)
+		let line = assertsNativeLine(held.assertsNativeVerdict(held.assertsNativeWhy(x)))
+		assert line == judged && strings.HasPrefix(line, "REFUSED native: ") == cut
+		let failing = fell.assertsNativeVerdict(fell.assertsNativeWhy(x))
+		assert failing.Status == (if cut { AssertFail } else { AssertDisagree })
+		assert !cut || failing.Msg == fell.Msg
+	}
+	let loaded = match demoModule("test N {\n\tassert 1 == 1\n}\n") {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		return false
+	}
+	let mem = fstest.NewMemory()
+	let mut results = Map[string, exec.Result]{}
+	results[exec.Key(b.nodeCommand("/native/assert_0", 1, 1))] = cpu
+	let sum = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: results} } {
+		RunAssertsNative(loaded, Options{..DefaultOptions("/native"), RuntimeObjs: nativert.PrebuiltLinuxAmd64()})
+	}
+	sum.Refused == 1 && sum.Passed == 0 && sum.Disagree == 0 && assertsNativeLine(sum.Results[0]) == nativeCutLine(b.classifyNode(b.nativeSeconds(1), cpu, 1, false).Res)
 }
 
 // assertNative runs test r natively: "" when it ends as the interpreter's
 // run did (pass: exit 0; else exit 2 with "panic: " and r.Msg's report)
-// or when it is refused natively, else the difference. A body that needs
-// the test's ambient gets its case folder afresh: the path the
+// or when it is refused natively, else the difference (assertsNativeWhy). A
+// body that needs the test's ambient gets its case folder afresh: the path the
 // interpreter's run had (r.Folder, so a report naming it reads the same
 // on both routes; opts.NativeDir/TAG.dir without one), made empty before
 // the binary runs and removed when it ends, whatever its outcome
@@ -566,17 +681,26 @@ func assertNative(loaded Loaded, r AssertResult, pass bool, opts Options, tag st
 	if !ran {
 		return ""
 	}
-	let first, _ = strings.CutOrAll(x.Stderr, "\n")
 	if pass {
-		return if x.Status == 0 { "" } else { "native: exit \(x.Status): \(first); interp passed" }
+		return if x.Status == 0 { "" } else { r.assertsNativeWhy(x) }
 	}
+	let first, _ = strings.CutOrAll(x.Stderr, "\n")
 	let want = if strings.HasPrefix(r.Msg, "panic: ") { r.Msg } else { "panic: " + r.Msg }
 	// A harness's report runs over lines (gen.Property's shrunk case and
 	// replay command): the run's standard error starts with all of it.
 	if x.Status == 2 && (first == want || strings.HasPrefix(x.Stderr, want+"\n")) {
 		return ""
 	}
-	"native: exit \(x.Status): \(first); interp: \(r.Msg)"
+	r.assertsNativeWhy(x)
+}
+
+// assertsNativeWhy is x, an end of r's image under nativeDefaultBound that
+// differs from the interpreter's run, in the words a law's run has
+// (classifyNode), and the interpreter's report where it failed r.
+func assertsNativeWhy(r AssertResult, x exec.Result) string {
+	let b = nativeDefaultBound
+	let ended = if x.Status == 0 { "native exit 0" } else { b.classifyNode(b.nativeSeconds(1), x, 1, false).Res.Why }
+	if r.Status == AssertPass { ended } else { ended + "; interp: \(r.Msg)" }
 }
 
 // NativeAssertRunnerBindsAndRemovesCaseFolder: the native runner runs a
