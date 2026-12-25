@@ -1,0 +1,17 @@
+// int-text writes n integers of three digits with strconv.FormatInt: the
+// count whole-float-text is held to.
+import io
+import os
+import strconv
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let mut total = 0
+		for i in 0..n { total = total + strconv.FormatInt(int64(100+i%900), 10).Len() }
+		io.Stdout.Print("\(total)\n")
+	}
+}
