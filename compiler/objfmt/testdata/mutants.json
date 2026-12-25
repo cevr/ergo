@@ -958,9 +958,9 @@
       "origin": "objfmt",
       "file": "compiler/objfmt/machoexec.ergo",
       "decl": "linkMachOBinding",
-      "from": "\t\t\tw.U16(uint32(0x0100))\n",
+      "from": "\t\t\tw.U16(uint32(machoImpOrdinal(ords, imps[k]) << 8))\n",
       "to": "\t\t\tw.U16(uint32(0x0000))\n",
-      "rule": "Undefined symtab entries carry n_desc 0x0100 (dylib ordinal 1, libSystem), not ordinal 0.",
+      "rule": "Undefined symtab entries carry their library's dylib ordinal in n_desc's high byte (0x0100 for libSystem), not ordinal 0.",
       "killers": ["compiler/objfmt:law:MachOExecutableBindsLibSystemImports"]
     },
     {

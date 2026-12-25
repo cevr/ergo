@@ -119,21 +119,22 @@ func machoForeignBinds(img []byte) (Map[string, string], int) {
 }
 
 // AForeignSymbolBindsFromItsOwnLibrary: a program calling _exit and a
-// symbol of each of 1 to 20 declared libraries (some under libSystem's own
-// install name, some two link names of one library) links into a
+// symbol of each of 1 to 40 declared libraries (some under libSystem's own
+// install name, some two link names of one library; past 25 the ordinals
+// outgrow the 4 bits of the immediate form) links into a
 // well-formed signed image in which dyld resolves each symbol in the
 // library that declares it and _exit in libSystem, and which loads each
 // library once. So do strlen and bcopy, which c.Text calls and no program
 // need declare.
 law AForeignSymbolBindsFromItsOwnLibrary(seed uint32) {
-	let n = 1 + int(seed%uint32(20))
+	let n = 1 + int(seed%uint32(40))
 	let mut libs = []MachOLib{}
 	let mut calls = []string{"_exit", "_strlen", "_bcopy"}
 	let mut want = []string{machoLibSystem, machoLibSystem, machoLibSystem}
 	let mut foreign = []string{}
 	let mut distinct = []string{machoLibSystem}
 	for i in 0..n {
-		let pick = int((seed/uint32(20))%uint32(97)) + 7*i
+		let pick = int((seed/uint32(40))%uint32(97)) + 7*i
 		let install = if pick%5 == 0 { machoLibSystem } else if pick%5 == 1 && i > 0 { libs[i-1].Install } else { "/usr/lib/libf\(i).dylib" }
 		libs = libs.Append(MachOLib{Install: install, Symbols: []string{"f\(i)", "unused\(i)"}})
 		calls = calls.Append("_f\(i)")
