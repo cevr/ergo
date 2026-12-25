@@ -1513,9 +1513,9 @@ func authWalkCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, callNode d
 			return option.None
 		}
 		match cx.fnPlaces[0].Get(nm) {
-		case option.Some{at}:
+		case option.Some{place}:
 			env.looked = env.looked + 1
-			return authSigResult(env.s, cx.k.Fns[at].Sig)
+			return authSigResult(env.s, cx.k.Fns[place].Sig)
 		case option.None:
 		}
 		return option.None
@@ -1539,9 +1539,9 @@ func authWalkCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, callNode d
 							return option.None
 						}
 						match cx.fnPlaces[di+1].Get(sel) {
-						case option.Some{at}:
+						case option.Some{place}:
 							env.looked = env.looked + 1
-							match authSigResult(d.S, d.K.Fns[at].Sig) {
+							match authSigResult(d.S, d.K.Fns[place].Sig) {
 							case option.Some{rt}:
 								return authPortType(&env.s, cx.k, d, rt)
 							case option.None:
