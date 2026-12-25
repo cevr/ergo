@@ -17,7 +17,7 @@
       "name": "sha512-sigma1-rotation-corrupted",
       "origin": "STD-SHA512-ORACLE-LAW-HOLDS-VECTORS-WITHOUT-IMPORT-GO r1",
       "file": "std/sha512/native.ergo",
-      "decl": "sum512",
+      "decl": "nativeCompress",
       "from": "\t\t\tlet t1 = hh + (rotr(e, 14) ^ rotr(e, 18) ^ rotr(e, 41)) + ((e & f) ^ (^e & g)) + roundK[t] + w[t]",
       "to": "\t\t\tlet t1 = hh + (rotr(e, 13) ^ rotr(e, 18) ^ rotr(e, 41)) + ((e & f) ^ (^e & g)) + roundK[t] + w[t]",
       "rule": "SHA-512's Sigma1(e) rotates e by 14, 18 and 41; a wrong rotation fails SumAgreesWithGo's FIPS 180-4 vectors on both sum512 and sum512Of.",
@@ -29,12 +29,36 @@
       "name": "sha512-recorded-block-bound",
       "origin": "STD-BINDING-PAIRS-HOLD-RECORDED-GO-ANSWERS r1",
       "file": "std/sha512/native.ergo",
-      "decl": "sum512",
+      "decl": "nativeCompress",
       "from": "\tfor at < m.Len() {",
       "to": "\tfor at < (if m.Len() < 256 { m.Len() } else { 256 }) {",
       "rule": "SHA-512 sums every padded 128-byte block; the six inline vectors fit in at most two blocks, while a message over 256 padded bytes needs the third block the recorded lengths catch",
       "killers": [
         "std/sha512:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "sha384-start-word-is-sha512s",
+      "origin": "STD-SHA512-HAS-SUM384-AND-STD-HKDF r1",
+      "file": "std/sha512/sum384.ergo",
+      "decl": "sum384Start",
+      "from": "0xCBBB9D5DC1059ED8",
+      "to": "0x6A09E667F3BCC908",
+      "rule": "FIPS 180-4 5.3.4 gives SHA-384 its own start words; SHA-512's first one gives another digest.",
+      "killers": [
+        "std/sha512:law:Sum384OfThePublishedVectors"
+      ]
+    },
+    {
+      "name": "sha384-prefix-loses-its-tail",
+      "origin": "STD-SHA512-HAS-SUM384-AND-STD-HKDF r1",
+      "file": "std/sha512/sum384.ergo",
+      "decl": "NewPrefix384",
+      "from": "tail: s[whole:s.Len()]",
+      "to": "tail: \"\"",
+      "rule": "A prefix keeps the bytes past its whole blocks; without them a digest that goes on is not the whole text's.",
+      "killers": [
+        "std/sha512:law:DigestGoesOnFromThePrefix"
       ]
     }
   ]
