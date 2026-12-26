@@ -491,14 +491,15 @@ func isRefinedType(lp mut LoadedProgram, ui int, name string) bool {
 		return false
 	}
 	if !lp.RefReady[ui] {
-		let mut dep = lp.Deps[ui]
-		let refs = facts.Refinements(&dep.S, dep.K)
+		let mut s = lp.Deps[ui].S
+		let k = lp.Deps[ui].K
+		let refs = facts.Refinements(&s, k)
 		let start = uint32(lp.RefEntries.Len())
 		let mut cnt = uint32(0)
 		for rf in refs {
 			match rf.R {
 			case option.Some:
-				let p = dep.K.Parsed[rf.File]
+				let p = k.Parsed[rf.File]
 				lp.RefEntries = lp.RefEntries.Append(RefinedEntry{Name: types.NameText(p, rf.Name)})
 				cnt = cnt + uint32(1)
 			case option.None:
@@ -1528,7 +1529,7 @@ func recordImport(impPaths mut []string, impNames mut []string, path string, nam
 	assigned
 }
 
-func wireKeyCheck(tp TypePool, ft FieldTable, tid uint32, tagged bool, visited mut []bool) string fails GenError {
+func wireKeyCheck(tp mut TypePool, ft mut FieldTable, tid uint32, tagged bool, visited mut []bool) string fails GenError {
 	let idx = int(tid)
 	if (*visited)[idx] {
 		return ""
@@ -1935,7 +1936,7 @@ func BuildContractSpec(lp mut LoadedProgram, st mut SpecTable, ot mut OpTable, f
 			for _ in uint32(0)..tp.Count {
 				vis = vis.Append(false)
 			}
-			let _ = try wireKeyCheck(*tp, *ft, ptid, false, &vis)
+			let _ = try wireKeyCheck(tp, ft, ptid, false, &vis)
 			paramTypeIDs = paramTypeIDs.Append(ptid)
 			paramRawNames = paramRawNames.Append(pName)
 		}
@@ -1955,7 +1956,7 @@ func BuildContractSpec(lp mut LoadedProgram, st mut SpecTable, ot mut OpTable, f
 				for _ in uint32(0)..tp.Count {
 					vis = vis.Append(false)
 				}
-				let _ = try wireKeyCheck(*tp, *ft, rtid, false, &vis)
+				let _ = try wireKeyCheck(tp, ft, rtid, false, &vis)
 				ot.ResultType[oid] = rtid
 			} else if rs.Len() > 1 {
 				return GenError{Reason: opName + "." + m.Name + " has " + strconv.Itoa(rs.Len()) + " results; an RPC operation has one"}
@@ -1966,7 +1967,7 @@ func BuildContractSpec(lp mut LoadedProgram, st mut SpecTable, ot mut OpTable, f
 			for _ in uint32(0)..tp.Count {
 				vis = vis.Append(false)
 			}
-			let _ = try wireKeyCheck(*tp, *ft, rtid, false, &vis)
+			let _ = try wireKeyCheck(tp, ft, rtid, false, &vis)
 			ot.ResultType[oid] = rtid
 		}
 
@@ -1977,7 +1978,7 @@ func BuildContractSpec(lp mut LoadedProgram, st mut SpecTable, ot mut OpTable, f
 			for _ in uint32(0)..tp.Count {
 				vis = vis.Append(false)
 			}
-			let _ = try wireKeyCheck(*tp, *ft, ftid, true, &vis)
+			let _ = try wireKeyCheck(tp, ft, ftid, true, &vis)
 			failTypeIDs = failTypeIDs.Append(ftid)
 		}
 		let fStart = uint32(ot.FailTypeIDs.Len())
@@ -2221,7 +2222,7 @@ test ContractHelpersSmokeCheck {
 	let mut seen = []bool{false, false, false}
 	assert ReachesWide(tp, ft, tidRec, &seen)
 	let mut vis = []bool{false, false, false}
-	let dupMsg = wireKeyCheck(tp, ft, tidRec, false, &vis) catch {
+	let dupMsg = wireKeyCheck(&tp, &ft, tidRec, false, &vis) catch {
 	case GenError as e:
 		e.Reason
 	}
