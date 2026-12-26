@@ -57,7 +57,7 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-unwind-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-task-alarms-join-tsan test-host-clock-tsan test-deadline-pop test-exec-running test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
+test: test-hosted test-freestanding test-unwind-freestanding test-stack test-map-asan test-map-freestanding test-shared-store test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-task-alarms-join-tsan test-host-clock-tsan test-deadline-pop test-exec-running test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
 
 # The freestanding-only runtime tests: every target above that links with no
 # libc (plus ergo_slots_test), named as one run.
@@ -108,7 +108,7 @@ test-sched-tsan: $(SCHED_SRCS) sched_test.c $(SCHED_HDRS)
 	$(BOUND) ./sched_test_tsan_bin
 	rm -f sched_test_tsan_bin
 
-.PHONY: test-std test-std-asan test-std-freestanding test-std-compile test-map test-map-asan test-map-freestanding test-ref test-ref-asan test-ref-freestanding
+.PHONY: test-std test-std-asan test-std-freestanding test-std-compile test-map test-map-asan test-map-freestanding test-shared-store test-shared-store-c test-ref test-ref-asan test-ref-freestanding
 
 test-ref: test-ref-asan test-ref-freestanding
 
@@ -132,6 +132,23 @@ test-map-asan: $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_map_test.c ergo_
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_map_test.c -o ergo_map_test_asan_bin
 	$(BOUND) ./ergo_map_test_asan_bin
 	rm -f ergo_map_test_asan_bin
+
+# test-shared-store-c reads the mark in C (the ledger's rows name it: it
+# needs no bin/ergo). The index write is emitted code, so its line follows
+# the ok line of the emitter's own test, which runs on linux/amd64 only.
+test-shared-store-c: $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_shared_store_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_shared_store_test.c -o ergo_shared_store_test_bin
+	$(BOUND) ./ergo_shared_store_test_bin; s=$$?; rm -f ergo_shared_store_test_bin; exit $$s
+
+SHARED_STORE_TEST = AStoreByIndexIntoASharedSliceSharesTheValue
+test-shared-store: test-shared-store-c
+ifeq ($(shell uname -s -m),Linux x86_64)
+	cd .. && CI=1 ../bin/ergo test --fresh -k $(SHARED_STORE_TEST) ./nb2/emit > nativert/ergo_shared_store_test.out; s=$$?; \
+	cat nativert/ergo_shared_store_test.out; \
+	[ $$s -eq 0 ] && grep -q -x 'ok $(SHARED_STORE_TEST)' nativert/ergo_shared_store_test.out; s=$$?; \
+	rm -f nativert/ergo_shared_store_test.out; exit $$s
+	@echo 'stored by index into a shared slice: shared'
+endif
 
 test-map-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_map_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) free_start.c ergo_map_test.c -o ergo_map_test_free_bin
