@@ -132,18 +132,25 @@ func globalOf(pb mut Pb, fb mut Fb, g letDecl) int fails Refused {
 	let key = "\(g.pkg):\(g.file):\(dense.Index(g.name))"
 	match pb.gslot.Get(key) {
 	case option.Some as s:
-		let d = newLocal(fb, pb.gtypes[s.Value])
-		emit(fb, ins(mir.OGlobal, d, s.Value, -1, -1))
-		return d
+		if s.Value >= 0 {
+			let d = newLocal(fb, pb.gtypes[s.Value])
+			emit(fb, ins(mir.OGlobal, d, s.Value, -1, -1))
+			return d
+		}
+		return try globalsEmitCached(pb, fb, key, s.Value)
 	case option.None:
 	}
 	let mut gfb = try letFb(pb, g)
 	let t = try letType(pb, &gfb, g)
 	let v = try lowerExpr(pb, &gfb, g.value, t)
-	if gfb.code.Len() == 1 && (gfb.code[0].Op == mir.OConst || gfb.code[0].Op == mir.OStr) && gfb.code[0].D == v {
-		let d = newLocal(fb, gfb.locals[v])
-		emit(fb, mir.Ins{..gfb.code[0], D: d})
+	match globalsFoldConst(pb, gfb, v) {
+	case option.Some as ci:
+		let vty = gfb.locals[v]
+		globalsCacheConst(pb, key, vty, t, ci.Value)
+		let d = newLocal(fb, vty)
+		emit(fb, mir.Ins{..ci.Value, D: d})
 		return try coerce(pb, fb, d, t)
+	case option.None:
 	}
 	let slot = pb.gtypes.Len()
 	pb.gtypes = pb.gtypes.Append(t)
@@ -666,4 +673,515 @@ func slotFunc(pb mut Pb, a int) option.Option[int] fails Refused {
 		return option.None
 	}
 	option.Some{try funcRef(pb, s.pkg, s.fn, []int{})}
+}
+
+let globalsSlotInt = -1
+let globalsSlotStr = -3
+let globalsSlotZero = -4
+
+func globalsSlotRead(pb mut Pb, key string) int {
+	match pb.gslot.Get(key) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		0
+	}
+}
+
+func globalsCacheConst(pb mut Pb, key string, vty int, t int, ci mir.Ins) {
+	if ci.Op == mir.OConst {
+		if pb.tab.Types[vty].Kind == mir.KFloat {
+			return
+		}
+		pb.gslot = pb.gslot.Put(key, globalsSlotInt).Put(key+"#t", vty).Put(key+"#w", t).Put(key+"#k", ci.K)
+	} else if ci.Op == mir.OStr {
+		pb.gslot = pb.gslot.Put(key, globalsSlotStr).Put(key+"#t", vty).Put(key+"#w", t).Put(key+"#k", ci.A)
+	} else if ci.Op == mir.OZero {
+		pb.gslot = pb.gslot.Put(key, globalsSlotZero).Put(key+"#t", vty).Put(key+"#w", t)
+	}
+}
+
+func globalsEmitCached(pb mut Pb, fb mut Fb, key string, tag int) int fails Refused {
+	let vty = globalsSlotRead(pb, key+"#t")
+	let t = globalsSlotRead(pb, key+"#w")
+	let d = newLocal(fb, vty)
+	if tag == globalsSlotInt {
+		emit(fb, mir.Ins{..ins(mir.OConst, d, -1, -1, -1), K: globalsSlotRead(pb, key+"#k")})
+	} else if tag == globalsSlotStr {
+		emit(fb, ins(mir.OStr, d, globalsSlotRead(pb, key+"#k"), -1, -1))
+	} else {
+		emit(fb, ins(mir.OZero, d, -1, -1, -1))
+	}
+	try coerce(pb, fb, d, t)
+}
+
+func globalsU64(n int) uint64 {
+	if n >= 0 {
+		uint64(n)
+	} else {
+		uint64(n-(-9223372036854775807-1)) + (uint64(1) << 63)
+	}
+}
+
+func globalsI64(u uint64) int {
+	let hi = uint64(1) << 63
+	if u < hi {
+		int(u)
+	} else {
+		int(u-hi) + (-9223372036854775807 - 1)
+	}
+}
+
+let globalsConstNone = 0
+let globalsConstInt = 1
+let globalsConstFloat = 2
+let globalsConstStr = 3
+let globalsConstBytes = 4
+let globalsConstZero = 5
+
+type globalsConstVal {
+	kind int,
+	n    int,
+	f    float64,
+	s    string,
+	si   int,
+}
+
+func globalsEmptyConst() globalsConstVal {
+	globalsConstVal{kind: globalsConstNone, n: 0, f: 0.0, s: "", si: -1}
+}
+
+func globalsIsZeroConst(c globalsConstVal) bool {
+	if c.kind == globalsConstZero {
+		return true
+	}
+	if c.kind == globalsConstInt {
+		return c.n == 0
+	}
+	if c.kind == globalsConstFloat {
+		return false
+	}
+	if c.kind == globalsConstStr || c.kind == globalsConstBytes {
+		return c.s == ""
+	}
+	false
+}
+
+func globalsIsByteSlice(tab mir.Table, ty int) bool {
+	if ty < 0 || ty >= tab.Types.Len() {
+		return false
+	}
+	let tt = tab.Types[ty]
+	tt.Kind == mir.KSlice && tt.Elem >= 0 && tab.Types[tt.Elem].Kind == mir.KUint && tab.Types[tt.Elem].Width == 1
+}
+
+// globalsFits reports whether integer n, held as type from, fits in type to
+// (matching interp's fits for checked narrowing OConv with B == 1).
+func globalsFits(t mir.Table, from int, to int, n int) bool {
+	let ft = t.Types[from]
+	let tt = t.Types[to]
+	if ft.Kind == mir.KUint && ft.Width == 8 && n < 0 {
+		return tt.Kind == mir.KUint && tt.Width == 8
+	}
+	if tt.Kind == mir.KUint {
+		return n >= 0 && (tt.Width == 8 || n < 1<<(tt.Width*8))
+	}
+	if tt.Width == 8 {
+		return true
+	}
+	let h = 1 << (tt.Width*8 - 1)
+	n >= 0-h && n < h
+}
+
+func globalsBoolVal(b bool) globalsConstVal {
+	globalsConstVal{kind: globalsConstInt, n: if b { 1 } else { 0 }, f: 0.0, s: "", si: -1}
+}
+
+func globalsFoldBin(tab mir.Table, at int, bt int, dt int, op int, a globalsConstVal, b globalsConstVal) globalsConstVal {
+	let ak = tab.Types[at].Kind
+	if ak == mir.KString && a.kind == globalsConstStr && b.kind == globalsConstStr {
+		if op == mir.BAdd {
+			return globalsConstVal{kind: globalsConstStr, n: 0, f: 0.0, s: a.s + b.s, si: -1}
+		}
+		if op == mir.BEq {
+			return globalsBoolVal(a.s == b.s)
+		}
+		if op == mir.BNe {
+			return globalsBoolVal(a.s != b.s)
+		}
+		if op == mir.BLt {
+			return globalsBoolVal(a.s < b.s)
+		}
+		if op == mir.BLe {
+			return globalsBoolVal(a.s <= b.s)
+		}
+		if op == mir.BGt {
+			return globalsBoolVal(a.s > b.s)
+		}
+		if op == mir.BGe {
+			return globalsBoolVal(a.s >= b.s)
+		}
+		return globalsEmptyConst()
+	}
+	if ak == mir.KFloat && a.kind == globalsConstFloat && b.kind == globalsConstFloat {
+		if op == mir.BEq {
+			return globalsBoolVal(a.f == b.f)
+		}
+		if op == mir.BNe {
+			return globalsBoolVal(a.f != b.f)
+		}
+		if op == mir.BLt {
+			return globalsBoolVal(a.f < b.f)
+		}
+		if op == mir.BLe {
+			return globalsBoolVal(a.f <= b.f)
+		}
+		if op == mir.BGt {
+			return globalsBoolVal(a.f > b.f)
+		}
+		if op == mir.BGe {
+			return globalsBoolVal(a.f >= b.f)
+		}
+		if op == mir.BDiv && b.f == 0.0 {
+			return globalsEmptyConst()
+		}
+		let r = if op == mir.BAdd {
+			a.f + b.f
+		} else if op == mir.BSub {
+			a.f - b.f
+		} else if op == mir.BMul {
+			a.f * b.f
+		} else if op == mir.BDiv {
+			a.f / b.f
+		} else {
+			return globalsEmptyConst()
+		}
+		let narrowed = if tab.Types[dt].Size == 4 { float64(float32(r)) } else { r }
+		return globalsConstVal{kind: globalsConstFloat, n: 0, f: narrowed, s: "", si: -1}
+	}
+	if (ak != mir.KInt && ak != mir.KUint && ak != mir.KBool) || a.kind != globalsConstInt || b.kind != globalsConstInt {
+		return globalsEmptyConst()
+	}
+	let u64 = ak == mir.KUint && tab.Types[at].Width == 8
+	if op == mir.BShl || op == mir.BShr {
+		let btype = tab.Types[bt]
+		if btype.Kind == mir.KInt && b.n < 0 {
+			return globalsEmptyConst()
+		}
+		let uc = globalsU64(b.n)
+		let r = if uc >= uint64(64) {
+			if op == mir.BShr && ak == mir.KInt && a.n < 0 { -1 } else { 0 }
+		} else if u64 {
+			let ux = globalsU64(a.n)
+			globalsI64(if op == mir.BShl { ux << uc } else { ux >> uc })
+		} else if op == mir.BShl {
+			a.n << int(uc)
+		} else {
+			a.n >> int(uc)
+		}
+		return globalsConstVal{kind: globalsConstInt, n: mir.Wrap(tab, dt, r), f: 0.0, s: "", si: -1}
+	}
+	if u64 {
+		let ux = globalsU64(a.n)
+		let uy = globalsU64(b.n)
+		if (op == mir.BDiv || op == mir.BRem) && uy == uint64(0) {
+			return globalsEmptyConst()
+		}
+		if op == mir.BEq {
+			return globalsBoolVal(ux == uy)
+		}
+		if op == mir.BNe {
+			return globalsBoolVal(ux != uy)
+		}
+		if op == mir.BLt {
+			return globalsBoolVal(ux < uy)
+		}
+		if op == mir.BLe {
+			return globalsBoolVal(ux <= uy)
+		}
+		if op == mir.BGt {
+			return globalsBoolVal(ux > uy)
+		}
+		if op == mir.BGe {
+			return globalsBoolVal(ux >= uy)
+		}
+		let ur = if op == mir.BAdd {
+			ux + uy
+		} else if op == mir.BSub {
+			ux - uy
+		} else if op == mir.BMul {
+			ux * uy
+		} else if op == mir.BDiv {
+			ux / uy
+		} else if op == mir.BRem {
+			ux % uy
+		} else if op == mir.BAnd {
+			ux & uy
+		} else if op == mir.BOr {
+			ux | uy
+		} else if op == mir.BXor {
+			ux ^ uy
+		} else if op == mir.BAndNot {
+			ux &^ uy
+		} else {
+			return globalsEmptyConst()
+		}
+		return globalsConstVal{kind: globalsConstInt, n: globalsI64(ur), f: 0.0, s: "", si: -1}
+	}
+	if (op == mir.BDiv || op == mir.BRem) && b.n == 0 {
+		return globalsEmptyConst()
+	}
+	if op == mir.BEq {
+		return globalsBoolVal(a.n == b.n)
+	}
+	if op == mir.BNe {
+		return globalsBoolVal(a.n != b.n)
+	}
+	if op == mir.BLt {
+		return globalsBoolVal(a.n < b.n)
+	}
+	if op == mir.BLe {
+		return globalsBoolVal(a.n <= b.n)
+	}
+	if op == mir.BGt {
+		return globalsBoolVal(a.n > b.n)
+	}
+	if op == mir.BGe {
+		return globalsBoolVal(a.n >= b.n)
+	}
+	let minInt = -9223372036854775807 - 1
+	let r = if op == mir.BAdd {
+		a.n + b.n
+	} else if op == mir.BSub {
+		a.n - b.n
+	} else if op == mir.BMul {
+		a.n * b.n
+	} else if op == mir.BDiv {
+		if ak == mir.KInt && tab.Types[at].Width == 8 && a.n == minInt && b.n == -1 { minInt } else { a.n / b.n }
+	} else if op == mir.BRem {
+		if ak == mir.KInt && tab.Types[at].Width == 8 && a.n == minInt && b.n == -1 { 0 } else { a.n % b.n }
+	} else if op == mir.BAnd {
+		a.n & b.n
+	} else if op == mir.BOr {
+		a.n | b.n
+	} else if op == mir.BXor {
+		a.n ^ b.n
+	} else if op == mir.BAndNot {
+		a.n &^ b.n
+	} else {
+		return globalsEmptyConst()
+	}
+	globalsConstVal{kind: globalsConstInt, n: mir.Wrap(tab, dt, r), f: 0.0, s: "", si: -1}
+}
+
+// globalsFoldConst evaluates straight-line pure constant MIR in gfb and
+// answers the single instruction (OConst, OStr, or OZero) that materializes
+// local v in place without a global slot or start function, or None when gfb
+// has any non-constant operation or runtime defect.
+func globalsFoldConst(pb mut Pb, gfb Fb, v int) option.Option[mir.Ins] {
+	if v < 0 || v >= gfb.locals.Len() || gfb.code.Len() == 0 {
+		return option.None
+	}
+	let mut vals = []globalsConstVal{}
+	for _ in 0..gfb.locals.Len() {
+		vals = vals.Append(globalsEmptyConst())
+	}
+	for c in gfb.code {
+		let op = c.Op
+		if c.D < 0 || c.D >= vals.Len() {
+			return option.None
+		}
+		let dty = gfb.locals[c.D]
+		let dt = pb.tab.Types[dty]
+		if op == mir.OConst {
+			if dt.Kind == mir.KFloat {
+				let f = if dt.Size == 4 { float64(float32(c.F)) } else { c.F }
+				vals[c.D] = globalsConstVal{kind: globalsConstFloat, n: 0, f: f, s: "", si: -1}
+			} else if dt.Kind == mir.KBool || dt.Kind == mir.KInt || dt.Kind == mir.KUint {
+				vals[c.D] = globalsConstVal{kind: globalsConstInt, n: mir.Wrap(pb.tab, dty, c.K), f: 0.0, s: "", si: -1}
+			} else {
+				return option.None
+			}
+		} else if op == mir.OStr {
+			if c.A < 0 || c.A >= pb.strs.Len() {
+				return option.None
+			}
+			if dt.Kind == mir.KString {
+				vals[c.D] = globalsConstVal{kind: globalsConstStr, n: 0, f: 0.0, s: pb.strs[c.A], si: c.A}
+			} else if globalsIsByteSlice(pb.tab, dty) {
+				vals[c.D] = globalsConstVal{kind: globalsConstBytes, n: 0, f: 0.0, s: pb.strs[c.A], si: c.A}
+			} else {
+				return option.None
+			}
+		} else if op == mir.OZero {
+			if dt.Kind == mir.KBool || dt.Kind == mir.KInt || dt.Kind == mir.KUint {
+				vals[c.D] = globalsConstVal{kind: globalsConstInt, n: 0, f: 0.0, s: "", si: -1}
+			} else if dt.Kind == mir.KFloat {
+				vals[c.D] = globalsConstVal{kind: globalsConstFloat, n: 0, f: 0.0, s: "", si: -1}
+			} else if dt.Kind == mir.KString {
+				vals[c.D] = globalsConstVal{kind: globalsConstStr, n: 0, f: 0.0, s: "", si: -1}
+			} else if dt.Kind == mir.KSlice || dt.Kind == mir.KMap || dt.Kind == mir.KRecord || dt.Kind == mir.KTuple || dt.Kind == mir.KUnit {
+				vals[c.D] = globalsConstVal{kind: globalsConstZero, n: 0, f: 0.0, s: "", si: -1}
+			} else {
+				return option.None
+			}
+		} else if op == mir.OMove {
+			if c.A < 0 || c.A >= vals.Len() || vals[c.A].kind == globalsConstNone {
+				return option.None
+			}
+			if pb.tab.Types[gfb.locals[c.A]].Kind != dt.Kind {
+				return option.None
+			}
+			vals[c.D] = vals[c.A]
+		} else if op == mir.OUn {
+			if c.A < 0 || c.A >= vals.Len() {
+				return option.None
+			}
+			let a = vals[c.A]
+			if c.C == mir.UNot && a.kind == globalsConstInt {
+				vals[c.D] = globalsBoolVal(a.n == 0)
+			} else if c.C == mir.UNeg && dt.Kind == mir.KFloat && a.kind == globalsConstFloat {
+				let nf = -a.f
+				vals[c.D] = globalsConstVal{kind: globalsConstFloat, n: 0, f: if dt.Size == 4 { float64(float32(nf)) } else { nf }, s: "", si: -1}
+			} else if c.C == mir.UNeg && (dt.Kind == mir.KInt || dt.Kind == mir.KUint) && a.kind == globalsConstInt {
+				vals[c.D] = globalsConstVal{kind: globalsConstInt, n: mir.Wrap(pb.tab, dty, 0-a.n), f: 0.0, s: "", si: -1}
+			} else if c.C == mir.UCompl && (dt.Kind == mir.KInt || dt.Kind == mir.KUint) && a.kind == globalsConstInt {
+				vals[c.D] = globalsConstVal{kind: globalsConstInt, n: mir.Wrap(pb.tab, dty, a.n^-1), f: 0.0, s: "", si: -1}
+			} else {
+				return option.None
+			}
+		} else if op == mir.OConv {
+			if c.A < 0 || c.A >= vals.Len() {
+				return option.None
+			}
+			let a = vals[c.A]
+			let fty = gfb.locals[c.A]
+			let fk = pb.tab.Types[fty].Kind
+			let tk = dt.Kind
+			if c.B == 1 {
+				if (fk != mir.KInt && fk != mir.KUint) || (tk != mir.KInt && tk != mir.KUint) || a.kind != globalsConstInt || !globalsFits(pb.tab, fty, dty, a.n) {
+					return option.None
+				}
+			}
+			if (fk == mir.KInt || fk == mir.KUint) && (tk == mir.KInt || tk == mir.KUint) && a.kind == globalsConstInt {
+				vals[c.D] = globalsConstVal{kind: globalsConstInt, n: mir.Wrap(pb.tab, dty, a.n), f: 0.0, s: "", si: -1}
+			} else if (fk == mir.KInt || fk == mir.KUint) && tk == mir.KFloat && a.kind == globalsConstInt {
+				let f0 = if fk == mir.KUint && pb.tab.Types[fty].Width == 8 { float64(globalsU64(a.n)) } else { float64(a.n) }
+				let f1 = if dt.Size == 4 { float64(float32(f0)) } else { f0 }
+				vals[c.D] = globalsConstVal{kind: globalsConstFloat, n: 0, f: f1, s: "", si: -1}
+			} else if fk == mir.KFloat && tk == mir.KFloat && a.kind == globalsConstFloat {
+				let f1 = if dt.Size == 4 { float64(float32(a.f)) } else { a.f }
+				vals[c.D] = globalsConstVal{kind: globalsConstFloat, n: 0, f: f1, s: "", si: -1}
+			} else if fk == tk && (fk == mir.KBool || fk == mir.KString) && a.kind != globalsConstNone {
+				vals[c.D] = a
+			} else {
+				return option.None
+			}
+		} else if op == mir.OBin {
+			if c.A < 0 || c.A >= vals.Len() || c.B < 0 || c.B >= vals.Len() {
+				return option.None
+			}
+			let res = globalsFoldBin(pb.tab, gfb.locals[c.A], gfb.locals[c.B], dty, c.C, vals[c.A], vals[c.B])
+			if res.kind == globalsConstNone {
+				return option.None
+			}
+			vals[c.D] = res
+		} else if (op == mir.OSlice || op == mir.OMapLit) && c.Xs.Len() == 0 {
+			vals[c.D] = globalsConstVal{kind: globalsConstZero, n: 0, f: 0.0, s: "", si: -1}
+		} else if op == mir.ORec && (dt.Kind == mir.KRecord || dt.Kind == mir.KTuple) {
+			let mut allZero = true
+			for i, x in c.Xs {
+				if x < 0 || x >= vals.Len() || mir.Boxed(pb.tab, dty, i) || !vals[x].globalsIsZeroConst() {
+					allZero = false
+					break
+				}
+			}
+			if !allZero {
+				return option.None
+			}
+			vals[c.D] = globalsConstVal{kind: globalsConstZero, n: 0, f: 0.0, s: "", si: -1}
+		} else {
+			return option.None
+		}
+	}
+	let r = vals[v]
+	if r.kind == globalsConstInt {
+		return option.Some[mir.Ins]{Value: mir.Ins{..ins(mir.OConst, -1, -1, -1, -1), K: r.n}}
+	}
+	if r.kind == globalsConstFloat {
+		return option.Some[mir.Ins]{Value: mir.Ins{..ins(mir.OConst, -1, -1, -1, -1), F: r.f}}
+	}
+	if r.kind == globalsConstStr || r.kind == globalsConstBytes {
+		let si = if r.si >= 0 { r.si } else { strIndex(pb, r.s) }
+		return option.Some[mir.Ins]{Value: ins(mir.OStr, -1, si, -1, -1)}
+	}
+	if r.kind == globalsConstZero {
+		return option.Some[mir.Ins]{Value: ins(mir.OZero, -1, -1, -1, -1)}
+	}
+	option.None
+}
+
+// AConstantLetHasNoStartFunction: package lets of typed scalar conversions,
+// constant arithmetic/bitwise/shift/unary expressions, string concatenations,
+// cross-package constant lets, named scalar types, empty slices, zero records,
+// and embedded strings lower in place with zero global slots and zero start
+// functions (Inits.Len() == 0), while a runtime-computed let keeps its start
+// function and a runtime-defecting expression (divide by zero) still defects
+// at startup instead of being folded away.
+//
+// Kills 'fromcheck-constant-let-built-at-start'.
+law AConstantLetHasNoStartFunction() {
+	let a = 5
+	let b = 3
+	let sh = 5
+	let kSrc = "let Base = uint64(1) << 16\n\nlet Tag = uint8(5)\n\nlet Prefix = \"p:\" + \"q\"\n"
+	let mSrc = "import embed\nimport m/k\n\ntype Code uint8\n\ntype ZeroPair { A int, B uint32 }\n\nlet cU8 = uint8(5)\n\nlet cByte = byte(4)\n\nlet cU64 = (uint64(1) << 5) + uint64(3)\n\nlet cNeg = int64(0 - 6) * int64(3)\n\nlet cCompl = ^uint8(5)\n\nlet cCross = k.Base + uint64(k.Tag)\n\nlet cStr = k.Prefix + \"!\"\n\nlet cCode = Code(uint8(5))\n\nlet cFlag = !false\n\nlet cF32 = float32(0.5) + float32(1.25)\n\nlet cZero = ZeroPair{A: 0, B: uint32(0)}\n\nlet cEmpty = []int{}\n\nlet cEmb = embed.File[string](\"a.txt\")\n\nfunc mk(x int) int { x + 7 }\n\nlet dyn = mk(5)\n\nlet badX = 6\n\nlet bad = 1 / (badX - badX)\n\nfunc Main(argc int) int {\n\tlet flag = if cFlag { 1 } else { 0 }\n\tlet f = if cF32 == float32(1.75) { 10 } else { 0 }\n\tint(cU8) + int(cU8) + int(cByte) + int(cU64) + int(cNeg) + int(cCompl) + int(cCross) + len(cStr) + len(cStr) + int(uint8(cCode)) + flag + f + cZero.A + cZero.A + int(cZero.B) + len(cEmpty) + len(cEmpty) + len(cEmb) + len(cEmb) + argc\n}\n\nfunc DynMain(argc int) int { dyn + argc }\n\nfunc BadMain(argc int) int { bad + argc }\n"
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/embed", "/m/k"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	mem.WriteFile("/std/embed/embed.ergo", embedStd) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/a.txt", "hello") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let pk = syntax.Parse(kSrc)
+	let pm = syntax.Parse(mSrc)
+	assert !pk.Failed && !pm.Failed
+	let pkgs = []modcheck.Pkg{
+		modcheck.Pkg{Path: "m/k", Dir: "/m/k", Files: []modcheck.Source{modcheck.Source{Path: "/m/k/k.ergo", Text: kSrc, Parsed: pk}}},
+		modcheck.Pkg{Path: "m", Dir: "/m", Files: []modcheck.Source{modcheck.Source{Path: "/m/p.ergo", Text: mSrc, Parsed: pm}}},
+	}
+	let checked = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		modcheck.Diagnose(pkgs, []bool{true, true}, "/m", "/std", 1, false)
+	}
+	for found in checked.Findings {
+		for f in found {
+			assert (f.File, f.Line, f.Code, f.Message) == (f.File, f.Line, "", "")
+		}
+	}
+	let prog = Program(checked.Prog, "m", "Main", []nativert.Row{}) catch {
+	case Refused as r:
+		assert r.Why == ""
+		return false
+	}
+	let want = a + a + (b + 1) + ((1 << sh) + b) + (0-(a+1))*3 + (255 - a) + (65536 + a) + 4 + 4 + a + 1 + 10 + 0 + 0 + 0 + 0 + 0 + 5 + 5 + 1
+	let mut m = interp.New(prog, 100000)
+	let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+	assert (prog.Globals.Len(), prog.Inits.Len(), res.Kind == interp.RValue, res.V.N) == (0, 0, true, want)
+	// A runtime-computed let still gets a global slot and start function.
+	let dynProg = Program(checked.Prog, "m", "DynMain", []nativert.Row{}) catch {
+	case Refused as r:
+		assert r.Why == ""
+		return false
+	}
+	let mut dm = interp.New(dynProg, 100000)
+	let dres = interp.Run(&dm, []interp.V{interp.IntV(1)})
+	assert dynProg.Globals.Len() == 1 && dynProg.Inits.Len() == 1 && dres.Kind == interp.RValue && dres.V.N == a+8
+	// A constant expression that defects (divide by zero) stays in Init and defects.
+	let badProg = Program(checked.Prog, "m", "BadMain", []nativert.Row{}) catch {
+	case Refused as r:
+		assert r.Why == ""
+		return false
+	}
+	let mut bm = interp.New(badProg, 100000)
+	let bres = interp.Run(&bm, []interp.V{interp.IntV(1)})
+	badProg.Inits.Len() == 1 && bres.Kind == interp.RDefect
 }
