@@ -39,7 +39,7 @@ func GenInto(kind string, dir string, into string, typeOrOpName string, stdDir s
 	let mut mt = NewMarkerTable()
 
 	if kind == "schema" {
-		let pkg = try GenerateSchemas(&lp, &tp, &ft, absDir, typeOrOpName)
+		let pkg = try GenerateSchemas(&lp, absDir, typeOrOpName)
 		let (wNames, wTexts) = WithMarker(pkg.FileNames, pkg.FileTexts, pkg.Marker)
 		let stamped = Stamp(pkg.Marker, pkg.FileNames, pkg.FileTexts)
 		let _ = AddMarkerEntry(&mt, pkg.Dir, stamped.Kind, stamped.Generator, stamped.Contract, stamped.Digest, stamped.Subjects, wNames, wTexts)
