@@ -12374,28 +12374,28 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "PropertyParamWhy", File: "check/expr/value_rules.ergo", Line: 311, End: 399},
 	{Name: "isContextType", File: "check/expr/value_rules.ergo", Line: 401, End: 423},
 	{Name: "Pkg.fnReturnsContextAst", File: "check/expr/value_rules.ergo", Line: 425, End: 478},
-	{Name: "Pkg.packageLets", File: "check/expr/values.ergo", Line: 30, End: 55},
-	{Name: "WithLetTypes", File: "check/expr/values.ergo", Line: 63, End: 82},
-	{Name: "packageLet", File: "check/expr/values.ergo", Line: 87, End: 112},
-	{Name: "packageContexts", File: "check/expr/values.ergo", Line: 119, End: 182},
-	{Name: "Pkg.ownParams", File: "check/expr/values.ergo", Line: 186, End: 186},
-	{Name: "valuesUncalledOperation", File: "check/expr/values.ergo", Line: 192, End: 202},
-	{Name: "sink.tailWant", File: "check/expr/values.ergo", Line: 242, End: 257},
-	{Name: "branches", File: "check/expr/values.ergo", Line: 261, End: 284},
-	{Name: "blockValue", File: "check/expr/values.ergo", Line: 293, End: 317},
-	{Name: "yieldList", File: "check/expr/values.ergo", Line: 320, End: 331},
-	{Name: "yieldStmt", File: "check/expr/values.ergo", Line: 336, End: 412},
-	{Name: "yieldBlock", File: "check/expr/values.ergo", Line: 426, End: 434},
-	{Name: "joinBranch", File: "check/expr/values.ergo", Line: 452, End: 490},
-	{Name: "importJoin", File: "check/expr/values.ergo", Line: 607, End: 652},
-	{Name: "Pkg.optionForeign", File: "check/expr/values.ergo", Line: 654, End: 657},
-	{Name: "optionTypeKind", File: "check/expr/values.ergo", Line: 659, End: 675},
-	{Name: "makeOptionType", File: "check/expr/values.ergo", Line: 677, End: 695},
-	{Name: "optionJoin", File: "check/expr/values.ergo", Line: 701, End: 714},
-	{Name: "Pkg.unreachableCall", File: "check/expr/values.ergo", Line: 834, End: 851},
-	{Name: "caught", File: "check/expr/values.ergo", Line: 857, End: 889},
-	{Name: "rowItems", File: "check/expr/values.ergo", Line: 894, End: 901},
-	{Name: "discarded", File: "check/expr/values.ergo", Line: 903, End: 907},
+	{Name: "Pkg.packageLets", File: "check/expr/values.ergo", Line: 31, End: 56},
+	{Name: "WithLetTypes", File: "check/expr/values.ergo", Line: 64, End: 83},
+	{Name: "packageLet", File: "check/expr/values.ergo", Line: 88, End: 113},
+	{Name: "packageContexts", File: "check/expr/values.ergo", Line: 120, End: 183},
+	{Name: "Pkg.ownParams", File: "check/expr/values.ergo", Line: 187, End: 187},
+	{Name: "valuesUncalledOperation", File: "check/expr/values.ergo", Line: 367, End: 377},
+	{Name: "sink.tailWant", File: "check/expr/values.ergo", Line: 417, End: 432},
+	{Name: "branches", File: "check/expr/values.ergo", Line: 436, End: 459},
+	{Name: "blockValue", File: "check/expr/values.ergo", Line: 468, End: 492},
+	{Name: "yieldList", File: "check/expr/values.ergo", Line: 495, End: 506},
+	{Name: "yieldStmt", File: "check/expr/values.ergo", Line: 511, End: 587},
+	{Name: "yieldBlock", File: "check/expr/values.ergo", Line: 601, End: 609},
+	{Name: "joinBranch", File: "check/expr/values.ergo", Line: 627, End: 665},
+	{Name: "importJoin", File: "check/expr/values.ergo", Line: 782, End: 827},
+	{Name: "Pkg.optionForeign", File: "check/expr/values.ergo", Line: 829, End: 832},
+	{Name: "optionTypeKind", File: "check/expr/values.ergo", Line: 834, End: 850},
+	{Name: "makeOptionType", File: "check/expr/values.ergo", Line: 852, End: 870},
+	{Name: "optionJoin", File: "check/expr/values.ergo", Line: 876, End: 889},
+	{Name: "Pkg.unreachableCall", File: "check/expr/values.ergo", Line: 1009, End: 1026},
+	{Name: "caught", File: "check/expr/values.ergo", Line: 1032, End: 1064},
+	{Name: "rowItems", File: "check/expr/values.ergo", Line: 1069, End: 1076},
+	{Name: "discarded", File: "check/expr/values.ergo", Line: 1078, End: 1082},
 	{Name: "Pkg.isBuiltin", File: "check/expr/wire.ergo", Line: 27, End: 41},
 	{Name: "decodeCall", File: "check/expr/wire.ergo", Line: 44, End: 58},
 	{Name: "wiredCall", File: "check/expr/wire.ergo", Line: 68, End: 95},
@@ -18809,134 +18809,134 @@ var ergoInlines = [...]struct {
 	{Key: "check/expr/value_rules.ergo@79.14", Call: 9874, Parent: ""},
 	{Key: "check/expr/value_rules.ergo@79.14>check/store/types_api.ergo@84.53", Call: 11316, Parent: "check/expr/value_rules.ergo@79.14"},
 	{Key: "check/expr/value_rules.ergo@79.14>check/store/types_api.ergo@84.53>check/store/pool.ergo@252.48", Call: 11179, Parent: "check/expr/value_rules.ergo@79.14>check/store/types_api.ergo@84.53"},
-	{Key: "check/expr/values.ergo@129.12", Call: 10057, Parent: ""},
-	{Key: "check/expr/values.ergo@129.12>syntax/view.ergo@11.51", Call: 25631, Parent: "check/expr/values.ergo@129.12"},
-	{Key: "check/expr/values.ergo@136.13", Call: 10061, Parent: ""},
-	{Key: "check/expr/values.ergo@137.10", Call: 10062, Parent: ""},
-	{Key: "check/expr/values.ergo@140.16", Call: 10064, Parent: ""},
-	{Key: "check/expr/values.ergo@140.16>check/types/resolve.ergo@252.8", Call: 13193, Parent: "check/expr/values.ergo@140.16"},
-	{Key: "check/expr/values.ergo@140.16>check/types/resolve.ergo@252.8>check/store/store.ergo@97.3", Call: 11280, Parent: "check/expr/values.ergo@140.16>check/types/resolve.ergo@252.8"},
-	{Key: "check/expr/values.ergo@142.51", Call: 10067, Parent: ""},
-	{Key: "check/expr/values.ergo@142.51>check/expr/typer.ergo@364.78", Call: 8379, Parent: "check/expr/values.ergo@142.51"},
-	{Key: "check/expr/values.ergo@142.51>check/expr/typer.ergo@364.78>check/bind/parents.ergo@31.2", Call: 734, Parent: "check/expr/values.ergo@142.51>check/expr/typer.ergo@364.78"},
-	{Key: "check/expr/values.ergo@146.14", Call: 10069, Parent: ""},
-	{Key: "check/expr/values.ergo@146.14>check/types/resolve.ergo@252.8", Call: 13193, Parent: "check/expr/values.ergo@146.14"},
-	{Key: "check/expr/values.ergo@146.14>check/types/resolve.ergo@252.8>check/store/store.ergo@97.3", Call: 11280, Parent: "check/expr/values.ergo@146.14>check/types/resolve.ergo@252.8"},
-	{Key: "check/expr/values.ergo@147.10", Call: 10070, Parent: ""},
-	{Key: "check/expr/values.ergo@162.14", Call: 10081, Parent: ""},
-	{Key: "check/expr/values.ergo@200.2", Call: 10095, Parent: ""},
-	{Key: "check/expr/values.ergo@200.2>check/expr/typer.ergo@252.12", Call: 8348, Parent: "check/expr/values.ergo@200.2"},
-	{Key: "check/expr/values.ergo@281.9", Call: 10099, Parent: ""},
-	{Key: "check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56", Call: 10710, Parent: "check/expr/values.ergo@281.9"},
-	{Key: "check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64", Call: 11327, Parent: "check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56"},
-	{Key: "check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10", Call: 11143, Parent: "check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64"},
-	{Key: "check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2", Call: 11144, Parent: "check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64"},
-	{Key: "check/expr/values.ergo@315.8", Call: 10103, Parent: ""},
-	{Key: "check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56", Call: 10710, Parent: "check/expr/values.ergo@315.8"},
-	{Key: "check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64", Call: 11327, Parent: "check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56"},
-	{Key: "check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10", Call: 11143, Parent: "check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64"},
-	{Key: "check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2", Call: 11144, Parent: "check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64"},
-	{Key: "check/expr/values.ergo@338.11", Call: 10111, Parent: ""},
-	{Key: "check/expr/values.ergo@367.11", Call: 10122, Parent: ""},
-	{Key: "check/expr/values.ergo@388.13", Call: 10132, Parent: ""},
-	{Key: "check/expr/values.ergo@39.12", Call: 10028, Parent: ""},
-	{Key: "check/expr/values.ergo@39.12>syntax/view.ergo@11.51", Call: 25631, Parent: "check/expr/values.ergo@39.12"},
-	{Key: "check/expr/values.ergo@395.12", Call: 10136, Parent: ""},
-	{Key: "check/expr/values.ergo@395.12>syntax/view.ergo@11.51", Call: 25631, Parent: "check/expr/values.ergo@395.12"},
-	{Key: "check/expr/values.ergo@397.14", Call: 10138, Parent: ""},
-	{Key: "check/expr/values.ergo@462.13", Call: 10151, Parent: ""},
-	{Key: "check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12", Call: 8603, Parent: "check/expr/values.ergo@462.13"},
-	{Key: "check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8", Call: 13193, Parent: "check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12"},
-	{Key: "check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8>check/store/store.ergo@97.3", Call: 11280, Parent: "check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8"},
-	{Key: "check/expr/values.ergo@616.11", Call: 10161, Parent: ""},
-	{Key: "check/expr/values.ergo@616.11>check/types/resolve.ergo@252.8", Call: 13193, Parent: "check/expr/values.ergo@616.11"},
-	{Key: "check/expr/values.ergo@616.11>check/types/resolve.ergo@252.8>check/store/store.ergo@97.3", Call: 11280, Parent: "check/expr/values.ergo@616.11>check/types/resolve.ergo@252.8"},
-	{Key: "check/expr/values.ergo@647.25", Call: 10175, Parent: ""},
-	{Key: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77", Call: 11325, Parent: "check/expr/values.ergo@647.25"},
-	{Key: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10", Call: 11172, Parent: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77"},
-	{Key: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@89.8", Call: 11115, Parent: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@93.11", Call: 11116, Parent: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@94.12", Call: 11117, Parent: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@96.4", Call: 11119, Parent: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@98.13", Call: 11120, Parent: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11", Call: 11173, Parent: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77"},
-	{Key: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10", Call: 11122, Parent: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@110.10", Call: 11123, Parent: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@111.11", Call: 11124, Parent: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@113.3", Call: 11126, Parent: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@119.14", Call: 11127, Parent: "check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@660.10", Call: 10180, Parent: ""},
-	{Key: "check/expr/values.ergo@660.10>check/infer/unify.ergo@261.10", Call: 10711, Parent: "check/expr/values.ergo@660.10"},
-	{Key: "check/expr/values.ergo@664.14", Call: 10182, Parent: ""},
-	{Key: "check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2", Call: 11315, Parent: "check/expr/values.ergo@664.14"},
-	{Key: "check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 11178, Parent: "check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2"},
-	{Key: "check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 11177, Parent: "check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
-	{Key: "check/expr/values.ergo@680.15", Call: 10187, Parent: ""},
-	{Key: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77", Call: 11325, Parent: "check/expr/values.ergo@680.15"},
-	{Key: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10", Call: 11172, Parent: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77"},
-	{Key: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@89.8", Call: 11115, Parent: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@93.11", Call: 11116, Parent: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@94.12", Call: 11117, Parent: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@96.4", Call: 11119, Parent: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@98.13", Call: 11120, Parent: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11", Call: 11173, Parent: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77"},
-	{Key: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10", Call: 11122, Parent: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@110.10", Call: 11123, Parent: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@111.11", Call: 11124, Parent: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@113.3", Call: 11126, Parent: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@119.14", Call: 11127, Parent: "check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@683.11", Call: 10188, Parent: ""},
-	{Key: "check/expr/values.ergo@685.15", Call: 10190, Parent: ""},
-	{Key: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77", Call: 11325, Parent: "check/expr/values.ergo@685.15"},
-	{Key: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10", Call: 11172, Parent: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77"},
-	{Key: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@89.8", Call: 11115, Parent: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@93.11", Call: 11116, Parent: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@94.12", Call: 11117, Parent: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@96.4", Call: 11119, Parent: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@98.13", Call: 11120, Parent: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11", Call: 11173, Parent: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77"},
-	{Key: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10", Call: 11122, Parent: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@110.10", Call: 11123, Parent: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@111.11", Call: 11124, Parent: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@113.3", Call: 11126, Parent: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@119.14", Call: 11127, Parent: "check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@688.9", Call: 10193, Parent: ""},
-	{Key: "check/expr/values.ergo@688.9>check/store/store.ergo@97.3", Call: 11280, Parent: "check/expr/values.ergo@688.9"},
-	{Key: "check/expr/values.ergo@690.16", Call: 10195, Parent: ""},
-	{Key: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77", Call: 11325, Parent: "check/expr/values.ergo@690.16"},
-	{Key: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10", Call: 11172, Parent: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77"},
-	{Key: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@89.8", Call: 11115, Parent: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@93.11", Call: 11116, Parent: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@94.12", Call: 11117, Parent: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@96.4", Call: 11119, Parent: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@98.13", Call: 11120, Parent: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
-	{Key: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11", Call: 11173, Parent: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77"},
-	{Key: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10", Call: 11122, Parent: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@110.10", Call: 11123, Parent: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@111.11", Call: 11124, Parent: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@113.3", Call: 11126, Parent: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@119.14", Call: 11127, Parent: "check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
-	{Key: "check/expr/values.ergo@702.17", Call: 10197, Parent: ""},
-	{Key: "check/expr/values.ergo@702.17>check/expr/values.ergo@660.10", Call: 10180, Parent: "check/expr/values.ergo@702.17"},
-	{Key: "check/expr/values.ergo@702.17>check/expr/values.ergo@660.10>check/infer/unify.ergo@261.10", Call: 10711, Parent: "check/expr/values.ergo@702.17>check/expr/values.ergo@660.10"},
-	{Key: "check/expr/values.ergo@702.17>check/expr/values.ergo@664.14", Call: 10182, Parent: "check/expr/values.ergo@702.17"},
-	{Key: "check/expr/values.ergo@702.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2", Call: 11315, Parent: "check/expr/values.ergo@702.17>check/expr/values.ergo@664.14"},
-	{Key: "check/expr/values.ergo@702.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 11178, Parent: "check/expr/values.ergo@702.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2"},
-	{Key: "check/expr/values.ergo@703.17", Call: 10198, Parent: ""},
-	{Key: "check/expr/values.ergo@703.17>check/expr/values.ergo@660.10", Call: 10180, Parent: "check/expr/values.ergo@703.17"},
-	{Key: "check/expr/values.ergo@703.17>check/expr/values.ergo@660.10>check/infer/unify.ergo@261.10", Call: 10711, Parent: "check/expr/values.ergo@703.17>check/expr/values.ergo@660.10"},
-	{Key: "check/expr/values.ergo@703.17>check/expr/values.ergo@664.14", Call: 10182, Parent: "check/expr/values.ergo@703.17"},
-	{Key: "check/expr/values.ergo@703.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2", Call: 11315, Parent: "check/expr/values.ergo@703.17>check/expr/values.ergo@664.14"},
-	{Key: "check/expr/values.ergo@703.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 11178, Parent: "check/expr/values.ergo@703.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2"},
-	{Key: "check/expr/values.ergo@73.12", Call: 10044, Parent: ""},
-	{Key: "check/expr/values.ergo@73.12>syntax/view.ergo@11.51", Call: 25631, Parent: "check/expr/values.ergo@73.12"},
-	{Key: "check/expr/values.ergo@74.23", Call: 10045, Parent: ""},
-	{Key: "check/expr/values.ergo@845.37", Call: 10210, Parent: ""},
-	{Key: "check/expr/values.ergo@845.37>check/expr/typer.ergo@364.78", Call: 8379, Parent: "check/expr/values.ergo@845.37"},
-	{Key: "check/expr/values.ergo@845.37>check/expr/typer.ergo@364.78>check/bind/parents.ergo@31.2", Call: 734, Parent: "check/expr/values.ergo@845.37>check/expr/typer.ergo@364.78"},
-	{Key: "check/expr/values.ergo@861.11", Call: 10217, Parent: ""},
-	{Key: "check/expr/values.ergo@861.11>syntax/view.ergo@11.51", Call: 25631, Parent: "check/expr/values.ergo@861.11"},
-	{Key: "check/expr/values.ergo@866.12", Call: 10220, Parent: ""},
+	{Key: "check/expr/values.ergo@1020.37", Call: 10210, Parent: ""},
+	{Key: "check/expr/values.ergo@1020.37>check/expr/typer.ergo@364.78", Call: 8379, Parent: "check/expr/values.ergo@1020.37"},
+	{Key: "check/expr/values.ergo@1020.37>check/expr/typer.ergo@364.78>check/bind/parents.ergo@31.2", Call: 734, Parent: "check/expr/values.ergo@1020.37>check/expr/typer.ergo@364.78"},
+	{Key: "check/expr/values.ergo@1036.11", Call: 10217, Parent: ""},
+	{Key: "check/expr/values.ergo@1036.11>syntax/view.ergo@11.51", Call: 25631, Parent: "check/expr/values.ergo@1036.11"},
+	{Key: "check/expr/values.ergo@1041.12", Call: 10220, Parent: ""},
+	{Key: "check/expr/values.ergo@130.12", Call: 10057, Parent: ""},
+	{Key: "check/expr/values.ergo@130.12>syntax/view.ergo@11.51", Call: 25631, Parent: "check/expr/values.ergo@130.12"},
+	{Key: "check/expr/values.ergo@137.13", Call: 10061, Parent: ""},
+	{Key: "check/expr/values.ergo@138.10", Call: 10062, Parent: ""},
+	{Key: "check/expr/values.ergo@141.16", Call: 10064, Parent: ""},
+	{Key: "check/expr/values.ergo@141.16>check/types/resolve.ergo@252.8", Call: 13193, Parent: "check/expr/values.ergo@141.16"},
+	{Key: "check/expr/values.ergo@141.16>check/types/resolve.ergo@252.8>check/store/store.ergo@97.3", Call: 11280, Parent: "check/expr/values.ergo@141.16>check/types/resolve.ergo@252.8"},
+	{Key: "check/expr/values.ergo@143.51", Call: 10067, Parent: ""},
+	{Key: "check/expr/values.ergo@143.51>check/expr/typer.ergo@364.78", Call: 8379, Parent: "check/expr/values.ergo@143.51"},
+	{Key: "check/expr/values.ergo@143.51>check/expr/typer.ergo@364.78>check/bind/parents.ergo@31.2", Call: 734, Parent: "check/expr/values.ergo@143.51>check/expr/typer.ergo@364.78"},
+	{Key: "check/expr/values.ergo@147.14", Call: 10069, Parent: ""},
+	{Key: "check/expr/values.ergo@147.14>check/types/resolve.ergo@252.8", Call: 13193, Parent: "check/expr/values.ergo@147.14"},
+	{Key: "check/expr/values.ergo@147.14>check/types/resolve.ergo@252.8>check/store/store.ergo@97.3", Call: 11280, Parent: "check/expr/values.ergo@147.14>check/types/resolve.ergo@252.8"},
+	{Key: "check/expr/values.ergo@148.10", Call: 10070, Parent: ""},
+	{Key: "check/expr/values.ergo@163.14", Call: 10081, Parent: ""},
+	{Key: "check/expr/values.ergo@375.2", Call: 10095, Parent: ""},
+	{Key: "check/expr/values.ergo@375.2>check/expr/typer.ergo@252.12", Call: 8348, Parent: "check/expr/values.ergo@375.2"},
+	{Key: "check/expr/values.ergo@40.12", Call: 10028, Parent: ""},
+	{Key: "check/expr/values.ergo@40.12>syntax/view.ergo@11.51", Call: 25631, Parent: "check/expr/values.ergo@40.12"},
+	{Key: "check/expr/values.ergo@456.9", Call: 10099, Parent: ""},
+	{Key: "check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56", Call: 10710, Parent: "check/expr/values.ergo@456.9"},
+	{Key: "check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64", Call: 11327, Parent: "check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56"},
+	{Key: "check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10", Call: 11143, Parent: "check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64"},
+	{Key: "check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2", Call: 11144, Parent: "check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64"},
+	{Key: "check/expr/values.ergo@490.8", Call: 10103, Parent: ""},
+	{Key: "check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56", Call: 10710, Parent: "check/expr/values.ergo@490.8"},
+	{Key: "check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64", Call: 11327, Parent: "check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56"},
+	{Key: "check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10", Call: 11143, Parent: "check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64"},
+	{Key: "check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2", Call: 11144, Parent: "check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64"},
+	{Key: "check/expr/values.ergo@513.11", Call: 10111, Parent: ""},
+	{Key: "check/expr/values.ergo@542.11", Call: 10122, Parent: ""},
+	{Key: "check/expr/values.ergo@563.13", Call: 10132, Parent: ""},
+	{Key: "check/expr/values.ergo@570.12", Call: 10136, Parent: ""},
+	{Key: "check/expr/values.ergo@570.12>syntax/view.ergo@11.51", Call: 25631, Parent: "check/expr/values.ergo@570.12"},
+	{Key: "check/expr/values.ergo@572.14", Call: 10138, Parent: ""},
+	{Key: "check/expr/values.ergo@637.13", Call: 10151, Parent: ""},
+	{Key: "check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12", Call: 8603, Parent: "check/expr/values.ergo@637.13"},
+	{Key: "check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8", Call: 13193, Parent: "check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12"},
+	{Key: "check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8>check/store/store.ergo@97.3", Call: 11280, Parent: "check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8"},
+	{Key: "check/expr/values.ergo@74.12", Call: 10044, Parent: ""},
+	{Key: "check/expr/values.ergo@74.12>syntax/view.ergo@11.51", Call: 25631, Parent: "check/expr/values.ergo@74.12"},
+	{Key: "check/expr/values.ergo@75.23", Call: 10045, Parent: ""},
+	{Key: "check/expr/values.ergo@791.11", Call: 10161, Parent: ""},
+	{Key: "check/expr/values.ergo@791.11>check/types/resolve.ergo@252.8", Call: 13193, Parent: "check/expr/values.ergo@791.11"},
+	{Key: "check/expr/values.ergo@791.11>check/types/resolve.ergo@252.8>check/store/store.ergo@97.3", Call: 11280, Parent: "check/expr/values.ergo@791.11>check/types/resolve.ergo@252.8"},
+	{Key: "check/expr/values.ergo@822.25", Call: 10175, Parent: ""},
+	{Key: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77", Call: 11325, Parent: "check/expr/values.ergo@822.25"},
+	{Key: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10", Call: 11172, Parent: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77"},
+	{Key: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@89.8", Call: 11115, Parent: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@93.11", Call: 11116, Parent: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@94.12", Call: 11117, Parent: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@96.4", Call: 11119, Parent: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@98.13", Call: 11120, Parent: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11", Call: 11173, Parent: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77"},
+	{Key: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10", Call: 11122, Parent: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@110.10", Call: 11123, Parent: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@111.11", Call: 11124, Parent: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@113.3", Call: 11126, Parent: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@119.14", Call: 11127, Parent: "check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@835.10", Call: 10180, Parent: ""},
+	{Key: "check/expr/values.ergo@835.10>check/infer/unify.ergo@261.10", Call: 10711, Parent: "check/expr/values.ergo@835.10"},
+	{Key: "check/expr/values.ergo@839.14", Call: 10182, Parent: ""},
+	{Key: "check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2", Call: 11315, Parent: "check/expr/values.ergo@839.14"},
+	{Key: "check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 11178, Parent: "check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2"},
+	{Key: "check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10>check/store/pool.ergo@238.43", Call: 11177, Parent: "check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10"},
+	{Key: "check/expr/values.ergo@855.15", Call: 10187, Parent: ""},
+	{Key: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77", Call: 11325, Parent: "check/expr/values.ergo@855.15"},
+	{Key: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10", Call: 11172, Parent: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77"},
+	{Key: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@89.8", Call: 11115, Parent: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@93.11", Call: 11116, Parent: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@94.12", Call: 11117, Parent: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@96.4", Call: 11119, Parent: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@98.13", Call: 11120, Parent: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11", Call: 11173, Parent: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77"},
+	{Key: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10", Call: 11122, Parent: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@110.10", Call: 11123, Parent: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@111.11", Call: 11124, Parent: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@113.3", Call: 11126, Parent: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@119.14", Call: 11127, Parent: "check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@858.11", Call: 10188, Parent: ""},
+	{Key: "check/expr/values.ergo@860.15", Call: 10190, Parent: ""},
+	{Key: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77", Call: 11325, Parent: "check/expr/values.ergo@860.15"},
+	{Key: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10", Call: 11172, Parent: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77"},
+	{Key: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@89.8", Call: 11115, Parent: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@93.11", Call: 11116, Parent: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@94.12", Call: 11117, Parent: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@96.4", Call: 11119, Parent: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@98.13", Call: 11120, Parent: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11", Call: 11173, Parent: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77"},
+	{Key: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10", Call: 11122, Parent: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@110.10", Call: 11123, Parent: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@111.11", Call: 11124, Parent: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@113.3", Call: 11126, Parent: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@119.14", Call: 11127, Parent: "check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@863.9", Call: 10193, Parent: ""},
+	{Key: "check/expr/values.ergo@863.9>check/store/store.ergo@97.3", Call: 11280, Parent: "check/expr/values.ergo@863.9"},
+	{Key: "check/expr/values.ergo@865.16", Call: 10195, Parent: ""},
+	{Key: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77", Call: 11325, Parent: "check/expr/values.ergo@865.16"},
+	{Key: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10", Call: 11172, Parent: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77"},
+	{Key: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@89.8", Call: 11115, Parent: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@93.11", Call: 11116, Parent: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@94.12", Call: 11117, Parent: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@96.4", Call: 11119, Parent: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10>check/store/pool.ergo@98.13", Call: 11120, Parent: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10"},
+	{Key: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11", Call: 11173, Parent: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77"},
+	{Key: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10", Call: 11122, Parent: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@110.10", Call: 11123, Parent: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@111.11", Call: 11124, Parent: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@113.3", Call: 11126, Parent: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@119.14", Call: 11127, Parent: "check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11"},
+	{Key: "check/expr/values.ergo@877.17", Call: 10197, Parent: ""},
+	{Key: "check/expr/values.ergo@877.17>check/expr/values.ergo@835.10", Call: 10180, Parent: "check/expr/values.ergo@877.17"},
+	{Key: "check/expr/values.ergo@877.17>check/expr/values.ergo@835.10>check/infer/unify.ergo@261.10", Call: 10711, Parent: "check/expr/values.ergo@877.17>check/expr/values.ergo@835.10"},
+	{Key: "check/expr/values.ergo@877.17>check/expr/values.ergo@839.14", Call: 10182, Parent: "check/expr/values.ergo@877.17"},
+	{Key: "check/expr/values.ergo@877.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2", Call: 11315, Parent: "check/expr/values.ergo@877.17>check/expr/values.ergo@839.14"},
+	{Key: "check/expr/values.ergo@877.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 11178, Parent: "check/expr/values.ergo@877.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2"},
+	{Key: "check/expr/values.ergo@878.17", Call: 10198, Parent: ""},
+	{Key: "check/expr/values.ergo@878.17>check/expr/values.ergo@835.10", Call: 10180, Parent: "check/expr/values.ergo@878.17"},
+	{Key: "check/expr/values.ergo@878.17>check/expr/values.ergo@835.10>check/infer/unify.ergo@261.10", Call: 10711, Parent: "check/expr/values.ergo@878.17>check/expr/values.ergo@835.10"},
+	{Key: "check/expr/values.ergo@878.17>check/expr/values.ergo@839.14", Call: 10182, Parent: "check/expr/values.ergo@878.17"},
+	{Key: "check/expr/values.ergo@878.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2", Call: 11315, Parent: "check/expr/values.ergo@878.17>check/expr/values.ergo@839.14"},
+	{Key: "check/expr/values.ergo@878.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 11178, Parent: "check/expr/values.ergo@878.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2"},
 	{Key: "check/expr/wire.ergo@31.37", Call: 10237, Parent: ""},
 	{Key: "check/expr/wire.ergo@31.37>check/expr/typer.ergo@364.78", Call: 8379, Parent: "check/expr/wire.ergo@31.37"},
 	{Key: "check/expr/wire.ergo@31.37>check/expr/typer.ergo@364.78>check/bind/parents.ergo@31.2", Call: 734, Parent: "check/expr/wire.ergo@31.37>check/expr/typer.ergo@364.78"},
@@ -18956,11 +18956,11 @@ var ergoInlines = [...]struct {
 	{Key: "check/expr/wire.ergo@463.51>check/store/types_rows.ergo@29.2>check/store/pool.ergo@165.2>check/store/pool.ergo@113.3", Call: 11126, Parent: "check/expr/wire.ergo@463.51>check/store/types_rows.ergo@29.2>check/store/pool.ergo@165.2"},
 	{Key: "check/expr/wire.ergo@463.51>check/store/types_rows.ergo@29.2>check/store/pool.ergo@165.2>check/store/pool.ergo@119.14", Call: 11127, Parent: "check/expr/wire.ergo@463.51>check/store/types_rows.ergo@29.2>check/store/pool.ergo@165.2"},
 	{Key: "check/expr/wire.ergo@466.8", Call: 10293, Parent: ""},
-	{Key: "check/expr/wire.ergo@466.8>check/expr/values.ergo@660.10", Call: 10180, Parent: "check/expr/wire.ergo@466.8"},
-	{Key: "check/expr/wire.ergo@466.8>check/expr/values.ergo@660.10>check/infer/unify.ergo@261.10", Call: 10711, Parent: "check/expr/wire.ergo@466.8>check/expr/values.ergo@660.10"},
-	{Key: "check/expr/wire.ergo@466.8>check/expr/values.ergo@664.14", Call: 10182, Parent: "check/expr/wire.ergo@466.8"},
-	{Key: "check/expr/wire.ergo@466.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2", Call: 11315, Parent: "check/expr/wire.ergo@466.8>check/expr/values.ergo@664.14"},
-	{Key: "check/expr/wire.ergo@466.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 11178, Parent: "check/expr/wire.ergo@466.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2"},
+	{Key: "check/expr/wire.ergo@466.8>check/expr/values.ergo@835.10", Call: 10180, Parent: "check/expr/wire.ergo@466.8"},
+	{Key: "check/expr/wire.ergo@466.8>check/expr/values.ergo@835.10>check/infer/unify.ergo@261.10", Call: 10711, Parent: "check/expr/wire.ergo@466.8>check/expr/values.ergo@835.10"},
+	{Key: "check/expr/wire.ergo@466.8>check/expr/values.ergo@839.14", Call: 10182, Parent: "check/expr/wire.ergo@466.8"},
+	{Key: "check/expr/wire.ergo@466.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2", Call: 11315, Parent: "check/expr/wire.ergo@466.8>check/expr/values.ergo@839.14"},
+	{Key: "check/expr/wire.ergo@466.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 11178, Parent: "check/expr/wire.ergo@466.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2"},
 	{Key: "check/expr/wire.ergo@492.13", Call: 10301, Parent: ""},
 	{Key: "check/expr/wire.ergo@492.13>check/store/types_api.ergo@186.44", Call: 11355, Parent: "check/expr/wire.ergo@492.13"},
 	{Key: "check/expr/wire.ergo@498.11", Call: 10304, Parent: ""},
@@ -18982,11 +18982,11 @@ var ergoInlines = [...]struct {
 	{Key: "check/expr/wire.ergo@580.51>check/store/types_rows.ergo@29.2>check/store/pool.ergo@165.2>check/store/pool.ergo@113.3", Call: 11126, Parent: "check/expr/wire.ergo@580.51>check/store/types_rows.ergo@29.2>check/store/pool.ergo@165.2"},
 	{Key: "check/expr/wire.ergo@580.51>check/store/types_rows.ergo@29.2>check/store/pool.ergo@165.2>check/store/pool.ergo@119.14", Call: 11127, Parent: "check/expr/wire.ergo@580.51>check/store/types_rows.ergo@29.2>check/store/pool.ergo@165.2"},
 	{Key: "check/expr/wire.ergo@583.8", Call: 10325, Parent: ""},
-	{Key: "check/expr/wire.ergo@583.8>check/expr/values.ergo@660.10", Call: 10180, Parent: "check/expr/wire.ergo@583.8"},
-	{Key: "check/expr/wire.ergo@583.8>check/expr/values.ergo@660.10>check/infer/unify.ergo@261.10", Call: 10711, Parent: "check/expr/wire.ergo@583.8>check/expr/values.ergo@660.10"},
-	{Key: "check/expr/wire.ergo@583.8>check/expr/values.ergo@664.14", Call: 10182, Parent: "check/expr/wire.ergo@583.8"},
-	{Key: "check/expr/wire.ergo@583.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2", Call: 11315, Parent: "check/expr/wire.ergo@583.8>check/expr/values.ergo@664.14"},
-	{Key: "check/expr/wire.ergo@583.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 11178, Parent: "check/expr/wire.ergo@583.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2"},
+	{Key: "check/expr/wire.ergo@583.8>check/expr/values.ergo@835.10", Call: 10180, Parent: "check/expr/wire.ergo@583.8"},
+	{Key: "check/expr/wire.ergo@583.8>check/expr/values.ergo@835.10>check/infer/unify.ergo@261.10", Call: 10711, Parent: "check/expr/wire.ergo@583.8>check/expr/values.ergo@835.10"},
+	{Key: "check/expr/wire.ergo@583.8>check/expr/values.ergo@839.14", Call: 10182, Parent: "check/expr/wire.ergo@583.8"},
+	{Key: "check/expr/wire.ergo@583.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2", Call: 11315, Parent: "check/expr/wire.ergo@583.8>check/expr/values.ergo@839.14"},
+	{Key: "check/expr/wire.ergo@583.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10", Call: 11178, Parent: "check/expr/wire.ergo@583.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2"},
 	{Key: "check/expr/wire.ergo@623.14", Call: 10342, Parent: ""},
 	{Key: "check/expr/wire.ergo@623.14>check/store/types_api.ergo@186.44", Call: 11355, Parent: "check/expr/wire.ergo@623.14"},
 	{Key: "check/expr/wire.ergo@630.12", Call: 10347, Parent: ""},
@@ -39260,216 +39260,216 @@ var ergoCalls = [...]ergoCall{
 	{Func: 2211, Callee: 178, File: 2195, Line: 470, Column: 6},
 	{Func: 2211, Callee: 577, File: 2195, Line: 471, Column: 13},
 	{Func: 2211, Callee: 421, File: 2195, Line: 472, Column: 11},
-	{Func: 2212, Callee: 1398, File: 2213, Line: 37, Column: 15},
-	{Func: 2212, Callee: 335, File: 2213, Line: 37, Column: 37},
-	{Func: 2212, Callee: 213, File: 2213, Line: 38, Column: 15},
-	{Func: 2212, Callee: 214, File: 2213, Line: 39, Column: 12},
-	{Func: 2212, Callee: 178, File: 2213, Line: 40, Column: 7},
-	{Func: 2212, Callee: 1399, File: 2213, Line: 43, Column: 15},
-	{Func: 2212, Callee: 178, File: 2213, Line: 44, Column: 7},
-	{Func: 2212, Callee: 293, File: 2213, Line: 47, Column: 16},
-	{Func: 2212, Callee: 213, File: 2213, Line: 48, Column: 16},
-	{Func: 2212, Callee: 176, File: 2213, Line: 49, Column: 8},
-	{Func: 2212, Callee: 563, File: 2213, Line: 49, Column: 20},
-	{Func: 2212, Callee: 214, File: 2213, Line: 49, Column: 32},
-	{Func: 2212, Callee: 1345, File: 2213, Line: 49, Column: 67},
-	{Func: 2212, Callee: 2214, File: 2213, Line: 51, Column: 10},
-	{Func: 2215, Callee: 1959, File: 2213, Line: 65, Column: 14},
-	{Func: 2215, Callee: 1345, File: 2213, Line: 67, Column: 14},
-	{Func: 2215, Callee: 1961, File: 2213, Line: 68, Column: 3},
-	{Func: 2215, Callee: 293, File: 2213, Line: 71, Column: 15},
-	{Func: 2215, Callee: 213, File: 2213, Line: 72, Column: 15},
-	{Func: 2215, Callee: 214, File: 2213, Line: 73, Column: 12},
-	{Func: 2215, Callee: 164, File: 2213, Line: 74, Column: 23},
-	{Func: 2215, Callee: 563, File: 2213, Line: 74, Column: 40},
-	{Func: 2215, Callee: 2216, File: 2213, Line: 76, Column: 11},
-	{Func: 2215, Callee: 421, File: 2213, Line: 76, Column: 36},
-	{Func: 2217, Callee: 2054, File: 2213, Line: 104, Column: 2},
-	{Func: 2218, Callee: 855, File: 2213, Line: 120, Column: 26},
-	{Func: 2218, Callee: 812, File: 2213, Line: 120, Column: 41},
-	{Func: 2218, Callee: 1806, File: 2213, Line: 120, Column: 62},
-	{Func: 2218, Callee: 1462, File: 2213, Line: 120, Column: 82},
-	{Func: 2218, Callee: 1398, File: 2213, Line: 127, Column: 15},
-	{Func: 2218, Callee: 335, File: 2213, Line: 127, Column: 37},
-	{Func: 2218, Callee: 213, File: 2213, Line: 128, Column: 15},
-	{Func: 2218, Callee: 214, File: 2213, Line: 129, Column: 12},
-	{Func: 2218, Callee: 178, File: 2213, Line: 130, Column: 7},
-	{Func: 2218, Callee: 913, File: 2213, Line: 135, Column: 4},
-	{Func: 2218, Callee: 1300, File: 2213, Line: 135, Column: 18},
-	{Func: 2218, Callee: 1300, File: 2213, Line: 136, Column: 13},
-	{Func: 2218, Callee: 185, File: 2213, Line: 137, Column: 10},
-	{Func: 2218, Callee: 178, File: 2213, Line: 139, Column: 8},
-	{Func: 2218, Callee: 442, File: 2213, Line: 140, Column: 16},
-	{Func: 2218, Callee: 999, File: 2213, Line: 141, Column: 15},
-	{Func: 2218, Callee: 1000, File: 2213, Line: 142, Column: 18},
-	{Func: 2218, Callee: 563, File: 2213, Line: 142, Column: 51},
-	{Func: 2218, Callee: 998, File: 2213, Line: 142, Column: 79},
-	{Func: 2218, Callee: 442, File: 2213, Line: 146, Column: 14},
-	{Func: 2218, Callee: 185, File: 2213, Line: 147, Column: 10},
-	{Func: 2218, Callee: 178, File: 2213, Line: 149, Column: 8},
-	{Func: 2218, Callee: 804, File: 2213, Line: 150, Column: 18},
-	{Func: 2218, Callee: 213, File: 2213, Line: 152, Column: 18},
-	{Func: 2218, Callee: 446, File: 2213, Line: 153, Column: 14},
-	{Func: 2218, Callee: 430, File: 2213, Line: 153, Column: 26},
-	{Func: 2218, Callee: 214, File: 2213, Line: 153, Column: 48},
-	{Func: 2218, Callee: 1000, File: 2213, Line: 155, Column: 19},
-	{Func: 2218, Callee: 563, File: 2213, Line: 155, Column: 53},
-	{Func: 2218, Callee: 203, File: 2213, Line: 159, Column: 10},
-	{Func: 2218, Callee: 213, File: 2213, Line: 161, Column: 17},
-	{Func: 2218, Callee: 1003, File: 2213, Line: 162, Column: 14},
-	{Func: 2218, Callee: 214, File: 2213, Line: 162, Column: 44},
-	{Func: 2218, Callee: 219, File: 2213, Line: 163, Column: 10},
-	{Func: 2218, Callee: 185, File: 2213, Line: 163, Column: 24},
-	{Func: 2218, Callee: 430, File: 2213, Line: 166, Column: 44},
-	{Func: 2218, Callee: 213, File: 2213, Line: 167, Column: 18},
-	{Func: 2218, Callee: 446, File: 2213, Line: 168, Column: 14},
-	{Func: 2218, Callee: 430, File: 2213, Line: 168, Column: 26},
-	{Func: 2218, Callee: 214, File: 2213, Line: 168, Column: 48},
-	{Func: 2218, Callee: 1000, File: 2213, Line: 170, Column: 19},
-	{Func: 2218, Callee: 563, File: 2213, Line: 170, Column: 53},
-	{Func: 2219, Callee: 950, File: 2213, Line: 193, Column: 8},
-	{Func: 2219, Callee: 577, File: 2213, Line: 193, Column: 38},
-	{Func: 2219, Callee: 489, File: 2213, Line: 197, Column: 19},
-	{Func: 2219, Callee: 725, File: 2213, Line: 200, Column: 2},
-	{Func: 2220, Callee: 654, File: 2213, Line: 264, Column: 14},
-	{Func: 2220, Callee: 2221, File: 2213, Line: 270, Column: 2},
-	{Func: 2220, Callee: 654, File: 2213, Line: 281, Column: 4},
-	{Func: 2220, Callee: 944, File: 2213, Line: 281, Column: 9},
-	{Func: 2222, Callee: 654, File: 2213, Line: 296, Column: 14},
-	{Func: 2222, Callee: 938, File: 2213, Line: 300, Column: 2},
-	{Func: 2222, Callee: 654, File: 2213, Line: 315, Column: 3},
-	{Func: 2222, Callee: 944, File: 2213, Line: 315, Column: 8},
-	{Func: 2223, Callee: 564, File: 2213, Line: 321, Column: 11},
-	{Func: 2223, Callee: 213, File: 2213, Line: 322, Column: 10},
-	{Func: 2223, Callee: 2037, File: 2213, Line: 328, Column: 3},
-	{Func: 2223, Callee: 214, File: 2213, Line: 328, Column: 17},
-	{Func: 2223, Callee: 2221, File: 2213, Line: 330, Column: 2},
-	{Func: 2223, Callee: 214, File: 2213, Line: 330, Column: 21},
-	{Func: 2224, Callee: 564, File: 2213, Line: 337, Column: 11},
-	{Func: 2224, Callee: 178, File: 2213, Line: 338, Column: 11},
-	{Func: 2224, Callee: 967, File: 2213, Line: 340, Column: 11},
-	{Func: 2224, Callee: 985, File: 2213, Line: 341, Column: 6},
-	{Func: 2224, Callee: 877, File: 2213, Line: 344, Column: 4},
-	{Func: 2224, Callee: 447, File: 2213, Line: 344, Column: 18},
-	{Func: 2224, Callee: 661, File: 2213, Line: 344, Column: 40},
-	{Func: 2224, Callee: 408, File: 2213, Line: 348, Column: 7},
-	{Func: 2224, Callee: 687, File: 2213, Line: 351, Column: 12},
-	{Func: 2224, Callee: 2225, File: 2213, Line: 351, Column: 29},
-	{Func: 2224, Callee: 2226, File: 2213, Line: 355, Column: 3},
-	{Func: 2224, Callee: 1085, File: 2213, Line: 361, Column: 5},
-	{Func: 2224, Callee: 968, File: 2213, Line: 367, Column: 11},
-	{Func: 2224, Callee: 687, File: 2213, Line: 368, Column: 3},
-	{Func: 2224, Callee: 551, File: 2213, Line: 368, Column: 36},
-	{Func: 2224, Callee: 938, File: 2213, Line: 369, Column: 3},
-	{Func: 2224, Callee: 178, File: 2213, Line: 372, Column: 7},
-	{Func: 2224, Callee: 2221, File: 2213, Line: 373, Column: 5},
-	{Func: 2224, Callee: 938, File: 2213, Line: 375, Column: 5},
-	{Func: 2224, Callee: 489, File: 2213, Line: 379, Column: 21},
-	{Func: 2224, Callee: 2048, File: 2213, Line: 386, Column: 48},
-	{Func: 2224, Callee: 970, File: 2213, Line: 386, Column: 67},
-	{Func: 2224, Callee: 969, File: 2213, Line: 388, Column: 13},
-	{Func: 2224, Callee: 687, File: 2213, Line: 389, Column: 4},
-	{Func: 2224, Callee: 970, File: 2213, Line: 392, Column: 4},
-	{Func: 2224, Callee: 213, File: 2213, Line: 394, Column: 15},
-	{Func: 2224, Callee: 214, File: 2213, Line: 395, Column: 12},
-	{Func: 2224, Callee: 178, File: 2213, Line: 396, Column: 7},
-	{Func: 2224, Callee: 296, File: 2213, Line: 397, Column: 14},
-	{Func: 2224, Callee: 2045, File: 2213, Line: 398, Column: 5},
-	{Func: 2224, Callee: 2227, File: 2213, Line: 399, Column: 5},
-	{Func: 2224, Callee: 2037, File: 2213, Line: 401, Column: 5},
-	{Func: 2224, Callee: 2037, File: 2213, Line: 405, Column: 3},
-	{Func: 2224, Callee: 2037, File: 2213, Line: 407, Column: 3},
-	{Func: 2224, Callee: 2037, File: 2213, Line: 409, Column: 3},
-	{Func: 2228, Callee: 564, File: 2213, Line: 427, Column: 11},
-	{Func: 2228, Callee: 178, File: 2213, Line: 428, Column: 5},
-	{Func: 2228, Callee: 2227, File: 2213, Line: 429, Column: 3},
-	{Func: 2228, Callee: 962, File: 2213, Line: 429, Column: 22},
-	{Func: 2228, Callee: 2037, File: 2213, Line: 431, Column: 3},
-	{Func: 2229, Callee: 408, File: 2213, Line: 453, Column: 5},
-	{Func: 2229, Callee: 640, File: 2213, Line: 462, Column: 13},
-	{Func: 2229, Callee: 835, File: 2213, Line: 463, Column: 9},
-	{Func: 2229, Callee: 455, File: 2213, Line: 463, Column: 19},
-	{Func: 2229, Callee: 2230, File: 2213, Line: 464, Column: 12},
-	{Func: 2229, Callee: 2231, File: 2213, Line: 468, Column: 26},
-	{Func: 2229, Callee: 2232, File: 2213, Line: 472, Column: 8},
-	{Func: 2233, Callee: 595, File: 2213, Line: 608, Column: 21},
-	{Func: 2233, Callee: 595, File: 2213, Line: 609, Column: 36},
-	{Func: 2233, Callee: 603, File: 2213, Line: 610, Column: 56},
-	{Func: 2233, Callee: 527, File: 2213, Line: 611, Column: 15},
-	{Func: 2233, Callee: 442, File: 2213, Line: 616, Column: 11},
-	{Func: 2233, Callee: 2234, File: 2213, Line: 618, Column: 11},
-	{Func: 2233, Callee: 696, File: 2213, Line: 621, Column: 10},
-	{Func: 2233, Callee: 446, File: 2213, Line: 623, Column: 10},
-	{Func: 2233, Callee: 466, File: 2213, Line: 627, Column: 6},
-	{Func: 2233, Callee: 466, File: 2213, Line: 627, Column: 18},
-	{Func: 2233, Callee: 518, File: 2213, Line: 630, Column: 19},
-	{Func: 2233, Callee: 466, File: 2213, Line: 636, Column: 28},
-	{Func: 2233, Callee: 446, File: 2213, Line: 639, Column: 10},
-	{Func: 2233, Callee: 499, File: 2213, Line: 639, Column: 20},
-	{Func: 2233, Callee: 835, File: 2213, Line: 641, Column: 7},
-	{Func: 2233, Callee: 654, File: 2213, Line: 642, Column: 12},
-	{Func: 2233, Callee: 2235, File: 2213, Line: 645, Column: 9},
-	{Func: 2233, Callee: 446, File: 2213, Line: 647, Column: 12},
-	{Func: 2233, Callee: 454, File: 2213, Line: 647, Column: 25},
-	{Func: 2233, Callee: 466, File: 2213, Line: 651, Column: 5},
-	{Func: 2233, Callee: 654, File: 2213, Line: 651, Column: 24},
-	{Func: 2236, Callee: 519, File: 2213, Line: 655, Column: 10},
-	{Func: 2236, Callee: 519, File: 2213, Line: 656, Column: 25},
-	{Func: 2237, Callee: 404, File: 2213, Line: 660, Column: 10},
-	{Func: 2237, Callee: 474, File: 2213, Line: 661, Column: 8},
-	{Func: 2237, Callee: 384, File: 2213, Line: 664, Column: 14},
-	{Func: 2237, Callee: 466, File: 2213, Line: 665, Column: 28},
-	{Func: 2237, Callee: 466, File: 2213, Line: 668, Column: 53},
-	{Func: 2238, Callee: 518, File: 2213, Line: 678, Column: 8},
-	{Func: 2238, Callee: 654, File: 2213, Line: 680, Column: 10},
-	{Func: 2238, Callee: 454, File: 2213, Line: 680, Column: 15},
-	{Func: 2238, Callee: 2239, File: 2213, Line: 683, Column: 11},
-	{Func: 2238, Callee: 654, File: 2213, Line: 685, Column: 10},
-	{Func: 2238, Callee: 454, File: 2213, Line: 685, Column: 15},
-	{Func: 2238, Callee: 521, File: 2213, Line: 687, Column: 5},
-	{Func: 2238, Callee: 521, File: 2213, Line: 687, Column: 37},
-	{Func: 2238, Callee: 443, File: 2213, Line: 688, Column: 9},
-	{Func: 2238, Callee: 654, File: 2213, Line: 690, Column: 11},
-	{Func: 2238, Callee: 454, File: 2213, Line: 690, Column: 16},
-	{Func: 2238, Callee: 176, File: 2213, Line: 690, Column: 78},
-	{Func: 2240, Callee: 2241, File: 2213, Line: 702, Column: 17},
-	{Func: 2240, Callee: 2241, File: 2213, Line: 703, Column: 17},
-	{Func: 2240, Callee: 505, File: 2213, Line: 704, Column: 144},
-	{Func: 2240, Callee: 654, File: 2213, Line: 706, Column: 11},
-	{Func: 2240, Callee: 2242, File: 2213, Line: 708, Column: 10},
-	{Func: 2240, Callee: 505, File: 2213, Line: 710, Column: 57},
-	{Func: 2240, Callee: 654, File: 2213, Line: 711, Column: 10},
-	{Func: 2243, Callee: 564, File: 2213, Line: 835, Column: 11},
-	{Func: 2243, Callee: 661, File: 2213, Line: 836, Column: 10},
-	{Func: 2243, Callee: 178, File: 2213, Line: 837, Column: 5},
-	{Func: 2243, Callee: 661, File: 2213, Line: 840, Column: 12},
-	{Func: 2243, Callee: 447, File: 2213, Line: 840, Column: 24},
-	{Func: 2243, Callee: 178, File: 2213, Line: 841, Column: 5},
-	{Func: 2243, Callee: 563, File: 2213, Line: 845, Column: 37},
-	{Func: 2243, Callee: 306, File: 2213, Line: 847, Column: 3},
-	{Func: 2243, Callee: 305, File: 2213, Line: 847, Column: 21},
-	{Func: 2243, Callee: 142, File: 2213, Line: 847, Column: 45},
-	{Func: 2244, Callee: 564, File: 2213, Line: 858, Column: 11},
-	{Func: 2244, Callee: 687, File: 2213, Line: 859, Column: 11},
-	{Func: 2244, Callee: 213, File: 2213, Line: 860, Column: 14},
-	{Func: 2244, Callee: 214, File: 2213, Line: 861, Column: 11},
-	{Func: 2244, Callee: 178, File: 2213, Line: 862, Column: 6},
-	{Func: 2244, Callee: 2037, File: 2213, Line: 863, Column: 4},
-	{Func: 2244, Callee: 298, File: 2213, Line: 866, Column: 12},
-	{Func: 2244, Callee: 2045, File: 2213, Line: 867, Column: 3},
-	{Func: 2244, Callee: 2039, File: 2213, Line: 877, Column: 5},
-	{Func: 2244, Callee: 2245, File: 2213, Line: 879, Column: 5},
-	{Func: 2244, Callee: 654, File: 2213, Line: 881, Column: 29},
-	{Func: 2244, Callee: 2227, File: 2213, Line: 882, Column: 5},
-	{Func: 2244, Callee: 2039, File: 2213, Line: 885, Column: 4},
-	{Func: 2246, Callee: 464, File: 2213, Line: 895, Column: 10},
-	{Func: 2246, Callee: 213, File: 2213, Line: 897, Column: 14},
-	{Func: 2246, Callee: 336, File: 2213, Line: 898, Column: 9},
-	{Func: 2246, Callee: 214, File: 2213, Line: 898, Column: 20},
-	{Func: 2247, Callee: 213, File: 2213, Line: 904, Column: 14},
-	{Func: 2247, Callee: 2037, File: 2213, Line: 905, Column: 3},
-	{Func: 2247, Callee: 214, File: 2213, Line: 905, Column: 17},
-	{Func: 2247, Callee: 564, File: 2213, Line: 905, Column: 29},
+	{Func: 2212, Callee: 1398, File: 2213, Line: 38, Column: 15},
+	{Func: 2212, Callee: 335, File: 2213, Line: 38, Column: 37},
+	{Func: 2212, Callee: 213, File: 2213, Line: 39, Column: 15},
+	{Func: 2212, Callee: 214, File: 2213, Line: 40, Column: 12},
+	{Func: 2212, Callee: 178, File: 2213, Line: 41, Column: 7},
+	{Func: 2212, Callee: 1399, File: 2213, Line: 44, Column: 15},
+	{Func: 2212, Callee: 178, File: 2213, Line: 45, Column: 7},
+	{Func: 2212, Callee: 293, File: 2213, Line: 48, Column: 16},
+	{Func: 2212, Callee: 213, File: 2213, Line: 49, Column: 16},
+	{Func: 2212, Callee: 176, File: 2213, Line: 50, Column: 8},
+	{Func: 2212, Callee: 563, File: 2213, Line: 50, Column: 20},
+	{Func: 2212, Callee: 214, File: 2213, Line: 50, Column: 32},
+	{Func: 2212, Callee: 1345, File: 2213, Line: 50, Column: 67},
+	{Func: 2212, Callee: 2214, File: 2213, Line: 52, Column: 10},
+	{Func: 2215, Callee: 1959, File: 2213, Line: 66, Column: 14},
+	{Func: 2215, Callee: 1345, File: 2213, Line: 68, Column: 14},
+	{Func: 2215, Callee: 1961, File: 2213, Line: 69, Column: 3},
+	{Func: 2215, Callee: 293, File: 2213, Line: 72, Column: 15},
+	{Func: 2215, Callee: 213, File: 2213, Line: 73, Column: 15},
+	{Func: 2215, Callee: 214, File: 2213, Line: 74, Column: 12},
+	{Func: 2215, Callee: 164, File: 2213, Line: 75, Column: 23},
+	{Func: 2215, Callee: 563, File: 2213, Line: 75, Column: 40},
+	{Func: 2215, Callee: 2216, File: 2213, Line: 77, Column: 11},
+	{Func: 2215, Callee: 421, File: 2213, Line: 77, Column: 36},
+	{Func: 2217, Callee: 2054, File: 2213, Line: 105, Column: 2},
+	{Func: 2218, Callee: 855, File: 2213, Line: 121, Column: 26},
+	{Func: 2218, Callee: 812, File: 2213, Line: 121, Column: 41},
+	{Func: 2218, Callee: 1806, File: 2213, Line: 121, Column: 62},
+	{Func: 2218, Callee: 1462, File: 2213, Line: 121, Column: 82},
+	{Func: 2218, Callee: 1398, File: 2213, Line: 128, Column: 15},
+	{Func: 2218, Callee: 335, File: 2213, Line: 128, Column: 37},
+	{Func: 2218, Callee: 213, File: 2213, Line: 129, Column: 15},
+	{Func: 2218, Callee: 214, File: 2213, Line: 130, Column: 12},
+	{Func: 2218, Callee: 178, File: 2213, Line: 131, Column: 7},
+	{Func: 2218, Callee: 913, File: 2213, Line: 136, Column: 4},
+	{Func: 2218, Callee: 1300, File: 2213, Line: 136, Column: 18},
+	{Func: 2218, Callee: 1300, File: 2213, Line: 137, Column: 13},
+	{Func: 2218, Callee: 185, File: 2213, Line: 138, Column: 10},
+	{Func: 2218, Callee: 178, File: 2213, Line: 140, Column: 8},
+	{Func: 2218, Callee: 442, File: 2213, Line: 141, Column: 16},
+	{Func: 2218, Callee: 999, File: 2213, Line: 142, Column: 15},
+	{Func: 2218, Callee: 1000, File: 2213, Line: 143, Column: 18},
+	{Func: 2218, Callee: 563, File: 2213, Line: 143, Column: 51},
+	{Func: 2218, Callee: 998, File: 2213, Line: 143, Column: 79},
+	{Func: 2218, Callee: 442, File: 2213, Line: 147, Column: 14},
+	{Func: 2218, Callee: 185, File: 2213, Line: 148, Column: 10},
+	{Func: 2218, Callee: 178, File: 2213, Line: 150, Column: 8},
+	{Func: 2218, Callee: 804, File: 2213, Line: 151, Column: 18},
+	{Func: 2218, Callee: 213, File: 2213, Line: 153, Column: 18},
+	{Func: 2218, Callee: 446, File: 2213, Line: 154, Column: 14},
+	{Func: 2218, Callee: 430, File: 2213, Line: 154, Column: 26},
+	{Func: 2218, Callee: 214, File: 2213, Line: 154, Column: 48},
+	{Func: 2218, Callee: 1000, File: 2213, Line: 156, Column: 19},
+	{Func: 2218, Callee: 563, File: 2213, Line: 156, Column: 53},
+	{Func: 2218, Callee: 203, File: 2213, Line: 160, Column: 10},
+	{Func: 2218, Callee: 213, File: 2213, Line: 162, Column: 17},
+	{Func: 2218, Callee: 1003, File: 2213, Line: 163, Column: 14},
+	{Func: 2218, Callee: 214, File: 2213, Line: 163, Column: 44},
+	{Func: 2218, Callee: 219, File: 2213, Line: 164, Column: 10},
+	{Func: 2218, Callee: 185, File: 2213, Line: 164, Column: 24},
+	{Func: 2218, Callee: 430, File: 2213, Line: 167, Column: 44},
+	{Func: 2218, Callee: 213, File: 2213, Line: 168, Column: 18},
+	{Func: 2218, Callee: 446, File: 2213, Line: 169, Column: 14},
+	{Func: 2218, Callee: 430, File: 2213, Line: 169, Column: 26},
+	{Func: 2218, Callee: 214, File: 2213, Line: 169, Column: 48},
+	{Func: 2218, Callee: 1000, File: 2213, Line: 171, Column: 19},
+	{Func: 2218, Callee: 563, File: 2213, Line: 171, Column: 53},
+	{Func: 2219, Callee: 950, File: 2213, Line: 368, Column: 8},
+	{Func: 2219, Callee: 577, File: 2213, Line: 368, Column: 38},
+	{Func: 2219, Callee: 489, File: 2213, Line: 372, Column: 19},
+	{Func: 2219, Callee: 725, File: 2213, Line: 375, Column: 2},
+	{Func: 2220, Callee: 654, File: 2213, Line: 439, Column: 14},
+	{Func: 2220, Callee: 2221, File: 2213, Line: 445, Column: 2},
+	{Func: 2220, Callee: 654, File: 2213, Line: 456, Column: 4},
+	{Func: 2220, Callee: 944, File: 2213, Line: 456, Column: 9},
+	{Func: 2222, Callee: 654, File: 2213, Line: 471, Column: 14},
+	{Func: 2222, Callee: 938, File: 2213, Line: 475, Column: 2},
+	{Func: 2222, Callee: 654, File: 2213, Line: 490, Column: 3},
+	{Func: 2222, Callee: 944, File: 2213, Line: 490, Column: 8},
+	{Func: 2223, Callee: 564, File: 2213, Line: 496, Column: 11},
+	{Func: 2223, Callee: 213, File: 2213, Line: 497, Column: 10},
+	{Func: 2223, Callee: 2037, File: 2213, Line: 503, Column: 3},
+	{Func: 2223, Callee: 214, File: 2213, Line: 503, Column: 17},
+	{Func: 2223, Callee: 2221, File: 2213, Line: 505, Column: 2},
+	{Func: 2223, Callee: 214, File: 2213, Line: 505, Column: 21},
+	{Func: 2224, Callee: 564, File: 2213, Line: 512, Column: 11},
+	{Func: 2224, Callee: 178, File: 2213, Line: 513, Column: 11},
+	{Func: 2224, Callee: 967, File: 2213, Line: 515, Column: 11},
+	{Func: 2224, Callee: 985, File: 2213, Line: 516, Column: 6},
+	{Func: 2224, Callee: 877, File: 2213, Line: 519, Column: 4},
+	{Func: 2224, Callee: 447, File: 2213, Line: 519, Column: 18},
+	{Func: 2224, Callee: 661, File: 2213, Line: 519, Column: 40},
+	{Func: 2224, Callee: 408, File: 2213, Line: 523, Column: 7},
+	{Func: 2224, Callee: 687, File: 2213, Line: 526, Column: 12},
+	{Func: 2224, Callee: 2225, File: 2213, Line: 526, Column: 29},
+	{Func: 2224, Callee: 2226, File: 2213, Line: 530, Column: 3},
+	{Func: 2224, Callee: 1085, File: 2213, Line: 536, Column: 5},
+	{Func: 2224, Callee: 968, File: 2213, Line: 542, Column: 11},
+	{Func: 2224, Callee: 687, File: 2213, Line: 543, Column: 3},
+	{Func: 2224, Callee: 551, File: 2213, Line: 543, Column: 36},
+	{Func: 2224, Callee: 938, File: 2213, Line: 544, Column: 3},
+	{Func: 2224, Callee: 178, File: 2213, Line: 547, Column: 7},
+	{Func: 2224, Callee: 2221, File: 2213, Line: 548, Column: 5},
+	{Func: 2224, Callee: 938, File: 2213, Line: 550, Column: 5},
+	{Func: 2224, Callee: 489, File: 2213, Line: 554, Column: 21},
+	{Func: 2224, Callee: 2048, File: 2213, Line: 561, Column: 48},
+	{Func: 2224, Callee: 970, File: 2213, Line: 561, Column: 67},
+	{Func: 2224, Callee: 969, File: 2213, Line: 563, Column: 13},
+	{Func: 2224, Callee: 687, File: 2213, Line: 564, Column: 4},
+	{Func: 2224, Callee: 970, File: 2213, Line: 567, Column: 4},
+	{Func: 2224, Callee: 213, File: 2213, Line: 569, Column: 15},
+	{Func: 2224, Callee: 214, File: 2213, Line: 570, Column: 12},
+	{Func: 2224, Callee: 178, File: 2213, Line: 571, Column: 7},
+	{Func: 2224, Callee: 296, File: 2213, Line: 572, Column: 14},
+	{Func: 2224, Callee: 2045, File: 2213, Line: 573, Column: 5},
+	{Func: 2224, Callee: 2227, File: 2213, Line: 574, Column: 5},
+	{Func: 2224, Callee: 2037, File: 2213, Line: 576, Column: 5},
+	{Func: 2224, Callee: 2037, File: 2213, Line: 580, Column: 3},
+	{Func: 2224, Callee: 2037, File: 2213, Line: 582, Column: 3},
+	{Func: 2224, Callee: 2037, File: 2213, Line: 584, Column: 3},
+	{Func: 2228, Callee: 564, File: 2213, Line: 602, Column: 11},
+	{Func: 2228, Callee: 178, File: 2213, Line: 603, Column: 5},
+	{Func: 2228, Callee: 2227, File: 2213, Line: 604, Column: 3},
+	{Func: 2228, Callee: 962, File: 2213, Line: 604, Column: 22},
+	{Func: 2228, Callee: 2037, File: 2213, Line: 606, Column: 3},
+	{Func: 2229, Callee: 408, File: 2213, Line: 628, Column: 5},
+	{Func: 2229, Callee: 640, File: 2213, Line: 637, Column: 13},
+	{Func: 2229, Callee: 835, File: 2213, Line: 638, Column: 9},
+	{Func: 2229, Callee: 455, File: 2213, Line: 638, Column: 19},
+	{Func: 2229, Callee: 2230, File: 2213, Line: 639, Column: 12},
+	{Func: 2229, Callee: 2231, File: 2213, Line: 643, Column: 26},
+	{Func: 2229, Callee: 2232, File: 2213, Line: 647, Column: 8},
+	{Func: 2233, Callee: 595, File: 2213, Line: 783, Column: 21},
+	{Func: 2233, Callee: 595, File: 2213, Line: 784, Column: 36},
+	{Func: 2233, Callee: 603, File: 2213, Line: 785, Column: 56},
+	{Func: 2233, Callee: 527, File: 2213, Line: 786, Column: 15},
+	{Func: 2233, Callee: 442, File: 2213, Line: 791, Column: 11},
+	{Func: 2233, Callee: 2234, File: 2213, Line: 793, Column: 11},
+	{Func: 2233, Callee: 696, File: 2213, Line: 796, Column: 10},
+	{Func: 2233, Callee: 446, File: 2213, Line: 798, Column: 10},
+	{Func: 2233, Callee: 466, File: 2213, Line: 802, Column: 6},
+	{Func: 2233, Callee: 466, File: 2213, Line: 802, Column: 18},
+	{Func: 2233, Callee: 518, File: 2213, Line: 805, Column: 19},
+	{Func: 2233, Callee: 466, File: 2213, Line: 811, Column: 28},
+	{Func: 2233, Callee: 446, File: 2213, Line: 814, Column: 10},
+	{Func: 2233, Callee: 499, File: 2213, Line: 814, Column: 20},
+	{Func: 2233, Callee: 835, File: 2213, Line: 816, Column: 7},
+	{Func: 2233, Callee: 654, File: 2213, Line: 817, Column: 12},
+	{Func: 2233, Callee: 2235, File: 2213, Line: 820, Column: 9},
+	{Func: 2233, Callee: 446, File: 2213, Line: 822, Column: 12},
+	{Func: 2233, Callee: 454, File: 2213, Line: 822, Column: 25},
+	{Func: 2233, Callee: 466, File: 2213, Line: 826, Column: 5},
+	{Func: 2233, Callee: 654, File: 2213, Line: 826, Column: 24},
+	{Func: 2236, Callee: 519, File: 2213, Line: 830, Column: 10},
+	{Func: 2236, Callee: 519, File: 2213, Line: 831, Column: 25},
+	{Func: 2237, Callee: 404, File: 2213, Line: 835, Column: 10},
+	{Func: 2237, Callee: 474, File: 2213, Line: 836, Column: 8},
+	{Func: 2237, Callee: 384, File: 2213, Line: 839, Column: 14},
+	{Func: 2237, Callee: 466, File: 2213, Line: 840, Column: 28},
+	{Func: 2237, Callee: 466, File: 2213, Line: 843, Column: 53},
+	{Func: 2238, Callee: 518, File: 2213, Line: 853, Column: 8},
+	{Func: 2238, Callee: 654, File: 2213, Line: 855, Column: 10},
+	{Func: 2238, Callee: 454, File: 2213, Line: 855, Column: 15},
+	{Func: 2238, Callee: 2239, File: 2213, Line: 858, Column: 11},
+	{Func: 2238, Callee: 654, File: 2213, Line: 860, Column: 10},
+	{Func: 2238, Callee: 454, File: 2213, Line: 860, Column: 15},
+	{Func: 2238, Callee: 521, File: 2213, Line: 862, Column: 5},
+	{Func: 2238, Callee: 521, File: 2213, Line: 862, Column: 37},
+	{Func: 2238, Callee: 443, File: 2213, Line: 863, Column: 9},
+	{Func: 2238, Callee: 654, File: 2213, Line: 865, Column: 11},
+	{Func: 2238, Callee: 454, File: 2213, Line: 865, Column: 16},
+	{Func: 2238, Callee: 176, File: 2213, Line: 865, Column: 78},
+	{Func: 2240, Callee: 2241, File: 2213, Line: 877, Column: 17},
+	{Func: 2240, Callee: 2241, File: 2213, Line: 878, Column: 17},
+	{Func: 2240, Callee: 505, File: 2213, Line: 879, Column: 144},
+	{Func: 2240, Callee: 654, File: 2213, Line: 881, Column: 11},
+	{Func: 2240, Callee: 2242, File: 2213, Line: 883, Column: 10},
+	{Func: 2240, Callee: 505, File: 2213, Line: 885, Column: 57},
+	{Func: 2240, Callee: 654, File: 2213, Line: 886, Column: 10},
+	{Func: 2243, Callee: 564, File: 2213, Line: 1010, Column: 11},
+	{Func: 2243, Callee: 661, File: 2213, Line: 1011, Column: 10},
+	{Func: 2243, Callee: 178, File: 2213, Line: 1012, Column: 5},
+	{Func: 2243, Callee: 661, File: 2213, Line: 1015, Column: 12},
+	{Func: 2243, Callee: 447, File: 2213, Line: 1015, Column: 24},
+	{Func: 2243, Callee: 178, File: 2213, Line: 1016, Column: 5},
+	{Func: 2243, Callee: 563, File: 2213, Line: 1020, Column: 37},
+	{Func: 2243, Callee: 306, File: 2213, Line: 1022, Column: 3},
+	{Func: 2243, Callee: 305, File: 2213, Line: 1022, Column: 21},
+	{Func: 2243, Callee: 142, File: 2213, Line: 1022, Column: 45},
+	{Func: 2244, Callee: 564, File: 2213, Line: 1033, Column: 11},
+	{Func: 2244, Callee: 687, File: 2213, Line: 1034, Column: 11},
+	{Func: 2244, Callee: 213, File: 2213, Line: 1035, Column: 14},
+	{Func: 2244, Callee: 214, File: 2213, Line: 1036, Column: 11},
+	{Func: 2244, Callee: 178, File: 2213, Line: 1037, Column: 6},
+	{Func: 2244, Callee: 2037, File: 2213, Line: 1038, Column: 4},
+	{Func: 2244, Callee: 298, File: 2213, Line: 1041, Column: 12},
+	{Func: 2244, Callee: 2045, File: 2213, Line: 1042, Column: 3},
+	{Func: 2244, Callee: 2039, File: 2213, Line: 1052, Column: 5},
+	{Func: 2244, Callee: 2245, File: 2213, Line: 1054, Column: 5},
+	{Func: 2244, Callee: 654, File: 2213, Line: 1056, Column: 29},
+	{Func: 2244, Callee: 2227, File: 2213, Line: 1057, Column: 5},
+	{Func: 2244, Callee: 2039, File: 2213, Line: 1060, Column: 4},
+	{Func: 2246, Callee: 464, File: 2213, Line: 1070, Column: 10},
+	{Func: 2246, Callee: 213, File: 2213, Line: 1072, Column: 14},
+	{Func: 2246, Callee: 336, File: 2213, Line: 1073, Column: 9},
+	{Func: 2246, Callee: 214, File: 2213, Line: 1073, Column: 20},
+	{Func: 2247, Callee: 213, File: 2213, Line: 1079, Column: 14},
+	{Func: 2247, Callee: 2037, File: 2213, Line: 1080, Column: 3},
+	{Func: 2247, Callee: 214, File: 2213, Line: 1080, Column: 17},
+	{Func: 2247, Callee: 564, File: 2213, Line: 1080, Column: 29},
 	{Func: 2248, Callee: 178, File: 2249, Line: 28, Column: 5},
 	{Func: 2248, Callee: 564, File: 2249, Line: 28, Column: 19},
 	{Func: 2248, Callee: 563, File: 2249, Line: 31, Column: 37},
@@ -86363,11 +86363,11 @@ type compiler_scheck_sexpr__GenericOp struct {
 	/*line check/expr/pkg_plans.ergo:26:1*/
 }
 
-//line check/expr/values.ergo:58:1
+//line check/expr/values.ergo:59:1
 type compiler_scheck_sexpr__LetType struct {
-	/*line check/expr/values.ergo:58:1*/ Name string
-	/*line check/expr/values.ergo:58:1*/ T dense__ID[compiler_scheck_sstore__TKey]
-	/*line check/expr/values.ergo:58:1*/
+	/*line check/expr/values.ergo:59:1*/ Name string
+	/*line check/expr/values.ergo:59:1*/ T dense__ID[compiler_scheck_sstore__TKey]
+	/*line check/expr/values.ergo:59:1*/
 }
 
 //line check/expr/contexts.ergo:25:1
@@ -89625,11 +89625,11 @@ type compiler_scheck_sexpr__BuiltinCall struct {
 	/*line check/expr/typer.ergo:56:1*/
 }
 
-//line check/expr/values.ergo:26:1
+//line check/expr/values.ergo:27:1
 type compiler_scheck_sexpr__pkgLet struct {
-	/*line check/expr/values.ergo:26:1*/ spec dense__ID[compiler_ssyntax__Node]
-	/*line check/expr/values.ergo:26:1*/ file int
-	/*line check/expr/values.ergo:26:1*/
+	/*line check/expr/values.ergo:27:1*/ spec dense__ID[compiler_ssyntax__Node]
+	/*line check/expr/values.ergo:27:1*/ file int
+	/*line check/expr/values.ergo:27:1*/
 }
 
 //line check/infer/frame.ergo:23:1
@@ -143266,76 +143266,76 @@ func (k compiler_scheck_sexpr__Pkg) hasLets() bool {
 
 //line check/expr/deps.ergo:70
 
-//line check/expr/values.ergo:63:1
+//line check/expr/values.ergo:64:1
 func compiler_scheck_sexpr__WithLetTypes(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg) compiler_scheck_sexpr__Pkg {
-	/*line check/expr/values.ergo:63:1*/ env.task.Check()
-	/*line check/expr/values.ergo:63:1*/ k_Parsed := k.Parsed
-	/*line check/expr/values.ergo:65:1*/ t := ergo__CloneTyper(compiler_scheck_sexpr__newTyper(s, k, true))
-	/*line check/expr/values.ergo:66:1*/ out := []compiler_scheck_sexpr__LetType{}
-	/*line check/expr/values.ergo:67:1*/ r := ergo__Range[int]{Start: 0, End: len(t.lets)}
-	/*line check/expr/values.ergo:67:1*/ for i := r.Start; i < r.End; i++ {
-		/*line check/expr/values.ergo:68:2*/ compiler_scheck_sexpr__packageLet(env, s, k, &t, i)
-		/*line check/expr/values.ergo:69:2*/ l := t.lets[i]
-		/*line check/expr/values.ergo:70:2*/ p := k_Parsed[l.file]
-		/*line check/expr/values.ergo:71:2*/ names := p.Tree.VarSpecOf(l.spec).Names
-		/*line check/expr/values.ergo:72:2*/ r_1 := ergo__Range[int]{Start: 0, End: names.Len()}
-		/*line check/expr/values.ergo:72:2*/ pc := 1024
-		/*line check/expr/values.ergo:72:2*/ for j := r_1.Start; j < r_1.End; j++ {
-			/*line check/expr/values.ergo:73:3*/ var x dense__ID[compiler_ssyntax__Node]
-			/*line check/expr/values.ergo:73:3*/ {
-				/*line check/expr/values.ergo:73:25*/ p0_inl0 := p.Tree
-				/*line check/expr/values.ergo:73:3*/ {
-					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@73.12:11:63*/ p0_inl1 := p0_inl0.ids
-					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@73.12:11:63*/ _ = p0_inl1
-					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@73.12:11:68*/ p1_inl1 := int(p0_inl0.extra[int(names.at)+j])
-					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@73.12:11:50*/ x = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl1, "uint32", "std/dense/dense.ergo:419:50")}
-					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@73.12:11:50*/ goto inl0
-				}
-			}
-			/*line check/expr/values.ergo:73:3*/ inl0:
-			/*line check/expr/values.ergo:73:3*/ {
-			}
-			/*line check/expr/values.ergo:74:3*/ var o_1 dense__Opt[compiler_scheck_sstore__TKey]
+	/*line check/expr/values.ergo:64:1*/ env.task.Check()
+	/*line check/expr/values.ergo:64:1*/ k_Parsed := k.Parsed
+	/*line check/expr/values.ergo:66:1*/ t := ergo__CloneTyper(compiler_scheck_sexpr__newTyper(s, k, true))
+	/*line check/expr/values.ergo:67:1*/ out := []compiler_scheck_sexpr__LetType{}
+	/*line check/expr/values.ergo:68:1*/ r := ergo__Range[int]{Start: 0, End: len(t.lets)}
+	/*line check/expr/values.ergo:68:1*/ for i := r.Start; i < r.End; i++ {
+		/*line check/expr/values.ergo:69:2*/ compiler_scheck_sexpr__packageLet(env, s, k, &t, i)
+		/*line check/expr/values.ergo:70:2*/ l := t.lets[i]
+		/*line check/expr/values.ergo:71:2*/ p := k_Parsed[l.file]
+		/*line check/expr/values.ergo:72:2*/ names := p.Tree.VarSpecOf(l.spec).Names
+		/*line check/expr/values.ergo:73:2*/ r_1 := ergo__Range[int]{Start: 0, End: names.Len()}
+		/*line check/expr/values.ergo:73:2*/ pc := 1024
+		/*line check/expr/values.ergo:73:2*/ for j := r_1.Start; j < r_1.End; j++ {
+			/*line check/expr/values.ergo:74:3*/ var x dense__ID[compiler_ssyntax__Node]
 			/*line check/expr/values.ergo:74:3*/ {
-				/*line check/expr/values.ergo:74:3*/ p0_inl2 := t.defs
-				/*line check/expr/values.ergo:74:3*/ p1_inl2 := k.pnode(l.file, x)
-				/*line check/expr/values.ergo:74:3*/ o_1 = p0_inl2.xs[int(p1_inl2.n)]
-			}
-			/*line check/expr/values.ergo:74:3*/ {
-				/*line check/expr/values.ergo:74:3*/ var ty_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+				/*line check/expr/values.ergo:74:25*/ p0_inl0 := p.Tree
 				/*line check/expr/values.ergo:74:3*/ {
-					/*line check/expr/values.ergo:74:3*/ if o_1.n == uint32(0) {
-						/*line check/expr/values.ergo:74:3*/ _ = option__None{}
-						/*line check/expr/values.ergo:74:3*/ goto fuse2
-					}
-					/*line check/expr/values.ergo:74:3*/ ty_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: o_1.n - uint32(1)}}
-					/*line check/expr/values.ergo:74:3*/ goto fuse1
+					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@74.12:11:63*/ p0_inl1 := p0_inl0.ids
+					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@74.12:11:63*/ _ = p0_inl1
+					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@74.12:11:68*/ p1_inl1 := int(p0_inl0.extra[int(names.at)+j])
+					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@74.12:11:50*/ x = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl1, "uint32", "std/dense/dense.ergo:419:50")}
+					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@74.12:11:50*/ goto inl0
 				}
-				/*line check/expr/values.ergo:75:3*/ fuse1:
+			}
+			/*line check/expr/values.ergo:74:3*/ inl0:
+			/*line check/expr/values.ergo:74:3*/ {
+			}
+			/*line check/expr/values.ergo:75:3*/ var o_1 dense__Opt[compiler_scheck_sstore__TKey]
+			/*line check/expr/values.ergo:75:3*/ {
+				/*line check/expr/values.ergo:75:3*/ p0_inl2 := t.defs
+				/*line check/expr/values.ergo:75:3*/ p1_inl2 := k.pnode(l.file, x)
+				/*line check/expr/values.ergo:75:3*/ o_1 = p0_inl2.xs[int(p1_inl2.n)]
+			}
+			/*line check/expr/values.ergo:75:3*/ {
+				/*line check/expr/values.ergo:75:3*/ var ty_1 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
 				/*line check/expr/values.ergo:75:3*/ {
-					/*line check/expr/values.ergo:76:4*/ out = append(out, compiler_scheck_sexpr__LetType{Name: compiler_scheck_stypes__NameText(p, x), T: ty_1.Value})
-					/*line check/expr/values.ergo:76:70*/ goto fuse3
+					/*line check/expr/values.ergo:75:3*/ if o_1.n == uint32(0) {
+						/*line check/expr/values.ergo:75:3*/ _ = option__None{}
+						/*line check/expr/values.ergo:75:3*/ goto fuse2
+					}
+					/*line check/expr/values.ergo:75:3*/ ty_1 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: o_1.n - uint32(1)}}
+					/*line check/expr/values.ergo:75:3*/ goto fuse1
 				}
-				/*line check/expr/values.ergo:77:3*/ fuse2:
-				/*line check/expr/values.ergo:77:3*/ {
+				/*line check/expr/values.ergo:76:3*/ fuse1:
+				/*line check/expr/values.ergo:76:3*/ {
+					/*line check/expr/values.ergo:77:4*/ out = append(out, compiler_scheck_sexpr__LetType{Name: compiler_scheck_stypes__NameText(p, x), T: ty_1.Value})
+					/*line check/expr/values.ergo:77:70*/ goto fuse3
 				}
-				/*line check/expr/values.ergo:78:3*/ fuse3:
+				/*line check/expr/values.ergo:78:3*/ fuse2:
 				/*line check/expr/values.ergo:78:3*/ {
 				}
+				/*line check/expr/values.ergo:79:3*/ fuse3:
+				/*line check/expr/values.ergo:79:3*/ {
+				}
 			}
-			/*line check/expr/values.ergo:78:3*/ {
-				/*line check/expr/values.ergo:72:2*/ pc -= 1
-				/*line check/expr/values.ergo:78:3*/ if pc == 0 {
-					/*line check/expr/values.ergo:72:2*/ pc = 1024
-					/*line check/expr/values.ergo:72:2*/ env.task.Check()
+			/*line check/expr/values.ergo:79:3*/ {
+				/*line check/expr/values.ergo:73:2*/ pc -= 1
+				/*line check/expr/values.ergo:79:3*/ if pc == 0 {
+					/*line check/expr/values.ergo:73:2*/ pc = 1024
+					/*line check/expr/values.ergo:73:2*/ env.task.Check()
 				}
 			}
 		}
 	}
-	/*line check/expr/values.ergo:81:1*/ return compiler_scheck_sexpr__Pkg{Lets: out, Files: k.Files, Parsed: k.Parsed, U: k.U, Ps: k.Ps, Kinds: k.Kinds, Ext: k.Ext, Foreign: k.Foreign, Ifaces: k.Ifaces, Fns: k.Fns, Recs: k.Recs, Parses: k.Parses, Claims: k.Claims, FunctionClaimIssues: k.FunctionClaimIssues, Roles: k.Roles, Deps: k.Deps, Unions: k.Unions, fnBy: k.fnBy, named: k.named, sameName: k.sameName, recBy: k.recBy, facts: k.facts, Plans: k.Plans, GenericOps: k.GenericOps, Contexts: k.Contexts, Heads: k.Heads}
+	/*line check/expr/values.ergo:82:1*/ return compiler_scheck_sexpr__Pkg{Lets: out, Files: k.Files, Parsed: k.Parsed, U: k.U, Ps: k.Ps, Kinds: k.Kinds, Ext: k.Ext, Foreign: k.Foreign, Ifaces: k.Ifaces, Fns: k.Fns, Recs: k.Recs, Parses: k.Parses, Claims: k.Claims, FunctionClaimIssues: k.FunctionClaimIssues, Roles: k.Roles, Deps: k.Deps, Unions: k.Unions, fnBy: k.fnBy, named: k.named, sameName: k.sameName, recBy: k.recBy, facts: k.facts, Plans: k.Plans, GenericOps: k.GenericOps, Contexts: k.Contexts, Heads: k.Heads}
 }
 
-//line check/expr/values.ergo:64
+//line check/expr/values.ergo:65
 
 //line check/expr/typer.ergo:746:1
 func compiler_scheck_sexpr__newTyper(s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, record bool) compiler_scheck_sexpr__Typer {
@@ -143963,330 +143963,330 @@ func compiler_scheck_sexpr__checkTypeNodes(env *ergo__Env, s *compiler_scheck_ss
 
 //line check/expr/assign.ergo:5038
 
-//line check/expr/values.ergo:87:1
+//line check/expr/values.ergo:88:1
 func compiler_scheck_sexpr__packageLet(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer, i int) {
-	/*line check/expr/values.ergo:87:1*/ env.task.Check()
-	/*line check/expr/values.ergo:88:1*/ if t.letState[i] != 0 {
-		/*line check/expr/values.ergo:89:2*/ return
+	/*line check/expr/values.ergo:88:1*/ env.task.Check()
+	/*line check/expr/values.ergo:89:1*/ if t.letState[i] != 0 {
+		/*line check/expr/values.ergo:90:2*/ return
 	}
-	/*line check/expr/values.ergo:91:1*/ t.letState[i] = 1
-	/*line check/expr/values.ergo:92:1*/ file := t.file
-	/*line check/expr/values.ergo:93:1*/ fn := t.fn
-	/*line check/expr/values.ergo:94:1*/ res := t.res
-	/*line check/expr/values.ergo:95:1*/ errs := t.errs
-	/*line check/expr/values.ergo:96:1*/ what := t.what
-	/*line check/expr/values.ergo:97:1*/ inLit := t.inFuncLit
-	/*line check/expr/values.ergo:98:1*/ t.file = t.lets[i].file
-	/*line check/expr/values.ergo:99:1*/ t.fn = (-1)
-	/*line check/expr/values.ergo:100:1*/ t.res = option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
-	/*line check/expr/values.ergo:101:1*/ t.errs = option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
-	/*line check/expr/values.ergo:102:1*/ t.what = ""
-	/*line check/expr/values.ergo:103:1*/ t.inFuncLit = false
-	/*line check/expr/values.ergo:104:1*/ compiler_scheck_sexpr__letSpec(env, s, k, t, t.lets[i].spec)
-	/*line check/expr/values.ergo:105:1*/ t.file = file
-	/*line check/expr/values.ergo:106:1*/ t.fn = fn
-	/*line check/expr/values.ergo:107:1*/ t.res = res
-	/*line check/expr/values.ergo:108:1*/ t.errs = errs
-	/*line check/expr/values.ergo:109:1*/ t.what = what
-	/*line check/expr/values.ergo:110:1*/ t.inFuncLit = inLit
-	/*line check/expr/values.ergo:111:1*/ t.letState[i] = 2
+	/*line check/expr/values.ergo:92:1*/ t.letState[i] = 1
+	/*line check/expr/values.ergo:93:1*/ file := t.file
+	/*line check/expr/values.ergo:94:1*/ fn := t.fn
+	/*line check/expr/values.ergo:95:1*/ res := t.res
+	/*line check/expr/values.ergo:96:1*/ errs := t.errs
+	/*line check/expr/values.ergo:97:1*/ what := t.what
+	/*line check/expr/values.ergo:98:1*/ inLit := t.inFuncLit
+	/*line check/expr/values.ergo:99:1*/ t.file = t.lets[i].file
+	/*line check/expr/values.ergo:100:1*/ t.fn = (-1)
+	/*line check/expr/values.ergo:101:1*/ t.res = option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
+	/*line check/expr/values.ergo:102:1*/ t.errs = option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
+	/*line check/expr/values.ergo:103:1*/ t.what = ""
+	/*line check/expr/values.ergo:104:1*/ t.inFuncLit = false
+	/*line check/expr/values.ergo:105:1*/ compiler_scheck_sexpr__letSpec(env, s, k, t, t.lets[i].spec)
+	/*line check/expr/values.ergo:106:1*/ t.file = file
+	/*line check/expr/values.ergo:107:1*/ t.fn = fn
+	/*line check/expr/values.ergo:108:1*/ t.res = res
+	/*line check/expr/values.ergo:109:1*/ t.errs = errs
+	/*line check/expr/values.ergo:110:1*/ t.what = what
+	/*line check/expr/values.ergo:111:1*/ t.inFuncLit = inLit
+	/*line check/expr/values.ergo:112:1*/ t.letState[i] = 2
 }
 
-//line check/expr/values.ergo:88
+//line check/expr/values.ergo:89
 
-//line check/expr/values.ergo:119:1
+//line check/expr/values.ergo:120:1
 func compiler_scheck_sexpr__packageContexts(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer) {
-	/*line check/expr/values.ergo:119:1*/ env.task.Check()
-	/*line check/expr/values.ergo:119:1*/ k_Parsed := k.Parsed
-	/*line check/expr/values.ergo:119:1*/ k_Ext := k.Ext
-	/*line check/expr/values.ergo:119:1*/ k_Foreign := k.Foreign
-	/*line check/expr/values.ergo:119:1*/ k_Ifaces := k.Ifaces
-	/*line check/expr/values.ergo:120:1*/ p_1 := struct {
+	/*line check/expr/values.ergo:120:1*/ env.task.Check()
+	/*line check/expr/values.ergo:120:1*/ k_Parsed := k.Parsed
+	/*line check/expr/values.ergo:120:1*/ k_Ext := k.Ext
+	/*line check/expr/values.ergo:120:1*/ k_Foreign := k.Foreign
+	/*line check/expr/values.ergo:120:1*/ k_Ifaces := k.Ifaces
+	/*line check/expr/values.ergo:121:1*/ p_1 := struct {
 		F0 int
 		F1 int
 		F2 int
 		F3 int
 	}{F0: len(t.Diags), F1: len(t.LookupDiags), F2: len(t.ExactDiags), F3: len(t.Caps)}
-	/*line check/expr/values.ergo:120:1*/ nd := p_1.F0
-	/*line check/expr/values.ergo:120:1*/ nl := p_1.F1
-	/*line check/expr/values.ergo:120:1*/ ne := p_1.F2
-	/*line check/expr/values.ergo:120:1*/ nc := p_1.F3
-	/*line check/expr/values.ergo:121:1*/ file := t.file
-	/*line check/expr/values.ergo:122:1*/ fn := t.fn
-	/*line check/expr/values.ergo:123:1*/ for f, p := range k.Parsed {
-		/*line check/expr/values.ergo:124:2*/ if p.Failed {
-			/*line check/expr/values.ergo:125:3*/ env.task.Check()
-			/*line check/expr/values.ergo:125:3*/ continue
+	/*line check/expr/values.ergo:121:1*/ nd := p_1.F0
+	/*line check/expr/values.ergo:121:1*/ nl := p_1.F1
+	/*line check/expr/values.ergo:121:1*/ ne := p_1.F2
+	/*line check/expr/values.ergo:121:1*/ nc := p_1.F3
+	/*line check/expr/values.ergo:122:1*/ file := t.file
+	/*line check/expr/values.ergo:123:1*/ fn := t.fn
+	/*line check/expr/values.ergo:124:1*/ for f, p := range k.Parsed {
+		/*line check/expr/values.ergo:125:2*/ if p.Failed {
+			/*line check/expr/values.ergo:126:3*/ env.task.Check()
+			/*line check/expr/values.ergo:126:3*/ continue
 		}
-		/*line check/expr/values.ergo:127:2*/ decls := p.Tree.FileOf(p.Tree.Root()).Decls
-		/*line check/expr/values.ergo:128:2*/ r_1 := ergo__Range[int]{Start: 0, End: decls.Len()}
-		/*line check/expr/values.ergo:128:2*/ for i := r_1.Start; i < r_1.End; i++ {
-			/*line check/expr/values.ergo:129:3*/ var d dense__ID[compiler_ssyntax__Node]
-			/*line check/expr/values.ergo:129:3*/ {
-				/*line check/expr/values.ergo:129:25*/ p0_inl0 := p.Tree
-				/*line check/expr/values.ergo:129:3*/ {
-					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@129.12:11:63*/ p0_inl1 := p0_inl0.ids
-					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@129.12:11:63*/ _ = p0_inl1
-					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@129.12:11:68*/ p1_inl1 := int(p0_inl0.extra[int(decls.at)+i])
-					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@129.12:11:50*/ d = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl1, "uint32", "std/dense/dense.ergo:419:50")}
-					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@129.12:11:50*/ goto inl0
+		/*line check/expr/values.ergo:128:2*/ decls := p.Tree.FileOf(p.Tree.Root()).Decls
+		/*line check/expr/values.ergo:129:2*/ r_1 := ergo__Range[int]{Start: 0, End: decls.Len()}
+		/*line check/expr/values.ergo:129:2*/ for i := r_1.Start; i < r_1.End; i++ {
+			/*line check/expr/values.ergo:130:3*/ var d dense__ID[compiler_ssyntax__Node]
+			/*line check/expr/values.ergo:130:3*/ {
+				/*line check/expr/values.ergo:130:25*/ p0_inl0 := p.Tree
+				/*line check/expr/values.ergo:130:3*/ {
+					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@130.12:11:63*/ p0_inl1 := p0_inl0.ids
+					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@130.12:11:63*/ _ = p0_inl1
+					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@130.12:11:68*/ p1_inl1 := int(p0_inl0.extra[int(decls.at)+i])
+					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@130.12:11:50*/ d = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl1, "uint32", "std/dense/dense.ergo:419:50")}
+					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@130.12:11:50*/ goto inl0
 				}
 			}
-			/*line check/expr/values.ergo:129:3*/ inl0:
-			/*line check/expr/values.ergo:129:3*/ {
+			/*line check/expr/values.ergo:130:3*/ inl0:
+			/*line check/expr/values.ergo:130:3*/ {
 			}
-			/*line check/expr/values.ergo:130:3*/ if p.Tree.KindOf(d) != uint8(8) {
-				/*line check/expr/values.ergo:131:4*/ env.task.Check()
-				/*line check/expr/values.ergo:131:4*/ continue
+			/*line check/expr/values.ergo:131:3*/ if p.Tree.KindOf(d) != uint8(8) {
+				/*line check/expr/values.ergo:132:4*/ env.task.Check()
+				/*line check/expr/values.ergo:132:4*/ continue
 			}
-			/*line check/expr/values.ergo:133:3*/ t.file = f
-			/*line check/expr/values.ergo:134:3*/ t.fn = (-1)
-			/*line check/expr/values.ergo:135:3*/ compiler_scheck_sexpr__walk(env, s, k, t, p.Tree.ContextDeclOf(d).Body)
-			/*line check/expr/values.ergo:136:3*/ var cd compiler_ssyntax__ContextDecl
-			/*line check/expr/values.ergo:136:3*/ {
-				/*line check/expr/values.ergo:136:35*/ p0_inl2 := p.Tree
-				/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@136.13:536:1*/ i_inl2 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(d), "uint32", "readers.ergo:536:10")
-				/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@136.13:537:1*/ tok_inl2 := p0_inl2.tok[int(i_inl2)]
-				/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@136.13:538:1*/ cd = compiler_ssyntax__ContextDecl{Doc: compiler_ssyntax__otok(p0_inl2.fixed(i_inl2, 7, 0)), Let: int(tok_inl2), Context: int(p0_inl2.fixed(i_inl2, 7, 1)), Name: p0_inl2.nid(p0_inl2.fixed(i_inl2, 7, 2)), Fails: p0_inl2.onid(p0_inl2.fixed(i_inl2, 7, 4)), Needs: p0_inl2.onid(p0_inl2.fixed(i_inl2, 7, 5)), Body: p0_inl2.nid(p0_inl2.fixed(i_inl2, 7, 6))}
-			}
-			/*line check/expr/values.ergo:137:3*/ var n_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-			/*line check/expr/values.ergo:137:3*/ var n_2 option__None
+			/*line check/expr/values.ergo:134:3*/ t.file = f
+			/*line check/expr/values.ergo:135:3*/ t.fn = (-1)
+			/*line check/expr/values.ergo:136:3*/ compiler_scheck_sexpr__walk(env, s, k, t, p.Tree.ContextDeclOf(d).Body)
+			/*line check/expr/values.ergo:137:3*/ var cd compiler_ssyntax__ContextDecl
 			/*line check/expr/values.ergo:137:3*/ {
-				/*line check/expr/values.ergo:137:25*/ p0_inl3 := cd.Fails
-				/*line check/expr/values.ergo:137:9*/ if p0_inl3.n == uint32(0) {
-					/*line check/expr/values.ergo:137:9*/ {
-						/*line check/expr/values.ergo:137:9*/ n_2 = option__None{}
-						/*line check/expr/values.ergo:137:9*/ goto known5_1
+				/*line check/expr/values.ergo:137:35*/ p0_inl2 := p.Tree
+				/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@137.13:536:1*/ i_inl2 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(d), "uint32", "readers.ergo:536:10")
+				/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@137.13:537:1*/ tok_inl2 := p0_inl2.tok[int(i_inl2)]
+				/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@137.13:538:1*/ cd = compiler_ssyntax__ContextDecl{Doc: compiler_ssyntax__otok(p0_inl2.fixed(i_inl2, 7, 0)), Let: int(tok_inl2), Context: int(p0_inl2.fixed(i_inl2, 7, 1)), Name: p0_inl2.nid(p0_inl2.fixed(i_inl2, 7, 2)), Fails: p0_inl2.onid(p0_inl2.fixed(i_inl2, 7, 4)), Needs: p0_inl2.onid(p0_inl2.fixed(i_inl2, 7, 5)), Body: p0_inl2.nid(p0_inl2.fixed(i_inl2, 7, 6))}
+			}
+			/*line check/expr/values.ergo:138:3*/ var n_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+			/*line check/expr/values.ergo:138:3*/ var n_2 option__None
+			/*line check/expr/values.ergo:138:3*/ {
+				/*line check/expr/values.ergo:138:25*/ p0_inl3 := cd.Fails
+				/*line check/expr/values.ergo:138:9*/ if p0_inl3.n == uint32(0) {
+					/*line check/expr/values.ergo:138:9*/ {
+						/*line check/expr/values.ergo:138:9*/ n_2 = option__None{}
+						/*line check/expr/values.ergo:138:9*/ goto known5_1
 					}
 				}
-				/*line check/expr/values.ergo:137:9*/ {
-					/*line check/expr/values.ergo:137:9*/ n_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl3.n - uint32(1)}}
-					/*line check/expr/values.ergo:137:9*/ goto known5_0
+				/*line check/expr/values.ergo:138:9*/ {
+					/*line check/expr/values.ergo:138:9*/ n_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl3.n - uint32(1)}}
+					/*line check/expr/values.ergo:138:9*/ goto known5_0
 				}
 			}
-			/*line check/expr/values.ergo:137:9*/ known5_0:
-			/*line check/expr/values.ergo:137:9*/ {
-				/*line check/expr/values.ergo:137:3*/ r := n_1.Value
-				/*line check/expr/values.ergo:139:4*/ if p.Tree.KindOf(r) == uint8(46) {
-					/*line check/expr/values.ergo:140:5*/ var env_1 compiler_scheck_stypes__Env_1
-					/*line check/expr/values.ergo:140:5*/ {
-						/*line check/expr/values.ergo:140:28*/ p0_inl4 := *s
-						/*line check/expr/values.ergo:140:45*/ p3_inl4 := []string{}
-						/*line check/expr/values.ergo:140:59*/ p4_inl4 := k.Kinds
-						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@140.16:251:1*/ own_inl4 := false
-						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@140.16:252:1*/ var d_inl4 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-						/*line check/expr/values.ergo:140:5*/ {
-							/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@140.16:252:20*/ p0_inl5 := p0_inl4
-							/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@140.16:252:23*/ p1_inl5 := "Map"
-							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@140.16>check/types/resolve.ergo@252.8:95:1*/ s2_inl5 := p0_inl5.names.FindText(p1_inl5)
-							/*line check/expr/values.ergo:140:5*/ switch s2_inl5.tag {
+			/*line check/expr/values.ergo:138:9*/ known5_0:
+			/*line check/expr/values.ergo:138:9*/ {
+				/*line check/expr/values.ergo:138:3*/ r := n_1.Value
+				/*line check/expr/values.ergo:140:4*/ if p.Tree.KindOf(r) == uint8(46) {
+					/*line check/expr/values.ergo:141:5*/ var env_1 compiler_scheck_stypes__Env_1
+					/*line check/expr/values.ergo:141:5*/ {
+						/*line check/expr/values.ergo:141:28*/ p0_inl4 := *s
+						/*line check/expr/values.ergo:141:45*/ p3_inl4 := []string{}
+						/*line check/expr/values.ergo:141:59*/ p4_inl4 := k.Kinds
+						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@141.16:251:1*/ own_inl4 := false
+						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@141.16:252:1*/ var d_inl4 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+						/*line check/expr/values.ergo:141:5*/ {
+							/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@141.16:252:20*/ p0_inl5 := p0_inl4
+							/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@141.16:252:23*/ p1_inl5 := "Map"
+							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@141.16>check/types/resolve.ergo@252.8:95:1*/ s2_inl5 := p0_inl5.names.FindText(p1_inl5)
+							/*line check/expr/values.ergo:141:5*/ switch s2_inl5.tag {
 							case uint8(0):
-								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@140.16>check/types/resolve.ergo@252.8:95:1*/ n_1_inl5 := s2_inl5.as0()
-								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@140.16>check/types/resolve.ergo@252.8:95:1*/ n_2_inl5 := n_1_inl5.Value
-								/*line check/expr/values.ergo:140:5*/ {
-									/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@140.16>check/types/resolve.ergo@252.8:97:15*/ p0_inl6 := dense__ColOfMono_i1795292127(p0_inl5.scope, n_2_inl5)
-									/*line check/expr/values.ergo:140:5*/ if p0_inl6.n == uint32(0) {
-										/*line check/expr/values.ergo:140:5*/ {
-											/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@140.16>check/types/resolve.ergo@252.8:97:2*/ _ = option__None{}
-											/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@140.16>check/types/resolve.ergo@252.8:97:2*/ goto known2_1
+								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@141.16>check/types/resolve.ergo@252.8:95:1*/ n_1_inl5 := s2_inl5.as0()
+								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@141.16>check/types/resolve.ergo@252.8:95:1*/ n_2_inl5 := n_1_inl5.Value
+								/*line check/expr/values.ergo:141:5*/ {
+									/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@141.16>check/types/resolve.ergo@252.8:97:15*/ p0_inl6 := dense__ColOfMono_i1795292127(p0_inl5.scope, n_2_inl5)
+									/*line check/expr/values.ergo:141:5*/ if p0_inl6.n == uint32(0) {
+										/*line check/expr/values.ergo:141:5*/ {
+											/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@141.16>check/types/resolve.ergo@252.8:97:2*/ _ = option__None{}
+											/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@141.16>check/types/resolve.ergo@252.8:97:2*/ goto known2_1
 										}
 									}
-									/*line check/expr/values.ergo:140:5*/ {
-										/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@140.16>check/types/resolve.ergo@252.8:97:2*/ d_inl4 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl6.n - uint32(1)}}
-										/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@140.16>check/types/resolve.ergo@252.8:97:2*/ goto known2_0
+									/*line check/expr/values.ergo:141:5*/ {
+										/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@141.16>check/types/resolve.ergo@252.8:97:2*/ d_inl4 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl6.n - uint32(1)}}
+										/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@141.16>check/types/resolve.ergo@252.8:97:2*/ goto known2_0
 									}
 								}
 							case uint8(1):
-								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@140.16>check/types/resolve.ergo@252.8:95:1*/ n_3_inl5 := option__None{}
-								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@140.16>check/types/resolve.ergo@252.8:95:1*/ _ = n_3_inl5
-								/*line check/expr/values.ergo:140:5*/ {
-									/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@140.16>check/types/resolve.ergo@252.8:99:2*/ _ = option__None{}
-									/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@140.16>check/types/resolve.ergo@252.8:99:2*/ goto known2_1
+								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@141.16>check/types/resolve.ergo@252.8:95:1*/ n_3_inl5 := option__None{}
+								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@141.16>check/types/resolve.ergo@252.8:95:1*/ _ = n_3_inl5
+								/*line check/expr/values.ergo:141:5*/ {
+									/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@141.16>check/types/resolve.ergo@252.8:99:2*/ _ = option__None{}
+									/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@141.16>check/types/resolve.ergo@252.8:99:2*/ goto known2_1
 								}
 							default:
-								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@140.16>check/types/resolve.ergo@252.8:100:1*/ panic("ergo: defect: no case of the match at 95:2 matched")
+								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@141.16>check/types/resolve.ergo@252.8:100:1*/ panic("ergo: defect: no case of the match at 95:2 matched")
 							}
 						}
-						/*line check/expr/values.ergo:140:5*/ known2_0:
-						/*line check/expr/values.ergo:140:5*/ {
-							/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@140.16:254:2*/ own_inl4 = compiler_scheck_sstore__KindName(int(p0_inl4.DeclOf(d_inl4.Value).Kind)) == "type"
+						/*line check/expr/values.ergo:141:5*/ known2_0:
+						/*line check/expr/values.ergo:141:5*/ {
+							/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@141.16:254:2*/ own_inl4 = compiler_scheck_sstore__KindName(int(p0_inl4.DeclOf(d_inl4.Value).Kind)) == "type"
 						}
-						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@140.16:256:1*/ goto known2_end
-						/*line check/expr/values.ergo:140:5*/ known2_1:
-						/*line check/expr/values.ergo:140:5*/ {
+						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@141.16:256:1*/ goto known2_end
+						/*line check/expr/values.ergo:141:5*/ known2_1:
+						/*line check/expr/values.ergo:141:5*/ {
 						}
-						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@140.16:256:1*/ goto known2_end
-						/*line check/expr/values.ergo:140:5*/ known2_end:
-						/*line check/expr/values.ergo:140:5*/ {
+						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@141.16:256:1*/ goto known2_end
+						/*line check/expr/values.ergo:141:5*/ known2_end:
+						/*line check/expr/values.ergo:141:5*/ {
 						}
-						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@140.16:257:1*/ env_1 = compiler_scheck_stypes__Env_1{p: p, params: p3_inl4, kinds: p4_inl4, ext: k_Ext, foreign: k_Foreign, ownMap: own_inl4, depth: 0, files: k_Parsed, deps: k_Ifaces, selfArity: 0, selfBounds: []compiler_scheck_stypes__SelfBound{}, inSig: false}
+						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@141.16:257:1*/ env_1 = compiler_scheck_stypes__Env_1{p: p, params: p3_inl4, kinds: p4_inl4, ext: k_Ext, foreign: k_Foreign, ownMap: own_inl4, depth: 0, files: k_Parsed, deps: k_Ifaces, selfArity: 0, selfBounds: []compiler_scheck_stypes__SelfBound{}, inSig: false}
 					}
-					/*line check/expr/values.ergo:141:5*/ xs := compiler_scheck_sexpr__rowItems(p, r)
-					/*line check/expr/values.ergo:142:19*/ arg_1 := t.Headers
-					/*line check/expr/values.ergo:142:50*/ var arg dense__ID[compiler_scheck_sstore__PNode]
-					/*line check/expr/values.ergo:142:50*/ {
-						/*line check/expr/values.ergo:142:56*/ p0_inl7 := k
-						/*line check/expr/values.ergo:142:65*/ p2_inl7 := cd.Name
-						/*line check/expr/values.ergo:142:50*/ {
-							/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@142.51:364:92*/ p0_inl8 := p0_inl7.Ps
-							/*line check/expr/values.ergo:142:50*/ {
-								/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@142.51>check/expr/typer.ergo@364.78:31:15*/ p0_inl9 := p0_inl8.ids
-								/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@142.51>check/expr/typer.ergo@364.78:31:15*/ _ = p0_inl9
-								/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@142.51>check/expr/typer.ergo@364.78:31:35*/ p1_inl9 := int(p0_inl8.base[f]) + dense__IDIndexMono_i1428406671(p2_inl7)
-								/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@142.51>check/expr/typer.ergo@364.78:31:1*/ arg = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl9, "uint32", "std/dense/dense.ergo:419:50")}
-								/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@142.51>check/expr/typer.ergo@364.78:31:1*/ goto inl7
+					/*line check/expr/values.ergo:142:5*/ xs := compiler_scheck_sexpr__rowItems(p, r)
+					/*line check/expr/values.ergo:143:19*/ arg_1 := t.Headers
+					/*line check/expr/values.ergo:143:50*/ var arg dense__ID[compiler_scheck_sstore__PNode]
+					/*line check/expr/values.ergo:143:50*/ {
+						/*line check/expr/values.ergo:143:56*/ p0_inl7 := k
+						/*line check/expr/values.ergo:143:65*/ p2_inl7 := cd.Name
+						/*line check/expr/values.ergo:143:50*/ {
+							/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@143.51:364:92*/ p0_inl8 := p0_inl7.Ps
+							/*line check/expr/values.ergo:143:50*/ {
+								/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@143.51>check/expr/typer.ergo@364.78:31:15*/ p0_inl9 := p0_inl8.ids
+								/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@143.51>check/expr/typer.ergo@364.78:31:15*/ _ = p0_inl9
+								/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@143.51>check/expr/typer.ergo@364.78:31:35*/ p1_inl9 := int(p0_inl8.base[f]) + dense__IDIndexMono_i1428406671(p2_inl7)
+								/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@143.51>check/expr/typer.ergo@364.78:31:1*/ arg = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl9, "uint32", "std/dense/dense.ergo:419:50")}
+								/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@143.51>check/expr/typer.ergo@364.78:31:1*/ goto inl7
 							}
 						}
 					}
-					/*line check/expr/values.ergo:142:50*/ inl7:
-					/*line check/expr/values.ergo:142:50*/ {
+					/*line check/expr/values.ergo:143:50*/ inl7:
+					/*line check/expr/values.ergo:143:50*/ {
 					}
-					/*line check/expr/values.ergo:142:78*/ v := compiler_scheck_stypes__RowElems(env, s, env_1, xs)
-					/*line check/expr/values.ergo:142:5*/ t.Headers = append(arg_1, compiler_scheck_sexpr__DecodeRow{Call: arg, Errs: v})
+					/*line check/expr/values.ergo:143:78*/ v := compiler_scheck_stypes__RowElems(env, s, env_1, xs)
+					/*line check/expr/values.ergo:143:5*/ t.Headers = append(arg_1, compiler_scheck_sexpr__DecodeRow{Call: arg, Errs: v})
 				}
 			}
-			/*line check/expr/values.ergo:145:3*/ goto known5_end
-			/*line check/expr/values.ergo:145:3*/ known5_1:
-			/*line check/expr/values.ergo:145:3*/ {
-				/*line check/expr/values.ergo:137:3*/ _ = n_2
-			}
-			/*line check/expr/values.ergo:145:3*/ goto known5_end
-			/*line check/expr/values.ergo:145:3*/ known5_end:
-			/*line check/expr/values.ergo:145:3*/ {
-			}
-			/*line check/expr/values.ergo:146:3*/ var env_2 compiler_scheck_stypes__Env_1
+			/*line check/expr/values.ergo:146:3*/ goto known5_end
+			/*line check/expr/values.ergo:146:3*/ known5_1:
 			/*line check/expr/values.ergo:146:3*/ {
-				/*line check/expr/values.ergo:146:26*/ p0_inl10 := *s
-				/*line check/expr/values.ergo:146:43*/ p3_inl10 := []string{}
-				/*line check/expr/values.ergo:146:57*/ p4_inl10 := k.Kinds
-				/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@146.14:251:1*/ own_inl10 := false
-				/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@146.14:252:1*/ var d_inl10 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-				/*line check/expr/values.ergo:146:3*/ {
-					/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@146.14:252:20*/ p0_inl11 := p0_inl10
-					/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@146.14:252:23*/ p1_inl11 := "Map"
-					/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@146.14>check/types/resolve.ergo@252.8:95:1*/ s2_inl11 := p0_inl11.names.FindText(p1_inl11)
-					/*line check/expr/values.ergo:146:3*/ switch s2_inl11.tag {
+				/*line check/expr/values.ergo:138:3*/ _ = n_2
+			}
+			/*line check/expr/values.ergo:146:3*/ goto known5_end
+			/*line check/expr/values.ergo:146:3*/ known5_end:
+			/*line check/expr/values.ergo:146:3*/ {
+			}
+			/*line check/expr/values.ergo:147:3*/ var env_2 compiler_scheck_stypes__Env_1
+			/*line check/expr/values.ergo:147:3*/ {
+				/*line check/expr/values.ergo:147:26*/ p0_inl10 := *s
+				/*line check/expr/values.ergo:147:43*/ p3_inl10 := []string{}
+				/*line check/expr/values.ergo:147:57*/ p4_inl10 := k.Kinds
+				/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@147.14:251:1*/ own_inl10 := false
+				/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@147.14:252:1*/ var d_inl10 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+				/*line check/expr/values.ergo:147:3*/ {
+					/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@147.14:252:20*/ p0_inl11 := p0_inl10
+					/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@147.14:252:23*/ p1_inl11 := "Map"
+					/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@147.14>check/types/resolve.ergo@252.8:95:1*/ s2_inl11 := p0_inl11.names.FindText(p1_inl11)
+					/*line check/expr/values.ergo:147:3*/ switch s2_inl11.tag {
 					case uint8(0):
-						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@146.14>check/types/resolve.ergo@252.8:95:1*/ n_1_inl11 := s2_inl11.as0()
-						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@146.14>check/types/resolve.ergo@252.8:95:1*/ n_2_inl11 := n_1_inl11.Value
-						/*line check/expr/values.ergo:146:3*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@146.14>check/types/resolve.ergo@252.8:97:15*/ p0_inl12 := dense__ColOfMono_i1795292127(p0_inl11.scope, n_2_inl11)
-							/*line check/expr/values.ergo:146:3*/ if p0_inl12.n == uint32(0) {
-								/*line check/expr/values.ergo:146:3*/ {
-									/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@146.14>check/types/resolve.ergo@252.8:97:2*/ _ = option__None{}
-									/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@146.14>check/types/resolve.ergo@252.8:97:2*/ goto known4_1
+						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@147.14>check/types/resolve.ergo@252.8:95:1*/ n_1_inl11 := s2_inl11.as0()
+						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@147.14>check/types/resolve.ergo@252.8:95:1*/ n_2_inl11 := n_1_inl11.Value
+						/*line check/expr/values.ergo:147:3*/ {
+							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@147.14>check/types/resolve.ergo@252.8:97:15*/ p0_inl12 := dense__ColOfMono_i1795292127(p0_inl11.scope, n_2_inl11)
+							/*line check/expr/values.ergo:147:3*/ if p0_inl12.n == uint32(0) {
+								/*line check/expr/values.ergo:147:3*/ {
+									/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@147.14>check/types/resolve.ergo@252.8:97:2*/ _ = option__None{}
+									/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@147.14>check/types/resolve.ergo@252.8:97:2*/ goto known4_1
 								}
 							}
-							/*line check/expr/values.ergo:146:3*/ {
-								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@146.14>check/types/resolve.ergo@252.8:97:2*/ d_inl10 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl12.n - uint32(1)}}
-								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@146.14>check/types/resolve.ergo@252.8:97:2*/ goto known4_0
+							/*line check/expr/values.ergo:147:3*/ {
+								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@147.14>check/types/resolve.ergo@252.8:97:2*/ d_inl10 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl12.n - uint32(1)}}
+								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@147.14>check/types/resolve.ergo@252.8:97:2*/ goto known4_0
 							}
 						}
 					case uint8(1):
-						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@146.14>check/types/resolve.ergo@252.8:95:1*/ n_3_inl11 := option__None{}
-						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@146.14>check/types/resolve.ergo@252.8:95:1*/ _ = n_3_inl11
-						/*line check/expr/values.ergo:146:3*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@146.14>check/types/resolve.ergo@252.8:99:2*/ _ = option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@146.14>check/types/resolve.ergo@252.8:99:2*/ goto known4_1
+						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@147.14>check/types/resolve.ergo@252.8:95:1*/ n_3_inl11 := option__None{}
+						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@147.14>check/types/resolve.ergo@252.8:95:1*/ _ = n_3_inl11
+						/*line check/expr/values.ergo:147:3*/ {
+							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@147.14>check/types/resolve.ergo@252.8:99:2*/ _ = option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@147.14>check/types/resolve.ergo@252.8:99:2*/ goto known4_1
 						}
 					default:
-						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@146.14>check/types/resolve.ergo@252.8:100:1*/ panic("ergo: defect: no case of the match at 95:2 matched")
+						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@147.14>check/types/resolve.ergo@252.8:100:1*/ panic("ergo: defect: no case of the match at 95:2 matched")
 					}
 				}
-				/*line check/expr/values.ergo:146:3*/ known4_0:
-				/*line check/expr/values.ergo:146:3*/ {
-					/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@146.14:254:2*/ own_inl10 = compiler_scheck_sstore__KindName(int(p0_inl10.DeclOf(d_inl10.Value).Kind)) == "type"
+				/*line check/expr/values.ergo:147:3*/ known4_0:
+				/*line check/expr/values.ergo:147:3*/ {
+					/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@147.14:254:2*/ own_inl10 = compiler_scheck_sstore__KindName(int(p0_inl10.DeclOf(d_inl10.Value).Kind)) == "type"
 				}
-				/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@146.14:256:1*/ goto known4_end
-				/*line check/expr/values.ergo:146:3*/ known4_1:
-				/*line check/expr/values.ergo:146:3*/ {
+				/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@147.14:256:1*/ goto known4_end
+				/*line check/expr/values.ergo:147:3*/ known4_1:
+				/*line check/expr/values.ergo:147:3*/ {
 				}
-				/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@146.14:256:1*/ goto known4_end
-				/*line check/expr/values.ergo:146:3*/ known4_end:
-				/*line check/expr/values.ergo:146:3*/ {
+				/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@147.14:256:1*/ goto known4_end
+				/*line check/expr/values.ergo:147:3*/ known4_end:
+				/*line check/expr/values.ergo:147:3*/ {
 				}
-				/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@146.14:257:1*/ env_2 = compiler_scheck_stypes__Env_1{p: p, params: p3_inl10, kinds: p4_inl10, ext: k_Ext, foreign: k_Foreign, ownMap: own_inl10, depth: 0, files: k_Parsed, deps: k_Ifaces, selfArity: 0, selfBounds: []compiler_scheck_stypes__SelfBound{}, inSig: false}
+				/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@147.14:257:1*/ env_2 = compiler_scheck_stypes__Env_1{p: p, params: p3_inl10, kinds: p4_inl10, ext: k_Ext, foreign: k_Foreign, ownMap: own_inl10, depth: 0, files: k_Parsed, deps: k_Ifaces, selfArity: 0, selfBounds: []compiler_scheck_stypes__SelfBound{}, inSig: false}
 			}
-			/*line check/expr/values.ergo:147:3*/ var n_1_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-			/*line check/expr/values.ergo:147:3*/ var n_1_2 option__None
-			/*line check/expr/values.ergo:147:3*/ {
-				/*line check/expr/values.ergo:147:25*/ p0_inl13 := cd.Needs
-				/*line check/expr/values.ergo:147:9*/ if p0_inl13.n == uint32(0) {
-					/*line check/expr/values.ergo:147:9*/ {
-						/*line check/expr/values.ergo:147:9*/ n_1_2 = option__None{}
-						/*line check/expr/values.ergo:147:9*/ goto known6_1
+			/*line check/expr/values.ergo:148:3*/ var n_1_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+			/*line check/expr/values.ergo:148:3*/ var n_1_2 option__None
+			/*line check/expr/values.ergo:148:3*/ {
+				/*line check/expr/values.ergo:148:25*/ p0_inl13 := cd.Needs
+				/*line check/expr/values.ergo:148:9*/ if p0_inl13.n == uint32(0) {
+					/*line check/expr/values.ergo:148:9*/ {
+						/*line check/expr/values.ergo:148:9*/ n_1_2 = option__None{}
+						/*line check/expr/values.ergo:148:9*/ goto known6_1
 					}
 				}
-				/*line check/expr/values.ergo:147:9*/ {
-					/*line check/expr/values.ergo:147:9*/ n_1_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl13.n - uint32(1)}}
-					/*line check/expr/values.ergo:147:9*/ goto known6_0
+				/*line check/expr/values.ergo:148:9*/ {
+					/*line check/expr/values.ergo:148:9*/ n_1_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: p0_inl13.n - uint32(1)}}
+					/*line check/expr/values.ergo:148:9*/ goto known6_0
 				}
 			}
-			/*line check/expr/values.ergo:147:9*/ known6_0:
-			/*line check/expr/values.ergo:147:9*/ {
-				/*line check/expr/values.ergo:147:3*/ n_3 := n_1_1.Value
-				/*line check/expr/values.ergo:149:4*/ if p.Tree.KindOf(n_3) == uint8(17) {
-					/*line check/expr/values.ergo:150:5*/ names := p.Tree.NeedsClauseOf(n_3).Names
-					/*line check/expr/values.ergo:151:5*/ caps := []dense__ID[compiler_scheck_sstore__TKey]{}
-					/*line check/expr/values.ergo:152:5*/ r_2 := ergo__Range[int]{Start: 0, End: names.Len()}
-					/*line check/expr/values.ergo:152:5*/ for j := r_2.Start; j < r_2.End; j++ {
-						/*line check/expr/values.ergo:153:25*/ v_1 := compiler_scheck_stypes__Resolve(env, s, env_2, p.Tree.Item(names, j))
-						/*line check/expr/values.ergo:153:6*/ caps = append(caps, v_1)
+			/*line check/expr/values.ergo:148:9*/ known6_0:
+			/*line check/expr/values.ergo:148:9*/ {
+				/*line check/expr/values.ergo:148:3*/ n_3 := n_1_1.Value
+				/*line check/expr/values.ergo:150:4*/ if p.Tree.KindOf(n_3) == uint8(17) {
+					/*line check/expr/values.ergo:151:5*/ names := p.Tree.NeedsClauseOf(n_3).Names
+					/*line check/expr/values.ergo:152:5*/ caps := []dense__ID[compiler_scheck_sstore__TKey]{}
+					/*line check/expr/values.ergo:153:5*/ r_2 := ergo__Range[int]{Start: 0, End: names.Len()}
+					/*line check/expr/values.ergo:153:5*/ for j := r_2.Start; j < r_2.End; j++ {
+						/*line check/expr/values.ergo:154:25*/ v_1 := compiler_scheck_stypes__Resolve(env, s, env_2, p.Tree.Item(names, j))
+						/*line check/expr/values.ergo:154:6*/ caps = append(caps, v_1)
 					}
-					/*line check/expr/values.ergo:155:5*/ t.Provides = append(t.Provides, compiler_scheck_sexpr__DecodeRow{Call: k.pnode(f, n_3), Errs: caps})
+					/*line check/expr/values.ergo:156:5*/ t.Provides = append(t.Provides, compiler_scheck_sexpr__DecodeRow{Call: k.pnode(f, n_3), Errs: caps})
 				}
 			}
-			/*line check/expr/values.ergo:158:3*/ goto known6_end
-			/*line check/expr/values.ergo:158:3*/ known6_1:
-			/*line check/expr/values.ergo:158:3*/ {
-				/*line check/expr/values.ergo:147:3*/ _ = n_1_2
+			/*line check/expr/values.ergo:159:3*/ goto known6_end
+			/*line check/expr/values.ergo:159:3*/ known6_1:
+			/*line check/expr/values.ergo:159:3*/ {
+				/*line check/expr/values.ergo:148:3*/ _ = n_1_2
 			}
-			/*line check/expr/values.ergo:158:3*/ goto known6_end
-			/*line check/expr/values.ergo:158:3*/ known6_end:
-			/*line check/expr/values.ergo:158:3*/ {
+			/*line check/expr/values.ergo:159:3*/ goto known6_end
+			/*line check/expr/values.ergo:159:3*/ known6_end:
+			/*line check/expr/values.ergo:159:3*/ {
 			}
-			/*line check/expr/values.ergo:159:3*/ s41 := p.Tree.ViewOf(cd.Body)
-			/*line check/expr/values.ergo:159:3*/ switch s41.(type) {
+			/*line check/expr/values.ergo:160:3*/ s41 := p.Tree.ViewOf(cd.Body)
+			/*line check/expr/values.ergo:160:3*/ switch s41.(type) {
 			case compiler_ssyntax__ContextBody:
-				/*line check/expr/values.ergo:160:3*/ cb := s41.(compiler_ssyntax__ContextBody)
-				/*line check/expr/values.ergo:161:4*/ r_3 := ergo__Range[int]{Start: 0, End: cb.Entries.Len()}
-				/*line check/expr/values.ergo:161:4*/ for j_1 := r_3.Start; j_1 < r_3.End; j_1++ {
-					/*line check/expr/values.ergo:162:5*/ var e compiler_ssyntax__ContextEntry
-					/*line check/expr/values.ergo:162:5*/ {
-						/*line check/expr/values.ergo:162:37*/ p0_inl14 := p.Tree
-						/*line check/expr/values.ergo:162:43*/ p1_inl14 := p.Tree.Item(cb.Entries, j_1)
-						/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@162.14:445:1*/ i_inl14 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl14), "uint32", "readers.ergo:445:10")
-						/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@162.14:446:1*/ e = compiler_ssyntax__ContextEntry{Doc: compiler_ssyntax__otok(p0_inl14.fixed(i_inl14, 5, 0)), Replace: compiler_ssyntax__otok(p0_inl14.fixed(i_inl14, 5, 1)), Key: p0_inl14.nid(p0_inl14.fixed(i_inl14, 5, 2)), Keys: p0_inl14.listAt(i_inl14, 0, p0_inl14.items(i_inl14, 5)), Assign: compiler_ssyntax__otok(p0_inl14.fixed(i_inl14, 5, 3)), Value: p0_inl14.onid(p0_inl14.fixed(i_inl14, 5, 4))}
+				/*line check/expr/values.ergo:161:3*/ cb := s41.(compiler_ssyntax__ContextBody)
+				/*line check/expr/values.ergo:162:4*/ r_3 := ergo__Range[int]{Start: 0, End: cb.Entries.Len()}
+				/*line check/expr/values.ergo:162:4*/ for j_1 := r_3.Start; j_1 < r_3.End; j_1++ {
+					/*line check/expr/values.ergo:163:5*/ var e compiler_ssyntax__ContextEntry
+					/*line check/expr/values.ergo:163:5*/ {
+						/*line check/expr/values.ergo:163:37*/ p0_inl14 := p.Tree
+						/*line check/expr/values.ergo:163:43*/ p1_inl14 := p.Tree.Item(cb.Entries, j_1)
+						/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@163.14:445:1*/ i_inl14 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl14), "uint32", "readers.ergo:445:10")
+						/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@163.14:446:1*/ e = compiler_ssyntax__ContextEntry{Doc: compiler_ssyntax__otok(p0_inl14.fixed(i_inl14, 5, 0)), Replace: compiler_ssyntax__otok(p0_inl14.fixed(i_inl14, 5, 1)), Key: p0_inl14.nid(p0_inl14.fixed(i_inl14, 5, 2)), Keys: p0_inl14.listAt(i_inl14, 0, p0_inl14.items(i_inl14, 5)), Assign: compiler_ssyntax__otok(p0_inl14.fixed(i_inl14, 5, 3)), Value: p0_inl14.onid(p0_inl14.fixed(i_inl14, 5, 4))}
 					}
-					/*line check/expr/values.ergo:163:5*/ if !option__IsSomeMono_i3320569705(dense__OptUnpackMono_i1428406671(e.Value)) {
-						/*line check/expr/values.ergo:164:6*/ env.task.Check()
-						/*line check/expr/values.ergo:164:6*/ continue
+					/*line check/expr/values.ergo:164:5*/ if !option__IsSomeMono_i3320569705(dense__OptUnpackMono_i1428406671(e.Value)) {
+						/*line check/expr/values.ergo:165:6*/ env.task.Check()
+						/*line check/expr/values.ergo:165:6*/ continue
 					}
-					/*line check/expr/values.ergo:166:43*/ v_2 := compiler_scheck_stypes__Resolve(env, s, env_2, e.Key)
-					/*line check/expr/values.ergo:166:5*/ caps_1 := append(slices.Grow[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]]([]dense__ID[compiler_scheck_sstore__TKey]{}, 4), v_2)
-					/*line check/expr/values.ergo:167:5*/ r_4 := ergo__Range[int]{Start: 0, End: e.Keys.Len()}
-					/*line check/expr/values.ergo:167:5*/ for x := r_4.Start; x < r_4.End; x++ {
-						/*line check/expr/values.ergo:168:25*/ v_3 := compiler_scheck_stypes__Resolve(env, s, env_2, p.Tree.Item(e.Keys, x))
-						/*line check/expr/values.ergo:168:6*/ caps_1 = append(caps_1, v_3)
+					/*line check/expr/values.ergo:167:43*/ v_2 := compiler_scheck_stypes__Resolve(env, s, env_2, e.Key)
+					/*line check/expr/values.ergo:167:5*/ caps_1 := append(slices.Grow[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]]([]dense__ID[compiler_scheck_sstore__TKey]{}, 4), v_2)
+					/*line check/expr/values.ergo:168:5*/ r_4 := ergo__Range[int]{Start: 0, End: e.Keys.Len()}
+					/*line check/expr/values.ergo:168:5*/ for x := r_4.Start; x < r_4.End; x++ {
+						/*line check/expr/values.ergo:169:25*/ v_3 := compiler_scheck_stypes__Resolve(env, s, env_2, p.Tree.Item(e.Keys, x))
+						/*line check/expr/values.ergo:169:6*/ caps_1 = append(caps_1, v_3)
 					}
-					/*line check/expr/values.ergo:170:5*/ t.Provides = append(t.Provides, compiler_scheck_sexpr__DecodeRow{Call: k.pnode(f, e.Key), Errs: caps_1})
-					/*line check/expr/values.ergo:161:4*/ env.task.Check()
+					/*line check/expr/values.ergo:171:5*/ t.Provides = append(t.Provides, compiler_scheck_sexpr__DecodeRow{Call: k.pnode(f, e.Key), Errs: caps_1})
+					/*line check/expr/values.ergo:162:4*/ env.task.Check()
 				}
 			default:
 			}
-			/*line check/expr/values.ergo:128:2*/ env.task.Check()
+			/*line check/expr/values.ergo:129:2*/ env.task.Check()
 		}
-		/*line check/expr/values.ergo:123:1*/ env.task.Check()
+		/*line check/expr/values.ergo:124:1*/ env.task.Check()
 	}
-	/*line check/expr/values.ergo:176:1*/ t.file = file
-	/*line check/expr/values.ergo:177:1*/ t.fn = fn
-	/*line check/expr/values.ergo:178:1*/ t.Diags = rt.SliceCut[[]compiler_scheck_sexpr__Diag, compiler_scheck_sexpr__Diag](t.Diags, 0, nd)
-	/*line check/expr/values.ergo:179:1*/ t.LookupDiags = rt.SliceCut[[]compiler_scheck_sexpr__LookupDiag, compiler_scheck_sexpr__LookupDiag](t.LookupDiags, 0, nl)
-	/*line check/expr/values.ergo:180:1*/ t.ExactDiags = rt.SliceCut[[]compiler_scheck_sexpr__ExactDiag, compiler_scheck_sexpr__ExactDiag](t.ExactDiags, 0, ne)
-	/*line check/expr/values.ergo:181:1*/ t.Caps = rt.SliceCut[[]compiler_scheck_sexpr__CapCall, compiler_scheck_sexpr__CapCall](t.Caps, 0, nc)
+	/*line check/expr/values.ergo:177:1*/ t.file = file
+	/*line check/expr/values.ergo:178:1*/ t.fn = fn
+	/*line check/expr/values.ergo:179:1*/ t.Diags = rt.SliceCut[[]compiler_scheck_sexpr__Diag, compiler_scheck_sexpr__Diag](t.Diags, 0, nd)
+	/*line check/expr/values.ergo:180:1*/ t.LookupDiags = rt.SliceCut[[]compiler_scheck_sexpr__LookupDiag, compiler_scheck_sexpr__LookupDiag](t.LookupDiags, 0, nl)
+	/*line check/expr/values.ergo:181:1*/ t.ExactDiags = rt.SliceCut[[]compiler_scheck_sexpr__ExactDiag, compiler_scheck_sexpr__ExactDiag](t.ExactDiags, 0, ne)
+	/*line check/expr/values.ergo:182:1*/ t.Caps = rt.SliceCut[[]compiler_scheck_sexpr__CapCall, compiler_scheck_sexpr__CapCall](t.Caps, 0, nc)
 }
 
-//line check/expr/values.ergo:120
+//line check/expr/values.ergo:121
 
 //line check/expr/machine_values.ergo:20:1
 func compiler_scheck_sexpr__machineValuesType(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer) {
@@ -168967,57 +168967,57 @@ func compiler_scheck_sbind__newUses() compiler_scheck_sbind__Uses {
 
 //line check/bind/bodies.ergo:35
 
-//line check/expr/values.ergo:30:1
+//line check/expr/values.ergo:31:1
 func (k compiler_scheck_sexpr__Pkg) packageLets() struct {
-	/*line check/expr/values.ergo:30:1*/ F0 []compiler_scheck_sexpr__pkgLet
-	/*line check/expr/values.ergo:30:1*/ F1 map[int]int
-	/*line check/expr/values.ergo:30:1*/
+	/*line check/expr/values.ergo:31:1*/ F0 []compiler_scheck_sexpr__pkgLet
+	/*line check/expr/values.ergo:31:1*/ F1 map[int]int
+	/*line check/expr/values.ergo:31:1*/
 } {
-	/*line check/expr/values.ergo:31:1*/ out := []compiler_scheck_sexpr__pkgLet{}
-	/*line check/expr/values.ergo:32:1*/ at := map[int]int{}
-	/*line check/expr/values.ergo:33:1*/ for f, p := range k.Parsed {
-		/*line check/expr/values.ergo:34:2*/ if p.Failed {
-			/*line check/expr/values.ergo:35:3*/ continue
+	/*line check/expr/values.ergo:32:1*/ out := []compiler_scheck_sexpr__pkgLet{}
+	/*line check/expr/values.ergo:33:1*/ at := map[int]int{}
+	/*line check/expr/values.ergo:34:1*/ for f, p := range k.Parsed {
+		/*line check/expr/values.ergo:35:2*/ if p.Failed {
+			/*line check/expr/values.ergo:36:3*/ continue
 		}
-		/*line check/expr/values.ergo:37:2*/ decls := p.Tree.FileOf(p.Tree.Root()).Decls
-		/*line check/expr/values.ergo:38:2*/ r := ergo__Range[int]{Start: 0, End: decls.Len()}
-		/*line check/expr/values.ergo:38:2*/ for i := r.Start; i < r.End; i++ {
-			/*line check/expr/values.ergo:39:3*/ var d dense__ID[compiler_ssyntax__Node]
-			/*line check/expr/values.ergo:39:3*/ {
-				/*line check/expr/values.ergo:39:25*/ p0_inl0 := p.Tree
-				/*line check/expr/values.ergo:39:3*/ {
-					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@39.12:11:63*/ p0_inl1 := p0_inl0.ids
-					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@39.12:11:63*/ _ = p0_inl1
-					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@39.12:11:68*/ p1_inl1 := int(p0_inl0.extra[int(decls.at)+i])
-					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@39.12:11:50*/ d = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl1, "uint32", "std/dense/dense.ergo:419:50")}
-					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@39.12:11:50*/ goto inl0
+		/*line check/expr/values.ergo:38:2*/ decls := p.Tree.FileOf(p.Tree.Root()).Decls
+		/*line check/expr/values.ergo:39:2*/ r := ergo__Range[int]{Start: 0, End: decls.Len()}
+		/*line check/expr/values.ergo:39:2*/ for i := r.Start; i < r.End; i++ {
+			/*line check/expr/values.ergo:40:3*/ var d dense__ID[compiler_ssyntax__Node]
+			/*line check/expr/values.ergo:40:3*/ {
+				/*line check/expr/values.ergo:40:25*/ p0_inl0 := p.Tree
+				/*line check/expr/values.ergo:40:3*/ {
+					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@40.12:11:63*/ p0_inl1 := p0_inl0.ids
+					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@40.12:11:63*/ _ = p0_inl1
+					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@40.12:11:68*/ p1_inl1 := int(p0_inl0.extra[int(decls.at)+i])
+					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@40.12:11:50*/ d = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl1, "uint32", "std/dense/dense.ergo:419:50")}
+					/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@40.12:11:50*/ goto inl0
 				}
 			}
-			/*line check/expr/values.ergo:39:3*/ inl0:
-			/*line check/expr/values.ergo:39:3*/ {
+			/*line check/expr/values.ergo:40:3*/ inl0:
+			/*line check/expr/values.ergo:40:3*/ {
 			}
-			/*line check/expr/values.ergo:40:3*/ if p.Tree.KindOf(d) != uint8(4) {
-				/*line check/expr/values.ergo:41:4*/ continue
+			/*line check/expr/values.ergo:41:3*/ if p.Tree.KindOf(d) != uint8(4) {
+				/*line check/expr/values.ergo:42:4*/ continue
 			}
-			/*line check/expr/values.ergo:43:3*/ spec := p.Tree.VarDeclOf(d).Spec
-			/*line check/expr/values.ergo:44:3*/ if p.Tree.KindOf(spec) != uint8(5) {
-				/*line check/expr/values.ergo:45:4*/ continue
+			/*line check/expr/values.ergo:44:3*/ spec := p.Tree.VarDeclOf(d).Spec
+			/*line check/expr/values.ergo:45:3*/ if p.Tree.KindOf(spec) != uint8(5) {
+				/*line check/expr/values.ergo:46:4*/ continue
 			}
-			/*line check/expr/values.ergo:47:3*/ names := p.Tree.VarSpecOf(spec).Names
-			/*line check/expr/values.ergo:48:3*/ r_1 := ergo__Range[int]{Start: 0, End: names.Len()}
-			/*line check/expr/values.ergo:48:3*/ for j := r_1.Start; j < r_1.End; j++ {
-				/*line check/expr/values.ergo:49:4*/ at[dense__IDIndexMono_i2382804285(k.pnode(f, p.Tree.Item(names, j)))] = len(out)
+			/*line check/expr/values.ergo:48:3*/ names := p.Tree.VarSpecOf(spec).Names
+			/*line check/expr/values.ergo:49:3*/ r_1 := ergo__Range[int]{Start: 0, End: names.Len()}
+			/*line check/expr/values.ergo:49:3*/ for j := r_1.Start; j < r_1.End; j++ {
+				/*line check/expr/values.ergo:50:4*/ at[dense__IDIndexMono_i2382804285(k.pnode(f, p.Tree.Item(names, j)))] = len(out)
 			}
-			/*line check/expr/values.ergo:51:3*/ out = append(out, compiler_scheck_sexpr__pkgLet{file: f, spec: spec})
+			/*line check/expr/values.ergo:52:3*/ out = append(out, compiler_scheck_sexpr__pkgLet{file: f, spec: spec})
 		}
 	}
-	/*line check/expr/values.ergo:54:1*/ return struct {
+	/*line check/expr/values.ergo:55:1*/ return struct {
 		F0 []compiler_scheck_sexpr__pkgLet
 		F1 map[int]int
 	}{F0: out, F1: at}
 }
 
-//line check/expr/values.ergo:31
+//line check/expr/values.ergo:32
 
 //line check/expr/typer.ergo:364:1
 func (k compiler_scheck_sexpr__Pkg) pnode(file int, x dense__ID[compiler_ssyntax__Node]) dense__ID[compiler_scheck_sstore__PNode] {
@@ -171600,18 +171600,18 @@ func compiler_scheck_sexpr__walk(env *ergo__Env, s *compiler_scheck_sstore__Stor
 
 //line check/expr/typer.ergo:2685
 
-//line check/expr/values.ergo:894:1
+//line check/expr/values.ergo:1069:1
 func compiler_scheck_sexpr__rowItems(p compiler_ssyntax__Parsed, r dense__ID[compiler_ssyntax__Node]) []dense__ID[compiler_ssyntax__Node] {
-	/*line check/expr/values.ergo:895:1*/ l := p.Tree.ErrorRowOf(r).Types
-	/*line check/expr/values.ergo:896:1*/ out := []dense__ID[compiler_ssyntax__Node]{}
-	/*line check/expr/values.ergo:897:1*/ r_1 := ergo__Range[int]{Start: 0, End: l.Len()}
-	/*line check/expr/values.ergo:897:1*/ for i := r_1.Start; i < r_1.End; i++ {
-		/*line check/expr/values.ergo:898:2*/ out = append(out, p.Tree.Item(l, i))
+	/*line check/expr/values.ergo:1070:1*/ l := p.Tree.ErrorRowOf(r).Types
+	/*line check/expr/values.ergo:1071:1*/ out := []dense__ID[compiler_ssyntax__Node]{}
+	/*line check/expr/values.ergo:1072:1*/ r_1 := ergo__Range[int]{Start: 0, End: l.Len()}
+	/*line check/expr/values.ergo:1072:1*/ for i := r_1.Start; i < r_1.End; i++ {
+		/*line check/expr/values.ergo:1073:2*/ out = append(out, p.Tree.Item(l, i))
 	}
-	/*line check/expr/values.ergo:900:1*/ return out
+	/*line check/expr/values.ergo:1075:1*/ return out
 }
 
-//line check/expr/values.ergo:895
+//line check/expr/values.ergo:1070
 
 //line check/types/resolve.ergo:875:1
 func compiler_scheck_stypes__RowElems(env *ergo__Env, s *compiler_scheck_sstore__Store, e compiler_scheck_stypes__Env_1, xs []dense__ID[compiler_ssyntax__Node]) []dense__ID[compiler_scheck_sstore__TKey] {
@@ -172159,118 +172159,118 @@ func compiler_scheck_sexpr__checkLawResult(env *ergo__Env, s *compiler_scheck_ss
 
 //line check/expr/assign.ergo:855
 
-//line check/expr/values.ergo:261:1
+//line check/expr/values.ergo:436:1
 func compiler_scheck_sexpr__branches(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer, x dense__ID[compiler_ssyntax__Node], w compiler_scheck_sexpr__Want) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
-	/*line check/expr/values.ergo:261:1*/ env.task.Check()
-	/*line check/expr/values.ergo:262:14*/ var kk compiler_scheck_sexpr__sink
-	/*line check/expr/values.ergo:262:14*/ s7 := w
-	/*line check/expr/values.ergo:262:14*/ switch s7.tag {
+	/*line check/expr/values.ergo:436:1*/ env.task.Check()
+	/*line check/expr/values.ergo:437:14*/ var kk compiler_scheck_sexpr__sink
+	/*line check/expr/values.ergo:437:14*/ s7 := w
+	/*line check/expr/values.ergo:437:14*/ switch s7.tag {
 	case uint8(1):
-		/*line check/expr/values.ergo:263:1*/ e := s7.as1()
-		/*line check/expr/values.ergo:264:2*/ kk = compiler_scheck_sexpr__sink{want: compiler_scheck_sexpr__some(e.T), join: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), valued: false, bad: false, needValue: true}
+		/*line check/expr/values.ergo:438:1*/ e := s7.as1()
+		/*line check/expr/values.ergo:439:2*/ kk = compiler_scheck_sexpr__sink{want: compiler_scheck_sexpr__some(e.T), join: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), valued: false, bad: false, needValue: true}
 	case uint8(0):
-		/*line check/expr/values.ergo:266:2*/ kk = compiler_scheck_sexpr__sink{want: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), join: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), valued: false, bad: false, needValue: true}
+		/*line check/expr/values.ergo:441:2*/ kk = compiler_scheck_sexpr__sink{want: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), join: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), valued: false, bad: false, needValue: true}
 	case uint8(2):
-		/*line check/expr/values.ergo:268:2*/ kk = compiler_scheck_sexpr__sink{want: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), join: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), valued: false, bad: true, needValue: false}
+		/*line check/expr/values.ergo:443:2*/ kk = compiler_scheck_sexpr__sink{want: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), join: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), valued: false, bad: true, needValue: false}
 	default:
-		/*line check/expr/values.ergo:269:1*/ panic("ergo: defect: no case of the match at 262:15 matched")
+		/*line check/expr/values.ergo:444:1*/ panic("ergo: defect: no case of the match at 437:15 matched")
 	}
-	/*line check/expr/values.ergo:270:1*/ compiler_scheck_sexpr__yieldStmt(env, s, k, t, x, &kk)
-	/*line check/expr/values.ergo:271:1*/ s10 := kk.want
-	/*line check/expr/values.ergo:271:1*/ switch s10.tag {
+	/*line check/expr/values.ergo:445:1*/ compiler_scheck_sexpr__yieldStmt(env, s, k, t, x, &kk)
+	/*line check/expr/values.ergo:446:1*/ s10 := kk.want
+	/*line check/expr/values.ergo:446:1*/ switch s10.tag {
 	case uint8(0):
-		/*line check/expr/values.ergo:273:2*/ return kk.want
+		/*line check/expr/values.ergo:448:2*/ return kk.want
 	case uint8(1):
-		/*line check/expr/values.ergo:275:2*/ if kk.bad {
-			/*line check/expr/values.ergo:276:3*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
+		/*line check/expr/values.ergo:450:2*/ if kk.bad {
+			/*line check/expr/values.ergo:451:3*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
 		} else {
-			/*line check/expr/values.ergo:277:9*/ if kk.valued {
-				/*line check/expr/values.ergo:278:3*/ return kk.join
+			/*line check/expr/values.ergo:452:9*/ if kk.valued {
+				/*line check/expr/values.ergo:453:3*/ return kk.join
 			} else {
-				/*line check/expr/values.ergo:281:8*/ var v dense__ID[compiler_scheck_sstore__TKey]
-				/*line check/expr/values.ergo:281:8*/ {
-					/*line check/expr/values.ergo:281:8*/ {
-						/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@281.9:185:71*/ p2_inl1 := []dense__ID[compiler_scheck_sstore__TKey]{}
-						/*line check/expr/values.ergo:281:8*/ {
-							/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56:114:73*/ p0_inl2 := &s.pool
-							/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56:114:82*/ p2_inl2 := 12
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64:161:9*/ l_inl2 := p0_inl2.list(env, "", p2_inl1)
-							/*line check/expr/values.ergo:281:8*/ if p0_inl2.meter.Out {
-								/*line check/expr/values.ergo:281:8*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ s1_inl3 := dense__OptUnpackMono_i4128569600(p0_inl2.unset)
-									/*line check/expr/values.ergo:281:8*/ switch s1_inl3.tag {
+				/*line check/expr/values.ergo:456:8*/ var v dense__ID[compiler_scheck_sstore__TKey]
+				/*line check/expr/values.ergo:456:8*/ {
+					/*line check/expr/values.ergo:456:8*/ {
+						/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@456.9:185:71*/ p2_inl1 := []dense__ID[compiler_scheck_sstore__TKey]{}
+						/*line check/expr/values.ergo:456:8*/ {
+							/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56:114:73*/ p0_inl2 := &s.pool
+							/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56:114:82*/ p2_inl2 := 12
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64:161:9*/ l_inl2 := p0_inl2.list(env, "", p2_inl1)
+							/*line check/expr/values.ergo:456:8*/ if p0_inl2.meter.Out {
+								/*line check/expr/values.ergo:456:8*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ s1_inl3 := dense__OptUnpackMono_i4128569600(p0_inl2.unset)
+									/*line check/expr/values.ergo:456:8*/ switch s1_inl3.tag {
 									case uint8(0):
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ n_1_inl3 := s1_inl3.as0()
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ v = n_1_inl3.Value
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:91:2*/ goto inl2
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ n_1_inl3 := s1_inl3.as0()
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ v = n_1_inl3.Value
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:91:2*/ goto inl2
 									case uint8(1):
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ n_2_inl3 := option__None{}
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ _ = n_2_inl3
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:93:2*/ n_3_inl3 := dense__InternerInternedMono_i4128569600(p0_inl2.keys)
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:94:2*/ v = dense__InternerInternMono_i4128569600(&p0_inl2.keys, compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)})
-										/*line check/expr/values.ergo:281:8*/ if dense__IDIndexMono_i4128569600(v) == n_3_inl3 {
-											/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:96:3*/ dense__ColPushMono_i229794944(&p0_inl2.open, false)
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ n_2_inl3 := option__None{}
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ _ = n_2_inl3
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:93:2*/ n_3_inl3 := dense__InternerInternedMono_i4128569600(p0_inl2.keys)
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:94:2*/ v = dense__InternerInternMono_i4128569600(&p0_inl2.keys, compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)})
+										/*line check/expr/values.ergo:456:8*/ if dense__IDIndexMono_i4128569600(v) == n_3_inl3 {
+											/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:96:3*/ dense__ColPushMono_i229794944(&p0_inl2.open, false)
 										}
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:98:2*/ p0_inl2.unset = dense__IDOptOfMono_i4128569600(v)
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:99:2*/ goto inl2
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:98:2*/ p0_inl2.unset = dense__IDOptOfMono_i4128569600(v)
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:99:2*/ goto inl2
 									default:
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:100:1*/ panic("ergo: defect: no case of the match at 89:2 matched")
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:100:1*/ panic("ergo: defect: no case of the match at 89:2 matched")
 									}
 								}
 							}
-							/*line check/expr/values.ergo:281:8*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64:165:11*/ p1_inl4 := compiler_scheck_sstore__TKey{k: ergo.Narrow[uint8, int](p2_inl2, "uint8", "pool.ergo:165:20"), a: l_inl2, b: ergo.Narrow[uint32, int](len(p2_inl1), "uint32", "pool.ergo:165:39")}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64:165:57*/ p2_inl4 := (*p0_inl2).anyOpen(p2_inl1)
-								/*line check/expr/values.ergo:281:8*/ if !(&p0_inl2.meter).Step(uint32(1)) {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:108:2*/ v = p0_inl2.unsetID()
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:108:2*/ goto inl2
+							/*line check/expr/values.ergo:456:8*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64:165:11*/ p1_inl4 := compiler_scheck_sstore__TKey{k: ergo.Narrow[uint8, int](p2_inl2, "uint8", "pool.ergo:165:20"), a: l_inl2, b: ergo.Narrow[uint32, int](len(p2_inl1), "uint32", "pool.ergo:165:39")}
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64:165:57*/ p2_inl4 := (*p0_inl2).anyOpen(p2_inl1)
+								/*line check/expr/values.ergo:456:8*/ if !(&p0_inl2.meter).Step(uint32(1)) {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:108:2*/ v = p0_inl2.unsetID()
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:108:2*/ goto inl2
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:110:1*/ n_inl4 := dense__InternerInternedMono_i4128569600(p0_inl2.keys)
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:111:1*/ v = dense__InternerInternMono_i4128569600(&p0_inl2.keys, p1_inl4)
-								/*line check/expr/values.ergo:281:8*/ if dense__IDIndexMono_i4128569600(v) == n_inl4 {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:113:2*/ dense__ColPushMono_i229794944(&p0_inl2.open, p2_inl4)
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:110:1*/ n_inl4 := dense__InternerInternedMono_i4128569600(p0_inl2.keys)
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:111:1*/ v = dense__InternerInternMono_i4128569600(&p0_inl2.keys, p1_inl4)
+								/*line check/expr/values.ergo:456:8*/ if dense__IDIndexMono_i4128569600(v) == n_inl4 {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:113:2*/ dense__ColPushMono_i229794944(&p0_inl2.open, p2_inl4)
 								}
-								/*line check/expr/values.ergo:281:8*/ if int(p1_inl4.k) == 1 && p1_inl4.a == uint32(0) && p1_inl4.b == uint32(0) {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ o_1_inl4 := p0_inl2.unset
-									/*line check/expr/values.ergo:281:8*/ {
-										/*line check/expr/values.ergo:281:8*/ {
-											/*line check/expr/values.ergo:281:8*/ if o_1_inl4.n == uint32(0) {
-												/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ _ = option__None{}
-												/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ goto fuse2_inl4
+								/*line check/expr/values.ergo:456:8*/ if int(p1_inl4.k) == 1 && p1_inl4.a == uint32(0) && p1_inl4.b == uint32(0) {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ o_1_inl4 := p0_inl2.unset
+									/*line check/expr/values.ergo:456:8*/ {
+										/*line check/expr/values.ergo:456:8*/ {
+											/*line check/expr/values.ergo:456:8*/ if o_1_inl4.n == uint32(0) {
+												/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ _ = option__None{}
+												/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ goto fuse2_inl4
 											}
-											/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: o_1_inl4.n - uint32(1)}}
-											/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ goto fuse1_inl4
+											/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: o_1_inl4.n - uint32(1)}}
+											/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ goto fuse1_inl4
 										}
-										/*line check/expr/values.ergo:281:8*/ fuse1_inl4:
-										/*line check/expr/values.ergo:281:8*/ {
-											/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:117:19*/ goto fuse3_inl4
+										/*line check/expr/values.ergo:456:8*/ fuse1_inl4:
+										/*line check/expr/values.ergo:456:8*/ {
+											/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:117:19*/ goto fuse3_inl4
 										}
-										/*line check/expr/values.ergo:281:8*/ fuse2_inl4:
-										/*line check/expr/values.ergo:281:8*/ {
-											/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:119:3*/ p0_inl2.unset = dense__IDOptOfMono_i4128569600(v)
+										/*line check/expr/values.ergo:456:8*/ fuse2_inl4:
+										/*line check/expr/values.ergo:456:8*/ {
+											/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:119:3*/ p0_inl2.unset = dense__IDOptOfMono_i4128569600(v)
 										}
-										/*line check/expr/values.ergo:281:8*/ fuse3_inl4:
-										/*line check/expr/values.ergo:281:8*/ {
+										/*line check/expr/values.ergo:456:8*/ fuse3_inl4:
+										/*line check/expr/values.ergo:456:8*/ {
 										}
 									}
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@281.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:122:1*/ goto inl2
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@456.9>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:122:1*/ goto inl2
 							}
 						}
-						/*line check/expr/values.ergo:281:8*/ inl2:
-						/*line check/expr/values.ergo:281:8*/ {
+						/*line check/expr/values.ergo:456:8*/ inl2:
+						/*line check/expr/values.ergo:456:8*/ {
 						}
 					}
 				}
-				/*line check/expr/values.ergo:281:3*/ return compiler_scheck_sexpr__some(v)
+				/*line check/expr/values.ergo:456:3*/ return compiler_scheck_sexpr__some(v)
 			}
 		}
 	default:
-		/*line check/expr/values.ergo:283:1*/ panic("ergo: defect: no case of the match at 271:2 matched")
+		/*line check/expr/values.ergo:458:1*/ panic("ergo: defect: no case of the match at 446:2 matched")
 	}
 }
 
-//line check/expr/values.ergo:262
+//line check/expr/values.ergo:437
 
 //line check/expr/typer.ergo:2587:1
 func compiler_scheck_sexpr__tail(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer, x dense__ID[compiler_ssyntax__Node], w compiler_scheck_sexpr__Want) {
@@ -204194,155 +204194,155 @@ func compiler_scheck_sexpr__isBoolType(env *ergo__Env, s *compiler_scheck_sstore
 
 //line check/expr/assign.ergo:874
 
-//line check/expr/values.ergo:238:1
+//line check/expr/values.ergo:413:1
 type compiler_scheck_sexpr__sink struct {
-	/*line check/expr/values.ergo:238:1*/ want option__Option[dense__ID[compiler_scheck_sstore__TKey]]
-	/*line check/expr/values.ergo:238:1*/ join option__Option[dense__ID[compiler_scheck_sstore__TKey]]
-	/*line check/expr/values.ergo:238:1*/ valued bool
-	/*line check/expr/values.ergo:238:1*/ bad bool
-	/*line check/expr/values.ergo:238:1*/ needValue bool
-	/*line check/expr/values.ergo:238:1*/
+	/*line check/expr/values.ergo:413:1*/ want option__Option[dense__ID[compiler_scheck_sstore__TKey]]
+	/*line check/expr/values.ergo:413:1*/ join option__Option[dense__ID[compiler_scheck_sstore__TKey]]
+	/*line check/expr/values.ergo:413:1*/ valued bool
+	/*line check/expr/values.ergo:413:1*/ bad bool
+	/*line check/expr/values.ergo:413:1*/ needValue bool
+	/*line check/expr/values.ergo:413:1*/
 }
 
-//line check/expr/values.ergo:336:1
+//line check/expr/values.ergo:511:1
 func compiler_scheck_sexpr__yieldStmt(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer, x dense__ID[compiler_ssyntax__Node], kk *compiler_scheck_sexpr__sink) {
-	/*line check/expr/values.ergo:336:1*/ env.task.Check()
-	/*line check/expr/values.ergo:337:1*/ tr := k.tree(t.file)
-	/*line check/expr/values.ergo:338:1*/ var kd uint8
-	/*line check/expr/values.ergo:338:1*/ {
-		/*line syntax/tree.ergo#ergo-inline-check/expr/values.ergo@338.11:144:47*/ kd = tr.kind[dense__IDIndexMono_i1428406671(x)]
+	/*line check/expr/values.ergo:511:1*/ env.task.Check()
+	/*line check/expr/values.ergo:512:1*/ tr := k.tree(t.file)
+	/*line check/expr/values.ergo:513:1*/ var kd uint8
+	/*line check/expr/values.ergo:513:1*/ {
+		/*line syntax/tree.ergo#ergo-inline-check/expr/values.ergo@513.11:144:47*/ kd = tr.kind[dense__IDIndexMono_i1428406671(x)]
 	}
-	/*line check/expr/values.ergo:339:1*/ if kd == uint8(53) {
-		/*line check/expr/values.ergo:340:2*/ e := tr.ExprStmtOf(x).X
-		/*line check/expr/values.ergo:341:2*/ if k.unreachableCall(t.file, e) {
-			/*line check/expr/values.ergo:344:3*/ compiler_scheck_sexpr__args(env, s, k, t, tr.CallExprOf(compiler_scheck_sexpr__unparen(tr, e)), []dense__ID[compiler_scheck_sstore__TKey]{})
-			/*line check/expr/values.ergo:345:3*/ return
+	/*line check/expr/values.ergo:514:1*/ if kd == uint8(53) {
+		/*line check/expr/values.ergo:515:2*/ e := tr.ExprStmtOf(x).X
+		/*line check/expr/values.ergo:516:2*/ if k.unreachableCall(t.file, e) {
+			/*line check/expr/values.ergo:519:3*/ compiler_scheck_sexpr__args(env, s, k, t, tr.CallExprOf(compiler_scheck_sexpr__unparen(tr, e)), []dense__ID[compiler_scheck_sstore__TKey]{})
+			/*line check/expr/values.ergo:520:3*/ return
 		}
-		/*line check/expr/values.ergo:347:2*/ prevDeferBranch := t.deferBranchHint
-		/*line check/expr/values.ergo:348:2*/ if !compiler_scheck_sexpr__isSomeMono_i1298541596(kk.want) {
-			/*line check/expr/values.ergo:349:3*/ t.deferBranchHint = true
+		/*line check/expr/values.ergo:522:2*/ prevDeferBranch := t.deferBranchHint
+		/*line check/expr/values.ergo:523:2*/ if !compiler_scheck_sexpr__isSomeMono_i1298541596(kk.want) {
+			/*line check/expr/values.ergo:524:3*/ t.deferBranchHint = true
 		}
-		/*line check/expr/values.ergo:351:11*/ ty := compiler_scheck_sexpr__expr(env, s, k, t, e, (*kk).tailWant())
-		/*line check/expr/values.ergo:352:2*/ t.deferBranchHint = prevDeferBranch
-		/*line check/expr/values.ergo:353:2*/ prevBad := kk.bad
-		/*line check/expr/values.ergo:354:2*/ prevJoin := kk.join
-		/*line check/expr/values.ergo:355:2*/ compiler_scheck_sexpr__joinBranch(env, s, k, *t, kk, ty)
-		/*line check/expr/values.ergo:356:2*/ if kk.bad && !prevBad {
-			/*line check/expr/values.ergo:357:3*/ s14 := prevJoin
-			/*line check/expr/values.ergo:357:3*/ switch s14.tag {
+		/*line check/expr/values.ergo:526:11*/ ty := compiler_scheck_sexpr__expr(env, s, k, t, e, (*kk).tailWant())
+		/*line check/expr/values.ergo:527:2*/ t.deferBranchHint = prevDeferBranch
+		/*line check/expr/values.ergo:528:2*/ prevBad := kk.bad
+		/*line check/expr/values.ergo:529:2*/ prevJoin := kk.join
+		/*line check/expr/values.ergo:530:2*/ compiler_scheck_sexpr__joinBranch(env, s, k, *t, kk, ty)
+		/*line check/expr/values.ergo:531:2*/ if kk.bad && !prevBad {
+			/*line check/expr/values.ergo:532:3*/ s14 := prevJoin
+			/*line check/expr/values.ergo:532:3*/ switch s14.tag {
 			case uint8(0):
-				/*line check/expr/values.ergo:358:3*/ j := s14.as0()
-				/*line check/expr/values.ergo:359:4*/ prevWhat := t.what
-				/*line check/expr/values.ergo:360:4*/ t.what = "value"
-				/*line check/expr/values.ergo:361:4*/ compiler_scheck_sexpr__checkExprExpect(env, s, k, t, e, j.Value, ty)
-				/*line check/expr/values.ergo:362:4*/ t.what = prevWhat
+				/*line check/expr/values.ergo:533:3*/ j := s14.as0()
+				/*line check/expr/values.ergo:534:4*/ prevWhat := t.what
+				/*line check/expr/values.ergo:535:4*/ t.what = "value"
+				/*line check/expr/values.ergo:536:4*/ compiler_scheck_sexpr__checkExprExpect(env, s, k, t, e, j.Value, ty)
+				/*line check/expr/values.ergo:537:4*/ t.what = prevWhat
 			case uint8(1):
 			}
 		}
 	} else {
-		/*line check/expr/values.ergo:366:8*/ if kd == uint8(58) {
-			/*line check/expr/values.ergo:367:2*/ var i compiler_ssyntax__IfStmt
-			/*line check/expr/values.ergo:367:2*/ {
-				/*line check/expr/values.ergo:367:26*/ p0_inl1 := tr
-				/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@367.11:178:1*/ i_inl1 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(x), "uint32", "readers.ergo:178:10")
-				/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@367.11:179:1*/ tok_inl1 := p0_inl1.tok[int(i_inl1)]
-				/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@367.11:180:1*/ i = compiler_ssyntax__IfStmt{If: int(tok_inl1), Cond: p0_inl1.nid(p0_inl1.fixed(i_inl1, 4, 0)), Body: p0_inl1.nid(p0_inl1.fixed(i_inl1, 4, 1)), ElsePos: compiler_ssyntax__otok(p0_inl1.fixed(i_inl1, 4, 2)), Else: p0_inl1.onid(p0_inl1.fixed(i_inl1, 4, 3))}
+		/*line check/expr/values.ergo:541:8*/ if kd == uint8(58) {
+			/*line check/expr/values.ergo:542:2*/ var i compiler_ssyntax__IfStmt
+			/*line check/expr/values.ergo:542:2*/ {
+				/*line check/expr/values.ergo:542:26*/ p0_inl1 := tr
+				/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@542.11:178:1*/ i_inl1 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(x), "uint32", "readers.ergo:178:10")
+				/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@542.11:179:1*/ tok_inl1 := p0_inl1.tok[int(i_inl1)]
+				/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@542.11:180:1*/ i = compiler_ssyntax__IfStmt{If: int(tok_inl1), Cond: p0_inl1.nid(p0_inl1.fixed(i_inl1, 4, 0)), Body: p0_inl1.nid(p0_inl1.fixed(i_inl1, 4, 1)), ElsePos: compiler_ssyntax__otok(p0_inl1.fixed(i_inl1, 4, 2)), Else: p0_inl1.onid(p0_inl1.fixed(i_inl1, 4, 3))}
 			}
-			/*line check/expr/values.ergo:368:2*/ ergo__compiler_scheck_sexpr__exprDropped(env, s, k, t, i.Cond, compiler_scheck_sexpr__Want{}.of1(compiler_scheck_sexpr__Exactly{T: s.TBasic(1)}))
-			/*line check/expr/values.ergo:369:2*/ compiler_scheck_sexpr__yieldBlock(env, s, k, t, i.Body, kk)
-			/*line check/expr/values.ergo:370:2*/ o_1 := i.Else
-			/*line check/expr/values.ergo:370:2*/ {
-				/*line check/expr/values.ergo:370:2*/ var e_1 option__Some[dense__ID[compiler_ssyntax__Node]]
-				/*line check/expr/values.ergo:370:2*/ {
-					/*line check/expr/values.ergo:370:2*/ if o_1.n == uint32(0) {
-						/*line check/expr/values.ergo:370:2*/ _ = option__None{}
-						/*line check/expr/values.ergo:370:2*/ goto fuse2
+			/*line check/expr/values.ergo:543:2*/ ergo__compiler_scheck_sexpr__exprDropped(env, s, k, t, i.Cond, compiler_scheck_sexpr__Want{}.of1(compiler_scheck_sexpr__Exactly{T: s.TBasic(1)}))
+			/*line check/expr/values.ergo:544:2*/ compiler_scheck_sexpr__yieldBlock(env, s, k, t, i.Body, kk)
+			/*line check/expr/values.ergo:545:2*/ o_1 := i.Else
+			/*line check/expr/values.ergo:545:2*/ {
+				/*line check/expr/values.ergo:545:2*/ var e_1 option__Some[dense__ID[compiler_ssyntax__Node]]
+				/*line check/expr/values.ergo:545:2*/ {
+					/*line check/expr/values.ergo:545:2*/ if o_1.n == uint32(0) {
+						/*line check/expr/values.ergo:545:2*/ _ = option__None{}
+						/*line check/expr/values.ergo:545:2*/ goto fuse2
 					}
-					/*line check/expr/values.ergo:370:2*/ e_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: o_1.n - uint32(1)}}
-					/*line check/expr/values.ergo:370:2*/ goto fuse1
+					/*line check/expr/values.ergo:545:2*/ e_1 = option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: o_1.n - uint32(1)}}
+					/*line check/expr/values.ergo:545:2*/ goto fuse1
 				}
-				/*line check/expr/values.ergo:371:2*/ fuse1:
-				/*line check/expr/values.ergo:371:2*/ {
-					/*line check/expr/values.ergo:372:3*/ if tr.KindOf(e_1.Value) == uint8(58) {
-						/*line check/expr/values.ergo:373:4*/ compiler_scheck_sexpr__yieldStmt(env, s, k, t, e_1.Value, kk)
+				/*line check/expr/values.ergo:546:2*/ fuse1:
+				/*line check/expr/values.ergo:546:2*/ {
+					/*line check/expr/values.ergo:547:3*/ if tr.KindOf(e_1.Value) == uint8(58) {
+						/*line check/expr/values.ergo:548:4*/ compiler_scheck_sexpr__yieldStmt(env, s, k, t, e_1.Value, kk)
 					} else {
-						/*line check/expr/values.ergo:375:4*/ compiler_scheck_sexpr__yieldBlock(env, s, k, t, e_1.Value, kk)
+						/*line check/expr/values.ergo:550:4*/ compiler_scheck_sexpr__yieldBlock(env, s, k, t, e_1.Value, kk)
 					}
-					/*line check/expr/values.ergo:376:4*/ goto fuse3
+					/*line check/expr/values.ergo:551:4*/ goto fuse3
 				}
-				/*line check/expr/values.ergo:377:2*/ fuse2:
-				/*line check/expr/values.ergo:377:2*/ {
-					/*line check/expr/values.ergo:378:3*/ if kk.needValue {
-						/*line check/expr/values.ergo:379:4*/ t.LookupDiags = append(t.LookupDiags, compiler_scheck_sexpr__LookupDiag{File: t.file, At: x, Code: "S108", Message: "a value if needs an else: without one it has no value (D-C2)"})
+				/*line check/expr/values.ergo:552:2*/ fuse2:
+				/*line check/expr/values.ergo:552:2*/ {
+					/*line check/expr/values.ergo:553:3*/ if kk.needValue {
+						/*line check/expr/values.ergo:554:4*/ t.LookupDiags = append(t.LookupDiags, compiler_scheck_sexpr__LookupDiag{File: t.file, At: x, Code: "S108", Message: "a value if needs an else: without one it has no value (D-C2)"})
 					}
-					/*line check/expr/values.ergo:381:3*/ kk.bad = true
+					/*line check/expr/values.ergo:556:3*/ kk.bad = true
 				}
-				/*line check/expr/values.ergo:382:2*/ fuse3:
-				/*line check/expr/values.ergo:382:2*/ {
+				/*line check/expr/values.ergo:557:2*/ fuse3:
+				/*line check/expr/values.ergo:557:2*/ {
 				}
 			}
 		} else {
-			/*line check/expr/values.ergo:383:8*/ if kd == uint8(59) || kd == uint8(60) {
-				/*line check/expr/values.ergo:386:13*/ var subj option__Option[dense__ID[compiler_scheck_sstore__TKey]]
-				/*line check/expr/values.ergo:386:13*/ if kd == uint8(60) {
-					/*line check/expr/values.ergo:386:47*/ subj = compiler_scheck_sexpr__subjectOf(env, s, k, t, tr.TypeSwitchStmtOf(x).Subject)
+			/*line check/expr/values.ergo:558:8*/ if kd == uint8(59) || kd == uint8(60) {
+				/*line check/expr/values.ergo:561:13*/ var subj option__Option[dense__ID[compiler_scheck_sstore__TKey]]
+				/*line check/expr/values.ergo:561:13*/ if kd == uint8(60) {
+					/*line check/expr/values.ergo:561:47*/ subj = compiler_scheck_sexpr__subjectOf(env, s, k, t, tr.TypeSwitchStmtOf(x).Subject)
 				} else {
-					/*line check/expr/values.ergo:386:115*/ subj = option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
+					/*line check/expr/values.ergo:561:115*/ subj = option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
 				}
-				/*line check/expr/values.ergo:387:10*/ var l compiler_ssyntax__List
-				/*line check/expr/values.ergo:387:10*/ if kd == uint8(59) {
-					/*line check/expr/values.ergo:388:3*/ var ss compiler_ssyntax__SwitchStmt
-					/*line check/expr/values.ergo:388:3*/ {
-						/*line check/expr/values.ergo:388:32*/ p0_inl2 := tr
-						/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@388.13:185:1*/ i_inl2 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(x), "uint32", "readers.ergo:185:10")
-						/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@388.13:186:1*/ tok_inl2 := p0_inl2.tok[int(i_inl2)]
-						/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@388.13:187:1*/ ss = compiler_ssyntax__SwitchStmt{Switch: int(tok_inl2), Tag: p0_inl2.nid(p0_inl2.fixed(i_inl2, 3, 0)), Lbrace: int(p0_inl2.fixed(i_inl2, 3, 1)), Clauses: p0_inl2.listAt(i_inl2, 0, p0_inl2.items(i_inl2, 3)), Rbrace: int(p0_inl2.fixed(i_inl2, 3, 2))}
+				/*line check/expr/values.ergo:562:10*/ var l compiler_ssyntax__List
+				/*line check/expr/values.ergo:562:10*/ if kd == uint8(59) {
+					/*line check/expr/values.ergo:563:3*/ var ss compiler_ssyntax__SwitchStmt
+					/*line check/expr/values.ergo:563:3*/ {
+						/*line check/expr/values.ergo:563:32*/ p0_inl2 := tr
+						/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@563.13:185:1*/ i_inl2 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(x), "uint32", "readers.ergo:185:10")
+						/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@563.13:186:1*/ tok_inl2 := p0_inl2.tok[int(i_inl2)]
+						/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@563.13:187:1*/ ss = compiler_ssyntax__SwitchStmt{Switch: int(tok_inl2), Tag: p0_inl2.nid(p0_inl2.fixed(i_inl2, 3, 0)), Lbrace: int(p0_inl2.fixed(i_inl2, 3, 1)), Clauses: p0_inl2.listAt(i_inl2, 0, p0_inl2.items(i_inl2, 3)), Rbrace: int(p0_inl2.fixed(i_inl2, 3, 2))}
 					}
-					/*line check/expr/values.ergo:389:3*/ ergo__compiler_scheck_sexpr__exprDropped(env, s, k, t, ss.Tag, compiler_scheck_sexpr__Want{}.of2(compiler_scheck_sexpr__Unsure{}))
-					/*line check/expr/values.ergo:390:3*/ l = ss.Clauses
+					/*line check/expr/values.ergo:564:3*/ ergo__compiler_scheck_sexpr__exprDropped(env, s, k, t, ss.Tag, compiler_scheck_sexpr__Want{}.of2(compiler_scheck_sexpr__Unsure{}))
+					/*line check/expr/values.ergo:565:3*/ l = ss.Clauses
 				} else {
-					/*line check/expr/values.ergo:392:3*/ l = tr.TypeSwitchStmtOf(x).Clauses
+					/*line check/expr/values.ergo:567:3*/ l = tr.TypeSwitchStmtOf(x).Clauses
 				}
-				/*line check/expr/values.ergo:394:2*/ r := ergo__Range[int]{Start: 0, End: l.Len()}
-				/*line check/expr/values.ergo:394:2*/ for i_1 := r.Start; i_1 < r.End; i_1++ {
-					/*line check/expr/values.ergo:395:3*/ var c dense__ID[compiler_ssyntax__Node]
-					/*line check/expr/values.ergo:395:3*/ {
-						/*line check/expr/values.ergo:395:3*/ {
-							/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@395.12:11:63*/ p0_inl4 := tr.ids
-							/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@395.12:11:63*/ _ = p0_inl4
-							/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@395.12:11:68*/ p1_inl4 := int(tr.extra[int(l.at)+i_1])
-							/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@395.12:11:50*/ c = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl4, "uint32", "std/dense/dense.ergo:419:50")}
-							/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@395.12:11:50*/ goto inl3
+				/*line check/expr/values.ergo:569:2*/ r := ergo__Range[int]{Start: 0, End: l.Len()}
+				/*line check/expr/values.ergo:569:2*/ for i_1 := r.Start; i_1 < r.End; i_1++ {
+					/*line check/expr/values.ergo:570:3*/ var c dense__ID[compiler_ssyntax__Node]
+					/*line check/expr/values.ergo:570:3*/ {
+						/*line check/expr/values.ergo:570:3*/ {
+							/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@570.12:11:63*/ p0_inl4 := tr.ids
+							/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@570.12:11:63*/ _ = p0_inl4
+							/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@570.12:11:68*/ p1_inl4 := int(tr.extra[int(l.at)+i_1])
+							/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@570.12:11:50*/ c = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl4, "uint32", "std/dense/dense.ergo:419:50")}
+							/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@570.12:11:50*/ goto inl3
 						}
 					}
-					/*line check/expr/values.ergo:395:3*/ inl3:
-					/*line check/expr/values.ergo:395:3*/ {
+					/*line check/expr/values.ergo:570:3*/ inl3:
+					/*line check/expr/values.ergo:570:3*/ {
 					}
-					/*line check/expr/values.ergo:396:3*/ if tr.KindOf(c) == uint8(22) {
-						/*line check/expr/values.ergo:397:4*/ var cc compiler_ssyntax__CaseClause
-						/*line check/expr/values.ergo:397:4*/ {
-							/*line check/expr/values.ergo:397:33*/ p0_inl5 := tr
-							/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@397.14:215:1*/ i_inl5 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(c), "uint32", "readers.ergo:215:10")
-							/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@397.14:216:1*/ tok_inl5 := p0_inl5.tok[int(i_inl5)]
-							/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@397.14:217:1*/ nl_inl5 := int(p0_inl5.fixed(i_inl5, 2, 0))
-							/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@397.14:218:1*/ cc = compiler_ssyntax__CaseClause{Case: int(tok_inl5), List: p0_inl5.listAt(i_inl5, 0, nl_inl5), Colon: int(p0_inl5.fixed(i_inl5, 2, 1)), Body: p0_inl5.listAt(i_inl5, nl_inl5, p0_inl5.items(i_inl5, 2)-nl_inl5)}
+					/*line check/expr/values.ergo:571:3*/ if tr.KindOf(c) == uint8(22) {
+						/*line check/expr/values.ergo:572:4*/ var cc compiler_ssyntax__CaseClause
+						/*line check/expr/values.ergo:572:4*/ {
+							/*line check/expr/values.ergo:572:33*/ p0_inl5 := tr
+							/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@572.14:215:1*/ i_inl5 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(c), "uint32", "readers.ergo:215:10")
+							/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@572.14:216:1*/ tok_inl5 := p0_inl5.tok[int(i_inl5)]
+							/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@572.14:217:1*/ nl_inl5 := int(p0_inl5.fixed(i_inl5, 2, 0))
+							/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@572.14:218:1*/ cc = compiler_ssyntax__CaseClause{Case: int(tok_inl5), List: p0_inl5.listAt(i_inl5, 0, nl_inl5), Colon: int(p0_inl5.fixed(i_inl5, 2, 1)), Body: p0_inl5.listAt(i_inl5, nl_inl5, p0_inl5.items(i_inl5, 2)-nl_inl5)}
 						}
-						/*line check/expr/values.ergo:398:4*/ compiler_scheck_sexpr__patterns(env, s, k, t, cc.List, subj)
-						/*line check/expr/values.ergo:399:4*/ compiler_scheck_sexpr__yieldList(env, s, k, t, cc.Body, kk)
+						/*line check/expr/values.ergo:573:4*/ compiler_scheck_sexpr__patterns(env, s, k, t, cc.List, subj)
+						/*line check/expr/values.ergo:574:4*/ compiler_scheck_sexpr__yieldList(env, s, k, t, cc.Body, kk)
 					} else {
-						/*line check/expr/values.ergo:401:4*/ compiler_scheck_sexpr__stmt(env, s, k, t, c)
+						/*line check/expr/values.ergo:576:4*/ compiler_scheck_sexpr__stmt(env, s, k, t, c)
 					}
-					/*line check/expr/values.ergo:394:2*/ env.task.Check()
+					/*line check/expr/values.ergo:569:2*/ env.task.Check()
 				}
 			} else {
-				/*line check/expr/values.ergo:404:8*/ if kd == uint8(55) || kd == uint8(56) {
-					/*line check/expr/values.ergo:405:2*/ compiler_scheck_sexpr__stmt(env, s, k, t, x)
+				/*line check/expr/values.ergo:579:8*/ if kd == uint8(55) || kd == uint8(56) {
+					/*line check/expr/values.ergo:580:2*/ compiler_scheck_sexpr__stmt(env, s, k, t, x)
 				} else {
-					/*line check/expr/values.ergo:406:8*/ if kd == uint8(65) {
-						/*line check/expr/values.ergo:407:2*/ compiler_scheck_sexpr__stmt(env, s, k, t, x)
+					/*line check/expr/values.ergo:581:8*/ if kd == uint8(65) {
+						/*line check/expr/values.ergo:582:2*/ compiler_scheck_sexpr__stmt(env, s, k, t, x)
 					} else {
-						/*line check/expr/values.ergo:409:2*/ compiler_scheck_sexpr__stmt(env, s, k, t, x)
-						/*line check/expr/values.ergo:410:2*/ kk.bad = true
+						/*line check/expr/values.ergo:584:2*/ compiler_scheck_sexpr__stmt(env, s, k, t, x)
+						/*line check/expr/values.ergo:585:2*/ kk.bad = true
 					}
 				}
 			}
@@ -204350,7 +204350,7 @@ func compiler_scheck_sexpr__yieldStmt(env *ergo__Env, s *compiler_scheck_sstore_
 	}
 }
 
-//line check/expr/values.ergo:337
+//line check/expr/values.ergo:512
 
 //line check/infer/unify.ergo:185:1
 func compiler_scheck_sinfer__NoValue(env *ergo__Env, s *compiler_scheck_sstore__Store) dense__ID[compiler_scheck_sstore__TKey] {
@@ -204697,72 +204697,72 @@ func compiler_scheck_sexpr__tailBlock(env *ergo__Env, s *compiler_scheck_sstore_
 
 //line check/expr/typer.ergo:2632
 
-//line check/expr/values.ergo:857:1
+//line check/expr/values.ergo:1032:1
 func compiler_scheck_sexpr__caught(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer, ce compiler_ssyntax__CatchExpr, w compiler_scheck_sexpr__Want, discard bool) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
-	/*line check/expr/values.ergo:857:1*/ env.task.Check()
-	/*line check/expr/values.ergo:858:1*/ tr := k.tree(t.file)
-	/*line check/expr/values.ergo:859:10*/ xt := compiler_scheck_sexpr__expr(env, s, k, t, ce.X, w)
-	/*line check/expr/values.ergo:860:1*/ r := ergo__Range[int]{Start: 0, End: ce.Arms.Len()}
-	/*line check/expr/values.ergo:860:1*/ for i := r.Start; i < r.End; i++ {
-		/*line check/expr/values.ergo:861:2*/ var a dense__ID[compiler_ssyntax__Node]
-		/*line check/expr/values.ergo:861:2*/ {
-			/*line check/expr/values.ergo:861:29*/ p1_inl0 := ce.Arms
-			/*line check/expr/values.ergo:861:2*/ {
-				/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@861.11:11:63*/ p0_inl1 := tr.ids
-				/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@861.11:11:63*/ _ = p0_inl1
-				/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@861.11:11:68*/ p1_inl1 := int(tr.extra[int(p1_inl0.at)+i])
-				/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@861.11:11:50*/ a = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl1, "uint32", "std/dense/dense.ergo:419:50")}
-				/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@861.11:11:50*/ goto inl0
+	/*line check/expr/values.ergo:1032:1*/ env.task.Check()
+	/*line check/expr/values.ergo:1033:1*/ tr := k.tree(t.file)
+	/*line check/expr/values.ergo:1034:10*/ xt := compiler_scheck_sexpr__expr(env, s, k, t, ce.X, w)
+	/*line check/expr/values.ergo:1035:1*/ r := ergo__Range[int]{Start: 0, End: ce.Arms.Len()}
+	/*line check/expr/values.ergo:1035:1*/ for i := r.Start; i < r.End; i++ {
+		/*line check/expr/values.ergo:1036:2*/ var a dense__ID[compiler_ssyntax__Node]
+		/*line check/expr/values.ergo:1036:2*/ {
+			/*line check/expr/values.ergo:1036:29*/ p1_inl0 := ce.Arms
+			/*line check/expr/values.ergo:1036:2*/ {
+				/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@1036.11:11:63*/ p0_inl1 := tr.ids
+				/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@1036.11:11:63*/ _ = p0_inl1
+				/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@1036.11:11:68*/ p1_inl1 := int(tr.extra[int(p1_inl0.at)+i])
+				/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@1036.11:11:50*/ a = dense__ID[compiler_ssyntax__Node]{n: ergo.Narrow[uint32, int](p1_inl1, "uint32", "std/dense/dense.ergo:419:50")}
+				/*line syntax/view.ergo#ergo-inline-check/expr/values.ergo@1036.11:11:50*/ goto inl0
 			}
 		}
-		/*line check/expr/values.ergo:861:2*/ inl0:
-		/*line check/expr/values.ergo:861:2*/ {
+		/*line check/expr/values.ergo:1036:2*/ inl0:
+		/*line check/expr/values.ergo:1036:2*/ {
 		}
-		/*line check/expr/values.ergo:862:2*/ if tr.KindOf(a) != uint8(21) {
-			/*line check/expr/values.ergo:863:3*/ compiler_scheck_sexpr__stmt(env, s, k, t, a)
-			/*line check/expr/values.ergo:864:3*/ env.task.Check()
-			/*line check/expr/values.ergo:864:3*/ continue
+		/*line check/expr/values.ergo:1037:2*/ if tr.KindOf(a) != uint8(21) {
+			/*line check/expr/values.ergo:1038:3*/ compiler_scheck_sexpr__stmt(env, s, k, t, a)
+			/*line check/expr/values.ergo:1039:3*/ env.task.Check()
+			/*line check/expr/values.ergo:1039:3*/ continue
 		}
-		/*line check/expr/values.ergo:866:2*/ var ca compiler_ssyntax__CatchArm
-		/*line check/expr/values.ergo:866:2*/ {
-			/*line check/expr/values.ergo:866:29*/ p0_inl2 := tr
-			/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@866.12:223:1*/ i_inl2 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(a), "uint32", "readers.ergo:223:10")
-			/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@866.12:224:1*/ tok_inl2 := p0_inl2.tok[int(i_inl2)]
-			/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@866.12:225:1*/ nl_inl2 := int(p0_inl2.fixed(i_inl2, 2, 0))
-			/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@866.12:226:1*/ ca = compiler_ssyntax__CatchArm{Case: int(tok_inl2), Types: p0_inl2.listAt(i_inl2, 0, nl_inl2), Colon: int(p0_inl2.fixed(i_inl2, 2, 1)), Body: p0_inl2.listAt(i_inl2, nl_inl2, p0_inl2.items(i_inl2, 2)-nl_inl2)}
+		/*line check/expr/values.ergo:1041:2*/ var ca compiler_ssyntax__CatchArm
+		/*line check/expr/values.ergo:1041:2*/ {
+			/*line check/expr/values.ergo:1041:29*/ p0_inl2 := tr
+			/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@1041.12:223:1*/ i_inl2 := ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(a), "uint32", "readers.ergo:223:10")
+			/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@1041.12:224:1*/ tok_inl2 := p0_inl2.tok[int(i_inl2)]
+			/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@1041.12:225:1*/ nl_inl2 := int(p0_inl2.fixed(i_inl2, 2, 0))
+			/*line syntax/readers.ergo#ergo-inline-check/expr/values.ergo@1041.12:226:1*/ ca = compiler_ssyntax__CatchArm{Case: int(tok_inl2), Types: p0_inl2.listAt(i_inl2, 0, nl_inl2), Colon: int(p0_inl2.fixed(i_inl2, 2, 1)), Body: p0_inl2.listAt(i_inl2, nl_inl2, p0_inl2.items(i_inl2, 2)-nl_inl2)}
 		}
-		/*line check/expr/values.ergo:867:2*/ compiler_scheck_sexpr__patterns(env, s, k, t, ca.Types, option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}))
-		/*line check/expr/values.ergo:868:13*/ var read bool
-		/*line check/expr/values.ergo:868:13*/ s15 := w
-		/*line check/expr/values.ergo:868:13*/ switch s15.tag {
+		/*line check/expr/values.ergo:1042:2*/ compiler_scheck_sexpr__patterns(env, s, k, t, ca.Types, option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}))
+		/*line check/expr/values.ergo:1043:13*/ var read bool
+		/*line check/expr/values.ergo:1043:13*/ s15 := w
+		/*line check/expr/values.ergo:1043:13*/ switch s15.tag {
 		case uint8(2):
-			/*line check/expr/values.ergo:870:3*/ read = false
+			/*line check/expr/values.ergo:1045:3*/ read = false
 		default:
-			/*line check/expr/values.ergo:872:3*/ read = true
+			/*line check/expr/values.ergo:1047:3*/ read = true
 		}
-		/*line check/expr/values.ergo:874:2*/ s17 := xt
-		/*line check/expr/values.ergo:874:2*/ switch s17.tag {
+		/*line check/expr/values.ergo:1049:2*/ s17 := xt
+		/*line check/expr/values.ergo:1049:2*/ switch s17.tag {
 		case uint8(0):
-			/*line check/expr/values.ergo:875:2*/ v := s17.as0()
-			/*line check/expr/values.ergo:876:3*/ if !read {
-				/*line check/expr/values.ergo:877:4*/ compiler_scheck_sexpr__stmts(env, s, k, t, ca.Body)
+			/*line check/expr/values.ergo:1050:2*/ v := s17.as0()
+			/*line check/expr/values.ergo:1051:3*/ if !read {
+				/*line check/expr/values.ergo:1052:4*/ compiler_scheck_sexpr__stmts(env, s, k, t, ca.Body)
 			} else {
-				/*line check/expr/values.ergo:878:10*/ if discard {
-					/*line check/expr/values.ergo:879:4*/ compiler_scheck_sexpr__discarded(env, s, k, t, ca.Body)
+				/*line check/expr/values.ergo:1053:10*/ if discard {
+					/*line check/expr/values.ergo:1054:4*/ compiler_scheck_sexpr__discarded(env, s, k, t, ca.Body)
 				} else {
-					/*line check/expr/values.ergo:881:4*/ kk := compiler_scheck_sexpr__sink{want: compiler_scheck_sexpr__some(v.Value), join: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), valued: false, bad: false, needValue: false}
-					/*line check/expr/values.ergo:882:4*/ compiler_scheck_sexpr__yieldList(env, s, k, t, ca.Body, &kk)
+					/*line check/expr/values.ergo:1056:4*/ kk := compiler_scheck_sexpr__sink{want: compiler_scheck_sexpr__some(v.Value), join: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), valued: false, bad: false, needValue: false}
+					/*line check/expr/values.ergo:1057:4*/ compiler_scheck_sexpr__yieldList(env, s, k, t, ca.Body, &kk)
 				}
 			}
 		case uint8(1):
-			/*line check/expr/values.ergo:885:3*/ compiler_scheck_sexpr__stmts(env, s, k, t, ca.Body)
+			/*line check/expr/values.ergo:1060:3*/ compiler_scheck_sexpr__stmts(env, s, k, t, ca.Body)
 		}
-		/*line check/expr/values.ergo:860:1*/ env.task.Check()
+		/*line check/expr/values.ergo:1035:1*/ env.task.Check()
 	}
-	/*line check/expr/values.ergo:888:1*/ return xt
+	/*line check/expr/values.ergo:1063:1*/ return xt
 }
 
-//line check/expr/values.ergo:858
+//line check/expr/values.ergo:1033
 
 //line check/expr/typer.ergo:704:1
 func (k compiler_scheck_sexpr__Pkg) note(t *compiler_scheck_sexpr__Typer, x dense__ID[compiler_ssyntax__Node], ty dense__ID[compiler_scheck_sstore__TKey]) {
@@ -230277,16 +230277,16 @@ func (k compiler_scheck_sexpr__Pkg) letSpecErrorRowEnclosed(t compiler_scheck_se
 
 //line check/expr/typer.ergo:3118
 
-//line check/expr/values.ergo:186:1
+//line check/expr/values.ergo:187:1
 func (k compiler_scheck_sexpr__Pkg) ownParams(t compiler_scheck_sexpr__Typer) []string {
-	/*line check/expr/values.ergo:186:42*/ if t.fn >= 0 {
-		/*line check/expr/values.ergo:186:57*/ return k.Fns[t.fn].Params
+	/*line check/expr/values.ergo:187:42*/ if t.fn >= 0 {
+		/*line check/expr/values.ergo:187:57*/ return k.Fns[t.fn].Params
 	} else {
-		/*line check/expr/values.ergo:186:85*/ return []string{}
+		/*line check/expr/values.ergo:187:85*/ return []string{}
 	}
 }
 
-//line check/expr/values.ergo:187
+//line check/expr/values.ergo:188
 
 //line check/expr/assign.ergo:181:1
 func compiler_scheck_sexpr__anyGoForeign(s compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t dense__ID[compiler_scheck_sstore__TKey], depth int) bool {
@@ -232907,81 +232907,81 @@ func compiler_scheck_sexpr__kindIn(p compiler_ssyntax__Parsed, x dense__ID[compi
 
 //line check/expr/typer.ergo:3493
 
-//line check/expr/values.ergo:834:1
+//line check/expr/values.ergo:1009:1
 func (k compiler_scheck_sexpr__Pkg) unreachableCall(file int, x0 dense__ID[compiler_ssyntax__Node]) bool {
-	/*line check/expr/values.ergo:835:1*/ tr := k.tree(file)
-	/*line check/expr/values.ergo:836:1*/ x := compiler_scheck_sexpr__unparen(tr, x0)
-	/*line check/expr/values.ergo:837:1*/ if tr.KindOf(x) != uint8(34) {
-		/*line check/expr/values.ergo:838:2*/ return false
+	/*line check/expr/values.ergo:1010:1*/ tr := k.tree(file)
+	/*line check/expr/values.ergo:1011:1*/ x := compiler_scheck_sexpr__unparen(tr, x0)
+	/*line check/expr/values.ergo:1012:1*/ if tr.KindOf(x) != uint8(34) {
+		/*line check/expr/values.ergo:1013:2*/ return false
 	}
-	/*line check/expr/values.ergo:840:1*/ fun := compiler_scheck_sexpr__unparen(tr, tr.CallExprOf(x).Fun)
-	/*line check/expr/values.ergo:841:1*/ if tr.KindOf(fun) != uint8(24) {
-		/*line check/expr/values.ergo:842:2*/ return false
+	/*line check/expr/values.ergo:1015:1*/ fun := compiler_scheck_sexpr__unparen(tr, tr.CallExprOf(x).Fun)
+	/*line check/expr/values.ergo:1016:1*/ if tr.KindOf(fun) != uint8(24) {
+		/*line check/expr/values.ergo:1017:2*/ return false
 	}
-	/*line check/expr/values.ergo:844:1*/ p := k.Parsed[file]
-	/*line check/expr/values.ergo:845:1*/ u_1 := k.U
-	/*line check/expr/values.ergo:845:1*/ ps_1 := k.Ps
-	/*line check/expr/values.ergo:845:1*/ var n_1 dense__ID[compiler_scheck_sstore__PNode]
-	/*line check/expr/values.ergo:845:1*/ {
-		/*line check/expr/values.ergo:845:1*/ p0_inl0 := k
-		/*line check/expr/values.ergo:845:1*/ {
-			/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@845.37:364:92*/ p0_inl1 := p0_inl0.Ps
-			/*line check/expr/values.ergo:845:1*/ {
-				/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@845.37>check/expr/typer.ergo@364.78:31:15*/ p0_inl2 := p0_inl1.ids
-				/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@845.37>check/expr/typer.ergo@364.78:31:15*/ _ = p0_inl2
-				/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@845.37>check/expr/typer.ergo@364.78:31:35*/ p1_inl2 := int(p0_inl1.base[file]) + dense__IDIndexMono_i1428406671(fun)
-				/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@845.37>check/expr/typer.ergo@364.78:31:1*/ n_1 = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl2, "uint32", "std/dense/dense.ergo:419:50")}
-				/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@845.37>check/expr/typer.ergo@364.78:31:1*/ goto inl0
+	/*line check/expr/values.ergo:1019:1*/ p := k.Parsed[file]
+	/*line check/expr/values.ergo:1020:1*/ u_1 := k.U
+	/*line check/expr/values.ergo:1020:1*/ ps_1 := k.Ps
+	/*line check/expr/values.ergo:1020:1*/ var n_1 dense__ID[compiler_scheck_sstore__PNode]
+	/*line check/expr/values.ergo:1020:1*/ {
+		/*line check/expr/values.ergo:1020:1*/ p0_inl0 := k
+		/*line check/expr/values.ergo:1020:1*/ {
+			/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@1020.37:364:92*/ p0_inl1 := p0_inl0.Ps
+			/*line check/expr/values.ergo:1020:1*/ {
+				/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@1020.37>check/expr/typer.ergo@364.78:31:15*/ p0_inl2 := p0_inl1.ids
+				/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@1020.37>check/expr/typer.ergo@364.78:31:15*/ _ = p0_inl2
+				/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@1020.37>check/expr/typer.ergo@364.78:31:35*/ p1_inl2 := int(p0_inl1.base[file]) + dense__IDIndexMono_i1428406671(fun)
+				/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@1020.37>check/expr/typer.ergo@364.78:31:1*/ n_1 = dense__ID[compiler_scheck_sstore__PNode]{n: ergo.Narrow[uint32, int](p1_inl2, "uint32", "std/dense/dense.ergo:419:50")}
+				/*line check/bind/parents.ergo#ergo-inline-check/expr/values.ergo@1020.37>check/expr/typer.ergo@364.78:31:1*/ goto inl0
 			}
 		}
 	}
-	/*line check/expr/values.ergo:845:1*/ inl0:
-	/*line check/expr/values.ergo:845:1*/ {
+	/*line check/expr/values.ergo:1020:1*/ inl0:
+	/*line check/expr/values.ergo:1020:1*/ {
 	}
-	/*line check/expr/values.ergo:845:1*/ {
-		/*line check/expr/values.ergo:845:1*/ {
-			/*line check/expr/values.ergo:845:1*/ var x_1_1 compiler_scheck_sstore__XRef
-			/*line check/expr/values.ergo:845:1*/ {
-				/*line check/expr/values.ergo:845:1*/ p0_inl3 := u_1.ext
-				/*line check/expr/values.ergo:845:1*/ if int(n_1.n) < len(p0_inl3.xs) {
-					/*line check/expr/values.ergo:845:1*/ x_1_1 = p0_inl3.xs[int(n_1.n)]
-					/*line check/expr/values.ergo:845:1*/ goto inl3
+	/*line check/expr/values.ergo:1020:1*/ {
+		/*line check/expr/values.ergo:1020:1*/ {
+			/*line check/expr/values.ergo:1020:1*/ var x_1_1 compiler_scheck_sstore__XRef
+			/*line check/expr/values.ergo:1020:1*/ {
+				/*line check/expr/values.ergo:1020:1*/ p0_inl3 := u_1.ext
+				/*line check/expr/values.ergo:1020:1*/ if int(n_1.n) < len(p0_inl3.xs) {
+					/*line check/expr/values.ergo:1020:1*/ x_1_1 = p0_inl3.xs[int(n_1.n)]
+					/*line check/expr/values.ergo:1020:1*/ goto inl3
 				} else {
-					/*line check/expr/values.ergo:845:1*/ x_1_1 = p0_inl3.zero
-					/*line check/expr/values.ergo:845:1*/ goto inl3
+					/*line check/expr/values.ergo:1020:1*/ x_1_1 = p0_inl3.zero
+					/*line check/expr/values.ergo:1020:1*/ goto inl3
 				}
 			}
-			/*line check/expr/values.ergo:845:1*/ inl3:
-			/*line check/expr/values.ergo:845:1*/ {
+			/*line check/expr/values.ergo:1020:1*/ inl3:
+			/*line check/expr/values.ergo:1020:1*/ {
 			}
-			/*line check/expr/values.ergo:845:1*/ if x_1_1 != compiler_scheck_sbind__noXRef {
-				/*line check/expr/values.ergo:845:1*/ _ = compiler_scheck_sbind__Imported{Ref: x_1_1}
-				/*line check/expr/values.ergo:845:1*/ goto fuse2
+			/*line check/expr/values.ergo:1020:1*/ if x_1_1 != compiler_scheck_sbind__noXRef {
+				/*line check/expr/values.ergo:1020:1*/ _ = compiler_scheck_sbind__Imported{Ref: x_1_1}
+				/*line check/expr/values.ergo:1020:1*/ goto fuse2
 			}
-			/*line check/expr/values.ergo:845:1*/ w := int(dense__SideSideOfMono_i211582394(u_1.at, n_1))
-			/*line check/expr/values.ergo:845:1*/ switch w {
+			/*line check/expr/values.ergo:1020:1*/ w := int(dense__SideSideOfMono_i211582394(u_1.at, n_1))
+			/*line check/expr/values.ergo:1020:1*/ switch w {
 			case 0:
-				/*line check/expr/values.ergo:845:1*/ _ = compiler_scheck_sbind__NotUse{}
-				/*line check/expr/values.ergo:845:1*/ goto fuse2
+				/*line check/expr/values.ergo:1020:1*/ _ = compiler_scheck_sbind__NotUse{}
+				/*line check/expr/values.ergo:1020:1*/ goto fuse2
 			case 1:
-				/*line check/expr/values.ergo:845:1*/ _ = compiler_scheck_sbind__Outside{}
-				/*line check/expr/values.ergo:845:1*/ goto fuse1
+				/*line check/expr/values.ergo:1020:1*/ _ = compiler_scheck_sbind__Outside{}
+				/*line check/expr/values.ergo:1020:1*/ goto fuse1
 			}
-			/*line check/expr/values.ergo:845:1*/ _ = compiler_scheck_sbind__Declared{At: dense__CountIDAtMono_i2382804285(ps_1.ids, w-2)}
-			/*line check/expr/values.ergo:845:1*/ goto fuse2
+			/*line check/expr/values.ergo:1020:1*/ _ = compiler_scheck_sbind__Declared{At: dense__CountIDAtMono_i2382804285(ps_1.ids, w-2)}
+			/*line check/expr/values.ergo:1020:1*/ goto fuse2
 		}
-		/*line check/expr/values.ergo:846:1*/ fuse1:
-		/*line check/expr/values.ergo:846:1*/ {
-			/*line check/expr/values.ergo:847:2*/ return p.TokText(p.TokStartingAt(p.NodePos(fun))) == "Unreachable"
+		/*line check/expr/values.ergo:1021:1*/ fuse1:
+		/*line check/expr/values.ergo:1021:1*/ {
+			/*line check/expr/values.ergo:1022:2*/ return p.TokText(p.TokStartingAt(p.NodePos(fun))) == "Unreachable"
 		}
-		/*line check/expr/values.ergo:848:1*/ fuse2:
-		/*line check/expr/values.ergo:848:1*/ {
-			/*line check/expr/values.ergo:849:2*/ return false
+		/*line check/expr/values.ergo:1023:1*/ fuse2:
+		/*line check/expr/values.ergo:1023:1*/ {
+			/*line check/expr/values.ergo:1024:2*/ return false
 		}
 	}
 }
 
-//line check/expr/values.ergo:835
+//line check/expr/values.ergo:1010
 
 //line check/expr/call.ergo:267:1
 func compiler_scheck_sexpr__args(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer, c compiler_ssyntax__CallExpr, params_1 []dense__ID[compiler_scheck_sstore__TKey]) {
@@ -233017,182 +233017,182 @@ func compiler_scheck_sexpr__args(env *ergo__Env, s *compiler_scheck_sstore__Stor
 
 //line check/expr/call.ergo:268
 
-//line check/expr/values.ergo:242:1
+//line check/expr/values.ergo:417:1
 func (k compiler_scheck_sexpr__sink) tailWant() compiler_scheck_sexpr__Want {
-	/*line check/expr/values.ergo:243:1*/ if k.bad {
-		/*line check/expr/values.ergo:244:2*/ return compiler_scheck_sexpr__Want{}.of2(compiler_scheck_sexpr__Unsure{})
+	/*line check/expr/values.ergo:418:1*/ if k.bad {
+		/*line check/expr/values.ergo:419:2*/ return compiler_scheck_sexpr__Want{}.of2(compiler_scheck_sexpr__Unsure{})
 	}
-	/*line check/expr/values.ergo:246:1*/ s1 := k.want
-	/*line check/expr/values.ergo:246:1*/ switch s1.tag {
+	/*line check/expr/values.ergo:421:1*/ s1 := k.want
+	/*line check/expr/values.ergo:421:1*/ switch s1.tag {
 	case uint8(0):
-		/*line check/expr/values.ergo:247:1*/ w := s1.as0()
-		/*line check/expr/values.ergo:248:2*/ return compiler_scheck_sexpr__Want{}.of1(compiler_scheck_sexpr__Exactly{T: w.Value})
+		/*line check/expr/values.ergo:422:1*/ w := s1.as0()
+		/*line check/expr/values.ergo:423:2*/ return compiler_scheck_sexpr__Want{}.of1(compiler_scheck_sexpr__Exactly{T: w.Value})
 	case uint8(1):
-		/*line check/expr/values.ergo:250:2*/ s3 := k.join
-		/*line check/expr/values.ergo:250:2*/ switch s3.tag {
+		/*line check/expr/values.ergo:425:2*/ s3 := k.join
+		/*line check/expr/values.ergo:425:2*/ switch s3.tag {
 		case uint8(0):
-			/*line check/expr/values.ergo:251:2*/ j := s3.as0()
-			/*line check/expr/values.ergo:252:3*/ return compiler_scheck_sexpr__Want{}.of1(compiler_scheck_sexpr__Exactly{T: j.Value})
+			/*line check/expr/values.ergo:426:2*/ j := s3.as0()
+			/*line check/expr/values.ergo:427:3*/ return compiler_scheck_sexpr__Want{}.of1(compiler_scheck_sexpr__Exactly{T: j.Value})
 		case uint8(1):
-			/*line check/expr/values.ergo:254:3*/ return compiler_scheck_sexpr__Want{}.of0(compiler_scheck_sexpr__Free{})
+			/*line check/expr/values.ergo:429:3*/ return compiler_scheck_sexpr__Want{}.of0(compiler_scheck_sexpr__Free{})
 		default:
-			/*line check/expr/values.ergo:255:2*/ panic("ergo: defect: no case of the match at 250:3 matched")
+			/*line check/expr/values.ergo:430:2*/ panic("ergo: defect: no case of the match at 425:3 matched")
 		}
 	default:
-		/*line check/expr/values.ergo:256:1*/ panic("ergo: defect: no case of the match at 246:2 matched")
+		/*line check/expr/values.ergo:431:1*/ panic("ergo: defect: no case of the match at 421:2 matched")
 	}
 }
 
-//line check/expr/values.ergo:243
+//line check/expr/values.ergo:418
 
-//line check/expr/values.ergo:452:1
+//line check/expr/values.ergo:627:1
 func compiler_scheck_sexpr__joinBranch(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t compiler_scheck_sexpr__Typer, kk *compiler_scheck_sexpr__sink, ty option__Option[dense__ID[compiler_scheck_sstore__TKey]]) {
-	/*line check/expr/values.ergo:452:1*/ env.task.Check()
-	/*line check/expr/values.ergo:453:1*/ if compiler_scheck_sexpr__isSomeMono_i1298541596(kk.want) {
-		/*line check/expr/values.ergo:454:2*/ kk.valued = true
-		/*line check/expr/values.ergo:455:2*/ return
+	/*line check/expr/values.ergo:627:1*/ env.task.Check()
+	/*line check/expr/values.ergo:628:1*/ if compiler_scheck_sexpr__isSomeMono_i1298541596(kk.want) {
+		/*line check/expr/values.ergo:629:2*/ kk.valued = true
+		/*line check/expr/values.ergo:630:2*/ return
 	}
-	/*line check/expr/values.ergo:457:1*/ s6 := ty
-	/*line check/expr/values.ergo:457:1*/ switch s6.tag {
+	/*line check/expr/values.ergo:632:1*/ s6 := ty
+	/*line check/expr/values.ergo:632:1*/ switch s6.tag {
 	case uint8(0):
-		/*line check/expr/values.ergo:458:1*/ v := s6.as0()
-		/*line check/expr/values.ergo:459:2*/ s8 := kk.join
-		/*line check/expr/values.ergo:459:2*/ switch s8.tag {
+		/*line check/expr/values.ergo:633:1*/ v := s6.as0()
+		/*line check/expr/values.ergo:634:2*/ s8 := kk.join
+		/*line check/expr/values.ergo:634:2*/ switch s8.tag {
 		case uint8(0):
-			/*line check/expr/values.ergo:460:2*/ j := s8.as0()
-			/*line check/expr/values.ergo:461:3*/ if j.Value != v.Value {
-				/*line check/expr/values.ergo:462:4*/ var e compiler_scheck_stypes__Env_1
-				/*line check/expr/values.ergo:462:4*/ {
-					/*line check/expr/values.ergo:462:18*/ p0_inl0 := *s
-					/*line check/expr/values.ergo:462:22*/ p1_inl0 := k
-					/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@462.13:1233:1*/ var env_inl0 compiler_scheck_stypes__Env_1
-					/*line check/expr/values.ergo:462:4*/ {
-						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@462.13:1233:24*/ p0_inl1 := p0_inl0
-						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@462.13:1233:29*/ p1_inl1 := p1_inl0.Parsed
-						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@462.13:1233:37*/ p2_inl1 := p1_inl0.Parsed[t.file]
-						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@462.13:1233:55*/ p3_inl1 := p1_inl0.ownParams(t)
-						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@462.13:1233:74*/ p4_inl1 := p1_inl0.Kinds
-						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@462.13:1233:83*/ p5_inl1 := p1_inl0.Ext
-						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@462.13:1233:90*/ p6_inl1 := p1_inl0.Foreign
-						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@462.13:1233:101*/ p7_inl1 := p1_inl0.Ifaces
-						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12:251:1*/ own_inl1 := false
-						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12:252:1*/ var d_inl1 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-						/*line check/expr/values.ergo:462:4*/ {
-							/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12:252:20*/ p0_inl2 := p0_inl1
-							/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12:252:23*/ p1_inl2 := "Map"
-							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:95:1*/ s2_inl2 := p0_inl2.names.FindText(p1_inl2)
-							/*line check/expr/values.ergo:462:4*/ switch s2_inl2.tag {
+			/*line check/expr/values.ergo:635:2*/ j := s8.as0()
+			/*line check/expr/values.ergo:636:3*/ if j.Value != v.Value {
+				/*line check/expr/values.ergo:637:4*/ var e compiler_scheck_stypes__Env_1
+				/*line check/expr/values.ergo:637:4*/ {
+					/*line check/expr/values.ergo:637:18*/ p0_inl0 := *s
+					/*line check/expr/values.ergo:637:22*/ p1_inl0 := k
+					/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@637.13:1233:1*/ var env_inl0 compiler_scheck_stypes__Env_1
+					/*line check/expr/values.ergo:637:4*/ {
+						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@637.13:1233:24*/ p0_inl1 := p0_inl0
+						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@637.13:1233:29*/ p1_inl1 := p1_inl0.Parsed
+						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@637.13:1233:37*/ p2_inl1 := p1_inl0.Parsed[t.file]
+						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@637.13:1233:55*/ p3_inl1 := p1_inl0.ownParams(t)
+						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@637.13:1233:74*/ p4_inl1 := p1_inl0.Kinds
+						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@637.13:1233:83*/ p5_inl1 := p1_inl0.Ext
+						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@637.13:1233:90*/ p6_inl1 := p1_inl0.Foreign
+						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@637.13:1233:101*/ p7_inl1 := p1_inl0.Ifaces
+						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12:251:1*/ own_inl1 := false
+						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12:252:1*/ var d_inl1 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+						/*line check/expr/values.ergo:637:4*/ {
+							/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12:252:20*/ p0_inl2 := p0_inl1
+							/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12:252:23*/ p1_inl2 := "Map"
+							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:95:1*/ s2_inl2 := p0_inl2.names.FindText(p1_inl2)
+							/*line check/expr/values.ergo:637:4*/ switch s2_inl2.tag {
 							case uint8(0):
-								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:95:1*/ n_1_inl2 := s2_inl2.as0()
-								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:95:1*/ n_2_inl2 := n_1_inl2.Value
-								/*line check/expr/values.ergo:462:4*/ {
-									/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:97:15*/ p0_inl3 := dense__ColOfMono_i1795292127(p0_inl2.scope, n_2_inl2)
-									/*line check/expr/values.ergo:462:4*/ if p0_inl3.n == uint32(0) {
-										/*line check/expr/values.ergo:462:4*/ {
-											/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:97:2*/ _ = option__None{}
-											/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:97:2*/ goto known2_1
+								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:95:1*/ n_1_inl2 := s2_inl2.as0()
+								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:95:1*/ n_2_inl2 := n_1_inl2.Value
+								/*line check/expr/values.ergo:637:4*/ {
+									/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:97:15*/ p0_inl3 := dense__ColOfMono_i1795292127(p0_inl2.scope, n_2_inl2)
+									/*line check/expr/values.ergo:637:4*/ if p0_inl3.n == uint32(0) {
+										/*line check/expr/values.ergo:637:4*/ {
+											/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:97:2*/ _ = option__None{}
+											/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:97:2*/ goto known2_1
 										}
 									}
-									/*line check/expr/values.ergo:462:4*/ {
-										/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:97:2*/ d_inl1 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl3.n - uint32(1)}}
-										/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:97:2*/ goto known2_0
+									/*line check/expr/values.ergo:637:4*/ {
+										/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:97:2*/ d_inl1 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl3.n - uint32(1)}}
+										/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:97:2*/ goto known2_0
 									}
 								}
 							case uint8(1):
-								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:95:1*/ n_3_inl2 := option__None{}
-								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:95:1*/ _ = n_3_inl2
-								/*line check/expr/values.ergo:462:4*/ {
-									/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:99:2*/ _ = option__None{}
-									/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:99:2*/ goto known2_1
+								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:95:1*/ n_3_inl2 := option__None{}
+								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:95:1*/ _ = n_3_inl2
+								/*line check/expr/values.ergo:637:4*/ {
+									/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:99:2*/ _ = option__None{}
+									/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:99:2*/ goto known2_1
 								}
 							default:
-								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:100:1*/ panic("ergo: defect: no case of the match at 95:2 matched")
+								/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12>check/types/resolve.ergo@252.8:100:1*/ panic("ergo: defect: no case of the match at 95:2 matched")
 							}
 						}
-						/*line check/expr/values.ergo:462:4*/ known2_0:
-						/*line check/expr/values.ergo:462:4*/ {
-							/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12:254:2*/ own_inl1 = compiler_scheck_sstore__KindName(int(p0_inl1.DeclOf(d_inl1.Value).Kind)) == "type"
+						/*line check/expr/values.ergo:637:4*/ known2_0:
+						/*line check/expr/values.ergo:637:4*/ {
+							/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12:254:2*/ own_inl1 = compiler_scheck_sstore__KindName(int(p0_inl1.DeclOf(d_inl1.Value).Kind)) == "type"
 						}
-						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12:256:1*/ goto known2_end
-						/*line check/expr/values.ergo:462:4*/ known2_1:
-						/*line check/expr/values.ergo:462:4*/ {
+						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12:256:1*/ goto known2_end
+						/*line check/expr/values.ergo:637:4*/ known2_1:
+						/*line check/expr/values.ergo:637:4*/ {
 						}
-						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12:256:1*/ goto known2_end
-						/*line check/expr/values.ergo:462:4*/ known2_end:
-						/*line check/expr/values.ergo:462:4*/ {
+						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12:256:1*/ goto known2_end
+						/*line check/expr/values.ergo:637:4*/ known2_end:
+						/*line check/expr/values.ergo:637:4*/ {
 						}
-						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@462.13>check/expr/typer.ergo@1233.12:257:1*/ env_inl0 = compiler_scheck_stypes__Env_1{p: p2_inl1, params: p3_inl1, kinds: p4_inl1, ext: p5_inl1, foreign: p6_inl1, ownMap: own_inl1, depth: 0, files: p1_inl1, deps: p7_inl1, selfArity: 0, selfBounds: []compiler_scheck_stypes__SelfBound{}, inSig: false}
+						/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@637.13>check/expr/typer.ergo@1233.12:257:1*/ env_inl0 = compiler_scheck_stypes__Env_1{p: p2_inl1, params: p3_inl1, kinds: p4_inl1, ext: p5_inl1, foreign: p6_inl1, ownMap: own_inl1, depth: 0, files: p1_inl1, deps: p7_inl1, selfArity: 0, selfBounds: []compiler_scheck_stypes__SelfBound{}, inSig: false}
 					}
-					/*line check/expr/values.ergo:462:4*/ if t.fn < 0 {
-						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@462.13:1235:2*/ e = env_inl0
-						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@462.13:1235:2*/ goto inl0
+					/*line check/expr/values.ergo:637:4*/ if t.fn < 0 {
+						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@637.13:1235:2*/ e = env_inl0
+						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@637.13:1235:2*/ goto inl0
 					}
-					/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@462.13:1237:1*/ f_inl0 := p1_inl0.Fns[t.fn]
-					/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@462.13:1238:1*/ e_inl0 := env_inl0.WithSelfBounds(f_inl0.SelfBounds)
-					/*line check/expr/values.ergo:462:4*/ if f_inl0.SelfArity > 0 {
-						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@462.13:1239:22*/ e = e_inl0.WithSelf(f_inl0.SelfArity - 1)
-						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@462.13:1239:22*/ goto inl0
+					/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@637.13:1237:1*/ f_inl0 := p1_inl0.Fns[t.fn]
+					/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@637.13:1238:1*/ e_inl0 := env_inl0.WithSelfBounds(f_inl0.SelfBounds)
+					/*line check/expr/values.ergo:637:4*/ if f_inl0.SelfArity > 0 {
+						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@637.13:1239:22*/ e = e_inl0.WithSelf(f_inl0.SelfArity - 1)
+						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@637.13:1239:22*/ goto inl0
 					} else {
-						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@462.13:1239:64*/ e = e_inl0
-						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@462.13:1239:64*/ goto inl0
+						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@637.13:1239:64*/ e = e_inl0
+						/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@637.13:1239:64*/ goto inl0
 					}
 				}
-				/*line check/expr/values.ergo:462:4*/ inl0:
-				/*line check/expr/values.ergo:462:4*/ {
+				/*line check/expr/values.ergo:637:4*/ inl0:
+				/*line check/expr/values.ergo:637:4*/ {
 				}
-				/*line check/expr/values.ergo:463:18*/ v_1 := compiler_scheck_stypes__Variants(env, s, e, j.Value)
-				/*line check/expr/values.ergo:463:4*/ if !compiler_scheck_stypes__Has(v_1, v.Value) {
-					/*line check/expr/values.ergo:464:11*/ s13 := compiler_scheck_stypes__Join(env, s, e, j.Value, v.Value)
-					/*line check/expr/values.ergo:464:5*/ switch s13.tag {
+				/*line check/expr/values.ergo:638:18*/ v_1 := compiler_scheck_stypes__Variants(env, s, e, j.Value)
+				/*line check/expr/values.ergo:638:4*/ if !compiler_scheck_stypes__Has(v_1, v.Value) {
+					/*line check/expr/values.ergo:639:11*/ s13 := compiler_scheck_stypes__Join(env, s, e, j.Value, v.Value)
+					/*line check/expr/values.ergo:639:5*/ switch s13.tag {
 					case uint8(0):
-						/*line check/expr/values.ergo:465:5*/ u := s13.as0()
-						/*line check/expr/values.ergo:466:6*/ kk.join = option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of0(u)
+						/*line check/expr/values.ergo:640:5*/ u := s13.as0()
+						/*line check/expr/values.ergo:641:6*/ kk.join = option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of0(u)
 					case uint8(1):
-						/*line check/expr/values.ergo:468:19*/ var s21 option__Option[dense__ID[compiler_scheck_sstore__TKey]]
-						/*line check/expr/values.ergo:468:25*/ s17 := compiler_scheck_sexpr__importJoin(env, s, k, j.Value, v.Value)
-						/*line check/expr/values.ergo:468:19*/ switch s17.tag {
+						/*line check/expr/values.ergo:643:19*/ var s21 option__Option[dense__ID[compiler_scheck_sstore__TKey]]
+						/*line check/expr/values.ergo:643:25*/ s17 := compiler_scheck_sexpr__importJoin(env, s, k, j.Value, v.Value)
+						/*line check/expr/values.ergo:643:19*/ switch s17.tag {
 						case uint8(0):
-							/*line check/expr/values.ergo:469:6*/ ij := s17.as0()
-							/*line check/expr/values.ergo:470:7*/ s21 = option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of0(ij)
+							/*line check/expr/values.ergo:644:6*/ ij := s17.as0()
+							/*line check/expr/values.ergo:645:7*/ s21 = option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of0(ij)
 						case uint8(1):
-							/*line check/expr/values.ergo:472:7*/ s21 = compiler_scheck_sexpr__optionJoin(env, s, k, j.Value, v.Value)
+							/*line check/expr/values.ergo:647:7*/ s21 = compiler_scheck_sexpr__optionJoin(env, s, k, j.Value, v.Value)
 						default:
-							/*line check/expr/values.ergo:473:6*/ panic("ergo: defect: no case of the match at 468:20 matched")
+							/*line check/expr/values.ergo:648:6*/ panic("ergo: defect: no case of the match at 643:20 matched")
 						}
-						/*line check/expr/values.ergo:474:6*/ switch s21.tag {
+						/*line check/expr/values.ergo:649:6*/ switch s21.tag {
 						case uint8(0):
-							/*line check/expr/values.ergo:475:6*/ o := s21.as0()
-							/*line check/expr/values.ergo:476:7*/ kk.join = option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of0(o)
+							/*line check/expr/values.ergo:650:6*/ o := s21.as0()
+							/*line check/expr/values.ergo:651:7*/ kk.join = option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of0(o)
 						case uint8(1):
-							/*line check/expr/values.ergo:478:7*/ kk.bad = true
+							/*line check/expr/values.ergo:653:7*/ kk.bad = true
 						}
 					}
 				}
 			}
 		case uint8(1):
-			/*line check/expr/values.ergo:484:3*/ kk.join = ty
+			/*line check/expr/values.ergo:659:3*/ kk.join = ty
 		}
-		/*line check/expr/values.ergo:486:2*/ kk.valued = true
+		/*line check/expr/values.ergo:661:2*/ kk.valued = true
 	case uint8(1):
-		/*line check/expr/values.ergo:488:2*/ kk.bad = true
+		/*line check/expr/values.ergo:663:2*/ kk.bad = true
 	}
 }
 
-//line check/expr/values.ergo:453
+//line check/expr/values.ergo:628
 
-//line check/expr/values.ergo:426:1
+//line check/expr/values.ergo:601:1
 func compiler_scheck_sexpr__yieldBlock(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer, b dense__ID[compiler_ssyntax__Node], kk *compiler_scheck_sexpr__sink) {
-	/*line check/expr/values.ergo:426:1*/ env.task.Check()
-	/*line check/expr/values.ergo:427:1*/ tr := k.tree(t.file)
-	/*line check/expr/values.ergo:428:1*/ if tr.KindOf(b) == uint8(57) {
-		/*line check/expr/values.ergo:429:2*/ compiler_scheck_sexpr__yieldList(env, s, k, t, tr.BlockStmtOf(b).List, kk)
+	/*line check/expr/values.ergo:601:1*/ env.task.Check()
+	/*line check/expr/values.ergo:602:1*/ tr := k.tree(t.file)
+	/*line check/expr/values.ergo:603:1*/ if tr.KindOf(b) == uint8(57) {
+		/*line check/expr/values.ergo:604:2*/ compiler_scheck_sexpr__yieldList(env, s, k, t, tr.BlockStmtOf(b).List, kk)
 	} else {
-		/*line check/expr/values.ergo:431:2*/ compiler_scheck_sexpr__stmt(env, s, k, t, b)
-		/*line check/expr/values.ergo:432:2*/ kk.bad = true
+		/*line check/expr/values.ergo:606:2*/ compiler_scheck_sexpr__stmt(env, s, k, t, b)
+		/*line check/expr/values.ergo:607:2*/ kk.bad = true
 	}
 }
 
-//line check/expr/values.ergo:427
+//line check/expr/values.ergo:602
 
 //line check/expr/typer.ergo:2663:1
 func compiler_scheck_sexpr__subjectOf(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer, x dense__ID[compiler_ssyntax__Node]) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
@@ -233399,23 +233399,23 @@ func compiler_scheck_sexpr__subjectOf(env *ergo__Env, s *compiler_scheck_sstore_
 
 //line check/expr/typer.ergo:2664
 
-//line check/expr/values.ergo:320:1
+//line check/expr/values.ergo:495:1
 func compiler_scheck_sexpr__yieldList(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer, l compiler_ssyntax__List, kk *compiler_scheck_sexpr__sink) {
-	/*line check/expr/values.ergo:320:1*/ env.task.Check()
-	/*line check/expr/values.ergo:321:1*/ tr := k.tree(t.file)
-	/*line check/expr/values.ergo:322:1*/ n := l.Len()
-	/*line check/expr/values.ergo:323:1*/ if n == 0 {
-		/*line check/expr/values.ergo:324:2*/ kk.bad = true
-		/*line check/expr/values.ergo:325:2*/ return
+	/*line check/expr/values.ergo:495:1*/ env.task.Check()
+	/*line check/expr/values.ergo:496:1*/ tr := k.tree(t.file)
+	/*line check/expr/values.ergo:497:1*/ n := l.Len()
+	/*line check/expr/values.ergo:498:1*/ if n == 0 {
+		/*line check/expr/values.ergo:499:2*/ kk.bad = true
+		/*line check/expr/values.ergo:500:2*/ return
 	}
-	/*line check/expr/values.ergo:327:1*/ r := ergo__Range[int]{Start: 0, End: n - 1}
-	/*line check/expr/values.ergo:327:1*/ for i := r.Start; i < r.End; i++ {
-		/*line check/expr/values.ergo:328:2*/ compiler_scheck_sexpr__stmt(env, s, k, t, tr.Item(l, i))
+	/*line check/expr/values.ergo:502:1*/ r := ergo__Range[int]{Start: 0, End: n - 1}
+	/*line check/expr/values.ergo:502:1*/ for i := r.Start; i < r.End; i++ {
+		/*line check/expr/values.ergo:503:2*/ compiler_scheck_sexpr__stmt(env, s, k, t, tr.Item(l, i))
 	}
-	/*line check/expr/values.ergo:330:1*/ compiler_scheck_sexpr__yieldStmt(env, s, k, t, tr.Item(l, n-1), kk)
+	/*line check/expr/values.ergo:505:1*/ compiler_scheck_sexpr__yieldStmt(env, s, k, t, tr.Item(l, n-1), kk)
 }
 
-//line check/expr/values.ergo:321
+//line check/expr/values.ergo:496
 
 //line check/expr/typer.ergo:3039:1
 func compiler_scheck_sexpr__letSpecErrorRowPatterns(s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer, l compiler_ssyntax__List) {
@@ -233867,16 +233867,16 @@ func (k compiler_scheck_sexpr__Pkg) propagatePatBinders(t *compiler_scheck_sexpr
 
 //line check/expr/assign.ergo:4741
 
-//line check/expr/values.ergo:903:1
+//line check/expr/values.ergo:1078:1
 func compiler_scheck_sexpr__discarded(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer, l compiler_ssyntax__List) {
-	/*line check/expr/values.ergo:903:1*/ env.task.Check()
-	/*line check/expr/values.ergo:904:1*/ r := ergo__Range[int]{Start: 0, End: l.Len()}
-	/*line check/expr/values.ergo:904:1*/ for i := r.Start; i < r.End; i++ {
-		/*line check/expr/values.ergo:905:2*/ compiler_scheck_sexpr__stmt(env, s, k, t, k.tree(t.file).Item(l, i))
+	/*line check/expr/values.ergo:1078:1*/ env.task.Check()
+	/*line check/expr/values.ergo:1079:1*/ r := ergo__Range[int]{Start: 0, End: l.Len()}
+	/*line check/expr/values.ergo:1079:1*/ for i := r.Start; i < r.End; i++ {
+		/*line check/expr/values.ergo:1080:2*/ compiler_scheck_sexpr__stmt(env, s, k, t, k.tree(t.file).Item(l, i))
 	}
 }
 
-//line check/expr/values.ergo:904
+//line check/expr/values.ergo:1079
 
 //line check/expr/typer.ergo:2440:1
 func compiler_scheck_sexpr__addRowElems(s *compiler_scheck_sstore__Store, t *compiler_scheck_sexpr__Typer, top int, r dense__ID[compiler_scheck_sstore__TKey], depth int) {
@@ -256160,39 +256160,39 @@ func compiler_scheck_sexpr__call(env *ergo__Env, s *compiler_scheck_sstore__Stor
 
 //line check/expr/call.ergo:520
 
-//line check/expr/values.ergo:192:1
+//line check/expr/values.ergo:367:1
 func compiler_scheck_sexpr__valuesUncalledOperation(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer, x dense__ID[compiler_ssyntax__Node]) bool {
-	/*line check/expr/values.ergo:192:1*/ env.task.Check()
-	/*line check/expr/values.ergo:193:7*/ s6 := compiler_scheck_sexpr__methodsReceiverOf(env, s, k, t, x, k.Parsed[t.file].Tree.SelectorExprOf(x))
-	/*line check/expr/values.ergo:193:1*/ switch s6.tag {
+	/*line check/expr/values.ergo:367:1*/ env.task.Check()
+	/*line check/expr/values.ergo:368:7*/ s6 := compiler_scheck_sexpr__methodsReceiverOf(env, s, k, t, x, k.Parsed[t.file].Tree.SelectorExprOf(x))
+	/*line check/expr/values.ergo:368:1*/ switch s6.tag {
 	case uint8(0):
-		/*line check/expr/values.ergo:195:2*/ return false
+		/*line check/expr/values.ergo:370:2*/ return false
 	case uint8(1):
-		/*line check/expr/values.ergo:197:2*/ t.LookupDiags = append(t.LookupDiags, compiler_scheck_sexpr__LookupDiag{File: t.file, At: x, Code: "S108", Message: "a capability method is only called (types.md, Capabilities 2)"})
+		/*line check/expr/values.ergo:372:2*/ t.LookupDiags = append(t.LookupDiags, compiler_scheck_sexpr__LookupDiag{File: t.file, At: x, Code: "S108", Message: "a capability method is only called (types.md, Capabilities 2)"})
 	case uint8(2):
 	}
-	/*line check/expr/values.ergo:200:1*/ {
-		/*line check/expr/values.ergo:200:13*/ p0_inl0 := k
-		/*line check/expr/values.ergo:200:22*/ p3_inl0 := uint8(1)
-		/*line check/expr/values.ergo:200:1*/ if !t.record {
-			/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@200.2:250:2*/ goto inl0
+	/*line check/expr/values.ergo:375:1*/ {
+		/*line check/expr/values.ergo:375:13*/ p0_inl0 := k
+		/*line check/expr/values.ergo:375:22*/ p3_inl0 := uint8(1)
+		/*line check/expr/values.ergo:375:1*/ if !t.record {
+			/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@375.2:250:2*/ goto inl0
 		}
-		/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@200.2:252:1*/ var idx_inl0 int
-		/*line check/expr/values.ergo:200:1*/ {
-			/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@200.2:252:23*/ p0_inl1 := p0_inl0.pnode(t.file, x)
-			/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@200.2:252:11*/ idx_inl0 = int(p0_inl1.n)
+		/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@375.2:252:1*/ var idx_inl0 int
+		/*line check/expr/values.ergo:375:1*/ {
+			/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@375.2:252:23*/ p0_inl1 := p0_inl0.pnode(t.file, x)
+			/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@375.2:252:11*/ idx_inl0 = int(p0_inl1.n)
 		}
-		/*line check/expr/values.ergo:200:1*/ if idx_inl0 >= 0 && idx_inl0 < len(t.badNodes) {
-			/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@200.2:254:2*/ t.badNodes[idx_inl0] = t.badNodes[idx_inl0] | p3_inl0
+		/*line check/expr/values.ergo:375:1*/ if idx_inl0 >= 0 && idx_inl0 < len(t.badNodes) {
+			/*line check/expr/typer.ergo#ergo-inline-check/expr/values.ergo@375.2:254:2*/ t.badNodes[idx_inl0] = t.badNodes[idx_inl0] | p3_inl0
 		}
 	}
-	/*line check/expr/values.ergo:200:1*/ inl0:
-	/*line check/expr/values.ergo:200:1*/ {
+	/*line check/expr/values.ergo:375:1*/ inl0:
+	/*line check/expr/values.ergo:375:1*/ {
 	}
-	/*line check/expr/values.ergo:201:1*/ return true
+	/*line check/expr/values.ergo:376:1*/ return true
 }
 
-//line check/expr/values.ergo:193
+//line check/expr/values.ergo:368
 
 //line check/expr/call.ergo:5908:1
 func compiler_scheck_sexpr__selector(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer, se compiler_ssyntax__SelectorExpr) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
@@ -262860,512 +262860,512 @@ func compiler_scheck_stypes__Join(env *ergo__Env, s *compiler_scheck_sstore__Sto
 
 //line check/types/join.ergo:111
 
-//line check/expr/values.ergo:607:1
+//line check/expr/values.ergo:782:1
 func compiler_scheck_sexpr__importJoin(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, cur dense__ID[compiler_scheck_sstore__TKey], next dense__ID[compiler_scheck_sstore__TKey]) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
-	/*line check/expr/values.ergo:607:1*/ env.task.Check()
-	/*line check/expr/values.ergo:607:1*/ k_Ifaces := k.Ifaces
-	/*line check/expr/values.ergo:608:1*/ p := ergo__CloneTuple_189(compiler_scheck_sexpr__importedRec(*s, k, cur))
-	/*line check/expr/values.ergo:608:1*/ path := p.F0
-	/*line check/expr/values.ergo:609:1*/ p_1 := ergo__CloneTuple_189(compiler_scheck_sexpr__importedRec(*s, k, next))
-	/*line check/expr/values.ergo:609:1*/ npath := p_1.F0
-	/*line check/expr/values.ergo:609:1*/ nextName := p_1.F1
-	/*line check/expr/values.ergo:609:1*/ nextArgs := p_1.F2
-	/*line check/expr/values.ergo:610:10*/ var di int
-	/*line check/expr/values.ergo:610:10*/ if path == "" || npath != path {
-		/*line check/expr/values.ergo:610:43*/ di = (-1)
+	/*line check/expr/values.ergo:782:1*/ env.task.Check()
+	/*line check/expr/values.ergo:782:1*/ k_Ifaces := k.Ifaces
+	/*line check/expr/values.ergo:783:1*/ p := ergo__CloneTuple_189(compiler_scheck_sexpr__importedRec(*s, k, cur))
+	/*line check/expr/values.ergo:783:1*/ path := p.F0
+	/*line check/expr/values.ergo:784:1*/ p_1 := ergo__CloneTuple_189(compiler_scheck_sexpr__importedRec(*s, k, next))
+	/*line check/expr/values.ergo:784:1*/ npath := p_1.F0
+	/*line check/expr/values.ergo:784:1*/ nextName := p_1.F1
+	/*line check/expr/values.ergo:784:1*/ nextArgs := p_1.F2
+	/*line check/expr/values.ergo:785:10*/ var di int
+	/*line check/expr/values.ergo:785:10*/ if path == "" || npath != path {
+		/*line check/expr/values.ergo:785:43*/ di = (-1)
 	} else {
-		/*line check/expr/values.ergo:610:55*/ di = k.depOf(path)
+		/*line check/expr/values.ergo:785:55*/ di = k.depOf(path)
 	}
-	/*line check/expr/values.ergo:611:1*/ if di < 0 || len(k.Deps[di].K.Parsed) == 0 {
-		/*line check/expr/values.ergo:612:2*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
+	/*line check/expr/values.ergo:786:1*/ if di < 0 || len(k.Deps[di].K.Parsed) == 0 {
+		/*line check/expr/values.ergo:787:2*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
 	}
-	/*line check/expr/values.ergo:614:1*/ d := k.Deps[di]
-	/*line check/expr/values.ergo:615:1*/ ds := ergo__CloneStore(d.S)
-	/*line check/expr/values.ergo:616:1*/ var de compiler_scheck_stypes__Env_1
-	/*line check/expr/values.ergo:616:1*/ {
-		/*line check/expr/values.ergo:616:23*/ p0_inl0 := ds
-		/*line check/expr/values.ergo:616:31*/ p1_inl0 := d.K.Parsed
-		/*line check/expr/values.ergo:616:39*/ p2_inl0 := d.K.Parsed[0]
-		/*line check/expr/values.ergo:616:54*/ p3_inl0 := []string{}
-		/*line check/expr/values.ergo:616:70*/ p4_inl0 := d.K.Kinds
-		/*line check/expr/values.ergo:616:81*/ p5_inl0 := d.K.Ext
-		/*line check/expr/values.ergo:616:90*/ p6_inl0 := d.K.Foreign
-		/*line check/expr/values.ergo:616:103*/ p7_inl0 := d.K.Ifaces
-		/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@616.11:251:1*/ own_inl0 := false
-		/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@616.11:252:1*/ var d_inl0 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-		/*line check/expr/values.ergo:616:1*/ {
-			/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@616.11:252:20*/ p0_inl1 := p0_inl0
-			/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@616.11:252:23*/ p1_inl1 := "Map"
-			/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@616.11>check/types/resolve.ergo@252.8:95:1*/ s2_inl1 := p0_inl1.names.FindText(p1_inl1)
-			/*line check/expr/values.ergo:616:1*/ switch s2_inl1.tag {
+	/*line check/expr/values.ergo:789:1*/ d := k.Deps[di]
+	/*line check/expr/values.ergo:790:1*/ ds := ergo__CloneStore(d.S)
+	/*line check/expr/values.ergo:791:1*/ var de compiler_scheck_stypes__Env_1
+	/*line check/expr/values.ergo:791:1*/ {
+		/*line check/expr/values.ergo:791:23*/ p0_inl0 := ds
+		/*line check/expr/values.ergo:791:31*/ p1_inl0 := d.K.Parsed
+		/*line check/expr/values.ergo:791:39*/ p2_inl0 := d.K.Parsed[0]
+		/*line check/expr/values.ergo:791:54*/ p3_inl0 := []string{}
+		/*line check/expr/values.ergo:791:70*/ p4_inl0 := d.K.Kinds
+		/*line check/expr/values.ergo:791:81*/ p5_inl0 := d.K.Ext
+		/*line check/expr/values.ergo:791:90*/ p6_inl0 := d.K.Foreign
+		/*line check/expr/values.ergo:791:103*/ p7_inl0 := d.K.Ifaces
+		/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@791.11:251:1*/ own_inl0 := false
+		/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@791.11:252:1*/ var d_inl0 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+		/*line check/expr/values.ergo:791:1*/ {
+			/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@791.11:252:20*/ p0_inl1 := p0_inl0
+			/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@791.11:252:23*/ p1_inl1 := "Map"
+			/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@791.11>check/types/resolve.ergo@252.8:95:1*/ s2_inl1 := p0_inl1.names.FindText(p1_inl1)
+			/*line check/expr/values.ergo:791:1*/ switch s2_inl1.tag {
 			case uint8(0):
-				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@616.11>check/types/resolve.ergo@252.8:95:1*/ n_1_inl1 := s2_inl1.as0()
-				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@616.11>check/types/resolve.ergo@252.8:95:1*/ n_2_inl1 := n_1_inl1.Value
-				/*line check/expr/values.ergo:616:1*/ {
-					/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@616.11>check/types/resolve.ergo@252.8:97:15*/ p0_inl2 := dense__ColOfMono_i1795292127(p0_inl1.scope, n_2_inl1)
-					/*line check/expr/values.ergo:616:1*/ if p0_inl2.n == uint32(0) {
-						/*line check/expr/values.ergo:616:1*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@616.11>check/types/resolve.ergo@252.8:97:2*/ _ = option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@616.11>check/types/resolve.ergo@252.8:97:2*/ goto known2_1
+				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@791.11>check/types/resolve.ergo@252.8:95:1*/ n_1_inl1 := s2_inl1.as0()
+				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@791.11>check/types/resolve.ergo@252.8:95:1*/ n_2_inl1 := n_1_inl1.Value
+				/*line check/expr/values.ergo:791:1*/ {
+					/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@791.11>check/types/resolve.ergo@252.8:97:15*/ p0_inl2 := dense__ColOfMono_i1795292127(p0_inl1.scope, n_2_inl1)
+					/*line check/expr/values.ergo:791:1*/ if p0_inl2.n == uint32(0) {
+						/*line check/expr/values.ergo:791:1*/ {
+							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@791.11>check/types/resolve.ergo@252.8:97:2*/ _ = option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@791.11>check/types/resolve.ergo@252.8:97:2*/ goto known2_1
 						}
 					}
-					/*line check/expr/values.ergo:616:1*/ {
-						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@616.11>check/types/resolve.ergo@252.8:97:2*/ d_inl0 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl2.n - uint32(1)}}
-						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@616.11>check/types/resolve.ergo@252.8:97:2*/ goto known2_0
+					/*line check/expr/values.ergo:791:1*/ {
+						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@791.11>check/types/resolve.ergo@252.8:97:2*/ d_inl0 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl2.n - uint32(1)}}
+						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@791.11>check/types/resolve.ergo@252.8:97:2*/ goto known2_0
 					}
 				}
 			case uint8(1):
-				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@616.11>check/types/resolve.ergo@252.8:95:1*/ n_3_inl1 := option__None{}
-				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@616.11>check/types/resolve.ergo@252.8:95:1*/ _ = n_3_inl1
-				/*line check/expr/values.ergo:616:1*/ {
-					/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@616.11>check/types/resolve.ergo@252.8:99:2*/ _ = option__None{}
-					/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@616.11>check/types/resolve.ergo@252.8:99:2*/ goto known2_1
+				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@791.11>check/types/resolve.ergo@252.8:95:1*/ n_3_inl1 := option__None{}
+				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@791.11>check/types/resolve.ergo@252.8:95:1*/ _ = n_3_inl1
+				/*line check/expr/values.ergo:791:1*/ {
+					/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@791.11>check/types/resolve.ergo@252.8:99:2*/ _ = option__None{}
+					/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@791.11>check/types/resolve.ergo@252.8:99:2*/ goto known2_1
 				}
 			default:
-				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@616.11>check/types/resolve.ergo@252.8:100:1*/ panic("ergo: defect: no case of the match at 95:2 matched")
+				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@791.11>check/types/resolve.ergo@252.8:100:1*/ panic("ergo: defect: no case of the match at 95:2 matched")
 			}
 		}
-		/*line check/expr/values.ergo:616:1*/ known2_0:
-		/*line check/expr/values.ergo:616:1*/ {
-			/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@616.11:254:2*/ own_inl0 = compiler_scheck_sstore__KindName(int(p0_inl0.DeclOf(d_inl0.Value).Kind)) == "type"
+		/*line check/expr/values.ergo:791:1*/ known2_0:
+		/*line check/expr/values.ergo:791:1*/ {
+			/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@791.11:254:2*/ own_inl0 = compiler_scheck_sstore__KindName(int(p0_inl0.DeclOf(d_inl0.Value).Kind)) == "type"
 		}
-		/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@616.11:256:1*/ goto known2_end
-		/*line check/expr/values.ergo:616:1*/ known2_1:
-		/*line check/expr/values.ergo:616:1*/ {
+		/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@791.11:256:1*/ goto known2_end
+		/*line check/expr/values.ergo:791:1*/ known2_1:
+		/*line check/expr/values.ergo:791:1*/ {
 		}
-		/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@616.11:256:1*/ goto known2_end
-		/*line check/expr/values.ergo:616:1*/ known2_end:
-		/*line check/expr/values.ergo:616:1*/ {
+		/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@791.11:256:1*/ goto known2_end
+		/*line check/expr/values.ergo:791:1*/ known2_end:
+		/*line check/expr/values.ergo:791:1*/ {
 		}
-		/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@616.11:257:1*/ de = compiler_scheck_stypes__Env_1{p: p2_inl0, params: p3_inl0, kinds: p4_inl0, ext: p5_inl0, foreign: p6_inl0, ownMap: own_inl0, depth: 0, files: p1_inl0, deps: p7_inl0, selfArity: 0, selfBounds: []compiler_scheck_stypes__SelfBound{}, inSig: false}
+		/*line check/types/resolve.ergo#ergo-inline-check/expr/values.ergo@791.11:257:1*/ de = compiler_scheck_stypes__Env_1{p: p2_inl0, params: p3_inl0, kinds: p4_inl0, ext: p5_inl0, foreign: p6_inl0, ownMap: own_inl0, depth: 0, files: p1_inl0, deps: p7_inl0, selfArity: 0, selfBounds: []compiler_scheck_stypes__SelfBound{}, inSig: false}
 	}
-	/*line check/expr/values.ergo:617:1*/ found := []dense__ID[compiler_scheck_sstore__TKey]{}
-	/*line check/expr/values.ergo:618:10*/ v := compiler_scheck_stypes__GenericUnions(env, &ds, de)
-	/*line check/expr/values.ergo:618:1*/ for _, g := range v {
-		/*line check/expr/values.ergo:619:2*/ ms := []dense__ID[compiler_scheck_sstore__TKey]{}
-		/*line check/expr/values.ergo:620:2*/ for _, m := range g.Members {
-			/*line check/expr/values.ergo:621:9*/ s22 := compiler_scheck_sexpr__port(env, s, k, d, m)
-			/*line check/expr/values.ergo:621:3*/ switch s22.tag {
+	/*line check/expr/values.ergo:792:1*/ found := []dense__ID[compiler_scheck_sstore__TKey]{}
+	/*line check/expr/values.ergo:793:10*/ v := compiler_scheck_stypes__GenericUnions(env, &ds, de)
+	/*line check/expr/values.ergo:793:1*/ for _, g := range v {
+		/*line check/expr/values.ergo:794:2*/ ms := []dense__ID[compiler_scheck_sstore__TKey]{}
+		/*line check/expr/values.ergo:795:2*/ for _, m := range g.Members {
+			/*line check/expr/values.ergo:796:9*/ s22 := compiler_scheck_sexpr__port(env, s, k, d, m)
+			/*line check/expr/values.ergo:796:3*/ switch s22.tag {
 			case uint8(0):
-				/*line check/expr/values.ergo:621:3*/ n_1 := s22.as0()
-				/*line check/expr/values.ergo:621:3*/ pm := n_1.Value
-				/*line check/expr/values.ergo:623:4*/ ms = append(ms, pm)
+				/*line check/expr/values.ergo:796:3*/ n_1 := s22.as0()
+				/*line check/expr/values.ergo:796:3*/ pm := n_1.Value
+				/*line check/expr/values.ergo:798:4*/ ms = append(ms, pm)
 			case uint8(1):
-				/*line check/expr/values.ergo:621:3*/ n_2 := option__None{}
-				/*line check/expr/values.ergo:621:3*/ _ = n_2
+				/*line check/expr/values.ergo:796:3*/ n_2 := option__None{}
+				/*line check/expr/values.ergo:796:3*/ _ = n_2
 			}
-			/*line check/expr/values.ergo:620:2*/ env.task.Check()
+			/*line check/expr/values.ergo:795:2*/ env.task.Check()
 		}
-		/*line check/expr/values.ergo:627:2*/ if len(ms) != len(g.Members) {
-			/*line check/expr/values.ergo:628:3*/ env.task.Check()
-			/*line check/expr/values.ergo:628:3*/ continue
+		/*line check/expr/values.ergo:802:2*/ if len(ms) != len(g.Members) {
+			/*line check/expr/values.ergo:803:3*/ env.task.Check()
+			/*line check/expr/values.ergo:803:3*/ continue
 		}
-		/*line check/expr/values.ergo:630:12*/ var ref compiler_scheck_sstore__XRef
-		/*line check/expr/values.ergo:630:12*/ s28 := compiler_scheck_stypes__ImportRef(*s, k_Ifaces, path, g.Name)
-		/*line check/expr/values.ergo:630:12*/ switch s28.tag {
+		/*line check/expr/values.ergo:805:12*/ var ref compiler_scheck_sstore__XRef
+		/*line check/expr/values.ergo:805:12*/ s28 := compiler_scheck_stypes__ImportRef(*s, k_Ifaces, path, g.Name)
+		/*line check/expr/values.ergo:805:12*/ switch s28.tag {
 		case uint8(0):
-			/*line check/expr/values.ergo:630:12*/ n_1_1 := s28.as0()
-			/*line check/expr/values.ergo:630:12*/ ref = n_1_1.Value
+			/*line check/expr/values.ergo:805:12*/ n_1_1 := s28.as0()
+			/*line check/expr/values.ergo:805:12*/ ref = n_1_1.Value
 		case uint8(1):
-			/*line check/expr/values.ergo:630:12*/ n_1_2 := option__None{}
-			/*line check/expr/values.ergo:630:12*/ _ = n_1_2
-			/*line check/expr/values.ergo:634:3*/ env.task.Check()
-			/*line check/expr/values.ergo:634:3*/ continue
+			/*line check/expr/values.ergo:805:12*/ n_1_2 := option__None{}
+			/*line check/expr/values.ergo:805:12*/ _ = n_1_2
+			/*line check/expr/values.ergo:809:3*/ env.task.Check()
+			/*line check/expr/values.ergo:809:3*/ continue
 		default:
-			/*line check/expr/values.ergo:635:2*/ panic("ergo: defect: no case of the match at 630:13 matched")
+			/*line check/expr/values.ergo:810:2*/ panic("ergo: defect: no case of the match at 805:13 matched")
 		}
-		/*line check/expr/values.ergo:636:2*/ if nextName == g.Name && len(nextArgs) == g.N {
-			/*line check/expr/values.ergo:637:3*/ vs := []dense__ID[compiler_scheck_sstore__TKey]{}
-			/*line check/expr/values.ergo:638:3*/ for _, m_1 := range ms {
-				/*line check/expr/values.ergo:639:19*/ v_2 := s.TSubst(env, m_1, nextArgs)
-				/*line check/expr/values.ergo:639:4*/ vs = append(vs, v_2)
+		/*line check/expr/values.ergo:811:2*/ if nextName == g.Name && len(nextArgs) == g.N {
+			/*line check/expr/values.ergo:812:3*/ vs := []dense__ID[compiler_scheck_sstore__TKey]{}
+			/*line check/expr/values.ergo:813:3*/ for _, m_1 := range ms {
+				/*line check/expr/values.ergo:814:19*/ v_2 := s.TSubst(env, m_1, nextArgs)
+				/*line check/expr/values.ergo:814:4*/ vs = append(vs, v_2)
 			}
-			/*line check/expr/values.ergo:641:3*/ if compiler_scheck_stypes__Has(vs, cur) {
-				/*line check/expr/values.ergo:642:4*/ return compiler_scheck_sexpr__some(next)
+			/*line check/expr/values.ergo:816:3*/ if compiler_scheck_stypes__Has(vs, cur) {
+				/*line check/expr/values.ergo:817:4*/ return compiler_scheck_sexpr__some(next)
 			}
 		}
-		/*line check/expr/values.ergo:645:8*/ s37 := compiler_scheck_stypes__JoinArgs(env, s, g.N, ms, []dense__ID[compiler_scheck_sstore__TKey]{cur, next})
-		/*line check/expr/values.ergo:645:2*/ switch s37.tag {
+		/*line check/expr/values.ergo:820:8*/ s37 := compiler_scheck_stypes__JoinArgs(env, s, g.N, ms, []dense__ID[compiler_scheck_sstore__TKey]{cur, next})
+		/*line check/expr/values.ergo:820:2*/ switch s37.tag {
 		case uint8(0):
-			/*line check/expr/values.ergo:645:2*/ n_2_1 := s37.as0()
-			/*line check/expr/values.ergo:645:2*/ targs := n_2_1.Value
-			/*line check/expr/values.ergo:647:24*/ var v_4 dense__ID[compiler_scheck_sstore__TKey]
-			/*line check/expr/values.ergo:647:24*/ {
-				/*line check/expr/values.ergo:647:24*/ {
-					/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@647.25:108:85*/ p0_inl4 := &s.pool
-					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77:226:9*/ l_inl4 := p0_inl4.list(env, strconv.FormatUint(uint64(ref.Import), 10)+"."+strconv.FormatUint(uint64(ref.Decl), 10), targs)
-					/*line check/expr/values.ergo:647:24*/ if p0_inl4.meter.Out {
-						/*line check/expr/values.ergo:647:24*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ var n_1_inl5 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ var n_2_inl5 option__None
-							/*line check/expr/values.ergo:647:24*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:22*/ p0_inl6 := p0_inl4.unset
-								/*line check/expr/values.ergo:647:24*/ if p0_inl6.n == uint32(0) {
-									/*line check/expr/values.ergo:647:24*/ {
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ n_2_inl5 = option__None{}
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ goto known4_1
+			/*line check/expr/values.ergo:820:2*/ n_2_1 := s37.as0()
+			/*line check/expr/values.ergo:820:2*/ targs := n_2_1.Value
+			/*line check/expr/values.ergo:822:24*/ var v_4 dense__ID[compiler_scheck_sstore__TKey]
+			/*line check/expr/values.ergo:822:24*/ {
+				/*line check/expr/values.ergo:822:24*/ {
+					/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@822.25:108:85*/ p0_inl4 := &s.pool
+					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77:226:9*/ l_inl4 := p0_inl4.list(env, strconv.FormatUint(uint64(ref.Import), 10)+"."+strconv.FormatUint(uint64(ref.Decl), 10), targs)
+					/*line check/expr/values.ergo:822:24*/ if p0_inl4.meter.Out {
+						/*line check/expr/values.ergo:822:24*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ var n_1_inl5 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ var n_2_inl5 option__None
+							/*line check/expr/values.ergo:822:24*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:22*/ p0_inl6 := p0_inl4.unset
+								/*line check/expr/values.ergo:822:24*/ if p0_inl6.n == uint32(0) {
+									/*line check/expr/values.ergo:822:24*/ {
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ n_2_inl5 = option__None{}
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ goto known4_1
 									}
 								}
-								/*line check/expr/values.ergo:647:24*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ n_1_inl5 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl6.n - uint32(1)}}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ goto known4_0
+								/*line check/expr/values.ergo:822:24*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ n_1_inl5 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl6.n - uint32(1)}}
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ goto known4_0
 								}
 							}
-							/*line check/expr/values.ergo:647:24*/ known4_0:
-							/*line check/expr/values.ergo:647:24*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ v_4 = n_1_inl5.Value
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:91:2*/ goto inl4
+							/*line check/expr/values.ergo:822:24*/ known4_0:
+							/*line check/expr/values.ergo:822:24*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ v_4 = n_1_inl5.Value
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:91:2*/ goto inl4
 							}
-							/*line check/expr/values.ergo:647:24*/ known4_1:
-							/*line check/expr/values.ergo:647:24*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ _ = n_2_inl5
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:2*/ var n_3_inl5 int
-								/*line check/expr/values.ergo:647:24*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:27*/ p0_inl7 := p0_inl4.keys
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:10*/ n_3_inl5 = len(p0_inl7.rows)
+							/*line check/expr/values.ergo:822:24*/ known4_1:
+							/*line check/expr/values.ergo:822:24*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ _ = n_2_inl5
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:2*/ var n_3_inl5 int
+								/*line check/expr/values.ergo:822:24*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:27*/ p0_inl7 := p0_inl4.keys
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:10*/ n_3_inl5 = len(p0_inl7.rows)
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:2*/ v_4 = dense__ID[compiler_scheck_sstore__TKey]{}
-								/*line check/expr/values.ergo:647:24*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:24*/ p0_inl8 := &p0_inl4.keys
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:33*/ p1_inl8 := compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_1_inl8, ok_inl8 := p0_inl8.ids[p1_inl8]
-									/*line check/expr/values.ergo:647:24*/ if ok_inl8 {
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ id_1_inl8 := option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: v_1_inl8}
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_4 = id_1_inl8.Value
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ goto inl8
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:2*/ v_4 = dense__ID[compiler_scheck_sstore__TKey]{}
+								/*line check/expr/values.ergo:822:24*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:24*/ p0_inl8 := &p0_inl4.keys
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:33*/ p1_inl8 := compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)}
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_1_inl8, ok_inl8 := p0_inl8.ids[p1_inl8]
+									/*line check/expr/values.ergo:822:24*/ if ok_inl8 {
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ id_1_inl8 := option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: v_1_inl8}
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_4 = id_1_inl8.Value
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ goto inl8
 									} else {
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_4 = dense__nextMono_i4128569600(len(p0_inl8.rows))
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ p0_inl8.rows = append(p0_inl8.rows, p1_inl8)
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ m_inl8 := p0_inl8.ids
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ m_inl8[p1_inl8] = v_4
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ goto inl8
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_4 = dense__nextMono_i4128569600(len(p0_inl8.rows))
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ p0_inl8.rows = append(p0_inl8.rows, p1_inl8)
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ m_inl8 := p0_inl8.ids
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ m_inl8[p1_inl8] = v_4
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ goto inl8
 									}
 								}
-								/*line check/expr/values.ergo:647:24*/ inl8:
-								/*line check/expr/values.ergo:647:24*/ {
+								/*line check/expr/values.ergo:822:24*/ inl8:
+								/*line check/expr/values.ergo:822:24*/ {
 								}
-								/*line check/expr/values.ergo:647:24*/ if dense__IDIndexMono_i4128569600(v_4) == n_3_inl5 {
-									/*line check/expr/values.ergo:647:24*/ {
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:14*/ p0_inl9 := &p0_inl4.open
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:23*/ p1_inl9 := false
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:3*/ p0_inl9.xs = append(p0_inl9.xs, p1_inl9)
+								/*line check/expr/values.ergo:822:24*/ if dense__IDIndexMono_i4128569600(v_4) == n_3_inl5 {
+									/*line check/expr/values.ergo:822:24*/ {
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:14*/ p0_inl9 := &p0_inl4.open
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:23*/ p1_inl9 := false
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:3*/ p0_inl9.xs = append(p0_inl9.xs, p1_inl9)
 									}
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ var st40 dense__Opt[compiler_scheck_sstore__TKey]
-								/*line check/expr/values.ergo:647:24*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:12*/ st40 = dense__Opt[compiler_scheck_sstore__TKey]{n: v_4.n + uint32(1)}
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ var st40 dense__Opt[compiler_scheck_sstore__TKey]
+								/*line check/expr/values.ergo:822:24*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:12*/ st40 = dense__Opt[compiler_scheck_sstore__TKey]{n: v_4.n + uint32(1)}
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ p0_inl4.unset = st40
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:99:2*/ goto inl4
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ p0_inl4.unset = st40
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:99:2*/ goto inl4
 							}
 						}
 					}
-					/*line check/expr/values.ergo:647:24*/ {
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77:230:20*/ p1_inl11 := compiler_scheck_sstore__TKey{k: uint8(10), a: l_inl4, b: ergo.Narrow[uint32, int](len(targs), "uint32", "pool.ergo:230:56")}
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77:230:76*/ p2_inl11 := (*p0_inl4).anyOpen(targs)
-						/*line check/expr/values.ergo:647:24*/ if !(&p0_inl4.meter).Step(uint32(1)) {
-							/*line check/expr/values.ergo:647:24*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ s1_inl12 := dense__OptUnpackMono_i4128569600(p0_inl4.unset)
-								/*line check/expr/values.ergo:647:24*/ switch s1_inl12.tag {
+					/*line check/expr/values.ergo:822:24*/ {
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77:230:20*/ p1_inl11 := compiler_scheck_sstore__TKey{k: uint8(10), a: l_inl4, b: ergo.Narrow[uint32, int](len(targs), "uint32", "pool.ergo:230:56")}
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77:230:76*/ p2_inl11 := (*p0_inl4).anyOpen(targs)
+						/*line check/expr/values.ergo:822:24*/ if !(&p0_inl4.meter).Step(uint32(1)) {
+							/*line check/expr/values.ergo:822:24*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ s1_inl12 := dense__OptUnpackMono_i4128569600(p0_inl4.unset)
+								/*line check/expr/values.ergo:822:24*/ switch s1_inl12.tag {
 								case uint8(0):
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ n_1_inl12 := s1_inl12.as0()
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ v_4 = n_1_inl12.Value
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:91:2*/ goto inl11
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ n_1_inl12 := s1_inl12.as0()
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ v_4 = n_1_inl12.Value
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:91:2*/ goto inl11
 								case uint8(1):
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ n_2_inl12 := option__None{}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ _ = n_2_inl12
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:93:2*/ n_3_inl12 := dense__InternerInternedMono_i4128569600(p0_inl4.keys)
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:94:2*/ v_4 = dense__InternerInternMono_i4128569600(&p0_inl4.keys, compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)})
-									/*line check/expr/values.ergo:647:24*/ if dense__IDIndexMono_i4128569600(v_4) == n_3_inl12 {
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:96:3*/ dense__ColPushMono_i229794944(&p0_inl4.open, false)
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ n_2_inl12 := option__None{}
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ _ = n_2_inl12
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:93:2*/ n_3_inl12 := dense__InternerInternedMono_i4128569600(p0_inl4.keys)
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:94:2*/ v_4 = dense__InternerInternMono_i4128569600(&p0_inl4.keys, compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)})
+									/*line check/expr/values.ergo:822:24*/ if dense__IDIndexMono_i4128569600(v_4) == n_3_inl12 {
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:96:3*/ dense__ColPushMono_i229794944(&p0_inl4.open, false)
 									}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:98:2*/ p0_inl4.unset = dense__IDOptOfMono_i4128569600(v_4)
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:99:2*/ goto inl11
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:98:2*/ p0_inl4.unset = dense__IDOptOfMono_i4128569600(v_4)
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:99:2*/ goto inl11
 								default:
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:100:1*/ panic("ergo: defect: no case of the match at 89:2 matched")
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:100:1*/ panic("ergo: defect: no case of the match at 89:2 matched")
 								}
 							}
 						}
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:1*/ var n_inl11 int
-						/*line check/expr/values.ergo:647:24*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:26*/ p0_inl13 := p0_inl4.keys
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:9*/ n_inl11 = len(p0_inl13.rows)
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:1*/ var n_inl11 int
+						/*line check/expr/values.ergo:822:24*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:26*/ p0_inl13 := p0_inl4.keys
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:9*/ n_inl11 = len(p0_inl13.rows)
 						}
-						/*line check/expr/values.ergo:647:24*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:23*/ p0_inl14 := &p0_inl4.keys
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:32*/ p1_inl14 := p1_inl11
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_1_inl14, ok_inl14 := p0_inl14.ids[p1_inl14]
-							/*line check/expr/values.ergo:647:24*/ if ok_inl14 {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ id_1_inl14 := option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: v_1_inl14}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_4 = id_1_inl14.Value
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ goto inl14
+						/*line check/expr/values.ergo:822:24*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:23*/ p0_inl14 := &p0_inl4.keys
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:32*/ p1_inl14 := p1_inl11
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_1_inl14, ok_inl14 := p0_inl14.ids[p1_inl14]
+							/*line check/expr/values.ergo:822:24*/ if ok_inl14 {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ id_1_inl14 := option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: v_1_inl14}
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_4 = id_1_inl14.Value
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ goto inl14
 							} else {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_4 = dense__nextMono_i4128569600(len(p0_inl14.rows))
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ p0_inl14.rows = append(p0_inl14.rows, p1_inl14)
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ m_inl14 := p0_inl14.ids
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ m_inl14[p1_inl14] = v_4
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ goto inl14
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_4 = dense__nextMono_i4128569600(len(p0_inl14.rows))
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ p0_inl14.rows = append(p0_inl14.rows, p1_inl14)
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ m_inl14 := p0_inl14.ids
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ m_inl14[p1_inl14] = v_4
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ goto inl14
 							}
 						}
-						/*line check/expr/values.ergo:647:24*/ inl14:
-						/*line check/expr/values.ergo:647:24*/ {
+						/*line check/expr/values.ergo:822:24*/ inl14:
+						/*line check/expr/values.ergo:822:24*/ {
 						}
-						/*line check/expr/values.ergo:647:24*/ if dense__IDIndexMono_i4128569600(v_4) == n_inl11 {
-							/*line check/expr/values.ergo:647:24*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:113:13*/ p0_inl15 := &p0_inl4.open
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:113:2*/ p0_inl15.xs = append(p0_inl15.xs, p2_inl11)
+						/*line check/expr/values.ergo:822:24*/ if dense__IDIndexMono_i4128569600(v_4) == n_inl11 {
+							/*line check/expr/values.ergo:822:24*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:113:13*/ p0_inl15 := &p0_inl4.open
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:113:2*/ p0_inl15.xs = append(p0_inl15.xs, p2_inl11)
 							}
 						}
-						/*line check/expr/values.ergo:647:24*/ if int(p1_inl11.k) == 1 && p1_inl11.a == uint32(0) && p1_inl11.b == uint32(0) {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ o_1_inl11 := p0_inl4.unset
-							/*line check/expr/values.ergo:647:24*/ {
-								/*line check/expr/values.ergo:647:24*/ {
-									/*line check/expr/values.ergo:647:24*/ if o_1_inl11.n == uint32(0) {
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ _ = option__None{}
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ goto fuse2_inl11
+						/*line check/expr/values.ergo:822:24*/ if int(p1_inl11.k) == 1 && p1_inl11.a == uint32(0) && p1_inl11.b == uint32(0) {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ o_1_inl11 := p0_inl4.unset
+							/*line check/expr/values.ergo:822:24*/ {
+								/*line check/expr/values.ergo:822:24*/ {
+									/*line check/expr/values.ergo:822:24*/ if o_1_inl11.n == uint32(0) {
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ _ = option__None{}
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ goto fuse2_inl11
 									}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: o_1_inl11.n - uint32(1)}}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ goto fuse1_inl11
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: o_1_inl11.n - uint32(1)}}
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ goto fuse1_inl11
 								}
-								/*line check/expr/values.ergo:647:24*/ fuse1_inl11:
-								/*line check/expr/values.ergo:647:24*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:117:19*/ goto fuse3_inl11
+								/*line check/expr/values.ergo:822:24*/ fuse1_inl11:
+								/*line check/expr/values.ergo:822:24*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:117:19*/ goto fuse3_inl11
 								}
-								/*line check/expr/values.ergo:647:24*/ fuse2_inl11:
-								/*line check/expr/values.ergo:647:24*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ var st61 dense__Opt[compiler_scheck_sstore__TKey]
-									/*line check/expr/values.ergo:647:24*/ {
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:13*/ st61 = dense__Opt[compiler_scheck_sstore__TKey]{n: v_4.n + uint32(1)}
+								/*line check/expr/values.ergo:822:24*/ fuse2_inl11:
+								/*line check/expr/values.ergo:822:24*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ var st61 dense__Opt[compiler_scheck_sstore__TKey]
+									/*line check/expr/values.ergo:822:24*/ {
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:13*/ st61 = dense__Opt[compiler_scheck_sstore__TKey]{n: v_4.n + uint32(1)}
 									}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ p0_inl4.unset = st61
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ p0_inl4.unset = st61
 								}
-								/*line check/expr/values.ergo:647:24*/ fuse3_inl11:
-								/*line check/expr/values.ergo:647:24*/ {
+								/*line check/expr/values.ergo:822:24*/ fuse3_inl11:
+								/*line check/expr/values.ergo:822:24*/ {
 								}
 							}
 						}
 					}
-					/*line check/expr/values.ergo:647:24*/ inl11:
-					/*line check/expr/values.ergo:647:24*/ {
+					/*line check/expr/values.ergo:822:24*/ inl11:
+					/*line check/expr/values.ergo:822:24*/ {
 					}
-					/*line check/expr/values.ergo:647:24*/ if !p0_inl4.meter.Out {
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@647.25>check/store/types_api.ergo@108.77:232:2*/ dense__SideSideSetMono_i3570656575(&p0_inl4.origin, v_4, ref)
+					/*line check/expr/values.ergo:822:24*/ if !p0_inl4.meter.Out {
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@822.25>check/store/types_api.ergo@108.77:232:2*/ dense__SideSideSetMono_i3570656575(&p0_inl4.origin, v_4, ref)
 					}
 				}
-				/*line check/expr/values.ergo:647:24*/ inl4:
-				/*line check/expr/values.ergo:647:24*/ {
+				/*line check/expr/values.ergo:822:24*/ inl4:
+				/*line check/expr/values.ergo:822:24*/ {
 				}
 			}
-			/*line check/expr/values.ergo:647:3*/ found = append(found, v_4)
+			/*line check/expr/values.ergo:822:3*/ found = append(found, v_4)
 		case uint8(1):
-			/*line check/expr/values.ergo:645:2*/ n_2_2 := option__None{}
-			/*line check/expr/values.ergo:645:2*/ _ = n_2_2
+			/*line check/expr/values.ergo:820:2*/ n_2_2 := option__None{}
+			/*line check/expr/values.ergo:820:2*/ _ = n_2_2
 		}
-		/*line check/expr/values.ergo:618:1*/ env.task.Check()
+		/*line check/expr/values.ergo:793:1*/ env.task.Check()
 	}
-	/*line check/expr/values.ergo:651:1*/ if len(found) == 1 {
-		/*line check/expr/values.ergo:651:23*/ return compiler_scheck_sexpr__some(found[0])
+	/*line check/expr/values.ergo:826:1*/ if len(found) == 1 {
+		/*line check/expr/values.ergo:826:23*/ return compiler_scheck_sexpr__some(found[0])
 	} else {
-		/*line check/expr/values.ergo:651:47*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
+		/*line check/expr/values.ergo:826:47*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
 	}
 }
 
-//line check/expr/values.ergo:608
+//line check/expr/values.ergo:783
 
-//line check/expr/values.ergo:701:1
+//line check/expr/values.ergo:876:1
 func compiler_scheck_sexpr__optionJoin(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, cur dense__ID[compiler_scheck_sstore__TKey], next dense__ID[compiler_scheck_sstore__TKey]) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
-	/*line check/expr/values.ergo:702:1*/ var p struct {
+	/*line check/expr/values.ergo:877:1*/ var p struct {
 		F0 string
 		F1 dense__ID[compiler_scheck_sstore__TKey]
 	}
-	/*line check/expr/values.ergo:702:1*/ {
-		/*line check/expr/values.ergo:702:31*/ p0_inl0 := *s
-		/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@702.17:660:1*/ var u_inl0 dense__ID[compiler_scheck_sstore__TKey]
-		/*line check/expr/values.ergo:702:1*/ {
-			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@702.17:660:24*/ p0_inl1 := p0_inl0
-			/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@702.17>check/expr/values.ergo@660.10:261:1*/ var k_inl1 int
-			/*line check/expr/values.ergo:702:1*/ {
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@702.17>check/expr/values.ergo@660.10:261:26*/ p0_inl2 := p0_inl1
-				/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@702.17>check/expr/values.ergo@660.10>check/infer/unify.ergo@261.10:53:49*/ k_inl1 = int(p0_inl2.pool.Key(cur).k)
+	/*line check/expr/values.ergo:877:1*/ {
+		/*line check/expr/values.ergo:877:31*/ p0_inl0 := *s
+		/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@877.17:835:1*/ var u_inl0 dense__ID[compiler_scheck_sstore__TKey]
+		/*line check/expr/values.ergo:877:1*/ {
+			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@877.17:835:24*/ p0_inl1 := p0_inl0
+			/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@877.17>check/expr/values.ergo@835.10:261:1*/ var k_inl1 int
+			/*line check/expr/values.ergo:877:1*/ {
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@877.17>check/expr/values.ergo@835.10:261:26*/ p0_inl2 := p0_inl1
+				/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@877.17>check/expr/values.ergo@835.10>check/infer/unify.ergo@261.10:53:49*/ k_inl1 = int(p0_inl2.pool.Key(cur).k)
 			}
-			/*line check/expr/values.ergo:702:1*/ if k_inl1 == 14 || k_inl1 == 17 {
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@702.17>check/expr/values.ergo@660.10:262:43*/ u_inl0 = p0_inl1.OperandsOf(cur)[0]
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@702.17>check/expr/values.ergo@660.10:262:43*/ goto inl1
+			/*line check/expr/values.ergo:877:1*/ if k_inl1 == 14 || k_inl1 == 17 {
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@877.17>check/expr/values.ergo@835.10:262:43*/ u_inl0 = p0_inl1.OperandsOf(cur)[0]
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@877.17>check/expr/values.ergo@835.10:262:43*/ goto inl1
 			} else {
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@702.17>check/expr/values.ergo@660.10:262:78*/ u_inl0 = cur
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@702.17>check/expr/values.ergo@660.10:262:78*/ goto inl1
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@877.17>check/expr/values.ergo@835.10:262:78*/ u_inl0 = cur
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@877.17>check/expr/values.ergo@835.10:262:78*/ goto inl1
 			}
 		}
-		/*line check/expr/values.ergo:702:1*/ inl1:
-		/*line check/expr/values.ergo:702:1*/ {
+		/*line check/expr/values.ergo:877:1*/ inl1:
+		/*line check/expr/values.ergo:877:1*/ {
 		}
-		/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@702.17:661:1*/ s4_inl0 := compiler_scheck_sexpr__typeDeclIdentity(p0_inl0, k, u_inl0)
-		/*line check/expr/values.ergo:702:1*/ switch s4_inl0.tag {
+		/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@877.17:836:1*/ s4_inl0 := compiler_scheck_sexpr__typeDeclIdentity(p0_inl0, k, u_inl0)
+		/*line check/expr/values.ergo:877:1*/ switch s4_inl0.tag {
 		case uint8(0):
-			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@702.17:661:1*/ n_1_inl0 := s4_inl0.as0()
-			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@702.17:661:1*/ id_inl0 := n_1_inl0.Value
-			/*line check/expr/values.ergo:702:1*/ if id_inl0.Path == "option" {
-				/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@702.17:664:3*/ var ops_inl0 []dense__ID[compiler_scheck_sstore__TKey]
-				/*line check/expr/values.ergo:702:1*/ {
-					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@702.17:664:30*/ p0_inl3 := p0_inl0
-					/*line check/expr/values.ergo:702:1*/ if int(p0_inl3.pool.Key(u_inl0).k) == 16 {
-						/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@702.17>check/expr/values.ergo@664.14:63:2*/ ops_inl0 = []dense__ID[compiler_scheck_sstore__TKey]{}
-						/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@702.17>check/expr/values.ergo@664.14:63:2*/ goto inl3
+			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@877.17:836:1*/ n_1_inl0 := s4_inl0.as0()
+			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@877.17:836:1*/ id_inl0 := n_1_inl0.Value
+			/*line check/expr/values.ergo:877:1*/ if id_inl0.Path == "option" {
+				/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@877.17:839:3*/ var ops_inl0 []dense__ID[compiler_scheck_sstore__TKey]
+				/*line check/expr/values.ergo:877:1*/ {
+					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@877.17:839:30*/ p0_inl3 := p0_inl0
+					/*line check/expr/values.ergo:877:1*/ if int(p0_inl3.pool.Key(u_inl0).k) == 16 {
+						/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@877.17>check/expr/values.ergo@839.14:63:2*/ ops_inl0 = []dense__ID[compiler_scheck_sstore__TKey]{}
+						/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@877.17>check/expr/values.ergo@839.14:63:2*/ goto inl3
 					}
-					/*line check/expr/values.ergo:702:1*/ {
-						/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@702.17>check/expr/values.ergo@664.14:65:12*/ p0_inl4 := p0_inl3.pool
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@702.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:243:1*/ var k_inl4 compiler_scheck_sstore__TKey
-						/*line check/expr/values.ergo:702:1*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@702.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl4 = dense__InternerValueMono_i4128569600(p0_inl4.keys, u_inl0)
+					/*line check/expr/values.ergo:877:1*/ {
+						/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@877.17>check/expr/values.ergo@839.14:65:12*/ p0_inl4 := p0_inl3.pool
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@877.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:243:1*/ var k_inl4 compiler_scheck_sstore__TKey
+						/*line check/expr/values.ergo:877:1*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@877.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl4 = dense__InternerValueMono_i4128569600(p0_inl4.keys, u_inl0)
 						}
-						/*line check/expr/values.ergo:702:1*/ if int(k_inl4.k) == 1 || int(k_inl4.k) == 2 || int(k_inl4.k) == 3 {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@702.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:245:2*/ ops_inl0 = []dense__ID[compiler_scheck_sstore__TKey]{}
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@702.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:245:2*/ goto inl3
+						/*line check/expr/values.ergo:877:1*/ if int(k_inl4.k) == 1 || int(k_inl4.k) == 2 || int(k_inl4.k) == 3 {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@877.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:245:2*/ ops_inl0 = []dense__ID[compiler_scheck_sstore__TKey]{}
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@877.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:245:2*/ goto inl3
 						}
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@702.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:247:1*/ start_inl4 := int(p0_inl4.starts[int(k_inl4.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@702.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:248:1*/ ops_inl0 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl4.extra, start_inl4, start_inl4+int(k_inl4.b))
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@702.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:248:1*/ goto inl3
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@877.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:247:1*/ start_inl4 := int(p0_inl4.starts[int(k_inl4.a)])
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@877.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:248:1*/ ops_inl0 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl4.extra, start_inl4, start_inl4+int(k_inl4.b))
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@877.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:248:1*/ goto inl3
 					}
 				}
-				/*line check/expr/values.ergo:702:1*/ inl3:
-				/*line check/expr/values.ergo:702:1*/ {
+				/*line check/expr/values.ergo:877:1*/ inl3:
+				/*line check/expr/values.ergo:877:1*/ {
 				}
-				/*line check/expr/values.ergo:702:1*/ if id_inl0.Name == "None" && len(ops_inl0) == 0 {
-					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@702.17:666:4*/ p = struct {
+				/*line check/expr/values.ergo:877:1*/ if id_inl0.Name == "None" && len(ops_inl0) == 0 {
+					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@877.17:841:4*/ p = struct {
 						F0 string
 						F1 dense__ID[compiler_scheck_sstore__TKey]
 					}{F0: "None", F1: u_inl0}
-					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@702.17:666:4*/ goto inl0
+					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@877.17:841:4*/ goto inl0
 				}
-				/*line check/expr/values.ergo:702:1*/ if (id_inl0.Name == "Some" || id_inl0.Name == "Option") && len(ops_inl0) == 1 {
-					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@702.17:669:4*/ p = struct {
+				/*line check/expr/values.ergo:877:1*/ if (id_inl0.Name == "Some" || id_inl0.Name == "Option") && len(ops_inl0) == 1 {
+					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@877.17:844:4*/ p = struct {
 						F0 string
 						F1 dense__ID[compiler_scheck_sstore__TKey]
 					}{F0: id_inl0.Name, F1: ops_inl0[0]}
-					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@702.17:669:4*/ goto inl0
+					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@877.17:844:4*/ goto inl0
 				}
 			}
 		case uint8(1):
-			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@702.17:661:1*/ n_2_inl0 := option__None{}
-			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@702.17:661:1*/ _ = n_2_inl0
+			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@877.17:836:1*/ n_2_inl0 := option__None{}
+			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@877.17:836:1*/ _ = n_2_inl0
 		}
-		/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@702.17:674:1*/ p = struct {
+		/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@877.17:849:1*/ p = struct {
 			F0 string
 			F1 dense__ID[compiler_scheck_sstore__TKey]
 		}{F0: "", F1: cur}
 	}
-	/*line check/expr/values.ergo:702:1*/ inl0:
-	/*line check/expr/values.ergo:702:1*/ {
+	/*line check/expr/values.ergo:877:1*/ inl0:
+	/*line check/expr/values.ergo:877:1*/ {
 	}
-	/*line check/expr/values.ergo:702:1*/ k1 := p.F0
-	/*line check/expr/values.ergo:702:1*/ a1 := p.F1
-	/*line check/expr/values.ergo:703:1*/ var p_1 struct {
+	/*line check/expr/values.ergo:877:1*/ k1 := p.F0
+	/*line check/expr/values.ergo:877:1*/ a1 := p.F1
+	/*line check/expr/values.ergo:878:1*/ var p_1 struct {
 		F0 string
 		F1 dense__ID[compiler_scheck_sstore__TKey]
 	}
-	/*line check/expr/values.ergo:703:1*/ {
-		/*line check/expr/values.ergo:703:31*/ p0_inl6 := *s
-		/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@703.17:660:1*/ var u_inl6 dense__ID[compiler_scheck_sstore__TKey]
-		/*line check/expr/values.ergo:703:1*/ {
-			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@703.17:660:24*/ p0_inl7 := p0_inl6
-			/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@703.17>check/expr/values.ergo@660.10:261:1*/ var k_inl7 int
-			/*line check/expr/values.ergo:703:1*/ {
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@703.17>check/expr/values.ergo@660.10:261:26*/ p0_inl8 := p0_inl7
-				/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@703.17>check/expr/values.ergo@660.10>check/infer/unify.ergo@261.10:53:49*/ k_inl7 = int(p0_inl8.pool.Key(next).k)
+	/*line check/expr/values.ergo:878:1*/ {
+		/*line check/expr/values.ergo:878:31*/ p0_inl6 := *s
+		/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@878.17:835:1*/ var u_inl6 dense__ID[compiler_scheck_sstore__TKey]
+		/*line check/expr/values.ergo:878:1*/ {
+			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@878.17:835:24*/ p0_inl7 := p0_inl6
+			/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@878.17>check/expr/values.ergo@835.10:261:1*/ var k_inl7 int
+			/*line check/expr/values.ergo:878:1*/ {
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@878.17>check/expr/values.ergo@835.10:261:26*/ p0_inl8 := p0_inl7
+				/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@878.17>check/expr/values.ergo@835.10>check/infer/unify.ergo@261.10:53:49*/ k_inl7 = int(p0_inl8.pool.Key(next).k)
 			}
-			/*line check/expr/values.ergo:703:1*/ if k_inl7 == 14 || k_inl7 == 17 {
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@703.17>check/expr/values.ergo@660.10:262:43*/ u_inl6 = p0_inl7.OperandsOf(next)[0]
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@703.17>check/expr/values.ergo@660.10:262:43*/ goto inl7
+			/*line check/expr/values.ergo:878:1*/ if k_inl7 == 14 || k_inl7 == 17 {
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@878.17>check/expr/values.ergo@835.10:262:43*/ u_inl6 = p0_inl7.OperandsOf(next)[0]
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@878.17>check/expr/values.ergo@835.10:262:43*/ goto inl7
 			} else {
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@703.17>check/expr/values.ergo@660.10:262:78*/ u_inl6 = next
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@703.17>check/expr/values.ergo@660.10:262:78*/ goto inl7
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@878.17>check/expr/values.ergo@835.10:262:78*/ u_inl6 = next
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@878.17>check/expr/values.ergo@835.10:262:78*/ goto inl7
 			}
 		}
-		/*line check/expr/values.ergo:703:1*/ inl7:
-		/*line check/expr/values.ergo:703:1*/ {
+		/*line check/expr/values.ergo:878:1*/ inl7:
+		/*line check/expr/values.ergo:878:1*/ {
 		}
-		/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@703.17:661:1*/ s4_inl6 := compiler_scheck_sexpr__typeDeclIdentity(p0_inl6, k, u_inl6)
-		/*line check/expr/values.ergo:703:1*/ switch s4_inl6.tag {
+		/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@878.17:836:1*/ s4_inl6 := compiler_scheck_sexpr__typeDeclIdentity(p0_inl6, k, u_inl6)
+		/*line check/expr/values.ergo:878:1*/ switch s4_inl6.tag {
 		case uint8(0):
-			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@703.17:661:1*/ n_1_inl6 := s4_inl6.as0()
-			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@703.17:661:1*/ id_inl6 := n_1_inl6.Value
-			/*line check/expr/values.ergo:703:1*/ if id_inl6.Path == "option" {
-				/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@703.17:664:3*/ var ops_inl6 []dense__ID[compiler_scheck_sstore__TKey]
-				/*line check/expr/values.ergo:703:1*/ {
-					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@703.17:664:30*/ p0_inl9 := p0_inl6
-					/*line check/expr/values.ergo:703:1*/ if int(p0_inl9.pool.Key(u_inl6).k) == 16 {
-						/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@703.17>check/expr/values.ergo@664.14:63:2*/ ops_inl6 = []dense__ID[compiler_scheck_sstore__TKey]{}
-						/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@703.17>check/expr/values.ergo@664.14:63:2*/ goto inl9
+			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@878.17:836:1*/ n_1_inl6 := s4_inl6.as0()
+			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@878.17:836:1*/ id_inl6 := n_1_inl6.Value
+			/*line check/expr/values.ergo:878:1*/ if id_inl6.Path == "option" {
+				/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@878.17:839:3*/ var ops_inl6 []dense__ID[compiler_scheck_sstore__TKey]
+				/*line check/expr/values.ergo:878:1*/ {
+					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@878.17:839:30*/ p0_inl9 := p0_inl6
+					/*line check/expr/values.ergo:878:1*/ if int(p0_inl9.pool.Key(u_inl6).k) == 16 {
+						/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@878.17>check/expr/values.ergo@839.14:63:2*/ ops_inl6 = []dense__ID[compiler_scheck_sstore__TKey]{}
+						/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@878.17>check/expr/values.ergo@839.14:63:2*/ goto inl9
 					}
-					/*line check/expr/values.ergo:703:1*/ {
-						/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@703.17>check/expr/values.ergo@664.14:65:12*/ p0_inl10 := p0_inl9.pool
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@703.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:243:1*/ var k_inl10 compiler_scheck_sstore__TKey
-						/*line check/expr/values.ergo:703:1*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@703.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl10 = dense__InternerValueMono_i4128569600(p0_inl10.keys, u_inl6)
+					/*line check/expr/values.ergo:878:1*/ {
+						/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@878.17>check/expr/values.ergo@839.14:65:12*/ p0_inl10 := p0_inl9.pool
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@878.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:243:1*/ var k_inl10 compiler_scheck_sstore__TKey
+						/*line check/expr/values.ergo:878:1*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@878.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl10 = dense__InternerValueMono_i4128569600(p0_inl10.keys, u_inl6)
 						}
-						/*line check/expr/values.ergo:703:1*/ if int(k_inl10.k) == 1 || int(k_inl10.k) == 2 || int(k_inl10.k) == 3 {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@703.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:245:2*/ ops_inl6 = []dense__ID[compiler_scheck_sstore__TKey]{}
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@703.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:245:2*/ goto inl9
+						/*line check/expr/values.ergo:878:1*/ if int(k_inl10.k) == 1 || int(k_inl10.k) == 2 || int(k_inl10.k) == 3 {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@878.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:245:2*/ ops_inl6 = []dense__ID[compiler_scheck_sstore__TKey]{}
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@878.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:245:2*/ goto inl9
 						}
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@703.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:247:1*/ start_inl10 := int(p0_inl10.starts[int(k_inl10.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@703.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:248:1*/ ops_inl6 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl10.extra, start_inl10, start_inl10+int(k_inl10.b))
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@703.17>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:248:1*/ goto inl9
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@878.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:247:1*/ start_inl10 := int(p0_inl10.starts[int(k_inl10.a)])
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@878.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:248:1*/ ops_inl6 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl10.extra, start_inl10, start_inl10+int(k_inl10.b))
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@878.17>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:248:1*/ goto inl9
 					}
 				}
-				/*line check/expr/values.ergo:703:1*/ inl9:
-				/*line check/expr/values.ergo:703:1*/ {
+				/*line check/expr/values.ergo:878:1*/ inl9:
+				/*line check/expr/values.ergo:878:1*/ {
 				}
-				/*line check/expr/values.ergo:703:1*/ if id_inl6.Name == "None" && len(ops_inl6) == 0 {
-					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@703.17:666:4*/ p_1 = struct {
+				/*line check/expr/values.ergo:878:1*/ if id_inl6.Name == "None" && len(ops_inl6) == 0 {
+					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@878.17:841:4*/ p_1 = struct {
 						F0 string
 						F1 dense__ID[compiler_scheck_sstore__TKey]
 					}{F0: "None", F1: u_inl6}
-					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@703.17:666:4*/ goto inl6
+					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@878.17:841:4*/ goto inl6
 				}
-				/*line check/expr/values.ergo:703:1*/ if (id_inl6.Name == "Some" || id_inl6.Name == "Option") && len(ops_inl6) == 1 {
-					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@703.17:669:4*/ p_1 = struct {
+				/*line check/expr/values.ergo:878:1*/ if (id_inl6.Name == "Some" || id_inl6.Name == "Option") && len(ops_inl6) == 1 {
+					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@878.17:844:4*/ p_1 = struct {
 						F0 string
 						F1 dense__ID[compiler_scheck_sstore__TKey]
 					}{F0: id_inl6.Name, F1: ops_inl6[0]}
-					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@703.17:669:4*/ goto inl6
+					/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@878.17:844:4*/ goto inl6
 				}
 			}
 		case uint8(1):
-			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@703.17:661:1*/ n_2_inl6 := option__None{}
-			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@703.17:661:1*/ _ = n_2_inl6
+			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@878.17:836:1*/ n_2_inl6 := option__None{}
+			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@878.17:836:1*/ _ = n_2_inl6
 		}
-		/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@703.17:674:1*/ p_1 = struct {
+		/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@878.17:849:1*/ p_1 = struct {
 			F0 string
 			F1 dense__ID[compiler_scheck_sstore__TKey]
 		}{F0: "", F1: next}
 	}
-	/*line check/expr/values.ergo:703:1*/ inl6:
-	/*line check/expr/values.ergo:703:1*/ {
+	/*line check/expr/values.ergo:878:1*/ inl6:
+	/*line check/expr/values.ergo:878:1*/ {
 	}
-	/*line check/expr/values.ergo:703:1*/ k2 := p_1.F0
-	/*line check/expr/values.ergo:703:1*/ a2 := p_1.F1
-	/*line check/expr/values.ergo:704:1*/ if k1 == "Some" && k2 == "None" || k1 == "None" && k2 == "Some" || k1 == "None" && k2 == "Option" || k1 == "Some" && k2 == "Option" && compiler_scheck_sexpr__identicalType(*s, k, a1, a2) {
-		/*line check/expr/values.ergo:705:2*/ if k2 == "Option" {
-			/*line check/expr/values.ergo:706:3*/ return compiler_scheck_sexpr__some(next)
+	/*line check/expr/values.ergo:878:1*/ k2 := p_1.F0
+	/*line check/expr/values.ergo:878:1*/ a2 := p_1.F1
+	/*line check/expr/values.ergo:879:1*/ if k1 == "Some" && k2 == "None" || k1 == "None" && k2 == "Some" || k1 == "None" && k2 == "Option" || k1 == "Some" && k2 == "Option" && compiler_scheck_sexpr__identicalType(*s, k, a1, a2) {
+		/*line check/expr/values.ergo:880:2*/ if k2 == "Option" {
+			/*line check/expr/values.ergo:881:3*/ return compiler_scheck_sexpr__some(next)
 		}
-		/*line check/expr/values.ergo:708:24*/ arg := s
-		/*line check/expr/values.ergo:708:27*/ arg_1 := k
-		/*line check/expr/values.ergo:708:30*/ var if11 dense__ID[compiler_scheck_sstore__TKey]
-		/*line check/expr/values.ergo:708:30*/ if k1 == "Some" {
-			/*line check/expr/values.ergo:708:48*/ if11 = a1
+		/*line check/expr/values.ergo:883:24*/ arg := s
+		/*line check/expr/values.ergo:883:27*/ arg_1 := k
+		/*line check/expr/values.ergo:883:30*/ var if11 dense__ID[compiler_scheck_sstore__TKey]
+		/*line check/expr/values.ergo:883:30*/ if k1 == "Some" {
+			/*line check/expr/values.ergo:883:48*/ if11 = a1
 		} else {
-			/*line check/expr/values.ergo:708:60*/ if11 = a2
+			/*line check/expr/values.ergo:883:60*/ if11 = a2
 		}
-		/*line check/expr/values.ergo:708:9*/ v := compiler_scheck_sexpr__makeOptionType(env, arg, arg_1, if11)
-		/*line check/expr/values.ergo:708:2*/ return v
+		/*line check/expr/values.ergo:883:9*/ v := compiler_scheck_sexpr__makeOptionType(env, arg, arg_1, if11)
+		/*line check/expr/values.ergo:883:2*/ return v
 	}
-	/*line check/expr/values.ergo:710:1*/ if k1 == "Option" && (k2 == "None" || k2 == "Some" && compiler_scheck_sexpr__identicalType(*s, k, a2, a1)) {
-		/*line check/expr/values.ergo:711:2*/ return compiler_scheck_sexpr__some(cur)
+	/*line check/expr/values.ergo:885:1*/ if k1 == "Option" && (k2 == "None" || k2 == "Some" && compiler_scheck_sexpr__identicalType(*s, k, a2, a1)) {
+		/*line check/expr/values.ergo:886:2*/ return compiler_scheck_sexpr__some(cur)
 	}
-	/*line check/expr/values.ergo:713:1*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
+	/*line check/expr/values.ergo:888:1*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
 }
 
-//line check/expr/values.ergo:702
+//line check/expr/values.ergo:877
 
 //line check/types/resolve.ergo:2313:1
 func compiler_scheck_stypes__Literal(env *ergo__Env, s *compiler_scheck_sstore__Store, e compiler_scheck_stypes__Env_1, x dense__ID[compiler_ssyntax__Node]) dense__ID[compiler_scheck_sstore__TKey] {
@@ -277374,114 +277374,114 @@ func (t *compiler_scheck_sexpr__Typer) openUses() {
 
 //line check/expr/typer.ergo:1871
 
-//line check/expr/values.ergo:293:1
+//line check/expr/values.ergo:468:1
 func compiler_scheck_sexpr__blockValue(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer, b dense__ID[compiler_ssyntax__Node], w compiler_scheck_sexpr__Want) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
-	/*line check/expr/values.ergo:293:1*/ env.task.Check()
-	/*line check/expr/values.ergo:294:14*/ var kk compiler_scheck_sexpr__sink
-	/*line check/expr/values.ergo:294:14*/ s7 := w
-	/*line check/expr/values.ergo:294:14*/ switch s7.tag {
+	/*line check/expr/values.ergo:468:1*/ env.task.Check()
+	/*line check/expr/values.ergo:469:14*/ var kk compiler_scheck_sexpr__sink
+	/*line check/expr/values.ergo:469:14*/ s7 := w
+	/*line check/expr/values.ergo:469:14*/ switch s7.tag {
 	case uint8(1):
-		/*line check/expr/values.ergo:295:1*/ e := s7.as1()
-		/*line check/expr/values.ergo:296:2*/ kk = compiler_scheck_sexpr__sink{want: compiler_scheck_sexpr__some(e.T), join: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), valued: false, bad: false, needValue: false}
+		/*line check/expr/values.ergo:470:1*/ e := s7.as1()
+		/*line check/expr/values.ergo:471:2*/ kk = compiler_scheck_sexpr__sink{want: compiler_scheck_sexpr__some(e.T), join: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), valued: false, bad: false, needValue: false}
 	default:
-		/*line check/expr/values.ergo:298:2*/ kk = compiler_scheck_sexpr__sink{want: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), join: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), valued: false, bad: false, needValue: false}
+		/*line check/expr/values.ergo:473:2*/ kk = compiler_scheck_sexpr__sink{want: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), join: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{}), valued: false, bad: false, needValue: false}
 	}
-	/*line check/expr/values.ergo:300:1*/ compiler_scheck_sexpr__yieldBlock(env, s, k, t, b, &kk)
-	/*line check/expr/values.ergo:301:1*/ if kk.bad {
-		/*line check/expr/values.ergo:302:2*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
+	/*line check/expr/values.ergo:475:1*/ compiler_scheck_sexpr__yieldBlock(env, s, k, t, b, &kk)
+	/*line check/expr/values.ergo:476:1*/ if kk.bad {
+		/*line check/expr/values.ergo:477:2*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
 	} else {
-		/*line check/expr/values.ergo:303:8*/ if kk.valued {
-			/*line check/expr/values.ergo:305:2*/ s10 := kk.want
-			/*line check/expr/values.ergo:305:2*/ switch s10.tag {
+		/*line check/expr/values.ergo:478:8*/ if kk.valued {
+			/*line check/expr/values.ergo:480:2*/ s10 := kk.want
+			/*line check/expr/values.ergo:480:2*/ switch s10.tag {
 			case uint8(0):
-				/*line check/expr/values.ergo:307:3*/ return kk.want
+				/*line check/expr/values.ergo:482:3*/ return kk.want
 			case uint8(1):
-				/*line check/expr/values.ergo:309:3*/ return kk.join
+				/*line check/expr/values.ergo:484:3*/ return kk.join
 			default:
-				/*line check/expr/values.ergo:310:2*/ panic("ergo: defect: no case of the match at 305:3 matched")
+				/*line check/expr/values.ergo:485:2*/ panic("ergo: defect: no case of the match at 480:3 matched")
 			}
 		} else {
-			/*line check/expr/values.ergo:315:7*/ var v dense__ID[compiler_scheck_sstore__TKey]
-			/*line check/expr/values.ergo:315:7*/ {
-				/*line check/expr/values.ergo:315:7*/ {
-					/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@315.8:185:71*/ p2_inl1 := []dense__ID[compiler_scheck_sstore__TKey]{}
-					/*line check/expr/values.ergo:315:7*/ {
-						/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56:114:73*/ p0_inl2 := &s.pool
-						/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56:114:82*/ p2_inl2 := 12
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64:161:9*/ l_inl2 := p0_inl2.list(env, "", p2_inl1)
-						/*line check/expr/values.ergo:315:7*/ if p0_inl2.meter.Out {
-							/*line check/expr/values.ergo:315:7*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ s1_inl3 := dense__OptUnpackMono_i4128569600(p0_inl2.unset)
-								/*line check/expr/values.ergo:315:7*/ switch s1_inl3.tag {
+			/*line check/expr/values.ergo:490:7*/ var v dense__ID[compiler_scheck_sstore__TKey]
+			/*line check/expr/values.ergo:490:7*/ {
+				/*line check/expr/values.ergo:490:7*/ {
+					/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@490.8:185:71*/ p2_inl1 := []dense__ID[compiler_scheck_sstore__TKey]{}
+					/*line check/expr/values.ergo:490:7*/ {
+						/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56:114:73*/ p0_inl2 := &s.pool
+						/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56:114:82*/ p2_inl2 := 12
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64:161:9*/ l_inl2 := p0_inl2.list(env, "", p2_inl1)
+						/*line check/expr/values.ergo:490:7*/ if p0_inl2.meter.Out {
+							/*line check/expr/values.ergo:490:7*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ s1_inl3 := dense__OptUnpackMono_i4128569600(p0_inl2.unset)
+								/*line check/expr/values.ergo:490:7*/ switch s1_inl3.tag {
 								case uint8(0):
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ n_1_inl3 := s1_inl3.as0()
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ v = n_1_inl3.Value
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:91:2*/ goto inl2
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ n_1_inl3 := s1_inl3.as0()
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ v = n_1_inl3.Value
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:91:2*/ goto inl2
 								case uint8(1):
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ n_2_inl3 := option__None{}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ _ = n_2_inl3
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:93:2*/ n_3_inl3 := dense__InternerInternedMono_i4128569600(p0_inl2.keys)
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:94:2*/ v = dense__InternerInternMono_i4128569600(&p0_inl2.keys, compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)})
-									/*line check/expr/values.ergo:315:7*/ if dense__IDIndexMono_i4128569600(v) == n_3_inl3 {
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:96:3*/ dense__ColPushMono_i229794944(&p0_inl2.open, false)
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ n_2_inl3 := option__None{}
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:89:1*/ _ = n_2_inl3
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:93:2*/ n_3_inl3 := dense__InternerInternedMono_i4128569600(p0_inl2.keys)
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:94:2*/ v = dense__InternerInternMono_i4128569600(&p0_inl2.keys, compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)})
+									/*line check/expr/values.ergo:490:7*/ if dense__IDIndexMono_i4128569600(v) == n_3_inl3 {
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:96:3*/ dense__ColPushMono_i229794944(&p0_inl2.open, false)
 									}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:98:2*/ p0_inl2.unset = dense__IDOptOfMono_i4128569600(v)
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:99:2*/ goto inl2
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:98:2*/ p0_inl2.unset = dense__IDOptOfMono_i4128569600(v)
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:99:2*/ goto inl2
 								default:
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:100:1*/ panic("ergo: defect: no case of the match at 89:2 matched")
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@163.10:100:1*/ panic("ergo: defect: no case of the match at 89:2 matched")
 								}
 							}
 						}
-						/*line check/expr/values.ergo:315:7*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64:165:11*/ p1_inl4 := compiler_scheck_sstore__TKey{k: ergo.Narrow[uint8, int](p2_inl2, "uint8", "pool.ergo:165:20"), a: l_inl2, b: ergo.Narrow[uint32, int](len(p2_inl1), "uint32", "pool.ergo:165:39")}
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64:165:57*/ p2_inl4 := (*p0_inl2).anyOpen(p2_inl1)
-							/*line check/expr/values.ergo:315:7*/ if !(&p0_inl2.meter).Step(uint32(1)) {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:108:2*/ v = p0_inl2.unsetID()
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:108:2*/ goto inl2
+						/*line check/expr/values.ergo:490:7*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64:165:11*/ p1_inl4 := compiler_scheck_sstore__TKey{k: ergo.Narrow[uint8, int](p2_inl2, "uint8", "pool.ergo:165:20"), a: l_inl2, b: ergo.Narrow[uint32, int](len(p2_inl1), "uint32", "pool.ergo:165:39")}
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64:165:57*/ p2_inl4 := (*p0_inl2).anyOpen(p2_inl1)
+							/*line check/expr/values.ergo:490:7*/ if !(&p0_inl2.meter).Step(uint32(1)) {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:108:2*/ v = p0_inl2.unsetID()
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:108:2*/ goto inl2
 							}
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:110:1*/ n_inl4 := dense__InternerInternedMono_i4128569600(p0_inl2.keys)
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:111:1*/ v = dense__InternerInternMono_i4128569600(&p0_inl2.keys, p1_inl4)
-							/*line check/expr/values.ergo:315:7*/ if dense__IDIndexMono_i4128569600(v) == n_inl4 {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:113:2*/ dense__ColPushMono_i229794944(&p0_inl2.open, p2_inl4)
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:110:1*/ n_inl4 := dense__InternerInternedMono_i4128569600(p0_inl2.keys)
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:111:1*/ v = dense__InternerInternMono_i4128569600(&p0_inl2.keys, p1_inl4)
+							/*line check/expr/values.ergo:490:7*/ if dense__IDIndexMono_i4128569600(v) == n_inl4 {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:113:2*/ dense__ColPushMono_i229794944(&p0_inl2.open, p2_inl4)
 							}
-							/*line check/expr/values.ergo:315:7*/ if int(p1_inl4.k) == 1 && p1_inl4.a == uint32(0) && p1_inl4.b == uint32(0) {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ o_1_inl4 := p0_inl2.unset
-								/*line check/expr/values.ergo:315:7*/ {
-									/*line check/expr/values.ergo:315:7*/ {
-										/*line check/expr/values.ergo:315:7*/ if o_1_inl4.n == uint32(0) {
-											/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ _ = option__None{}
-											/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ goto fuse2_inl4
+							/*line check/expr/values.ergo:490:7*/ if int(p1_inl4.k) == 1 && p1_inl4.a == uint32(0) && p1_inl4.b == uint32(0) {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ o_1_inl4 := p0_inl2.unset
+								/*line check/expr/values.ergo:490:7*/ {
+									/*line check/expr/values.ergo:490:7*/ {
+										/*line check/expr/values.ergo:490:7*/ if o_1_inl4.n == uint32(0) {
+											/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ _ = option__None{}
+											/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ goto fuse2_inl4
 										}
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: o_1_inl4.n - uint32(1)}}
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ goto fuse1_inl4
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: o_1_inl4.n - uint32(1)}}
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:116:2*/ goto fuse1_inl4
 									}
-									/*line check/expr/values.ergo:315:7*/ fuse1_inl4:
-									/*line check/expr/values.ergo:315:7*/ {
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:117:19*/ goto fuse3_inl4
+									/*line check/expr/values.ergo:490:7*/ fuse1_inl4:
+									/*line check/expr/values.ergo:490:7*/ {
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:117:19*/ goto fuse3_inl4
 									}
-									/*line check/expr/values.ergo:315:7*/ fuse2_inl4:
-									/*line check/expr/values.ergo:315:7*/ {
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:119:3*/ p0_inl2.unset = dense__IDOptOfMono_i4128569600(v)
+									/*line check/expr/values.ergo:490:7*/ fuse2_inl4:
+									/*line check/expr/values.ergo:490:7*/ {
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:119:3*/ p0_inl2.unset = dense__IDOptOfMono_i4128569600(v)
 									}
-									/*line check/expr/values.ergo:315:7*/ fuse3_inl4:
-									/*line check/expr/values.ergo:315:7*/ {
+									/*line check/expr/values.ergo:490:7*/ fuse3_inl4:
+									/*line check/expr/values.ergo:490:7*/ {
 									}
 								}
 							}
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@315.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:122:1*/ goto inl2
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@490.8>check/infer/unify.ergo@185.56>check/store/types_api.ergo@114.64>check/store/pool.ergo@165.2:122:1*/ goto inl2
 						}
 					}
-					/*line check/expr/values.ergo:315:7*/ inl2:
-					/*line check/expr/values.ergo:315:7*/ {
+					/*line check/expr/values.ergo:490:7*/ inl2:
+					/*line check/expr/values.ergo:490:7*/ {
 					}
 				}
 			}
-			/*line check/expr/values.ergo:315:2*/ return compiler_scheck_sexpr__some(v)
+			/*line check/expr/values.ergo:490:2*/ return compiler_scheck_sexpr__some(v)
 		}
 	}
 }
 
-//line check/expr/values.ergo:294
+//line check/expr/values.ergo:469
 
 //line check/expr/typer.ergo:1872:1
 func (t *compiler_scheck_sexpr__Typer) closeUses() compiler_scheck_sexpr__useRow {
@@ -289082,684 +289082,684 @@ func compiler_scheck_stypes__JoinArgs(env *ergo__Env, s *compiler_scheck_sstore_
 
 //line check/types/join.ergo:393
 
-//line check/expr/values.ergo:659:1
+//line check/expr/values.ergo:834:1
 func compiler_scheck_sexpr__optionTypeKind(s compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t dense__ID[compiler_scheck_sstore__TKey]) struct {
-	/*line check/expr/values.ergo:659:1*/ F0 string
-	/*line check/expr/values.ergo:659:1*/ F1 dense__ID[compiler_scheck_sstore__TKey]
-	/*line check/expr/values.ergo:659:1*/
+	/*line check/expr/values.ergo:834:1*/ F0 string
+	/*line check/expr/values.ergo:834:1*/ F1 dense__ID[compiler_scheck_sstore__TKey]
+	/*line check/expr/values.ergo:834:1*/
 } {
-	/*line check/expr/values.ergo:660:1*/ var u dense__ID[compiler_scheck_sstore__TKey]
-	/*line check/expr/values.ergo:660:1*/ {
-		/*line check/expr/values.ergo:660:24*/ p0_inl0 := s
-		/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@660.10:261:1*/ var k_inl0 int
-		/*line check/expr/values.ergo:660:1*/ {
-			/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@660.10:261:26*/ p0_inl1 := p0_inl0
-			/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@660.10>check/infer/unify.ergo@261.10:53:49*/ k_inl0 = int(p0_inl1.pool.Key(t).k)
+	/*line check/expr/values.ergo:835:1*/ var u dense__ID[compiler_scheck_sstore__TKey]
+	/*line check/expr/values.ergo:835:1*/ {
+		/*line check/expr/values.ergo:835:24*/ p0_inl0 := s
+		/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@835.10:261:1*/ var k_inl0 int
+		/*line check/expr/values.ergo:835:1*/ {
+			/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@835.10:261:26*/ p0_inl1 := p0_inl0
+			/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@835.10>check/infer/unify.ergo@261.10:53:49*/ k_inl0 = int(p0_inl1.pool.Key(t).k)
 		}
-		/*line check/expr/values.ergo:660:1*/ if k_inl0 == 14 || k_inl0 == 17 {
-			/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@660.10:262:43*/ u = p0_inl0.OperandsOf(t)[0]
-			/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@660.10:262:43*/ goto inl0
+		/*line check/expr/values.ergo:835:1*/ if k_inl0 == 14 || k_inl0 == 17 {
+			/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@835.10:262:43*/ u = p0_inl0.OperandsOf(t)[0]
+			/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@835.10:262:43*/ goto inl0
 		} else {
-			/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@660.10:262:78*/ u = t
-			/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@660.10:262:78*/ goto inl0
+			/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@835.10:262:78*/ u = t
+			/*line check/infer/unify.ergo#ergo-inline-check/expr/values.ergo@835.10:262:78*/ goto inl0
 		}
 	}
-	/*line check/expr/values.ergo:660:1*/ inl0:
-	/*line check/expr/values.ergo:660:1*/ {
+	/*line check/expr/values.ergo:835:1*/ inl0:
+	/*line check/expr/values.ergo:835:1*/ {
 	}
-	/*line check/expr/values.ergo:661:1*/ s4 := compiler_scheck_sexpr__typeDeclIdentity(s, k, u)
-	/*line check/expr/values.ergo:661:1*/ switch s4.tag {
+	/*line check/expr/values.ergo:836:1*/ s4 := compiler_scheck_sexpr__typeDeclIdentity(s, k, u)
+	/*line check/expr/values.ergo:836:1*/ switch s4.tag {
 	case uint8(0):
-		/*line check/expr/values.ergo:661:1*/ n_1 := s4.as0()
-		/*line check/expr/values.ergo:661:1*/ id := n_1.Value
-		/*line check/expr/values.ergo:663:2*/ if id.Path == "option" {
-			/*line check/expr/values.ergo:664:3*/ var ops []dense__ID[compiler_scheck_sstore__TKey]
-			/*line check/expr/values.ergo:664:3*/ {
-				/*line check/expr/values.ergo:664:30*/ p0_inl2 := s
-				/*line check/expr/values.ergo:664:3*/ if int(p0_inl2.pool.Key(u).k) == 16 {
-					/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@664.14:63:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
-					/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@664.14:63:2*/ goto inl2
+		/*line check/expr/values.ergo:836:1*/ n_1 := s4.as0()
+		/*line check/expr/values.ergo:836:1*/ id := n_1.Value
+		/*line check/expr/values.ergo:838:2*/ if id.Path == "option" {
+			/*line check/expr/values.ergo:839:3*/ var ops []dense__ID[compiler_scheck_sstore__TKey]
+			/*line check/expr/values.ergo:839:3*/ {
+				/*line check/expr/values.ergo:839:30*/ p0_inl2 := s
+				/*line check/expr/values.ergo:839:3*/ if int(p0_inl2.pool.Key(u).k) == 16 {
+					/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@839.14:63:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
+					/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@839.14:63:2*/ goto inl2
 				}
-				/*line check/expr/values.ergo:664:3*/ {
-					/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@664.14:65:12*/ p0_inl3 := p0_inl2.pool
-					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:243:1*/ var k_inl3 compiler_scheck_sstore__TKey
-					/*line check/expr/values.ergo:664:3*/ {
-						/*line check/expr/values.ergo:664:3*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl5 := p0_inl3.keys
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl3 = p0_inl5.rows[int(u.n)]
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl4
+				/*line check/expr/values.ergo:839:3*/ {
+					/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@839.14:65:12*/ p0_inl3 := p0_inl2.pool
+					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:243:1*/ var k_inl3 compiler_scheck_sstore__TKey
+					/*line check/expr/values.ergo:839:3*/ {
+						/*line check/expr/values.ergo:839:3*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:56*/ p0_inl5 := p0_inl3.keys
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl3 = p0_inl5.rows[int(u.n)]
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ goto inl4
 						}
 					}
-					/*line check/expr/values.ergo:664:3*/ inl4:
-					/*line check/expr/values.ergo:664:3*/ {
+					/*line check/expr/values.ergo:839:3*/ inl4:
+					/*line check/expr/values.ergo:839:3*/ {
 					}
-					/*line check/expr/values.ergo:664:3*/ if int(k_inl3.k) == 1 || int(k_inl3.k) == 2 || int(k_inl3.k) == 3 {
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:245:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:245:2*/ goto inl2
+					/*line check/expr/values.ergo:839:3*/ if int(k_inl3.k) == 1 || int(k_inl3.k) == 2 || int(k_inl3.k) == 3 {
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:245:2*/ ops = []dense__ID[compiler_scheck_sstore__TKey]{}
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:245:2*/ goto inl2
 					}
-					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:247:1*/ start_inl3 := int(p0_inl3.starts[int(k_inl3.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl3.extra, start_inl3, start_inl3+int(k_inl3.b))
-					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:248:1*/ goto inl2
+					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:247:1*/ start_inl3 := int(p0_inl3.starts[int(k_inl3.a)])
+					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl3.extra, start_inl3, start_inl3+int(k_inl3.b))
+					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:248:1*/ goto inl2
 				}
 			}
-			/*line check/expr/values.ergo:664:3*/ inl2:
-			/*line check/expr/values.ergo:664:3*/ {
+			/*line check/expr/values.ergo:839:3*/ inl2:
+			/*line check/expr/values.ergo:839:3*/ {
 			}
-			/*line check/expr/values.ergo:665:3*/ if id.Name == "None" && len(ops) == 0 {
-				/*line check/expr/values.ergo:666:4*/ return struct {
+			/*line check/expr/values.ergo:840:3*/ if id.Name == "None" && len(ops) == 0 {
+				/*line check/expr/values.ergo:841:4*/ return struct {
 					F0 string
 					F1 dense__ID[compiler_scheck_sstore__TKey]
 				}{F0: "None", F1: u}
 			}
-			/*line check/expr/values.ergo:668:3*/ if (id.Name == "Some" || id.Name == "Option") && len(ops) == 1 {
-				/*line check/expr/values.ergo:669:4*/ return struct {
+			/*line check/expr/values.ergo:843:3*/ if (id.Name == "Some" || id.Name == "Option") && len(ops) == 1 {
+				/*line check/expr/values.ergo:844:4*/ return struct {
 					F0 string
 					F1 dense__ID[compiler_scheck_sstore__TKey]
 				}{F0: id.Name, F1: ops[0]}
 			}
 		}
 	case uint8(1):
-		/*line check/expr/values.ergo:661:1*/ n_2 := option__None{}
-		/*line check/expr/values.ergo:661:1*/ _ = n_2
+		/*line check/expr/values.ergo:836:1*/ n_2 := option__None{}
+		/*line check/expr/values.ergo:836:1*/ _ = n_2
 	}
-	/*line check/expr/values.ergo:674:1*/ return struct {
+	/*line check/expr/values.ergo:849:1*/ return struct {
 		F0 string
 		F1 dense__ID[compiler_scheck_sstore__TKey]
 	}{F0: "", F1: t}
 }
 
-//line check/expr/values.ergo:660
+//line check/expr/values.ergo:835
 
-//line check/expr/values.ergo:677:1
+//line check/expr/values.ergo:852:1
 func compiler_scheck_sexpr__makeOptionType(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, elem dense__ID[compiler_scheck_sstore__TKey]) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
-	/*line check/expr/values.ergo:678:1*/ s4 := compiler_scheck_stypes__ImportRef(*s, k.Ifaces, "option", "Option")
-	/*line check/expr/values.ergo:678:1*/ switch s4.tag {
+	/*line check/expr/values.ergo:853:1*/ s4 := compiler_scheck_stypes__ImportRef(*s, k.Ifaces, "option", "Option")
+	/*line check/expr/values.ergo:853:1*/ switch s4.tag {
 	case uint8(0):
-		/*line check/expr/values.ergo:678:1*/ n_1 := s4.as0()
-		/*line check/expr/values.ergo:678:1*/ ref := n_1.Value
-		/*line check/expr/values.ergo:680:14*/ var v dense__ID[compiler_scheck_sstore__TKey]
-		/*line check/expr/values.ergo:680:14*/ {
-			/*line check/expr/values.ergo:680:38*/ p3_inl0 := []dense__ID[compiler_scheck_sstore__TKey]{elem}
-			/*line check/expr/values.ergo:680:14*/ {
-				/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@680.15:108:85*/ p0_inl1 := &s.pool
-				/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77:226:9*/ l_inl1 := p0_inl1.list(env, strconv.FormatUint(uint64(ref.Import), 10)+"."+strconv.FormatUint(uint64(ref.Decl), 10), p3_inl0)
-				/*line check/expr/values.ergo:680:14*/ if p0_inl1.meter.Out {
-					/*line check/expr/values.ergo:680:14*/ {
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ var n_1_inl2 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ var n_2_inl2 option__None
-						/*line check/expr/values.ergo:680:14*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:22*/ p0_inl3 := p0_inl1.unset
-							/*line check/expr/values.ergo:680:14*/ if p0_inl3.n == uint32(0) {
-								/*line check/expr/values.ergo:680:14*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ n_2_inl2 = option__None{}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ goto known1_1
+		/*line check/expr/values.ergo:853:1*/ n_1 := s4.as0()
+		/*line check/expr/values.ergo:853:1*/ ref := n_1.Value
+		/*line check/expr/values.ergo:855:14*/ var v dense__ID[compiler_scheck_sstore__TKey]
+		/*line check/expr/values.ergo:855:14*/ {
+			/*line check/expr/values.ergo:855:38*/ p3_inl0 := []dense__ID[compiler_scheck_sstore__TKey]{elem}
+			/*line check/expr/values.ergo:855:14*/ {
+				/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@855.15:108:85*/ p0_inl1 := &s.pool
+				/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77:226:9*/ l_inl1 := p0_inl1.list(env, strconv.FormatUint(uint64(ref.Import), 10)+"."+strconv.FormatUint(uint64(ref.Decl), 10), p3_inl0)
+				/*line check/expr/values.ergo:855:14*/ if p0_inl1.meter.Out {
+					/*line check/expr/values.ergo:855:14*/ {
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ var n_1_inl2 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ var n_2_inl2 option__None
+						/*line check/expr/values.ergo:855:14*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:22*/ p0_inl3 := p0_inl1.unset
+							/*line check/expr/values.ergo:855:14*/ if p0_inl3.n == uint32(0) {
+								/*line check/expr/values.ergo:855:14*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ n_2_inl2 = option__None{}
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ goto known1_1
 								}
 							}
-							/*line check/expr/values.ergo:680:14*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ n_1_inl2 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl3.n - uint32(1)}}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ goto known1_0
+							/*line check/expr/values.ergo:855:14*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ n_1_inl2 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl3.n - uint32(1)}}
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ goto known1_0
 							}
 						}
-						/*line check/expr/values.ergo:680:14*/ known1_0:
-						/*line check/expr/values.ergo:680:14*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ v = n_1_inl2.Value
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:91:2*/ goto inl1
+						/*line check/expr/values.ergo:855:14*/ known1_0:
+						/*line check/expr/values.ergo:855:14*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ v = n_1_inl2.Value
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:91:2*/ goto inl1
 						}
-						/*line check/expr/values.ergo:680:14*/ known1_1:
-						/*line check/expr/values.ergo:680:14*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ _ = n_2_inl2
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:2*/ var n_3_inl2 int
-							/*line check/expr/values.ergo:680:14*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:27*/ p0_inl4 := p0_inl1.keys
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:10*/ n_3_inl2 = len(p0_inl4.rows)
+						/*line check/expr/values.ergo:855:14*/ known1_1:
+						/*line check/expr/values.ergo:855:14*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ _ = n_2_inl2
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:2*/ var n_3_inl2 int
+							/*line check/expr/values.ergo:855:14*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:27*/ p0_inl4 := p0_inl1.keys
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:10*/ n_3_inl2 = len(p0_inl4.rows)
 							}
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:2*/ v = dense__ID[compiler_scheck_sstore__TKey]{}
-							/*line check/expr/values.ergo:680:14*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:24*/ p0_inl5 := &p0_inl1.keys
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:33*/ p1_inl5 := compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_1_inl5, ok_inl5 := p0_inl5.ids[p1_inl5]
-								/*line check/expr/values.ergo:680:14*/ if ok_inl5 {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ id_1_inl5 := option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: v_1_inl5}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v = id_1_inl5.Value
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ goto inl5
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:2*/ v = dense__ID[compiler_scheck_sstore__TKey]{}
+							/*line check/expr/values.ergo:855:14*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:24*/ p0_inl5 := &p0_inl1.keys
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:33*/ p1_inl5 := compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)}
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_1_inl5, ok_inl5 := p0_inl5.ids[p1_inl5]
+								/*line check/expr/values.ergo:855:14*/ if ok_inl5 {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ id_1_inl5 := option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: v_1_inl5}
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v = id_1_inl5.Value
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ goto inl5
 								} else {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v = dense__nextMono_i4128569600(len(p0_inl5.rows))
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ p0_inl5.rows = append(p0_inl5.rows, p1_inl5)
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ m_inl5 := p0_inl5.ids
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ m_inl5[p1_inl5] = v
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ goto inl5
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v = dense__nextMono_i4128569600(len(p0_inl5.rows))
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ p0_inl5.rows = append(p0_inl5.rows, p1_inl5)
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ m_inl5 := p0_inl5.ids
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ m_inl5[p1_inl5] = v
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ goto inl5
 								}
 							}
-							/*line check/expr/values.ergo:680:14*/ inl5:
-							/*line check/expr/values.ergo:680:14*/ {
+							/*line check/expr/values.ergo:855:14*/ inl5:
+							/*line check/expr/values.ergo:855:14*/ {
 							}
-							/*line check/expr/values.ergo:680:14*/ if dense__IDIndexMono_i4128569600(v) == n_3_inl2 {
-								/*line check/expr/values.ergo:680:14*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:14*/ p0_inl6 := &p0_inl1.open
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:23*/ p1_inl6 := false
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:3*/ p0_inl6.xs = append(p0_inl6.xs, p1_inl6)
+							/*line check/expr/values.ergo:855:14*/ if dense__IDIndexMono_i4128569600(v) == n_3_inl2 {
+								/*line check/expr/values.ergo:855:14*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:14*/ p0_inl6 := &p0_inl1.open
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:23*/ p1_inl6 := false
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:3*/ p0_inl6.xs = append(p0_inl6.xs, p1_inl6)
 								}
 							}
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ var st23 dense__Opt[compiler_scheck_sstore__TKey]
-							/*line check/expr/values.ergo:680:14*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:12*/ st23 = dense__Opt[compiler_scheck_sstore__TKey]{n: v.n + uint32(1)}
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ var st23 dense__Opt[compiler_scheck_sstore__TKey]
+							/*line check/expr/values.ergo:855:14*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:12*/ st23 = dense__Opt[compiler_scheck_sstore__TKey]{n: v.n + uint32(1)}
 							}
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ p0_inl1.unset = st23
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:99:2*/ goto inl1
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ p0_inl1.unset = st23
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:99:2*/ goto inl1
 						}
 					}
 				}
-				/*line check/expr/values.ergo:680:14*/ {
-					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77:230:20*/ p1_inl8 := compiler_scheck_sstore__TKey{k: uint8(10), a: l_inl1, b: ergo.Narrow[uint32, int](len(p3_inl0), "uint32", "pool.ergo:230:56")}
-					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77:230:76*/ p2_inl8 := (*p0_inl1).anyOpen(p3_inl0)
-					/*line check/expr/values.ergo:680:14*/ if !(&p0_inl1.meter).Step(uint32(1)) {
-						/*line check/expr/values.ergo:680:14*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ s1_inl9 := dense__OptUnpackMono_i4128569600(p0_inl1.unset)
-							/*line check/expr/values.ergo:680:14*/ switch s1_inl9.tag {
+				/*line check/expr/values.ergo:855:14*/ {
+					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77:230:20*/ p1_inl8 := compiler_scheck_sstore__TKey{k: uint8(10), a: l_inl1, b: ergo.Narrow[uint32, int](len(p3_inl0), "uint32", "pool.ergo:230:56")}
+					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77:230:76*/ p2_inl8 := (*p0_inl1).anyOpen(p3_inl0)
+					/*line check/expr/values.ergo:855:14*/ if !(&p0_inl1.meter).Step(uint32(1)) {
+						/*line check/expr/values.ergo:855:14*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ s1_inl9 := dense__OptUnpackMono_i4128569600(p0_inl1.unset)
+							/*line check/expr/values.ergo:855:14*/ switch s1_inl9.tag {
 							case uint8(0):
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ n_1_inl9 := s1_inl9.as0()
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ v = n_1_inl9.Value
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:91:2*/ goto inl8
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ n_1_inl9 := s1_inl9.as0()
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ v = n_1_inl9.Value
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:91:2*/ goto inl8
 							case uint8(1):
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ n_2_inl9 := option__None{}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ _ = n_2_inl9
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:93:2*/ n_3_inl9 := dense__InternerInternedMono_i4128569600(p0_inl1.keys)
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:94:2*/ v = dense__InternerInternMono_i4128569600(&p0_inl1.keys, compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)})
-								/*line check/expr/values.ergo:680:14*/ if dense__IDIndexMono_i4128569600(v) == n_3_inl9 {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:96:3*/ dense__ColPushMono_i229794944(&p0_inl1.open, false)
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ n_2_inl9 := option__None{}
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ _ = n_2_inl9
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:93:2*/ n_3_inl9 := dense__InternerInternedMono_i4128569600(p0_inl1.keys)
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:94:2*/ v = dense__InternerInternMono_i4128569600(&p0_inl1.keys, compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)})
+								/*line check/expr/values.ergo:855:14*/ if dense__IDIndexMono_i4128569600(v) == n_3_inl9 {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:96:3*/ dense__ColPushMono_i229794944(&p0_inl1.open, false)
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:98:2*/ p0_inl1.unset = dense__IDOptOfMono_i4128569600(v)
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:99:2*/ goto inl8
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:98:2*/ p0_inl1.unset = dense__IDOptOfMono_i4128569600(v)
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:99:2*/ goto inl8
 							default:
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:100:1*/ panic("ergo: defect: no case of the match at 89:2 matched")
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:100:1*/ panic("ergo: defect: no case of the match at 89:2 matched")
 							}
 						}
 					}
-					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:1*/ var n_inl8 int
-					/*line check/expr/values.ergo:680:14*/ {
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:26*/ p0_inl10 := p0_inl1.keys
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:9*/ n_inl8 = len(p0_inl10.rows)
+					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:1*/ var n_inl8 int
+					/*line check/expr/values.ergo:855:14*/ {
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:26*/ p0_inl10 := p0_inl1.keys
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:9*/ n_inl8 = len(p0_inl10.rows)
 					}
-					/*line check/expr/values.ergo:680:14*/ {
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:23*/ p0_inl11 := &p0_inl1.keys
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:32*/ p1_inl11 := p1_inl8
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_1_inl11, ok_inl11 := p0_inl11.ids[p1_inl11]
-						/*line check/expr/values.ergo:680:14*/ if ok_inl11 {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ id_1_inl11 := option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: v_1_inl11}
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v = id_1_inl11.Value
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ goto inl11
+					/*line check/expr/values.ergo:855:14*/ {
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:23*/ p0_inl11 := &p0_inl1.keys
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:32*/ p1_inl11 := p1_inl8
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_1_inl11, ok_inl11 := p0_inl11.ids[p1_inl11]
+						/*line check/expr/values.ergo:855:14*/ if ok_inl11 {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ id_1_inl11 := option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: v_1_inl11}
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v = id_1_inl11.Value
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ goto inl11
 						} else {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v = dense__nextMono_i4128569600(len(p0_inl11.rows))
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ p0_inl11.rows = append(p0_inl11.rows, p1_inl11)
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ m_inl11 := p0_inl11.ids
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ m_inl11[p1_inl11] = v
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ goto inl11
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v = dense__nextMono_i4128569600(len(p0_inl11.rows))
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ p0_inl11.rows = append(p0_inl11.rows, p1_inl11)
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ m_inl11 := p0_inl11.ids
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ m_inl11[p1_inl11] = v
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ goto inl11
 						}
 					}
-					/*line check/expr/values.ergo:680:14*/ inl11:
-					/*line check/expr/values.ergo:680:14*/ {
+					/*line check/expr/values.ergo:855:14*/ inl11:
+					/*line check/expr/values.ergo:855:14*/ {
 					}
-					/*line check/expr/values.ergo:680:14*/ if dense__IDIndexMono_i4128569600(v) == n_inl8 {
-						/*line check/expr/values.ergo:680:14*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:113:13*/ p0_inl12 := &p0_inl1.open
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:113:2*/ p0_inl12.xs = append(p0_inl12.xs, p2_inl8)
+					/*line check/expr/values.ergo:855:14*/ if dense__IDIndexMono_i4128569600(v) == n_inl8 {
+						/*line check/expr/values.ergo:855:14*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:113:13*/ p0_inl12 := &p0_inl1.open
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:113:2*/ p0_inl12.xs = append(p0_inl12.xs, p2_inl8)
 						}
 					}
-					/*line check/expr/values.ergo:680:14*/ if int(p1_inl8.k) == 1 && p1_inl8.a == uint32(0) && p1_inl8.b == uint32(0) {
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ o_1_inl8 := p0_inl1.unset
-						/*line check/expr/values.ergo:680:14*/ {
-							/*line check/expr/values.ergo:680:14*/ {
-								/*line check/expr/values.ergo:680:14*/ if o_1_inl8.n == uint32(0) {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ _ = option__None{}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ goto fuse2_inl8
+					/*line check/expr/values.ergo:855:14*/ if int(p1_inl8.k) == 1 && p1_inl8.a == uint32(0) && p1_inl8.b == uint32(0) {
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ o_1_inl8 := p0_inl1.unset
+						/*line check/expr/values.ergo:855:14*/ {
+							/*line check/expr/values.ergo:855:14*/ {
+								/*line check/expr/values.ergo:855:14*/ if o_1_inl8.n == uint32(0) {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ _ = option__None{}
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ goto fuse2_inl8
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: o_1_inl8.n - uint32(1)}}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ goto fuse1_inl8
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: o_1_inl8.n - uint32(1)}}
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ goto fuse1_inl8
 							}
-							/*line check/expr/values.ergo:680:14*/ fuse1_inl8:
-							/*line check/expr/values.ergo:680:14*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:117:19*/ goto fuse3_inl8
+							/*line check/expr/values.ergo:855:14*/ fuse1_inl8:
+							/*line check/expr/values.ergo:855:14*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:117:19*/ goto fuse3_inl8
 							}
-							/*line check/expr/values.ergo:680:14*/ fuse2_inl8:
-							/*line check/expr/values.ergo:680:14*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ var st44 dense__Opt[compiler_scheck_sstore__TKey]
-								/*line check/expr/values.ergo:680:14*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:13*/ st44 = dense__Opt[compiler_scheck_sstore__TKey]{n: v.n + uint32(1)}
+							/*line check/expr/values.ergo:855:14*/ fuse2_inl8:
+							/*line check/expr/values.ergo:855:14*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ var st44 dense__Opt[compiler_scheck_sstore__TKey]
+								/*line check/expr/values.ergo:855:14*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:13*/ st44 = dense__Opt[compiler_scheck_sstore__TKey]{n: v.n + uint32(1)}
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ p0_inl1.unset = st44
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ p0_inl1.unset = st44
 							}
-							/*line check/expr/values.ergo:680:14*/ fuse3_inl8:
-							/*line check/expr/values.ergo:680:14*/ {
+							/*line check/expr/values.ergo:855:14*/ fuse3_inl8:
+							/*line check/expr/values.ergo:855:14*/ {
 							}
 						}
 					}
 				}
-				/*line check/expr/values.ergo:680:14*/ inl8:
-				/*line check/expr/values.ergo:680:14*/ {
+				/*line check/expr/values.ergo:855:14*/ inl8:
+				/*line check/expr/values.ergo:855:14*/ {
 				}
-				/*line check/expr/values.ergo:680:14*/ if !p0_inl1.meter.Out {
-					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@680.15>check/store/types_api.ergo@108.77:232:2*/ dense__SideSideSetMono_i3570656575(&p0_inl1.origin, v, ref)
+				/*line check/expr/values.ergo:855:14*/ if !p0_inl1.meter.Out {
+					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@855.15>check/store/types_api.ergo@108.77:232:2*/ dense__SideSideSetMono_i3570656575(&p0_inl1.origin, v, ref)
 				}
 			}
-			/*line check/expr/values.ergo:680:14*/ inl1:
-			/*line check/expr/values.ergo:680:14*/ {
+			/*line check/expr/values.ergo:855:14*/ inl1:
+			/*line check/expr/values.ergo:855:14*/ {
 			}
 		}
-		/*line check/expr/values.ergo:680:2*/ return compiler_scheck_sexpr__some(v)
+		/*line check/expr/values.ergo:855:2*/ return compiler_scheck_sexpr__some(v)
 	case uint8(1):
-		/*line check/expr/values.ergo:678:1*/ n_2 := option__None{}
-		/*line check/expr/values.ergo:678:1*/ _ = n_2
+		/*line check/expr/values.ergo:853:1*/ n_2 := option__None{}
+		/*line check/expr/values.ergo:853:1*/ _ = n_2
 	}
-	/*line check/expr/values.ergo:683:1*/ var fo int
-	/*line check/expr/values.ergo:683:1*/ {
-		/*line check/expr/values.ergo:683:24*/ p0_inl14 := k
-		/*line check/expr/values.ergo:683:27*/ p1_inl14 := "Option"
-		/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@683.11:655:1*/ f_inl14 := p0_inl14.foreignAt("option", p1_inl14)
-		/*line check/expr/values.ergo:683:1*/ if f_inl14 >= 0 {
-			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@683.11:656:13*/ fo = f_inl14
-			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@683.11:656:13*/ goto inl14
+	/*line check/expr/values.ergo:858:1*/ var fo int
+	/*line check/expr/values.ergo:858:1*/ {
+		/*line check/expr/values.ergo:858:24*/ p0_inl14 := k
+		/*line check/expr/values.ergo:858:27*/ p1_inl14 := "Option"
+		/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@858.11:830:1*/ f_inl14 := p0_inl14.foreignAt("option", p1_inl14)
+		/*line check/expr/values.ergo:858:1*/ if f_inl14 >= 0 {
+			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@858.11:831:13*/ fo = f_inl14
+			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@858.11:831:13*/ goto inl14
 		} else {
-			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@683.11:656:24*/ fo = p0_inl14.foreignAt("prelude", p1_inl14)
-			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@683.11:656:24*/ goto inl14
+			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@858.11:831:24*/ fo = p0_inl14.foreignAt("prelude", p1_inl14)
+			/*line check/expr/values.ergo#ergo-inline-check/expr/values.ergo@858.11:831:24*/ goto inl14
 		}
 	}
-	/*line check/expr/values.ergo:683:1*/ inl14:
-	/*line check/expr/values.ergo:683:1*/ {
+	/*line check/expr/values.ergo:858:1*/ inl14:
+	/*line check/expr/values.ergo:858:1*/ {
 	}
-	/*line check/expr/values.ergo:684:1*/ if fo >= 0 {
-		/*line check/expr/values.ergo:685:14*/ var v_1 dense__ID[compiler_scheck_sstore__TKey]
-		/*line check/expr/values.ergo:685:14*/ {
-			/*line check/expr/values.ergo:685:33*/ p2_inl15 := compiler_scheck_sstore__XRef{Import: ergo.Narrow[uint32, int](2147483648, "uint32", "values.ergo:685:53"), Decl: ergo.Narrow[uint32, int](fo, "uint32", "values.ergo:685:85")}
-			/*line check/expr/values.ergo:685:97*/ p3_inl15 := []dense__ID[compiler_scheck_sstore__TKey]{elem}
-			/*line check/expr/values.ergo:685:14*/ {
-				/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@685.15:108:85*/ p0_inl16 := &s.pool
-				/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77:226:9*/ l_inl16 := p0_inl16.list(env, strconv.FormatUint(uint64(p2_inl15.Import), 10)+"."+strconv.FormatUint(uint64(p2_inl15.Decl), 10), p3_inl15)
-				/*line check/expr/values.ergo:685:14*/ if p0_inl16.meter.Out {
-					/*line check/expr/values.ergo:685:14*/ {
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ var n_1_inl17 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ var n_2_inl17 option__None
-						/*line check/expr/values.ergo:685:14*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:22*/ p0_inl18 := p0_inl16.unset
-							/*line check/expr/values.ergo:685:14*/ if p0_inl18.n == uint32(0) {
-								/*line check/expr/values.ergo:685:14*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ n_2_inl17 = option__None{}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ goto known3_1
+	/*line check/expr/values.ergo:859:1*/ if fo >= 0 {
+		/*line check/expr/values.ergo:860:14*/ var v_1 dense__ID[compiler_scheck_sstore__TKey]
+		/*line check/expr/values.ergo:860:14*/ {
+			/*line check/expr/values.ergo:860:33*/ p2_inl15 := compiler_scheck_sstore__XRef{Import: ergo.Narrow[uint32, int](2147483648, "uint32", "values.ergo:860:53"), Decl: ergo.Narrow[uint32, int](fo, "uint32", "values.ergo:860:85")}
+			/*line check/expr/values.ergo:860:97*/ p3_inl15 := []dense__ID[compiler_scheck_sstore__TKey]{elem}
+			/*line check/expr/values.ergo:860:14*/ {
+				/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@860.15:108:85*/ p0_inl16 := &s.pool
+				/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77:226:9*/ l_inl16 := p0_inl16.list(env, strconv.FormatUint(uint64(p2_inl15.Import), 10)+"."+strconv.FormatUint(uint64(p2_inl15.Decl), 10), p3_inl15)
+				/*line check/expr/values.ergo:860:14*/ if p0_inl16.meter.Out {
+					/*line check/expr/values.ergo:860:14*/ {
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ var n_1_inl17 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ var n_2_inl17 option__None
+						/*line check/expr/values.ergo:860:14*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:22*/ p0_inl18 := p0_inl16.unset
+							/*line check/expr/values.ergo:860:14*/ if p0_inl18.n == uint32(0) {
+								/*line check/expr/values.ergo:860:14*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ n_2_inl17 = option__None{}
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ goto known3_1
 								}
 							}
-							/*line check/expr/values.ergo:685:14*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ n_1_inl17 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl18.n - uint32(1)}}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ goto known3_0
+							/*line check/expr/values.ergo:860:14*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ n_1_inl17 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl18.n - uint32(1)}}
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ goto known3_0
 							}
 						}
-						/*line check/expr/values.ergo:685:14*/ known3_0:
-						/*line check/expr/values.ergo:685:14*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ v_1 = n_1_inl17.Value
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:91:2*/ goto inl16
+						/*line check/expr/values.ergo:860:14*/ known3_0:
+						/*line check/expr/values.ergo:860:14*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ v_1 = n_1_inl17.Value
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:91:2*/ goto inl16
 						}
-						/*line check/expr/values.ergo:685:14*/ known3_1:
-						/*line check/expr/values.ergo:685:14*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ _ = n_2_inl17
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:2*/ var n_3_inl17 int
-							/*line check/expr/values.ergo:685:14*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:27*/ p0_inl19 := p0_inl16.keys
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:10*/ n_3_inl17 = len(p0_inl19.rows)
+						/*line check/expr/values.ergo:860:14*/ known3_1:
+						/*line check/expr/values.ergo:860:14*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ _ = n_2_inl17
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:2*/ var n_3_inl17 int
+							/*line check/expr/values.ergo:860:14*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:27*/ p0_inl19 := p0_inl16.keys
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:10*/ n_3_inl17 = len(p0_inl19.rows)
 							}
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:2*/ v_1 = dense__ID[compiler_scheck_sstore__TKey]{}
-							/*line check/expr/values.ergo:685:14*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:24*/ p0_inl20 := &p0_inl16.keys
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:33*/ p1_inl20 := compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_1_inl20, ok_inl20 := p0_inl20.ids[p1_inl20]
-								/*line check/expr/values.ergo:685:14*/ if ok_inl20 {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ id_1_inl20 := option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: v_1_inl20}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_1 = id_1_inl20.Value
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ goto inl20
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:2*/ v_1 = dense__ID[compiler_scheck_sstore__TKey]{}
+							/*line check/expr/values.ergo:860:14*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:24*/ p0_inl20 := &p0_inl16.keys
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:33*/ p1_inl20 := compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)}
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_1_inl20, ok_inl20 := p0_inl20.ids[p1_inl20]
+								/*line check/expr/values.ergo:860:14*/ if ok_inl20 {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ id_1_inl20 := option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: v_1_inl20}
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_1 = id_1_inl20.Value
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ goto inl20
 								} else {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_1 = dense__nextMono_i4128569600(len(p0_inl20.rows))
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ p0_inl20.rows = append(p0_inl20.rows, p1_inl20)
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ m_inl20 := p0_inl20.ids
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ m_inl20[p1_inl20] = v_1
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ goto inl20
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_1 = dense__nextMono_i4128569600(len(p0_inl20.rows))
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ p0_inl20.rows = append(p0_inl20.rows, p1_inl20)
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ m_inl20 := p0_inl20.ids
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ m_inl20[p1_inl20] = v_1
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ goto inl20
 								}
 							}
-							/*line check/expr/values.ergo:685:14*/ inl20:
-							/*line check/expr/values.ergo:685:14*/ {
+							/*line check/expr/values.ergo:860:14*/ inl20:
+							/*line check/expr/values.ergo:860:14*/ {
 							}
-							/*line check/expr/values.ergo:685:14*/ if dense__IDIndexMono_i4128569600(v_1) == n_3_inl17 {
-								/*line check/expr/values.ergo:685:14*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:14*/ p0_inl21 := &p0_inl16.open
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:23*/ p1_inl21 := false
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:3*/ p0_inl21.xs = append(p0_inl21.xs, p1_inl21)
+							/*line check/expr/values.ergo:860:14*/ if dense__IDIndexMono_i4128569600(v_1) == n_3_inl17 {
+								/*line check/expr/values.ergo:860:14*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:14*/ p0_inl21 := &p0_inl16.open
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:23*/ p1_inl21 := false
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:3*/ p0_inl21.xs = append(p0_inl21.xs, p1_inl21)
 								}
 							}
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ var st72 dense__Opt[compiler_scheck_sstore__TKey]
-							/*line check/expr/values.ergo:685:14*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:12*/ st72 = dense__Opt[compiler_scheck_sstore__TKey]{n: v_1.n + uint32(1)}
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ var st72 dense__Opt[compiler_scheck_sstore__TKey]
+							/*line check/expr/values.ergo:860:14*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:12*/ st72 = dense__Opt[compiler_scheck_sstore__TKey]{n: v_1.n + uint32(1)}
 							}
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ p0_inl16.unset = st72
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:99:2*/ goto inl16
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ p0_inl16.unset = st72
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:99:2*/ goto inl16
 						}
 					}
 				}
-				/*line check/expr/values.ergo:685:14*/ {
-					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77:230:20*/ p1_inl23 := compiler_scheck_sstore__TKey{k: uint8(10), a: l_inl16, b: ergo.Narrow[uint32, int](len(p3_inl15), "uint32", "pool.ergo:230:56")}
-					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77:230:76*/ p2_inl23 := (*p0_inl16).anyOpen(p3_inl15)
-					/*line check/expr/values.ergo:685:14*/ if !(&p0_inl16.meter).Step(uint32(1)) {
-						/*line check/expr/values.ergo:685:14*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ s1_inl24 := dense__OptUnpackMono_i4128569600(p0_inl16.unset)
-							/*line check/expr/values.ergo:685:14*/ switch s1_inl24.tag {
+				/*line check/expr/values.ergo:860:14*/ {
+					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77:230:20*/ p1_inl23 := compiler_scheck_sstore__TKey{k: uint8(10), a: l_inl16, b: ergo.Narrow[uint32, int](len(p3_inl15), "uint32", "pool.ergo:230:56")}
+					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77:230:76*/ p2_inl23 := (*p0_inl16).anyOpen(p3_inl15)
+					/*line check/expr/values.ergo:860:14*/ if !(&p0_inl16.meter).Step(uint32(1)) {
+						/*line check/expr/values.ergo:860:14*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ s1_inl24 := dense__OptUnpackMono_i4128569600(p0_inl16.unset)
+							/*line check/expr/values.ergo:860:14*/ switch s1_inl24.tag {
 							case uint8(0):
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ n_1_inl24 := s1_inl24.as0()
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ v_1 = n_1_inl24.Value
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:91:2*/ goto inl23
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ n_1_inl24 := s1_inl24.as0()
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ v_1 = n_1_inl24.Value
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:91:2*/ goto inl23
 							case uint8(1):
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ n_2_inl24 := option__None{}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ _ = n_2_inl24
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:93:2*/ n_3_inl24 := dense__InternerInternedMono_i4128569600(p0_inl16.keys)
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:94:2*/ v_1 = dense__InternerInternMono_i4128569600(&p0_inl16.keys, compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)})
-								/*line check/expr/values.ergo:685:14*/ if dense__IDIndexMono_i4128569600(v_1) == n_3_inl24 {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:96:3*/ dense__ColPushMono_i229794944(&p0_inl16.open, false)
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ n_2_inl24 := option__None{}
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ _ = n_2_inl24
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:93:2*/ n_3_inl24 := dense__InternerInternedMono_i4128569600(p0_inl16.keys)
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:94:2*/ v_1 = dense__InternerInternMono_i4128569600(&p0_inl16.keys, compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)})
+								/*line check/expr/values.ergo:860:14*/ if dense__IDIndexMono_i4128569600(v_1) == n_3_inl24 {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:96:3*/ dense__ColPushMono_i229794944(&p0_inl16.open, false)
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:98:2*/ p0_inl16.unset = dense__IDOptOfMono_i4128569600(v_1)
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:99:2*/ goto inl23
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:98:2*/ p0_inl16.unset = dense__IDOptOfMono_i4128569600(v_1)
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:99:2*/ goto inl23
 							default:
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:100:1*/ panic("ergo: defect: no case of the match at 89:2 matched")
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:100:1*/ panic("ergo: defect: no case of the match at 89:2 matched")
 							}
 						}
 					}
-					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:1*/ var n_inl23 int
-					/*line check/expr/values.ergo:685:14*/ {
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:26*/ p0_inl25 := p0_inl16.keys
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:9*/ n_inl23 = len(p0_inl25.rows)
+					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:1*/ var n_inl23 int
+					/*line check/expr/values.ergo:860:14*/ {
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:26*/ p0_inl25 := p0_inl16.keys
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:9*/ n_inl23 = len(p0_inl25.rows)
 					}
-					/*line check/expr/values.ergo:685:14*/ {
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:23*/ p0_inl26 := &p0_inl16.keys
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:32*/ p1_inl26 := p1_inl23
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_1_inl26, ok_inl26 := p0_inl26.ids[p1_inl26]
-						/*line check/expr/values.ergo:685:14*/ if ok_inl26 {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ id_1_inl26 := option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: v_1_inl26}
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_1 = id_1_inl26.Value
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ goto inl26
+					/*line check/expr/values.ergo:860:14*/ {
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:23*/ p0_inl26 := &p0_inl16.keys
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:32*/ p1_inl26 := p1_inl23
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_1_inl26, ok_inl26 := p0_inl26.ids[p1_inl26]
+						/*line check/expr/values.ergo:860:14*/ if ok_inl26 {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ id_1_inl26 := option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: v_1_inl26}
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_1 = id_1_inl26.Value
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ goto inl26
 						} else {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_1 = dense__nextMono_i4128569600(len(p0_inl26.rows))
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ p0_inl26.rows = append(p0_inl26.rows, p1_inl26)
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ m_inl26 := p0_inl26.ids
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ m_inl26[p1_inl26] = v_1
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ goto inl26
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_1 = dense__nextMono_i4128569600(len(p0_inl26.rows))
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ p0_inl26.rows = append(p0_inl26.rows, p1_inl26)
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ m_inl26 := p0_inl26.ids
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ m_inl26[p1_inl26] = v_1
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ goto inl26
 						}
 					}
-					/*line check/expr/values.ergo:685:14*/ inl26:
-					/*line check/expr/values.ergo:685:14*/ {
+					/*line check/expr/values.ergo:860:14*/ inl26:
+					/*line check/expr/values.ergo:860:14*/ {
 					}
-					/*line check/expr/values.ergo:685:14*/ if dense__IDIndexMono_i4128569600(v_1) == n_inl23 {
-						/*line check/expr/values.ergo:685:14*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:113:13*/ p0_inl27 := &p0_inl16.open
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:113:2*/ p0_inl27.xs = append(p0_inl27.xs, p2_inl23)
+					/*line check/expr/values.ergo:860:14*/ if dense__IDIndexMono_i4128569600(v_1) == n_inl23 {
+						/*line check/expr/values.ergo:860:14*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:113:13*/ p0_inl27 := &p0_inl16.open
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:113:2*/ p0_inl27.xs = append(p0_inl27.xs, p2_inl23)
 						}
 					}
-					/*line check/expr/values.ergo:685:14*/ if int(p1_inl23.k) == 1 && p1_inl23.a == uint32(0) && p1_inl23.b == uint32(0) {
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ o_1_inl23 := p0_inl16.unset
-						/*line check/expr/values.ergo:685:14*/ {
-							/*line check/expr/values.ergo:685:14*/ {
-								/*line check/expr/values.ergo:685:14*/ if o_1_inl23.n == uint32(0) {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ _ = option__None{}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ goto fuse2_inl23
+					/*line check/expr/values.ergo:860:14*/ if int(p1_inl23.k) == 1 && p1_inl23.a == uint32(0) && p1_inl23.b == uint32(0) {
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ o_1_inl23 := p0_inl16.unset
+						/*line check/expr/values.ergo:860:14*/ {
+							/*line check/expr/values.ergo:860:14*/ {
+								/*line check/expr/values.ergo:860:14*/ if o_1_inl23.n == uint32(0) {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ _ = option__None{}
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ goto fuse2_inl23
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: o_1_inl23.n - uint32(1)}}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ goto fuse1_inl23
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: o_1_inl23.n - uint32(1)}}
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ goto fuse1_inl23
 							}
-							/*line check/expr/values.ergo:685:14*/ fuse1_inl23:
-							/*line check/expr/values.ergo:685:14*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:117:19*/ goto fuse3_inl23
+							/*line check/expr/values.ergo:860:14*/ fuse1_inl23:
+							/*line check/expr/values.ergo:860:14*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:117:19*/ goto fuse3_inl23
 							}
-							/*line check/expr/values.ergo:685:14*/ fuse2_inl23:
-							/*line check/expr/values.ergo:685:14*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ var st93 dense__Opt[compiler_scheck_sstore__TKey]
-								/*line check/expr/values.ergo:685:14*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:13*/ st93 = dense__Opt[compiler_scheck_sstore__TKey]{n: v_1.n + uint32(1)}
+							/*line check/expr/values.ergo:860:14*/ fuse2_inl23:
+							/*line check/expr/values.ergo:860:14*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ var st93 dense__Opt[compiler_scheck_sstore__TKey]
+								/*line check/expr/values.ergo:860:14*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:13*/ st93 = dense__Opt[compiler_scheck_sstore__TKey]{n: v_1.n + uint32(1)}
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ p0_inl16.unset = st93
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ p0_inl16.unset = st93
 							}
-							/*line check/expr/values.ergo:685:14*/ fuse3_inl23:
-							/*line check/expr/values.ergo:685:14*/ {
+							/*line check/expr/values.ergo:860:14*/ fuse3_inl23:
+							/*line check/expr/values.ergo:860:14*/ {
 							}
 						}
 					}
 				}
-				/*line check/expr/values.ergo:685:14*/ inl23:
-				/*line check/expr/values.ergo:685:14*/ {
+				/*line check/expr/values.ergo:860:14*/ inl23:
+				/*line check/expr/values.ergo:860:14*/ {
 				}
-				/*line check/expr/values.ergo:685:14*/ if !p0_inl16.meter.Out {
-					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@685.15>check/store/types_api.ergo@108.77:232:2*/ dense__SideSideSetMono_i3570656575(&p0_inl16.origin, v_1, p2_inl15)
+				/*line check/expr/values.ergo:860:14*/ if !p0_inl16.meter.Out {
+					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@860.15>check/store/types_api.ergo@108.77:232:2*/ dense__SideSideSetMono_i3570656575(&p0_inl16.origin, v_1, p2_inl15)
 				}
 			}
-			/*line check/expr/values.ergo:685:14*/ inl16:
-			/*line check/expr/values.ergo:685:14*/ {
+			/*line check/expr/values.ergo:860:14*/ inl16:
+			/*line check/expr/values.ergo:860:14*/ {
 			}
 		}
-		/*line check/expr/values.ergo:685:2*/ return compiler_scheck_sexpr__some(v_1)
+		/*line check/expr/values.ergo:860:2*/ return compiler_scheck_sexpr__some(v_1)
 	}
-	/*line check/expr/values.ergo:687:1*/ if (*s).PathOf() == "option" || (*s).PathOf() == "prelude" {
-		/*line check/expr/values.ergo:688:2*/ var n_1_1 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-		/*line check/expr/values.ergo:688:2*/ var n_1_2 option__None
-		/*line check/expr/values.ergo:688:2*/ {
-			/*line check/expr/values.ergo:688:21*/ p0_inl29 := *s
-			/*line check/expr/values.ergo:688:25*/ p1_inl29 := "Option"
-			/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@688.9:95:1*/ s2_inl29 := p0_inl29.names.FindText(p1_inl29)
-			/*line check/expr/values.ergo:688:2*/ switch s2_inl29.tag {
+	/*line check/expr/values.ergo:862:1*/ if (*s).PathOf() == "option" || (*s).PathOf() == "prelude" {
+		/*line check/expr/values.ergo:863:2*/ var n_1_1 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+		/*line check/expr/values.ergo:863:2*/ var n_1_2 option__None
+		/*line check/expr/values.ergo:863:2*/ {
+			/*line check/expr/values.ergo:863:21*/ p0_inl29 := *s
+			/*line check/expr/values.ergo:863:25*/ p1_inl29 := "Option"
+			/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@863.9:95:1*/ s2_inl29 := p0_inl29.names.FindText(p1_inl29)
+			/*line check/expr/values.ergo:863:2*/ switch s2_inl29.tag {
 			case uint8(0):
-				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@688.9:95:1*/ n_1_inl29 := s2_inl29.as0()
-				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@688.9:95:1*/ n_2_inl29 := n_1_inl29.Value
-				/*line check/expr/values.ergo:688:2*/ {
-					/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@688.9:97:15*/ p0_inl30 := dense__ColOfMono_i1795292127(p0_inl29.scope, n_2_inl29)
-					/*line check/expr/values.ergo:688:2*/ if p0_inl30.n == uint32(0) {
-						/*line check/expr/values.ergo:688:2*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@688.9:97:2*/ n_1_2 = option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@688.9:97:2*/ goto known8_1
+				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@863.9:95:1*/ n_1_inl29 := s2_inl29.as0()
+				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@863.9:95:1*/ n_2_inl29 := n_1_inl29.Value
+				/*line check/expr/values.ergo:863:2*/ {
+					/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@863.9:97:15*/ p0_inl30 := dense__ColOfMono_i1795292127(p0_inl29.scope, n_2_inl29)
+					/*line check/expr/values.ergo:863:2*/ if p0_inl30.n == uint32(0) {
+						/*line check/expr/values.ergo:863:2*/ {
+							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@863.9:97:2*/ n_1_2 = option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@863.9:97:2*/ goto known8_1
 						}
 					}
-					/*line check/expr/values.ergo:688:2*/ {
-						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@688.9:97:2*/ n_1_1 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl30.n - uint32(1)}}
-						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@688.9:97:2*/ goto known8_0
+					/*line check/expr/values.ergo:863:2*/ {
+						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@863.9:97:2*/ n_1_1 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl30.n - uint32(1)}}
+						/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@863.9:97:2*/ goto known8_0
 					}
 				}
 			case uint8(1):
-				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@688.9:95:1*/ n_3_inl29 := option__None{}
-				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@688.9:95:1*/ _ = n_3_inl29
-				/*line check/expr/values.ergo:688:2*/ {
-					/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@688.9:99:2*/ n_1_2 = option__None{}
-					/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@688.9:99:2*/ goto known8_1
+				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@863.9:95:1*/ n_3_inl29 := option__None{}
+				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@863.9:95:1*/ _ = n_3_inl29
+				/*line check/expr/values.ergo:863:2*/ {
+					/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@863.9:99:2*/ n_1_2 = option__None{}
+					/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@863.9:99:2*/ goto known8_1
 				}
 			default:
-				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@688.9:100:1*/ panic("ergo: defect: no case of the match at 95:2 matched")
+				/*line check/store/store.ergo#ergo-inline-check/expr/values.ergo@863.9:100:1*/ panic("ergo: defect: no case of the match at 95:2 matched")
 			}
 		}
-		/*line check/expr/values.ergo:688:2*/ known8_0:
-		/*line check/expr/values.ergo:688:2*/ {
-			/*line check/expr/values.ergo:688:2*/ d := n_1_1.Value
-			/*line check/expr/values.ergo:690:15*/ var v_2 dense__ID[compiler_scheck_sstore__TKey]
-			/*line check/expr/values.ergo:690:15*/ {
-				/*line check/expr/values.ergo:690:34*/ p2_inl31 := compiler_scheck_sstore__XRef{Import: uint32(0), Decl: ergo.Narrow[uint32, int](dense__IDIndexMono_i3113427931(d), "uint32", "values.ergo:690:71")}
-				/*line check/expr/values.ergo:690:95*/ p3_inl31 := []dense__ID[compiler_scheck_sstore__TKey]{elem}
-				/*line check/expr/values.ergo:690:15*/ {
-					/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@690.16:108:85*/ p0_inl32 := &s.pool
-					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77:226:9*/ l_inl32 := p0_inl32.list(env, strconv.FormatUint(uint64(p2_inl31.Import), 10)+"."+strconv.FormatUint(uint64(p2_inl31.Decl), 10), p3_inl31)
-					/*line check/expr/values.ergo:690:15*/ if p0_inl32.meter.Out {
-						/*line check/expr/values.ergo:690:15*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ var n_1_inl33 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ var n_2_inl33 option__None
-							/*line check/expr/values.ergo:690:15*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:22*/ p0_inl34 := p0_inl32.unset
-								/*line check/expr/values.ergo:690:15*/ if p0_inl34.n == uint32(0) {
-									/*line check/expr/values.ergo:690:15*/ {
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ n_2_inl33 = option__None{}
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ goto known6_1
+		/*line check/expr/values.ergo:863:2*/ known8_0:
+		/*line check/expr/values.ergo:863:2*/ {
+			/*line check/expr/values.ergo:863:2*/ d := n_1_1.Value
+			/*line check/expr/values.ergo:865:15*/ var v_2 dense__ID[compiler_scheck_sstore__TKey]
+			/*line check/expr/values.ergo:865:15*/ {
+				/*line check/expr/values.ergo:865:34*/ p2_inl31 := compiler_scheck_sstore__XRef{Import: uint32(0), Decl: ergo.Narrow[uint32, int](dense__IDIndexMono_i3113427931(d), "uint32", "values.ergo:865:71")}
+				/*line check/expr/values.ergo:865:95*/ p3_inl31 := []dense__ID[compiler_scheck_sstore__TKey]{elem}
+				/*line check/expr/values.ergo:865:15*/ {
+					/*line check/store/types_api.ergo#ergo-inline-check/expr/values.ergo@865.16:108:85*/ p0_inl32 := &s.pool
+					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77:226:9*/ l_inl32 := p0_inl32.list(env, strconv.FormatUint(uint64(p2_inl31.Import), 10)+"."+strconv.FormatUint(uint64(p2_inl31.Decl), 10), p3_inl31)
+					/*line check/expr/values.ergo:865:15*/ if p0_inl32.meter.Out {
+						/*line check/expr/values.ergo:865:15*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ var n_1_inl33 option__Some[dense__ID[compiler_scheck_sstore__TKey]]
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ var n_2_inl33 option__None
+							/*line check/expr/values.ergo:865:15*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:22*/ p0_inl34 := p0_inl32.unset
+								/*line check/expr/values.ergo:865:15*/ if p0_inl34.n == uint32(0) {
+									/*line check/expr/values.ergo:865:15*/ {
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ n_2_inl33 = option__None{}
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ goto known6_1
 									}
 								}
-								/*line check/expr/values.ergo:690:15*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ n_1_inl33 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl34.n - uint32(1)}}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ goto known6_0
+								/*line check/expr/values.ergo:865:15*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ n_1_inl33 = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: p0_inl34.n - uint32(1)}}
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:7*/ goto known6_0
 								}
 							}
-							/*line check/expr/values.ergo:690:15*/ known6_0:
-							/*line check/expr/values.ergo:690:15*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ v_2 = n_1_inl33.Value
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:91:2*/ goto inl32
+							/*line check/expr/values.ergo:865:15*/ known6_0:
+							/*line check/expr/values.ergo:865:15*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ v_2 = n_1_inl33.Value
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:91:2*/ goto inl32
 							}
-							/*line check/expr/values.ergo:690:15*/ known6_1:
-							/*line check/expr/values.ergo:690:15*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ _ = n_2_inl33
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:2*/ var n_3_inl33 int
-								/*line check/expr/values.ergo:690:15*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:27*/ p0_inl35 := p0_inl32.keys
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:10*/ n_3_inl33 = len(p0_inl35.rows)
+							/*line check/expr/values.ergo:865:15*/ known6_1:
+							/*line check/expr/values.ergo:865:15*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:89:1*/ _ = n_2_inl33
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:2*/ var n_3_inl33 int
+								/*line check/expr/values.ergo:865:15*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:27*/ p0_inl35 := p0_inl32.keys
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:93:10*/ n_3_inl33 = len(p0_inl35.rows)
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:2*/ v_2 = dense__ID[compiler_scheck_sstore__TKey]{}
-								/*line check/expr/values.ergo:690:15*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:24*/ p0_inl36 := &p0_inl32.keys
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:33*/ p1_inl36 := compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_1_inl36, ok_inl36 := p0_inl36.ids[p1_inl36]
-									/*line check/expr/values.ergo:690:15*/ if ok_inl36 {
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ id_1_inl36 := option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: v_1_inl36}
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_2 = id_1_inl36.Value
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ goto inl36
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:2*/ v_2 = dense__ID[compiler_scheck_sstore__TKey]{}
+								/*line check/expr/values.ergo:865:15*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:24*/ p0_inl36 := &p0_inl32.keys
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:33*/ p1_inl36 := compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)}
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_1_inl36, ok_inl36 := p0_inl36.ids[p1_inl36]
+									/*line check/expr/values.ergo:865:15*/ if ok_inl36 {
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ id_1_inl36 := option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: v_1_inl36}
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_2 = id_1_inl36.Value
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ goto inl36
 									} else {
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_2 = dense__nextMono_i4128569600(len(p0_inl36.rows))
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ p0_inl36.rows = append(p0_inl36.rows, p1_inl36)
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ m_inl36 := p0_inl36.ids
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ m_inl36[p1_inl36] = v_2
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ goto inl36
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ v_2 = dense__nextMono_i4128569600(len(p0_inl36.rows))
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ p0_inl36.rows = append(p0_inl36.rows, p1_inl36)
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ m_inl36 := p0_inl36.ids
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ m_inl36[p1_inl36] = v_2
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:94:11*/ goto inl36
 									}
 								}
-								/*line check/expr/values.ergo:690:15*/ inl36:
-								/*line check/expr/values.ergo:690:15*/ {
+								/*line check/expr/values.ergo:865:15*/ inl36:
+								/*line check/expr/values.ergo:865:15*/ {
 								}
-								/*line check/expr/values.ergo:690:15*/ if dense__IDIndexMono_i4128569600(v_2) == n_3_inl33 {
-									/*line check/expr/values.ergo:690:15*/ {
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:14*/ p0_inl37 := &p0_inl32.open
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:23*/ p1_inl37 := false
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:3*/ p0_inl37.xs = append(p0_inl37.xs, p1_inl37)
+								/*line check/expr/values.ergo:865:15*/ if dense__IDIndexMono_i4128569600(v_2) == n_3_inl33 {
+									/*line check/expr/values.ergo:865:15*/ {
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:14*/ p0_inl37 := &p0_inl32.open
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:23*/ p1_inl37 := false
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:3*/ p0_inl37.xs = append(p0_inl37.xs, p1_inl37)
 									}
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ var st125 dense__Opt[compiler_scheck_sstore__TKey]
-								/*line check/expr/values.ergo:690:15*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:12*/ st125 = dense__Opt[compiler_scheck_sstore__TKey]{n: v_2.n + uint32(1)}
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ var st125 dense__Opt[compiler_scheck_sstore__TKey]
+								/*line check/expr/values.ergo:865:15*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:12*/ st125 = dense__Opt[compiler_scheck_sstore__TKey]{n: v_2.n + uint32(1)}
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ p0_inl32.unset = st125
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:99:2*/ goto inl32
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ p0_inl32.unset = st125
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:99:2*/ goto inl32
 							}
 						}
 					}
-					/*line check/expr/values.ergo:690:15*/ {
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77:230:20*/ p1_inl39 := compiler_scheck_sstore__TKey{k: uint8(10), a: l_inl32, b: ergo.Narrow[uint32, int](len(p3_inl31), "uint32", "pool.ergo:230:56")}
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77:230:76*/ p2_inl39 := (*p0_inl32).anyOpen(p3_inl31)
-						/*line check/expr/values.ergo:690:15*/ if !(&p0_inl32.meter).Step(uint32(1)) {
-							/*line check/expr/values.ergo:690:15*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ s1_inl40 := dense__OptUnpackMono_i4128569600(p0_inl32.unset)
-								/*line check/expr/values.ergo:690:15*/ switch s1_inl40.tag {
+					/*line check/expr/values.ergo:865:15*/ {
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77:230:20*/ p1_inl39 := compiler_scheck_sstore__TKey{k: uint8(10), a: l_inl32, b: ergo.Narrow[uint32, int](len(p3_inl31), "uint32", "pool.ergo:230:56")}
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77:230:76*/ p2_inl39 := (*p0_inl32).anyOpen(p3_inl31)
+						/*line check/expr/values.ergo:865:15*/ if !(&p0_inl32.meter).Step(uint32(1)) {
+							/*line check/expr/values.ergo:865:15*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ s1_inl40 := dense__OptUnpackMono_i4128569600(p0_inl32.unset)
+								/*line check/expr/values.ergo:865:15*/ switch s1_inl40.tag {
 								case uint8(0):
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ n_1_inl40 := s1_inl40.as0()
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ v_2 = n_1_inl40.Value
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:91:2*/ goto inl39
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ n_1_inl40 := s1_inl40.as0()
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ v_2 = n_1_inl40.Value
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:91:2*/ goto inl39
 								case uint8(1):
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ n_2_inl40 := option__None{}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ _ = n_2_inl40
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:93:2*/ n_3_inl40 := dense__InternerInternedMono_i4128569600(p0_inl32.keys)
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:94:2*/ v_2 = dense__InternerInternMono_i4128569600(&p0_inl32.keys, compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)})
-									/*line check/expr/values.ergo:690:15*/ if dense__IDIndexMono_i4128569600(v_2) == n_3_inl40 {
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:96:3*/ dense__ColPushMono_i229794944(&p0_inl32.open, false)
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ n_2_inl40 := option__None{}
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:89:1*/ _ = n_2_inl40
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:93:2*/ n_3_inl40 := dense__InternerInternedMono_i4128569600(p0_inl32.keys)
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:94:2*/ v_2 = dense__InternerInternMono_i4128569600(&p0_inl32.keys, compiler_scheck_sstore__TKey{k: uint8(1), a: uint32(0), b: uint32(0)})
+									/*line check/expr/values.ergo:865:15*/ if dense__IDIndexMono_i4128569600(v_2) == n_3_inl40 {
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:96:3*/ dense__ColPushMono_i229794944(&p0_inl32.open, false)
 									}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:98:2*/ p0_inl32.unset = dense__IDOptOfMono_i4128569600(v_2)
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:99:2*/ goto inl39
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:98:2*/ p0_inl32.unset = dense__IDOptOfMono_i4128569600(v_2)
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:99:2*/ goto inl39
 								default:
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:100:1*/ panic("ergo: defect: no case of the match at 89:2 matched")
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11>check/store/pool.ergo@108.10:100:1*/ panic("ergo: defect: no case of the match at 89:2 matched")
 								}
 							}
 						}
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:1*/ var n_inl39 int
-						/*line check/expr/values.ergo:690:15*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:26*/ p0_inl41 := p0_inl32.keys
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:9*/ n_inl39 = len(p0_inl41.rows)
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:1*/ var n_inl39 int
+						/*line check/expr/values.ergo:865:15*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:26*/ p0_inl41 := p0_inl32.keys
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:110:9*/ n_inl39 = len(p0_inl41.rows)
 						}
-						/*line check/expr/values.ergo:690:15*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:23*/ p0_inl42 := &p0_inl32.keys
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:32*/ p1_inl42 := p1_inl39
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_1_inl42, ok_inl42 := p0_inl42.ids[p1_inl42]
-							/*line check/expr/values.ergo:690:15*/ if ok_inl42 {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ id_1_inl42 := option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: v_1_inl42}
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_2 = id_1_inl42.Value
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ goto inl42
+						/*line check/expr/values.ergo:865:15*/ {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:23*/ p0_inl42 := &p0_inl32.keys
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:32*/ p1_inl42 := p1_inl39
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_1_inl42, ok_inl42 := p0_inl42.ids[p1_inl42]
+							/*line check/expr/values.ergo:865:15*/ if ok_inl42 {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ id_1_inl42 := option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: v_1_inl42}
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_2 = id_1_inl42.Value
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ goto inl42
 							} else {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_2 = dense__nextMono_i4128569600(len(p0_inl42.rows))
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ p0_inl42.rows = append(p0_inl42.rows, p1_inl42)
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ m_inl42 := p0_inl42.ids
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ m_inl42[p1_inl42] = v_2
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ goto inl42
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ v_2 = dense__nextMono_i4128569600(len(p0_inl42.rows))
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ p0_inl42.rows = append(p0_inl42.rows, p1_inl42)
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ m_inl42 := p0_inl42.ids
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ m_inl42[p1_inl42] = v_2
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:111:10*/ goto inl42
 							}
 						}
-						/*line check/expr/values.ergo:690:15*/ inl42:
-						/*line check/expr/values.ergo:690:15*/ {
+						/*line check/expr/values.ergo:865:15*/ inl42:
+						/*line check/expr/values.ergo:865:15*/ {
 						}
-						/*line check/expr/values.ergo:690:15*/ if dense__IDIndexMono_i4128569600(v_2) == n_inl39 {
-							/*line check/expr/values.ergo:690:15*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:113:13*/ p0_inl43 := &p0_inl32.open
-								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:113:2*/ p0_inl43.xs = append(p0_inl43.xs, p2_inl39)
+						/*line check/expr/values.ergo:865:15*/ if dense__IDIndexMono_i4128569600(v_2) == n_inl39 {
+							/*line check/expr/values.ergo:865:15*/ {
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:113:13*/ p0_inl43 := &p0_inl32.open
+								/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:113:2*/ p0_inl43.xs = append(p0_inl43.xs, p2_inl39)
 							}
 						}
-						/*line check/expr/values.ergo:690:15*/ if int(p1_inl39.k) == 1 && p1_inl39.a == uint32(0) && p1_inl39.b == uint32(0) {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ o_1_inl39 := p0_inl32.unset
-							/*line check/expr/values.ergo:690:15*/ {
-								/*line check/expr/values.ergo:690:15*/ {
-									/*line check/expr/values.ergo:690:15*/ if o_1_inl39.n == uint32(0) {
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ _ = option__None{}
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ goto fuse2_inl39
+						/*line check/expr/values.ergo:865:15*/ if int(p1_inl39.k) == 1 && p1_inl39.a == uint32(0) && p1_inl39.b == uint32(0) {
+							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ o_1_inl39 := p0_inl32.unset
+							/*line check/expr/values.ergo:865:15*/ {
+								/*line check/expr/values.ergo:865:15*/ {
+									/*line check/expr/values.ergo:865:15*/ if o_1_inl39.n == uint32(0) {
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ _ = option__None{}
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ goto fuse2_inl39
 									}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: o_1_inl39.n - uint32(1)}}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ goto fuse1_inl39
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ _ = option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: o_1_inl39.n - uint32(1)}}
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:116:2*/ goto fuse1_inl39
 								}
-								/*line check/expr/values.ergo:690:15*/ fuse1_inl39:
-								/*line check/expr/values.ergo:690:15*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:117:19*/ goto fuse3_inl39
+								/*line check/expr/values.ergo:865:15*/ fuse1_inl39:
+								/*line check/expr/values.ergo:865:15*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:117:19*/ goto fuse3_inl39
 								}
-								/*line check/expr/values.ergo:690:15*/ fuse2_inl39:
-								/*line check/expr/values.ergo:690:15*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ var st146 dense__Opt[compiler_scheck_sstore__TKey]
-									/*line check/expr/values.ergo:690:15*/ {
-										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:13*/ st146 = dense__Opt[compiler_scheck_sstore__TKey]{n: v_2.n + uint32(1)}
+								/*line check/expr/values.ergo:865:15*/ fuse2_inl39:
+								/*line check/expr/values.ergo:865:15*/ {
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ var st146 dense__Opt[compiler_scheck_sstore__TKey]
+									/*line check/expr/values.ergo:865:15*/ {
+										/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:13*/ st146 = dense__Opt[compiler_scheck_sstore__TKey]{n: v_2.n + uint32(1)}
 									}
-									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ p0_inl32.unset = st146
+									/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ p0_inl32.unset = st146
 								}
-								/*line check/expr/values.ergo:690:15*/ fuse3_inl39:
-								/*line check/expr/values.ergo:690:15*/ {
+								/*line check/expr/values.ergo:865:15*/ fuse3_inl39:
+								/*line check/expr/values.ergo:865:15*/ {
 								}
 							}
 						}
 					}
-					/*line check/expr/values.ergo:690:15*/ inl39:
-					/*line check/expr/values.ergo:690:15*/ {
+					/*line check/expr/values.ergo:865:15*/ inl39:
+					/*line check/expr/values.ergo:865:15*/ {
 					}
-					/*line check/expr/values.ergo:690:15*/ if !p0_inl32.meter.Out {
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@690.16>check/store/types_api.ergo@108.77:232:2*/ dense__SideSideSetMono_i3570656575(&p0_inl32.origin, v_2, p2_inl31)
+					/*line check/expr/values.ergo:865:15*/ if !p0_inl32.meter.Out {
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@865.16>check/store/types_api.ergo@108.77:232:2*/ dense__SideSideSetMono_i3570656575(&p0_inl32.origin, v_2, p2_inl31)
 					}
 				}
-				/*line check/expr/values.ergo:690:15*/ inl32:
-				/*line check/expr/values.ergo:690:15*/ {
+				/*line check/expr/values.ergo:865:15*/ inl32:
+				/*line check/expr/values.ergo:865:15*/ {
 				}
 			}
-			/*line check/expr/values.ergo:690:3*/ return compiler_scheck_sexpr__some(v_2)
+			/*line check/expr/values.ergo:865:3*/ return compiler_scheck_sexpr__some(v_2)
 		}
-		/*line check/expr/values.ergo:692:2*/ known8_1:
-		/*line check/expr/values.ergo:692:2*/ {
-			/*line check/expr/values.ergo:688:2*/ _ = n_1_2
+		/*line check/expr/values.ergo:867:2*/ known8_1:
+		/*line check/expr/values.ergo:867:2*/ {
+			/*line check/expr/values.ergo:863:2*/ _ = n_1_2
 		}
-		/*line check/expr/values.ergo:692:2*/ goto known8_end
-		/*line check/expr/values.ergo:692:2*/ known8_end:
-		/*line check/expr/values.ergo:692:2*/ {
+		/*line check/expr/values.ergo:867:2*/ goto known8_end
+		/*line check/expr/values.ergo:867:2*/ known8_end:
+		/*line check/expr/values.ergo:867:2*/ {
 		}
 	}
-	/*line check/expr/values.ergo:694:1*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
+	/*line check/expr/values.ergo:869:1*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
 }
 
-//line check/expr/values.ergo:678
+//line check/expr/values.ergo:853
 
 //line check/types/join.ergo:449:1
 func compiler_scheck_stypes__isSomeMono_i3251765031(o option__Option[compiler_scheck_stypes__Bare]) bool {
@@ -296804,76 +296804,76 @@ func compiler_scheck_sexpr__wireEach(env *ergo__Env, s *compiler_scheck_sstore__
 	}
 	/*line check/expr/wire.ergo:583:1*/ {
 		/*line check/expr/wire.ergo:583:22*/ p0_inl15 := *s
-		/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:660:1*/ var u_inl15 dense__ID[compiler_scheck_sstore__TKey]
+		/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:835:1*/ var u_inl15 dense__ID[compiler_scheck_sstore__TKey]
 		/*line check/expr/wire.ergo:583:1*/ {
-			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:660:24*/ p0_inl16 := p0_inl15
-			/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@660.10:261:1*/ var k_inl16 int
+			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:835:24*/ p0_inl16 := p0_inl15
+			/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@835.10:261:1*/ var k_inl16 int
 			/*line check/expr/wire.ergo:583:1*/ {
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@660.10:261:26*/ p0_inl17 := p0_inl16
-				/*line check/store/types_api.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@660.10>check/infer/unify.ergo@261.10:53:49*/ k_inl16 = int(p0_inl17.pool.Key(ty).k)
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@835.10:261:26*/ p0_inl17 := p0_inl16
+				/*line check/store/types_api.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@835.10>check/infer/unify.ergo@261.10:53:49*/ k_inl16 = int(p0_inl17.pool.Key(ty).k)
 			}
 			/*line check/expr/wire.ergo:583:1*/ if k_inl16 == 14 || k_inl16 == 17 {
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@660.10:262:43*/ u_inl15 = p0_inl16.OperandsOf(ty)[0]
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@660.10:262:43*/ goto inl16
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@835.10:262:43*/ u_inl15 = p0_inl16.OperandsOf(ty)[0]
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@835.10:262:43*/ goto inl16
 			} else {
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@660.10:262:78*/ u_inl15 = ty
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@660.10:262:78*/ goto inl16
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@835.10:262:78*/ u_inl15 = ty
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@835.10:262:78*/ goto inl16
 			}
 		}
 		/*line check/expr/wire.ergo:583:1*/ inl16:
 		/*line check/expr/wire.ergo:583:1*/ {
 		}
-		/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:661:1*/ s4_inl15 := compiler_scheck_sexpr__typeDeclIdentity(p0_inl15, k, u_inl15)
+		/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:836:1*/ s4_inl15 := compiler_scheck_sexpr__typeDeclIdentity(p0_inl15, k, u_inl15)
 		/*line check/expr/wire.ergo:583:1*/ switch s4_inl15.tag {
 		case uint8(0):
-			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:661:1*/ n_1_inl15 := s4_inl15.as0()
-			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:661:1*/ id_inl15 := n_1_inl15.Value
+			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:836:1*/ n_1_inl15 := s4_inl15.as0()
+			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:836:1*/ id_inl15 := n_1_inl15.Value
 			/*line check/expr/wire.ergo:583:1*/ if id_inl15.Path == "option" {
-				/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:664:3*/ var ops_inl15 []dense__ID[compiler_scheck_sstore__TKey]
+				/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:839:3*/ var ops_inl15 []dense__ID[compiler_scheck_sstore__TKey]
 				/*line check/expr/wire.ergo:583:1*/ {
-					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:664:30*/ p0_inl18 := p0_inl15
+					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:839:30*/ p0_inl18 := p0_inl15
 					/*line check/expr/wire.ergo:583:1*/ if int(p0_inl18.pool.Key(u_inl15).k) == 16 {
-						/*line check/store/types_api.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@664.14:63:2*/ ops_inl15 = []dense__ID[compiler_scheck_sstore__TKey]{}
-						/*line check/store/types_api.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@664.14:63:2*/ goto inl18
+						/*line check/store/types_api.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@839.14:63:2*/ ops_inl15 = []dense__ID[compiler_scheck_sstore__TKey]{}
+						/*line check/store/types_api.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@839.14:63:2*/ goto inl18
 					}
 					/*line check/expr/wire.ergo:583:1*/ {
-						/*line check/store/types_api.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@664.14:65:12*/ p0_inl19 := p0_inl18.pool
-						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:243:1*/ var k_inl19 compiler_scheck_sstore__TKey
+						/*line check/store/types_api.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@839.14:65:12*/ p0_inl19 := p0_inl18.pool
+						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:243:1*/ var k_inl19 compiler_scheck_sstore__TKey
 						/*line check/expr/wire.ergo:583:1*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl19 = dense__InternerValueMono_i4128569600(p0_inl19.keys, u_inl15)
+							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl19 = dense__InternerValueMono_i4128569600(p0_inl19.keys, u_inl15)
 						}
 						/*line check/expr/wire.ergo:583:1*/ if int(k_inl19.k) == 1 || int(k_inl19.k) == 2 || int(k_inl19.k) == 3 {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:245:2*/ ops_inl15 = []dense__ID[compiler_scheck_sstore__TKey]{}
-							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:245:2*/ goto inl18
+							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:245:2*/ ops_inl15 = []dense__ID[compiler_scheck_sstore__TKey]{}
+							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:245:2*/ goto inl18
 						}
-						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:247:1*/ start_inl19 := int(p0_inl19.starts[int(k_inl19.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:248:1*/ ops_inl15 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl19.extra, start_inl19, start_inl19+int(k_inl19.b))
-						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:248:1*/ goto inl18
+						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:247:1*/ start_inl19 := int(p0_inl19.starts[int(k_inl19.a)])
+						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:248:1*/ ops_inl15 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl19.extra, start_inl19, start_inl19+int(k_inl19.b))
+						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@583.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:248:1*/ goto inl18
 					}
 				}
 				/*line check/expr/wire.ergo:583:1*/ inl18:
 				/*line check/expr/wire.ergo:583:1*/ {
 				}
 				/*line check/expr/wire.ergo:583:1*/ if id_inl15.Name == "None" && len(ops_inl15) == 0 {
-					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:666:4*/ s10 = struct {
+					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:841:4*/ s10 = struct {
 						F0 string
 						F1 dense__ID[compiler_scheck_sstore__TKey]
 					}{F0: "None", F1: u_inl15}
-					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:666:4*/ goto inl15
+					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:841:4*/ goto inl15
 				}
 				/*line check/expr/wire.ergo:583:1*/ if (id_inl15.Name == "Some" || id_inl15.Name == "Option") && len(ops_inl15) == 1 {
-					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:669:4*/ s10 = struct {
+					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:844:4*/ s10 = struct {
 						F0 string
 						F1 dense__ID[compiler_scheck_sstore__TKey]
 					}{F0: id_inl15.Name, F1: ops_inl15[0]}
-					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:669:4*/ goto inl15
+					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:844:4*/ goto inl15
 				}
 			}
 		case uint8(1):
-			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:661:1*/ n_2_inl15 := option__None{}
-			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:661:1*/ _ = n_2_inl15
+			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:836:1*/ n_2_inl15 := option__None{}
+			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:836:1*/ _ = n_2_inl15
 		}
-		/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:674:1*/ s10 = struct {
+		/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@583.8:849:1*/ s10 = struct {
 			F0 string
 			F1 dense__ID[compiler_scheck_sstore__TKey]
 		}{F0: "", F1: ty}
@@ -306562,17 +306562,17 @@ func compiler_scheck_stypes__bindArgs(s *compiler_scheck_sstore__Store, n int, m
 
 //line check/types/join.ergo:342
 
-//line check/expr/values.ergo:654:1
+//line check/expr/values.ergo:829:1
 func (k compiler_scheck_sexpr__Pkg) optionForeign(name string) int {
-	/*line check/expr/values.ergo:655:1*/ f := k.foreignAt("option", name)
-	/*line check/expr/values.ergo:656:1*/ if f >= 0 {
-		/*line check/expr/values.ergo:656:13*/ return f
+	/*line check/expr/values.ergo:830:1*/ f := k.foreignAt("option", name)
+	/*line check/expr/values.ergo:831:1*/ if f >= 0 {
+		/*line check/expr/values.ergo:831:13*/ return f
 	} else {
-		/*line check/expr/values.ergo:656:24*/ return k.foreignAt("prelude", name)
+		/*line check/expr/values.ergo:831:24*/ return k.foreignAt("prelude", name)
 	}
 }
 
-//line check/expr/values.ergo:655
+//line check/expr/values.ergo:830
 
 //line check/types/elide.ergo:449:1
 func compiler_scheck_stypes__localMember(env *ergo__Env, s *compiler_scheck_sstore__Store, e compiler_scheck_stypes__Env_1, union_1 int, ref compiler_scheck_sstore__XRef, args []dense__ID[compiler_scheck_sstore__TKey]) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
@@ -314503,76 +314503,76 @@ func compiler_scheck_sexpr__wireNeedsEach(env *ergo__Env, s *compiler_scheck_sst
 	}
 	/*line check/expr/wire.ergo:466:1*/ {
 		/*line check/expr/wire.ergo:466:22*/ p0_inl15 := *s
-		/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:660:1*/ var u_inl15 dense__ID[compiler_scheck_sstore__TKey]
+		/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:835:1*/ var u_inl15 dense__ID[compiler_scheck_sstore__TKey]
 		/*line check/expr/wire.ergo:466:1*/ {
-			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:660:24*/ p0_inl16 := p0_inl15
-			/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@660.10:261:1*/ var k_inl16 int
+			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:835:24*/ p0_inl16 := p0_inl15
+			/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@835.10:261:1*/ var k_inl16 int
 			/*line check/expr/wire.ergo:466:1*/ {
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@660.10:261:26*/ p0_inl17 := p0_inl16
-				/*line check/store/types_api.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@660.10>check/infer/unify.ergo@261.10:53:49*/ k_inl16 = int(p0_inl17.pool.Key(ty).k)
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@835.10:261:26*/ p0_inl17 := p0_inl16
+				/*line check/store/types_api.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@835.10>check/infer/unify.ergo@261.10:53:49*/ k_inl16 = int(p0_inl17.pool.Key(ty).k)
 			}
 			/*line check/expr/wire.ergo:466:1*/ if k_inl16 == 14 || k_inl16 == 17 {
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@660.10:262:43*/ u_inl15 = p0_inl16.OperandsOf(ty)[0]
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@660.10:262:43*/ goto inl16
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@835.10:262:43*/ u_inl15 = p0_inl16.OperandsOf(ty)[0]
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@835.10:262:43*/ goto inl16
 			} else {
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@660.10:262:78*/ u_inl15 = ty
-				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@660.10:262:78*/ goto inl16
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@835.10:262:78*/ u_inl15 = ty
+				/*line check/infer/unify.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@835.10:262:78*/ goto inl16
 			}
 		}
 		/*line check/expr/wire.ergo:466:1*/ inl16:
 		/*line check/expr/wire.ergo:466:1*/ {
 		}
-		/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:661:1*/ s4_inl15 := compiler_scheck_sexpr__typeDeclIdentity(p0_inl15, k, u_inl15)
+		/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:836:1*/ s4_inl15 := compiler_scheck_sexpr__typeDeclIdentity(p0_inl15, k, u_inl15)
 		/*line check/expr/wire.ergo:466:1*/ switch s4_inl15.tag {
 		case uint8(0):
-			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:661:1*/ n_1_inl15 := s4_inl15.as0()
-			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:661:1*/ id_inl15 := n_1_inl15.Value
+			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:836:1*/ n_1_inl15 := s4_inl15.as0()
+			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:836:1*/ id_inl15 := n_1_inl15.Value
 			/*line check/expr/wire.ergo:466:1*/ if id_inl15.Path == "option" {
-				/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:664:3*/ var ops_inl15 []dense__ID[compiler_scheck_sstore__TKey]
+				/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:839:3*/ var ops_inl15 []dense__ID[compiler_scheck_sstore__TKey]
 				/*line check/expr/wire.ergo:466:1*/ {
-					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:664:30*/ p0_inl18 := p0_inl15
+					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:839:30*/ p0_inl18 := p0_inl15
 					/*line check/expr/wire.ergo:466:1*/ if int(p0_inl18.pool.Key(u_inl15).k) == 16 {
-						/*line check/store/types_api.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@664.14:63:2*/ ops_inl15 = []dense__ID[compiler_scheck_sstore__TKey]{}
-						/*line check/store/types_api.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@664.14:63:2*/ goto inl18
+						/*line check/store/types_api.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@839.14:63:2*/ ops_inl15 = []dense__ID[compiler_scheck_sstore__TKey]{}
+						/*line check/store/types_api.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@839.14:63:2*/ goto inl18
 					}
 					/*line check/expr/wire.ergo:466:1*/ {
-						/*line check/store/types_api.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@664.14:65:12*/ p0_inl19 := p0_inl18.pool
-						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:243:1*/ var k_inl19 compiler_scheck_sstore__TKey
+						/*line check/store/types_api.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@839.14:65:12*/ p0_inl19 := p0_inl18.pool
+						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:243:1*/ var k_inl19 compiler_scheck_sstore__TKey
 						/*line check/expr/wire.ergo:466:1*/ {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl19 = dense__InternerValueMono_i4128569600(p0_inl19.keys, u_inl15)
+							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2>check/store/pool.ergo@243.10:238:42*/ k_inl19 = dense__InternerValueMono_i4128569600(p0_inl19.keys, u_inl15)
 						}
 						/*line check/expr/wire.ergo:466:1*/ if int(k_inl19.k) == 1 || int(k_inl19.k) == 2 || int(k_inl19.k) == 3 {
-							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:245:2*/ ops_inl15 = []dense__ID[compiler_scheck_sstore__TKey]{}
-							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:245:2*/ goto inl18
+							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:245:2*/ ops_inl15 = []dense__ID[compiler_scheck_sstore__TKey]{}
+							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:245:2*/ goto inl18
 						}
-						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:247:1*/ start_inl19 := int(p0_inl19.starts[int(k_inl19.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:248:1*/ ops_inl15 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl19.extra, start_inl19, start_inl19+int(k_inl19.b))
-						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@664.14>check/store/types_api.ergo@65.2:248:1*/ goto inl18
+						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:247:1*/ start_inl19 := int(p0_inl19.starts[int(k_inl19.a)])
+						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:248:1*/ ops_inl15 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl19.extra, start_inl19, start_inl19+int(k_inl19.b))
+						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@466.8>check/expr/values.ergo@839.14>check/store/types_api.ergo@65.2:248:1*/ goto inl18
 					}
 				}
 				/*line check/expr/wire.ergo:466:1*/ inl18:
 				/*line check/expr/wire.ergo:466:1*/ {
 				}
 				/*line check/expr/wire.ergo:466:1*/ if id_inl15.Name == "None" && len(ops_inl15) == 0 {
-					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:666:4*/ s10 = struct {
+					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:841:4*/ s10 = struct {
 						F0 string
 						F1 dense__ID[compiler_scheck_sstore__TKey]
 					}{F0: "None", F1: u_inl15}
-					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:666:4*/ goto inl15
+					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:841:4*/ goto inl15
 				}
 				/*line check/expr/wire.ergo:466:1*/ if (id_inl15.Name == "Some" || id_inl15.Name == "Option") && len(ops_inl15) == 1 {
-					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:669:4*/ s10 = struct {
+					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:844:4*/ s10 = struct {
 						F0 string
 						F1 dense__ID[compiler_scheck_sstore__TKey]
 					}{F0: id_inl15.Name, F1: ops_inl15[0]}
-					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:669:4*/ goto inl15
+					/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:844:4*/ goto inl15
 				}
 			}
 		case uint8(1):
-			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:661:1*/ n_2_inl15 := option__None{}
-			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:661:1*/ _ = n_2_inl15
+			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:836:1*/ n_2_inl15 := option__None{}
+			/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:836:1*/ _ = n_2_inl15
 		}
-		/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:674:1*/ s10 = struct {
+		/*line check/expr/values.ergo#ergo-inline-check/expr/wire.ergo@466.8:849:1*/ s10 = struct {
 			F0 string
 			F1 dense__ID[compiler_scheck_sstore__TKey]
 		}{F0: "", F1: ty}
