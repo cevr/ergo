@@ -450,21 +450,12 @@ func DecodeEntries(text string) []Entry {
 type badFile {}
 
 func readField(text string, at mut int) string fails badFile {
-	let rest = text[*at:text.Len()]
-	let colon = strings.Index(rest, ":")
-	if colon <= 0 {
+	let f = lint.FieldAt(text, *at) catch {
+	case lint.BadField:
 		return badFile
 	}
-	let n = strconv.Atoi(rest[0:colon]) catch {
-	case strconv.Malformed | strconv.OutOfRange:
-		return badFile
-	}
-	let start = *at + colon + 1
-	if n < 0 || n > text.Len()-start {
-		return badFile
-	}
-	*at = start + n
-	text[start : start+n]
+	*at = f.End
+	text[f.Start:f.End]
 }
 
 func readEntry(text string, at mut int) Entry fails badFile {

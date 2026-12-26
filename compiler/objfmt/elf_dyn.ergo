@@ -698,8 +698,8 @@ let elfDynRx86TpOff64 uint32 = uint32(18)
 
 // Where a symbol of a hosted shared object is: in a library, at a loaded
 // address the base moves, at an offset of the thread-local block, at a
-// fixed value (an absolute symbol, or 0 for a weak undefined one), or
-// nowhere.
+// fixed value (an absolute symbol), or nowhere. A weak undefined symbol is
+// an import: the loader binds it, or leaves its slot null.
 let elfDynAtImport uint8 = uint8(1)
 let elfDynAtLoaded uint8 = uint8(2)
 let elfDynAtTls uint8 = uint8(3)
@@ -727,7 +727,7 @@ func elfDynHostedAt(ins []elfExecDynIn, defs Map[string, elfExecDynDef], input i
 		if name == "_GLOBAL_OFFSET_TABLE_" {
 			return elfDynAtLoaded
 		}
-		return if name != "" && d.SymBinds[sym] == BindWeak { elfDynAtFixed } else { elfDynAtNowhere }
+		return if name != "" && d.SymBinds[sym] == BindWeak { elfDynAtImport } else { elfDynAtNowhere }
 	}
 	if sh == shnAbs {
 		return elfDynAtFixed
@@ -737,6 +737,43 @@ func elfDynHostedAt(ins []elfExecDynIn, defs Map[string, elfExecDynDef], input i
 	}
 	let c = ins[i].class[int(sh)]
 	if c == elfExecDynTlsData || c == elfExecDynTlsBss { elfDynAtTls } else { elfDynAtLoaded }
+}
+
+// elfDynHostedImported are the symbols the loaded relocations of ins take
+// from outside, in the order they are met, with the kind and the binding
+// of each: weak when every reference is weak, so that the loader leaves a
+// missing one null and refuses the image for any other.
+func elfDynHostedImported(ins []elfExecDynIn, defs Map[string, elfExecDynDef]) ([]string, []uint8, []uint8) {
+	let mut names = []string{}
+	let mut kinds = []uint8{}
+	let mut binds = []uint8{}
+	let mut seen = Map[string, int]{}
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for r in 0..d.RelocTypes.Len() {
+			let c = ins[i].class[int(d.RelocSecIdx[r])]
+			if c == elfExecDynSkip || c == elfExecDynBss || c == elfExecDynTlsBss {
+				continue
+			}
+			let sym = int(d.RelocSyms[r])
+			if d.SymShndx[sym] != uint32(0) || elfDynHostedAt(ins, defs, i, sym) != elfDynAtImport {
+				continue
+			}
+			let name = d.SymNames[sym]
+			match seen.Get(name) {
+			case option.Some{Value: k}:
+				if d.SymBinds[sym] != BindWeak {
+					binds[k] = BindGlobal
+				}
+			case option.None:
+				seen[name] = names.Len()
+				names = names.Append(name)
+				kinds = kinds.Append(d.SymKinds[sym])
+				binds = binds.Append(if d.SymBinds[sym] == BindWeak { BindWeak } else { BindGlobal })
+			}
+		}
+	}
+	(names, kinds, binds)
 }
 
 // elfDynHostedRela is one dynamic relocation of a hosted shared object: it
@@ -831,6 +868,9 @@ func elfDynHostedRelas(ins []elfExecDynIn, defs Map[string, elfExecDynDef], impo
 				if at == elfDynAtFixed {
 					return linkRefuse("reloc", what+" is relative to its place and \(name) has a fixed value")
 				}
+				if t == elfExecDynPc32 && at == elfDynAtImport && d.SymBinds[sym] == BindWeak {
+					return linkRefuse("reloc", what+" takes the address of \(name) by its distance, which is never null: a weak undefined symbol is read through the GOT")
+				}
 			} else {
 				return linkRefuse("reloc", what+" of type \(t) is not linked in a hosted shared object")
 			}
@@ -900,7 +940,7 @@ func elfDynLinkHosted(objs [][]byte, entry string, soname string, names []string
 			}
 		}
 	}
-	let (imports, importKinds, _) = elfExecDynImports(read, defs)
+	let (imports, importKinds, importBinds) = elfDynHostedImported(read, defs)
 	let (withGot, _, importSlot, gotSlots) = elfExecDynAssignGot(read, imports)
 	let mut set = elfExecDynSet{ins: withGot}
 	let views = elfDynHostedViews(set.ins)
@@ -993,7 +1033,7 @@ func elfDynLinkHosted(objs [][]byte, entry string, soname string, names []string
 	for k in 0..imports.Len() {
 		let base = int(lay.dynsymOff) + 24*(exports.Len()+k+1)
 		w.Put32(base, uint32(importOffs[k]))
-		w.b[base+4] = byte((uint32(BindGlobal) << uint32(4)) | uint32(importKinds[k]))
+		w.b[base+4] = byte((uint32(importBinds[k]) << uint32(4)) | uint32(importKinds[k]))
 	}
 	elfExecDynPutHash(&w, int(lay.hashOff), exportNames, nSyms)
 	let mut pltAt = Map[string, uint64]{}
@@ -1022,7 +1062,7 @@ func elfDynLinkHosted(objs [][]byte, entry string, soname string, names []string
 			let place = lay.addr[int(c)] + ins[i].off[sec] + d.RelocOffs[r]
 			let sym = int(d.RelocSyms[r])
 			let name = d.SymNames[sym]
-			let isImport = elfExecDynNeedsImport(d, sym, defs)
+			let isImport = d.SymShndx[sym] == uint32(0) && pltAt.Get(name) != option.None
 			let t = d.RelocTypes[r]
 			let slot = ins[i].gotSlot[r]
 			let mut target = ins[i].symAt[sym]
@@ -1117,7 +1157,10 @@ func elfDynLinkHosted(objs [][]byte, entry string, soname string, names []string
 // (R_X86_64_GLOB_DAT, DF_BIND_NOW), with a PLT entry for calls; an
 // initial-exec thread-local word's slot is R_X86_64_TPOFF64, under PT_TLS
 // and DF_STATIC_TLS. With no library an undefined symbol is refused, and
-// a name of names no input defines is always refused.
+// a name of names no input defines is always refused. A symbol that is only
+// weakly undefined needs no library: as with ld, it is a weak import, so a
+// guard reads null in its slot when the process has no definition, and the
+// guarded call goes through its PLT entry.
 //
 // Limits: ELF ties no import to a library, so the link cannot tell that
 // the libraries lack a name; the loader refuses the image then. A
@@ -1337,6 +1380,127 @@ law AHostedSharedObjectImportsLibcAndHoldsItsTls(seed uint64) {
 	assert strings.HasSuffix(elfDynHostedRefusal(seed, elfExecDynTpOff32, []string{"libc.so.6"}), ": a shared object cannot hold a local-exec TLS offset")
 	assert strings.HasSuffix(elfDynHostedRefusal(seed, elfExecDynR32S, []string{"libc.so.6"}), " writes an absolute 32-bit address, which a shared object cannot relocate")
 	true
+}
+
+// elfDynWeakLink links a seeded object of one to three functions
+// weak_fn_k, each "if (weak_k) weak_k()" as cc -fPIC writes it: the guard
+// reads the GOT, the call is a PLT32. A second object calls weak_0 by a
+// strong reference when seed%3 is 1, and defines it when seed%3 is 2. With
+// lea the guards take the address by its distance instead.
+func elfDynWeakLink(seed uint64, lea bool) Linked fails NotLinked | UndefinedLabel | ObjError {
+	let mut o = NewObject(ArchX86_64)
+	let mut names = []string{}
+	for k in 0..elfDynHostedWords(seed)+1 {
+		let weak = o.AddSym(SymSpec{Name: "weak_\(k)", Bind: BindWeak, Kind: SymNone, Sec: SecUndef, Value: uint64(0), Size: uint64(0)})
+		let mut a = NewAmd64Asm()
+		a.Prologue(uint32(0))
+		if lea {
+			a.LeaRipSym(X64Rax, weak, uint64(0))
+		} else {
+			// mov rax, [rip + slot of weak]
+			a.Code.U8(uint32(0x48))
+			a.Code.U8(uint32(0x8b))
+			a.Code.U8(uint32(0x05))
+			a.Relocs = a.Relocs.Append(AsmReloc{Off: uint32(a.Code.Size()), Kind: RelocGotPCRel, Sym: weak, Addend: uint64(0)})
+			a.Code.U32(uint32(0))
+		}
+		a.CmpImm32(X64Rax, 0)
+		let absent = a.NewLabel()
+		a.Je(absent)
+		a.CallSym(weak)
+		a.BindLabel(absent)
+		a.Epilogue(uint32(0))
+		let _ = try EmitAmd64Func(&o, "weak_fn_\(k)", BindGlobal, &a)
+		names = names.Append("weak_fn_\(k)")
+	}
+	let mut other = NewObject(ArchX86_64)
+	let mut b = NewAmd64Asm()
+	b.Prologue(uint32(0))
+	if seed%uint64(3) == uint64(1) {
+		b.CallSym(other.EnsureUndefSym("weak_0"))
+	}
+	b.Epilogue(uint32(0))
+	let _ = try EmitAmd64Func(&other, if seed%uint64(3) == uint64(2) { "weak_0" } else { "weak_init" }, BindGlobal, &b)
+	let libraries = if seed%uint64(3) == uint64(1) { []string{"libc.so.6"} } else { []string{} }
+	try LinkHostedSharedObject(LinkELF64Shared, [][]byte{try WriteELF64(o), try WriteELF64(other)}, "weak_fn_0", "libweak.so", names, names, libraries)
+}
+
+// AGuardedCallToAWeakSymbolLinks: in the image of elfDynWeakLink each guard
+// reads a slot with one dynamic relocation. For a symbol no input defines it
+// is GLOB_DAT of an undefined .dynsym entry of that name, which the loader
+// leaves null, weak unless another input needs the symbol, and the call goes
+// through the PLT entry that jumps through the same slot. For a symbol
+// another input defines, the slot and the call both reach the definition. A
+// guard that takes the address by its distance is refused, as ld does.
+law AGuardedCallToAWeakSymbolLinks(seed uint64) {
+	let l = elfDynWeakLink(seed, false) catch {
+	case NotLinked | UndefinedLabel | ObjError:
+		return false
+	}
+	let img = l.Image
+	let mut dynOff = 0
+	for k in 0..int(elfExecDynU16(img, 56)) {
+		if uint32(elfExecDynU32(img, 64+56*k)) == elfDynPTypeDynamic {
+			dynOff = int(elfExecDynU64(img, 64+56*k+8))
+		}
+	}
+	let mut tags = Map[uint64, int]{}
+	for elfExecDynU64(img, dynOff) != elfDynDtNull {
+		tags[elfExecDynU64(img, dynOff)] = int(elfExecDynU64(img, dynOff+8))
+		dynOff = dynOff + 16
+	}
+	let tag = func(t uint64) int {
+		match tags.Get(t) {
+		case option.Some{Value: v}:
+			v
+		case option.None:
+			-1
+		}
+	}
+	for k in 0..elfDynHostedWords(seed)+1 {
+		let mut at = match l.Syms.Get("weak_fn_\(k)") {
+		case option.Some{Value: v}:
+			int(v)
+		case option.None:
+			return false
+		}
+		for elfExecDynU32(img, at)&uint64(0xffffff) != uint64(0x058b48) {
+			at = at + 1
+		}
+		let slot = at + 7 + int(elfExecDynU32(img, at+3))
+		at = at + 7
+		for img[at] != byte(0xe8) {
+			at = at + 1
+		}
+		let target = at + 5 + int(elfExecDynU32(img, at+1))
+		let mut fills = 0
+		for r in 0..tag(elfDynDtRelasz)/24 {
+			let rela = tag(elfDynDtRela) + 24*r
+			if int(elfExecDynU64(img, rela)) != slot {
+				continue
+			}
+			fills = fills + 1
+			let kind = uint32(elfExecDynU32(img, rela+8))
+			if k == 0 && seed%uint64(3) == uint64(2) {
+				assert kind == elfDynRx86Relative && int(elfExecDynU64(img, rela+16)) == target
+				continue
+			}
+			let sym = tag(elfDynDtSymtab) + 24*int(elfExecDynU32(img, rela+12))
+			let bind = if k == 0 && seed%uint64(3) == uint64(1) { BindGlobal } else { BindWeak }
+			assert kind == elfExecDynGlobDat && elfExecDynU64(img, rela+16) == uint64(0)
+			assert elfDynCStringAt(img, uint64(tag(elfDynDtStrtab))+elfExecDynU32(img, sym)) == "weak_\(k)"
+			assert uint32(img[sym+4])>>uint32(4) == uint32(bind) && elfExecDynU16(img, sym+6) == uint64(0)
+			assert elfExecDynU16(img, target) == uint64(0x25ff) && target+6+int(elfExecDynU32(img, target+2)) == slot
+		}
+		assert fills == 1
+	}
+	let _ = elfDynWeakLink(seed/uint64(3)*uint64(3), true) catch {
+	case NotLinked as n:
+		return strings.HasSuffix(n.Reason, " takes the address of weak_0 by its distance, which is never null: a weak undefined symbol is read through the GOT")
+	case UndefinedLabel | ObjError:
+		return false
+	}
+	false
 }
 
 // elfDynExportName is the exported function name at index j in
