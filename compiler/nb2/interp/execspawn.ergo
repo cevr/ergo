@@ -615,6 +615,7 @@ type execspawnCase {
 			// A host with no user namespace runs nothing in the sandbox.
 			return true
 		}
+		assert execspawnWhyNot(made) == ""
 		assert made.Ints[0] > 0 && made.Ints[1] > 0 && made.Ints[2:5] == []int{0, 0, 0}
 		let ids = []V{IntV(made.Ints[0]), IntV(made.Ints[1])}
 		let first = execspawnCall(&st, held, "ergo_exec_wait_detached", ids)
@@ -649,6 +650,7 @@ type execspawnCase {
 		if ends.Op == testfolderRefusedOp && strings.Contains(ends.Str, testsandboxPrefix) {
 			return true
 		}
+		assert execspawnWhyNot(ends) == ""
 		let r = ends.Ints[0]
 		let w = ends.Ints[1]
 		let twin = execspawnCall(&st, held, "ergo_exec_pipe_dup", []V{IntV(w)}).Ints[0]
@@ -705,6 +707,7 @@ type execspawnCase {
 		if made.Op == testfolderRefusedOp && strings.Contains(made.Str, testsandboxPrefix) {
 			return true
 		}
+		assert execspawnWhyNot(made) == ""
 		let child = execspawnSeen(held, folder, "until [ -s pid ]; do :; done; cat pid; rm pid")
 		let left = "ls -d /proc/\(made.Ints[0]) /proc/" + strings.TrimSpace(child) + " 2> /dev/null | wc -l"
 		assert strings.TrimSpace(execspawnSeen(held, folder, left)) == "2"
@@ -727,6 +730,7 @@ type execspawnCase {
 		if made.Op == testfolderRefusedOp && strings.Contains(made.Str, testsandboxPrefix) {
 			return true
 		}
+		assert execspawnWhyNot(made) == ""
 		let (slow, steps) = execspawnRunOf(&st, held, execspawnWaitProgram("ergo_exec_wait_detached", made.Ints[0], made.Ints[1], 1, sleeps))
 		let (again, quick) = execspawnRunOf(&st, held, execspawnWaitProgram("ergo_exec_wait_detached", made.Ints[0], made.Ints[1], 1, sleeps))
 		testsandboxEnd(&st)
@@ -745,6 +749,7 @@ type execspawnCase {
 		if ends.Op == testfolderRefusedOp && strings.Contains(ends.Str, testsandboxPrefix) {
 			return true
 		}
+		assert execspawnWhyNot(ends) == ""
 		if ran {
 			let made = execspawnCall(&st, held, "ergo_exec_spawn", []V{execspawnText(execspawnSinks("1", "", "1") + execspawnSh("exit 0", ""))})
 			let _ = execspawnCall(&st, held, "ergo_exec_wait_detached", []V{IntV(made.Ints[0]), IntV(made.Ints[1])})
@@ -775,7 +780,8 @@ func execspawnHereOf() execspawnHere needs os.TestAmbient {
 		// A host with no user namespace: the laws say so themselves.
 		return execspawnHere{folder: os.TestFolder(), held: held, keeper: beside}
 	}
-	execspawnHere{folder: os.TestFolder(), held: held, keeper: strings.TrimSpace(found.Stdout)}
+	let seen = strings.TrimSpace(found.Stdout)
+	execspawnHere{folder: os.TestFolder(), held: held, keeper: if seen == "" { beside } else { seen }}
 }
 
 // execspawnOnFolder is the test's folder and its exec Host.
@@ -793,6 +799,12 @@ func execspawnSh(script string, stdin string) string {
 // out at path, standard error to the kind errs.
 func execspawnSinks(out string, path string, errs string) string {
 	execspawnFrame([]string{out, path, "0", errs, "", "0"})
+}
+
+// execspawnWhyNot is why the model performed nothing for a call that gave
+// got, "" when it did: a law that needs a program stops there, by name.
+func execspawnWhyNot(got HostOp) string {
+	if got.Op == testfolderRefusedOp { got.Str } else { "" }
 }
 
 // execspawnCall is the run st's answer to the call op of args, asked again
