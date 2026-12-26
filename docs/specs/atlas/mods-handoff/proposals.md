@@ -67,10 +67,13 @@ Sources: the riffs' proposals file (folded in whole), the daily and weekly riffs
 | Dec 23 daily #3 | A worker resumed cold starts from its derived checkpoint (Dec 22 #2 again) | built and installed (`67ab953e`, pair-1223b); 80k to 29k written per cold resume | filed Dec 23 (32 cold resumes, 4.28M writes) |
 | Dec 24 daily #1 | Mark the cache where the last request ended as well as at the new end | built and installed (`cf5775aa1a`, pair-1224a); 0 misses since, one real case (119 letters) | filed Dec 24 (22 full rewrites, 4.27M written, all with 20 or more letters in between; no hit above 19) |
 | Dec 24 daily #2 | Record every lane box with its hours and peak CPU and memory, then size it | partly (the after-landing boxes have lines but no samples; the lane boxes are gone) | filed Dec 24 (about $92 of runtime in a day, 156 boxes, no record) |
-| Dec 24 daily #3 | The snapshot cost test takes the least of several CPU samples | built, not landed (`2a3530f6`) | filed Dec 24 (two of four red merge checks, once at load 5) |
-| Dec 25 daily #1 | A cold worker folds from 60k tokens, not 100k | not built | filed Dec 25 (25 whole rewrites of 60k to 100k prompts, 1.96M written) |
-| Dec 25 daily #2 | A start held on a stale usage reading makes the pool read it | not built | filed Dec 25 (held two days running at 102 and 101 minutes; two retries, no new reading) |
-| Dec 25 daily #3 | A worker moved to another provider's model starts from its fold | not built | filed Dec 25 (26 moves, 2.09M written) |
+| Dec 24 daily #3 | The snapshot cost test takes the least of several CPU samples | built and installed (`2a3530f6`, pair-1225a) | filed Dec 24 (two of four red merge checks, once at load 5) |
+| Dec 25 daily #1 | A cold worker folds from 60k tokens, not 100k | built and installed at 64k (`35bed0c3`, pair-1225a); 43 folds, 3.33M became 0.95M | filed Dec 25 (25 whole rewrites of 60k to 100k prompts, 1.96M written) |
+| Dec 25 daily #2 | A start held on a stale usage reading makes the pool read it | not built (two rounds failed verification; split) | filed Dec 25 (held two days running at 102 and 101 minutes; two retries, no new reading) |
+| Dec 25 daily #3 | A worker moved to another provider's model starts from its fold | built and installed (`4cf567c8`, pair-1225a); not yet met by real work | filed Dec 25 (26 moves, 2.09M written) |
+| Dec 26 daily #1 | The rest holds alarms and job ends as it holds monitors | not built | filed Dec 26 (4 idle roots started turns in the rest, 315k written) |
+| Dec 26 daily #2 | A root resumed on an expired cache starts from its derived checkpoint | not built | filed Dec 26 (38 whole root rewrites in 8 days, 3.67M; 7 since Dec 20, 0.77M) |
+| Dec 26 daily #3 | A list of wakes says it covers this session only | not built | filed Dec 26 (one riff started twice) |
 
 ## For Atlas
 
