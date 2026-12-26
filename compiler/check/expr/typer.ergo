@@ -1291,6 +1291,7 @@ law ValidAcceptsAnElidedEmptyRow(n int) {
 // its type arguments takes the ones the match's subject fixes (subj,
 // types.Elided).
 func patterns(s mut store.Store, k Pkg, t mut Typer, l syntax.List, subj option.Option[dense.ID[store.TKey]]) {
+	letSpecErrorRowPatterns(s, k, t, l)
 	let tr = tree(k, t.file)
 	let mut stack = []dense.ID[syntax.Node]{}
 	let ln = syntax.Len(l)
@@ -3001,13 +3002,189 @@ func def(k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
 func letSpecErrorRowName(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) {
 	let tr = tree(k, t.file)
 	let v = syntax.VarSpecOf(tr, spec)
+	letSpecErrorRowSeveral(s, k, t, v)
 	if t.fn < 0 || isSome(dense.Unpack(v.Pattern)) || syntax.Len(v.Names) != 1 || isSome(store.Lookup(*s, "error")) {
 		return
 	}
 	let nm = syntax.Item(tr, v.Names, 0)
-	if nameAt(k, *t, nm) == "error" {
+	if nameAt(k, *t, nm) == "error" && !letSpecErrorRowEnclosed(k, *t, nm) {
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: nm, Code: "S108", Message: "error is only the head of an error row"})
 	}
+}
+
+// letSpecErrorRowSeveral is letSpecErrorRowName for the names of a let of
+// several names, and for those its pattern binds, a package let's too.
+func letSpecErrorRowSeveral(s mut store.Store, k Pkg, t mut Typer, v syntax.VarSpec) {
+	match dense.Unpack(v.Pattern) {
+	case option.Some{Value: pat}:
+		letSpecErrorRowPattern(s, k, t, pat)
+	case option.None:
+		if syntax.Len(v.Names) > 1 {
+			letSpecErrorRowPatterns(s, k, t, v.Names)
+		}
+	}
+}
+
+// letSpecErrorRowRange is letSpecErrorRowName for the binders of a for.
+func letSpecErrorRowRange(s mut store.Store, k Pkg, t mut Typer, r syntax.RangeStmt) {
+	match dense.Unpack(r.Key) {
+	case option.Some{Value: key}:
+		letSpecErrorRowPattern(s, k, t, key)
+	case option.None:
+	}
+	letSpecErrorRowPattern(s, k, t, r.Value)
+}
+
+// letSpecErrorRowPatterns is letSpecErrorRowPattern for each pattern of l.
+func letSpecErrorRowPatterns(s mut store.Store, k Pkg, t mut Typer, l syntax.List) {
+	let tr = tree(k, t.file)
+	for i in 0..syntax.Len(l) {
+		letSpecErrorRowPattern(s, k, t, syntax.Item(tr, l, i))
+	}
+}
+
+// letSpecErrorRowPattern reports each bare name error in the pattern root as
+// Stage 0 does (patternNameTests): the name tests the head of an error row,
+// whatever holds the pattern. An as-pattern's own name, a field's key and a
+// record's type are no such name, and a declaration of the package or an
+// enclosing binder named error hides the head.
+func letSpecErrorRowPattern(s mut store.Store, k Pkg, t mut Typer, root dense.ID[syntax.Node]) {
+	let tr = tree(k, t.file)
+	let mut stack = []dense.ID[syntax.Node]{root}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack.Slice(0, stack.Len()-1)
+		if syntax.KindOf(tr, x) == syntax.KIdent {
+			if types.NameText(k.Parsed[t.file], x) == "error" && !letSpecErrorRowDeclared(*s, k, *t, x) && !letSpecErrorRowEnclosed(k, *t, x) {
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "error is only the head of an error row"})
+			}
+			continue
+		}
+		match syntax.ViewOf(tr, x) {
+		case syntax.ParenExpr as e:
+			stack = stack.Append(e.X)
+		case syntax.AsPattern as e:
+			stack = stack.Append(e.X)
+		case syntax.KeyValueExpr as e:
+			stack = stack.Append(e.Value)
+		case syntax.TupleExpr as e:
+			for i in 0..syntax.Len(e.Elts) {
+				stack = stack.Append(syntax.Item(tr, e.Elts, i))
+			}
+		case syntax.CompositeLit as e:
+			for i in 0..syntax.Len(e.Elts) {
+				stack = stack.Append(syntax.Item(tr, e.Elts, i))
+			}
+		case syntax.OrPattern as e:
+			for i in 0..syntax.Len(e.Alts) {
+				stack = stack.Append(syntax.Item(tr, e.Alts, i))
+			}
+		case _:
+		}
+	}
+}
+
+// letSpecErrorRowDeclared is whether a declaration of the package named error
+// hides the head at the binder x. A package let's own binder is that
+// declaration and hides nothing.
+func letSpecErrorRowDeclared(s store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
+	isSome(store.Lookup(s, "error")) && letSpecErrorRowInBody(k, t, x)
+}
+
+// letSpecErrorRowInBody is whether the row x stands in a function's body, a
+// literal's of a package let included.
+func letSpecErrorRowInBody(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	let mut cur = pnode(k, t.file, x)
+	for {
+		match dense.Unpack(bind.ParentOf(k.Ps, cur)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(k.Ps, up)
+			let kd = syntax.KindOf(tr, syntax.NodeAt(tr, row))
+			if kd == syntax.KFuncDecl || kd == syntax.KFuncLit {
+				return true
+			}
+			cur = up
+		case option.None:
+			return false
+		}
+	}
+}
+
+// letSpecErrorRowEnclosed is whether a binder named error that Stage 0
+// admits encloses the binder x: a parameter, or an arm's as-pattern name.
+// The name then means that binder, and x is a shadow (diag.Shadowed).
+func letSpecErrorRowEnclosed(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	let at = syntax.NodePos(k.Parsed[t.file], x)
+	let mut cur = pnode(k, t.file, x)
+	for {
+		match dense.Unpack(bind.ParentOf(k.Ps, cur)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(k.Ps, up)
+			let named = match syntax.ViewOf(tr, syntax.NodeAt(tr, row)) {
+			case syntax.FuncDecl as d:
+				letSpecErrorRowParam(k, t, d.Type)
+			case syntax.FuncLit as d:
+				letSpecErrorRowParam(k, t, d.Type)
+			case syntax.CaseClause as c:
+				letSpecErrorRowAs(k, t, c.List, at)
+			case syntax.CatchArm as c:
+				letSpecErrorRowAs(k, t, c.Types, at)
+			case _:
+				false
+			}
+			if named {
+				return true
+			}
+			cur = up
+		case option.None:
+			return false
+		}
+	}
+}
+
+// letSpecErrorRowParam is whether the function type ft has a parameter named
+// error.
+func letSpecErrorRowParam(k Pkg, t Typer, ft dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	if syntax.KindOf(tr, ft) != syntax.KFuncType {
+		return false
+	}
+	match syntax.ViewOf(tr, syntax.FuncTypeOf(tr, ft).Params) {
+	case syntax.FieldList as fl:
+		for i in 0..syntax.Len(fl.List) {
+			match syntax.ViewOf(tr, syntax.Item(tr, fl.List, i)) {
+			case syntax.Field as fd:
+				for j in 0..syntax.Len(fd.Names) {
+					if nameAt(k, t, syntax.Item(tr, fd.Names, j)) == "error" {
+						return true
+					}
+				}
+			case _:
+			}
+		}
+		false
+	case _:
+		false
+	}
+}
+
+// letSpecErrorRowAs is whether one of an arm's patterns l is an as-pattern
+// that names its value error, the arm's body holding the offset at.
+func letSpecErrorRowAs(k Pkg, t Typer, l syntax.List, at int) bool {
+	let tr = tree(k, t.file)
+	for i in 0..syntax.Len(l) {
+		let x = syntax.Item(tr, l, i)
+		match syntax.ViewOf(tr, x) {
+		case syntax.AsPattern as ap:
+			if at >= syntax.NodeEnd(k.Parsed[t.file], x) && nameAt(k, t, ap.Name) == "error" {
+				return true
+			}
+		case _:
+		}
+	}
+	false
 }
 
 // letSpec types a let: its written type, or its value's.
@@ -3129,6 +3306,49 @@ law LetSpecRefusesALetNamedError(n int) {
 	diagAfterOffset(typerDiags(src)) == want
 }
 
+// EveryPatternBinderNamedErrorIsRefused: a name error bound by a let of
+// several names, a let's pattern, a for's key, value or pattern, or an arm's
+// record or tuple pattern is Stage 0's error-row head, one S108 at that name,
+// and err is none; so is it in a package let, and in a literal one holds. Where a
+// parameter or an arm's as-pattern named error encloses the binder, the name
+// is that one, and the typer says nothing (diag.Shadowed does). The seed
+// draws the binder's place, its name and what encloses it.
+law EveryPatternBinderNamedErrorIsRefused(n int) {
+	let places = []string{
+		"let (@, b) = two()",
+		"let (b, @) = two()",
+		"let P{A: @} = P{A: 1}",
+		"for @ in xs {}",
+		"for @, b in xs {}",
+		"for b, @ in xs {}",
+		"for (b, @) in ps {}",
+		"match p {\n\tcase P{A: @}:\n\t}",
+		"match p {\n\tcase P{@}:\n\t}",
+		"match two() {\n\tcase (b, @):\n\t}",
+	}
+	let m = (n%100 + 100) % 100
+	// A package holds only the lets.
+	let place = places[if m < 80 { m % 10 } else { m % 3 }]
+	let name = if m/10%2 == 0 { "error" } else { "err" }
+	let args = "p P, xs []int, ps [](int, int)"
+	let (head, foot) = match m / 20 {
+	case 0:
+		("func f(\(args)) {\n\t", "\n}\n")
+	case 1:
+		("let g = func(\(args)) {\n\t", "\n}\n")
+	case 2:
+		("func f(error int, \(args)) {\n\t", "\n}\n")
+	case 4:
+		("", "\n")
+	case _:
+		("func f(\(args)) {\n\tmatch p {\n\tcase P as error:\n\t", "\n\t}\n}\n")
+	}
+	let pre = "type P { A int }\n\nfunc two() (int, int) { (1, 2) }\n\n" + head
+	let src = pre + strings.ReplaceAll(place, "@", name) + foot
+	let want = if name == "error" && (m < 40 || m >= 80) { "\(pre.Len() + strings.Index(place, "@")) S108 error is only the head of an error row" } else { "" }
+	typerDiags(src) == want
+}
+
 // bindTuple gives the names of the let pattern x their types from ty: a
 // name takes ty, and a tuple pattern (a, b) of a tuple of its length gives
 // each element its part (the Go checker's tuple destructuring). Another
@@ -3156,6 +3376,7 @@ func bindTuple(s store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty de
 // rangeStmt types `for k, v in x`: a range a..b gives its bound's type, a
 // slice its index (int) and element.
 func rangeStmt(s mut store.Store, k Pkg, t mut Typer, r syntax.RangeStmt) {
+	letSpecErrorRowRange(s, k, t, r)
 	let tr = tree(k, t.file)
 	let p = k.Parsed[t.file]
 	let mut key option.Option[dense.ID[store.TKey]] = option.None
@@ -3910,8 +4131,8 @@ law AUsedWithYieldsAValue(use int, last int) {
 
 // typerUsedWithIsUsed is whether the with x stands where its value is
 // used. A try and a catch use it as they are used themselves; an
-// expression statement drops it, or is the last of a body, whose own rule
-// judges each of its paths (tails.go useOf).
+// expression statement drops it, or is the last of a body, which uses it
+// as the body is used (tails.go useOf).
 func typerUsedWithIsUsed(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 	let tr = tree(k, t.file)
 	let mut at = pnode(k, t.file, x)
@@ -3921,7 +4142,7 @@ func typerUsedWithIsUsed(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 			let (_, row) = bind.RowOf(k.Ps, up)
 			let kd = syntax.KindOf(tr, syntax.NodeAt(tr, row))
 			if kd == syntax.KExprStmt {
-				return false
+				return typerUsedWithEndsBody(k, t, up, true)
 			}
 			if kd != syntax.KParenExpr && kd != syntax.KTryExpr && kd != syntax.KCatchExpr {
 				return true
@@ -3929,6 +4150,99 @@ func typerUsedWithIsUsed(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 			at = up
 		case option.None:
 			return true
+		}
+	}
+}
+
+// AWithThatEndsABodyYieldsAValue: a with block that ends a body with a
+// result, by itself, under an if, in a branch of a value if, in a law or
+// in the block a callee wants a value of, yields one: a last call that
+// returns nothing is S107 at the call, and neither a mismatch nor the
+// body's own end is told beside it. Where nothing asks for the value (a
+// statement before the last, a body with no result, though it fails) it is
+// silent (rows.md, Totality 3; call.go yieldingBlock).
+law AWithThatEndsABodyYieldsAValue(use int, last int) {
+	let u = (use%8 + 8) % 8
+	let none = last%2 == 0
+	let block = if none { "with Live { program() }" } else { "with Live { one() }" }
+	let decls = "let Live = context {}\n\nfunc program() {}\n\nfunc one() int { 1 }\n\nfunc use(f func() int) int { f() }\n\nfunc run(f func()) { f() }\n\n"
+	let src = decls + if u == 0 {
+		"func c() int {\n\t\(block)\n}\n"
+	} else if u == 1 {
+		"func c() int {\n\tif one() == 1 { \(block) } else { 2 }\n}\n"
+	} else if u == 2 {
+		"func c() int {\n\tlet x = if one() == 1 { \(block) } else { 2 }\n\tx\n}\n"
+	} else if u == 3 {
+		"func c() func() int {\n\tfunc() int { \(block) }\n}\n"
+	} else if u == 4 {
+		"law C(n int) {\n\t\(if none { block } else { "with Live { one() == 1 }" })\n}\n"
+	} else if u == 5 {
+		"func c() int {\n\tuse() { \(block) }\n}\n"
+	} else if u == 6 {
+		"func c() int {\n\twith Live { program() }\n\trun() { with Live { program() } }\n\t2\n}\n"
+	} else {
+		"type Oops {}\n\nfunc c() fails Oops {\n\tif one() == 2 { fail Oops }\n\twith Live { program() }\n}\n"
+	}
+	let want = if u >= 6 || !none {
+		""
+	} else {
+		"\(strings.LastIndex(src, "program()")) S107 program returns nothing, and the block's value is used: use the block as a statement, without let _ = (rows.md, Totality 3)"
+	}
+	typerDiags(src) == want
+}
+
+// typerUsedWithEndsBody is whether the expression statement at ends a body
+// whose value is used: each block above it holds it last, up to a function
+// with a result, a law, or a value if, match or catch. A with above judges
+// its own paths, so its block says false; the block of another call says
+// known, whether its callee wants a value (tails.go useOf).
+func typerUsedWithEndsBody(k Pkg, t Typer, from dense.ID[store.PNode], known bool) bool {
+	let tr = tree(k, t.file)
+	let mut at = from
+	for {
+		match dense.Unpack(bind.ParentOf(k.Ps, at)) {
+		case option.Some{Value: up}:
+			let (_, below) = bind.RowOf(k.Ps, at)
+			let (_, row) = bind.RowOf(k.Ps, up)
+			let x = syntax.NodeAt(tr, row)
+			let kd = syntax.KindOf(tr, x)
+			if kd == syntax.KBlockStmt || kd == syntax.KCaseClause {
+				let l = if kd == syntax.KBlockStmt { syntax.BlockStmtOf(tr, x).List } else { syntax.CaseClauseOf(tr, x).Body }
+				if syntax.Item(tr, l, syntax.Len(l)-1) != syntax.NodeAt(tr, below) {
+					return false
+				}
+			} else if kd == syntax.KFuncDecl || kd == syntax.KFuncLit {
+				return isSome(t.res)
+			} else if kd == syntax.KLawDecl {
+				return true
+			} else if syntax.KindOf(tr, syntax.NodeAt(tr, below)) == syntax.KBlockStmt && kd != syntax.KIfStmt {
+				return known && kd == syntax.KCallExpr && !withBlockCall(k, t, x)
+			} else if kd != syntax.KIfStmt && kd != syntax.KSwitchStmt && kd != syntax.KTypeSwitchStmt && kd != syntax.KExprStmt && kd != syntax.KParenExpr && kd != syntax.KTryExpr && kd != syntax.KCatchExpr {
+				return true
+			}
+			at = up
+		case option.None:
+			return false
+		}
+	}
+}
+
+// typerUsedWithIsLast is whether the used with x is the value of an
+// expression statement, so the last of a body that is used.
+func typerUsedWithIsLast(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	let mut at = pnode(k, t.file, x)
+	for {
+		match dense.Unpack(bind.ParentOf(k.Ps, at)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(k.Ps, up)
+			let kd = syntax.KindOf(tr, syntax.NodeAt(tr, row))
+			if kd != syntax.KParenExpr && kd != syntax.KTryExpr && kd != syntax.KCatchExpr {
+				return kd == syntax.KExprStmt
+			}
+			at = up
+		case option.None:
+			return false
 		}
 	}
 }
@@ -3948,6 +4262,16 @@ func typerUsedWith(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 	if !t.record {
 		return out
 	}
+	let free = match w {
+	case Exactly:
+		false
+	case _:
+		true
+	}
+	let last = typerUsedWithIsLast(k, *t, x)
+	if last && !typerUsedWithEndsBody(k, *t, pnode(k, t.file, x), !free) {
+		return out
+	}
 	let none = infer.NoValue(s)
 	let mut noValue = Map[int, bool]{}
 	for i in ne..t.Entries.Len() {
@@ -3957,6 +4281,14 @@ func typerUsedWith(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 	}
 	let mut paths = typerUsedWithPaths{Tails: []dense.ID[syntax.Node]{}, Calls: []dense.ID[syntax.Node]{}, Ends: []int{}, NoneFirst: false}
 	typerUsedWithBlock(k, *t, noValue, c, &paths)
+	if last {
+		// The body's own rule tells of a path that ends in a statement
+		// (checkYieldStmt); one that ends in a call is told here alone.
+		paths.Ends = []int{}
+		for e in paths.Calls {
+			typerUsedWithMark(k, t, e)
+		}
+	}
 	if paths.Calls.Len() == 0 && paths.Ends.Len() == 0 {
 		return out
 	}
@@ -3966,12 +4298,6 @@ func typerUsedWith(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 	let mut told = Map[int, bool]{}
 	for e in paths.Calls {
 		told[dense.Index(pnode(k, t.file, e))] = true
-	}
-	let free = match w {
-	case Exactly:
-		false
-	case _:
-		true
 	}
 	if paths.NoneFirst || !free {
 		for e in paths.Tails {
@@ -4003,6 +4329,26 @@ func typerUsedWith(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, end), Length: 1, Code: "S107", Message: "this path can reach the end of the block without a value, and the block's value is used: end it with an expression, return or an else (rows.md, Totality 3)"})
 	}
 	option.None
+}
+
+// typerUsedWithMark marks the call x, and each parenthesis around it, as
+// reported.
+func typerUsedWithMark(k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
+	let tr = tree(k, t.file)
+	let mut at = x
+	for {
+		markBadNode(k, t, at, uint8(1))
+		match dense.Unpack(bind.ParentOf(k.Ps, pnode(k, t.file, at))) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(k.Ps, up)
+			at = syntax.NodeAt(tr, row)
+			if syntax.KindOf(tr, at) != syntax.KParenExpr {
+				return
+			}
+		case option.None:
+			return
+		}
+	}
 }
 
 // typerUsedWithBlock reads the paths of the block of the with c.
