@@ -302,7 +302,10 @@ func BoxedReach(t Table, roots []int) string {
 // ProgramLayoutErrs is LayoutErrs over every type a function or global of
 // p reaches: a tier refuses such a program before it runs any of it.
 func ProgramLayoutErrs(p Program) []string {
-	let mut roots = p.Globals
+	// roots starts empty, so p is only read: a root that began as p.Globals
+	// would own p, and each caller would clone its program.
+	let mut roots = []int{}
+	roots = roots.Concat(p.Globals)
 	for f in p.Funcs {
 		roots = roots.Concat(f.Locals).Append(f.Result).Concat(f.Fails)
 	}

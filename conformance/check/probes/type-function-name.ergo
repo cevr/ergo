@@ -1,4 +1,3 @@
-// want S108
 type Item {}
-func Item() {}
+func Item() {} // want S108
 func main() {}
