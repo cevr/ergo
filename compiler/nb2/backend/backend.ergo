@@ -15,8 +15,10 @@ import compiler/objfmt
 import compiler/syntax
 import compiler/testexec
 import compiler/testplan
+import maps
 import option
 import os
+import strconv
 import strings
 
 // Backend is what ergo-nb2 needs of the direct backend (compiler/nb2): the
@@ -183,20 +185,14 @@ func buildDirect(t emit.Target, prog load.Program, root string, externs string, 
 	case option.None:
 	}
 	let plan = HostedPlanFor(prog, root, links)
-	match try HostedLink(t, mp, plan, root+"."+entry) {
+	match try backendHostedLink(t, prog, root, mp, plan, root+"."+entry) {
 	case option.Some as img:
 		return img.Value.Text()
 	case option.None:
 	}
 	let image = emit.NativeFor(t, mp, try prebuiltFor(t)) catch {
 	case emit.NotEmitted as n:
-		let refs = collectEmitRefusals(mp, n)
-		let mut lines = []string{}
-		for rf in refs {
-			lines = lines.Append(FormatRefusal(rf))
-		}
-		lines = lines.Append("nb2 refused \(refs.Len()) construct(s)")
-		return Refused{strings.Join(lines, "\n")}
+		return emitRefused(prog, root, mp, n)
 	}
 	image.Text()
 }
@@ -209,6 +205,12 @@ func buildDirect(t emit.Target, prog load.Program, root string, externs string, 
 // (UnlinkedWhy); a plan that is not hosted is None, and the caller emits
 // its freestanding image. at is the function a refusal names.
 func HostedLink(t emit.Target, mp mir.Program, plan HostedPlan, at string) option.Option[[]byte] fails Refused {
+	try backendHostedLink(t, load.EmptyProgram(), "", mp, plan, at)
+}
+
+// backendHostedLink is HostedLink of the program mp was lowered from (prog,
+// its root package root), which a refused call is placed in (emitRefused).
+func backendHostedLink(t emit.Target, prog load.Program, root string, mp mir.Program, plan HostedPlan, at string) option.Option[[]byte] fails Refused {
 	match plan.UnlinkedWhy() {
 	case option.Some as why:
 		fail Refused{FormatRefusal(Refusal{Func: at, Stage: "link", Node: "extern c", Lane: "MIR", Why: why.Value})}
@@ -219,13 +221,7 @@ func HostedLink(t emit.Target, mp mir.Program, plan HostedPlan, at string) optio
 	}
 	let hostedObj = EmitHosted(t, mp, plan) catch {
 	case emit.NotEmitted as n:
-		let refs = collectEmitRefusals(mp, n)
-		let mut lines = []string{}
-		for rf in refs {
-			lines = lines.Append(FormatRefusal(rf))
-		}
-		lines = lines.Append("nb2 refused \(refs.Len()) construct(s)")
-		return Refused{strings.Join(lines, "\n")}
+		return emitRefused(prog, root, mp, n)
 	}
 	let rtObjs = HostedRuntimeFor(t) catch {
 	case Refused as r:
@@ -693,6 +689,287 @@ func collectEmitRefusals(mp mir.Program, first emit.NotEmitted) []Refusal {
 		out = out.Append(Refusal{Func: first.Func, Stage: "emit", Node: first.Op, Lane: LaneOfEmit(first.Op, first.Why), Why: first.Why})
 	}
 	out
+}
+
+// RefusedCall is a call the program makes of an extern the direct backend
+// has no compiled body for (a model row of native.externs): where the call
+// is, the diagnostic's code, the extern's Ergo name, and the message.
+type RefusedCall { File string, Line int, Column int, Code string, Extern string, Message string }
+
+// backendCallCode is the code of a RefusedCall: a form a build does not
+// lower yet (docs/spec/diagnostics.md, S109).
+let backendCallCode = "S109"
+
+// Text is c as ergo check prints a diagnostic, on one line.
+func Text(c RefusedCall) string { "\(c.File):\(c.Line):\(c.Column): \(c.Code): \(c.Message)" }
+
+// RefusedCallsOf reads the calls a refusal's text names, each a line of
+// RefusedCall.Text, and gives the text's other lines after them: the text
+// is what a build's result and its cache carry.
+func RefusedCallsOf(why string) ([]RefusedCall, string) {
+	let mut calls = []RefusedCall{}
+	let mut rest = []string{}
+	for line in strings.Split(why, "\n") {
+		match backendCallOf(line) {
+		case option.Some as c:
+			calls = calls.Append(c.Value)
+		case option.None:
+			rest = rest.Append(line)
+		}
+	}
+	(calls, strings.Join(rest, "\n"))
+}
+
+// backendCallOf is the call line names, none when it is another refusal.
+func backendCallOf(line string) option.Option[RefusedCall] {
+	let mark = ": " + backendCallCode + ": extern "
+	let at = strings.Index(line, mark)
+	if at < 0 {
+		return option.None
+	}
+	let place = line[0:at]
+	let message = line[at+backendCallCode.Len()+4 : line.Len()]
+	let named = line[at+mark.Len() : line.Len()]
+	let end = strings.Index(named, " ")
+	let c = strings.LastIndex(place, ":")
+	if end < 0 || c < 0 {
+		return option.None
+	}
+	let l = strings.LastIndex(place[0:c], ":")
+	if l < 0 {
+		return option.None
+	}
+	let row = strconv.Atoi(place[l+1 : c]) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return option.None
+	}
+	let col = strconv.Atoi(place[c+1 : place.Len()]) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return option.None
+	}
+	option.Some{RefusedCall{File: place[0:l], Line: row, Column: col, Code: backendCallCode, Extern: named[0:end], Message: message}}
+}
+
+// emitRefused is the refusal of mp, lowered from prog's package root, whose
+// emission first refused: each extern with no compiled body as the call
+// that reaches it (backendRefusedCalls), then every other construct with
+// its lane and their count.
+func emitRefused(prog load.Program, root string, mp mir.Program, first emit.NotEmitted) Refused {
+	let (calls, held) = backendRefusedCalls(prog, root, mp)
+	let mut lines = []string{}
+	for c in calls {
+		lines = lines.Append(c.Text())
+	}
+	let mut others = 0
+	for r in collectEmitRefusals(mp, first) {
+		if held.Get(r.Func) == option.None {
+			lines = lines.Append(FormatRefusal(r))
+			others = others + 1
+		}
+	}
+	if others > 0 {
+		lines = lines.Append("nb2 refused \(others) construct(s)")
+	}
+	Refused{strings.Join(lines, "\n")}
+}
+
+// EmitRefusedCalls is the text of the calls of mp, lowered from prog's
+// package root, that emitRefused names: "" when no extern without a
+// compiled body is reached.
+func EmitRefusedCalls(prog load.Program, root string, mp mir.Program) string {
+	let (calls, _) = backendRefusedCalls(prog, root, mp)
+	let mut lines = []string{}
+	for c in calls {
+		lines = lines.Append(c.Text())
+	}
+	strings.Join(lines, "\n")
+}
+
+// backendStep is a function a program reaches and how: function From, at
+// its instruction At, calls it or takes it as a value; From is -1 for a
+// function the program starts in, and Seen is false when none reaches it.
+type backendStep { From int, At int, Seen bool }
+
+// backendRefusedCalls is a RefusedCall for each function of mp that calls
+// an extern with no compiled body (the extern's own, so one for each
+// extern), at the last call of the way to it from the entry that stands in
+// one of the program's own packages, and the names of those functions. A
+// way of calls is taken before one through a provider only held (the
+// operation is never called, and its place is the context's). An extern no
+// package of the program reaches stands at its nearest call. It runs only
+// when a build is refused.
+func backendRefusedCalls(prog load.Program, root string, mp mir.Program) ([]RefusedCall, Map[string, bool]) {
+	let mut held = Map[string, bool]{}
+	let mut targets = []int{}
+	for fi, f in mp.Funcs {
+		if scoreModelCall(f, f.Name).IsSome() {
+			held[f.Name] = true
+			targets = targets.Append(fi)
+		}
+	}
+	let mut called = []RefusedCall{}
+	let mut kept = []RefusedCall{}
+	if targets.Len() > 0 {
+		let byCall = backendSteps(mp, false)
+		let byValue = backendSteps(mp, true)
+		for fi in targets {
+			if byCall[fi].Seen {
+				called = called.Append(backendCallTo(prog, root, mp, byCall, fi))
+			} else {
+				kept = kept.Append(backendCallTo(prog, root, mp, byValue, fi))
+			}
+		}
+	}
+	(called.Concat(kept), held)
+}
+
+// backendCallTo is the call that reaches function fi of mp by steps.
+func backendCallTo(prog load.Program, root string, mp mir.Program, steps []backendStep, fi int) RefusedCall {
+	let def = mp.Funcs[fi].Pos.Def
+	let name = def[strings.LastIndex(def, "/")+1 : def.Len()]
+	let message = "extern \(name) has no compiled body: ergo build does not support it yet"
+	let mut near option.Option[mir.Pos] = option.None
+	let mut at = fi
+	for steps[at].From >= 0 {
+		let step = steps[at]
+		let pos = mir.InsPos(mp.Funcs[step.From], step.At)
+		if backendOwnPackage(prog, root, pos.Def) {
+			let by = match near {
+			case option.Some as n:
+				" (called at \(backendFileOf(prog, root, n.Value)):\(n.Value.Line):\(n.Value.Col))"
+			case option.None:
+				""
+			}
+			return RefusedCall{File: backendFileOf(prog, root, pos), Line: pos.Line, Column: pos.Col, Code: backendCallCode, Extern: name, Message: message + by}
+		}
+		if near == option.None {
+			near = option.Some{pos}
+		}
+		at = step.From
+	}
+	let pos = option.GetOr(near, mp.Funcs[fi].Pos)
+	RefusedCall{File: backendFileOf(prog, root, pos), Line: pos.Line, Column: pos.Col, Code: backendCallCode, Extern: name, Message: message}
+}
+
+// backendSteps is how mp's entry and initializers reach each function, by
+// the fewest steps. A step is a call, a closure made, a function taken as
+// a value, or an operation called on an interface, which reaches every
+// function that implements it there; values adds the functions an interface
+// is made of, whether or not their operation is called.
+func backendSteps(mp mir.Program, values bool) []backendStep {
+	let mut steps = []backendStep{}
+	for _ in mp.Funcs {
+		steps = steps.Append(backendStep{From: -1, At: -1, Seen: false})
+	}
+	let ops = backendOperations(mp)
+	let mut todo = []int{}
+	for fi in []int{mp.Entry}.Concat(mp.Inits) {
+		if fi >= 0 && fi < steps.Len() && !steps[fi].Seen {
+			steps[fi].Seen = true
+			todo = todo.Append(fi)
+		}
+	}
+	let mut next = 0
+	for next < todo.Len() {
+		let from = todo[next]
+		next = next + 1
+		let f = mp.Funcs[from]
+		let parts = if values { Map[int, bool]{} } else { backendInterfaceParts(f) }
+		for at, ins in f.Code {
+			let to = if ins.Op == mir.OCall || ins.Op == mir.OClosure || ins.Op == mir.OFuncRef && parts.Get(ins.D) == option.None {
+				[]int{ins.A}
+			} else if ins.Op == mir.OIfaceCall {
+				maps.GetOr(ops, "\(f.Locals[ins.A])."+ins.S, []int{})
+			} else {
+				[]int{}
+			}
+			for fi in to {
+				if fi >= 0 && fi < steps.Len() && !steps[fi].Seen {
+					steps[fi] = backendStep{From: from, At: at, Seen: true}
+					todo = todo.Append(fi)
+				}
+			}
+		}
+	}
+	steps
+}
+
+// backendInterfaceParts is the locals of f an interface is made of.
+func backendInterfaceParts(f mir.Func) Map[int, bool] {
+	let mut parts = Map[int, bool]{}
+	for ins in f.Code {
+		if ins.Op == mir.OIfaceMake {
+			for x in ins.Xs {
+				parts[x] = true
+			}
+		}
+	}
+	parts
+}
+
+// backendOperations is the functions that implement each operation of each
+// interface type mp makes, by "TYPE.OPERATION".
+func backendOperations(mp mir.Program) Map[string, []int] {
+	let mut ops = Map[string, []int]{}
+	for f in mp.Funcs {
+		let mut refs = Map[int, int]{}
+		for ins in f.Code {
+			if ins.Op == mir.OFuncRef {
+				refs[ins.D] = ins.A
+			}
+		}
+		for ins in f.Code {
+			if ins.Op == mir.OIfaceMake {
+				let t = f.Locals[ins.D]
+				for i, op in mp.Types.Types[t].Fields {
+					if i < ins.Xs.Len() {
+						let key = "\(t).\(op.Name)"
+						ops[key] = maps.GetOr(ops, key, []int{}).Append(maps.GetOr(refs, ins.Xs[i], -1))
+					}
+				}
+			}
+		}
+	}
+	ops
+}
+
+// backendPackageOf is the index in prog of the package that declares def
+// (mir.Pos.Def, "PATH.NAME"), -1 when prog holds none.
+func backendPackageOf(prog load.Program, def string) int {
+	let mut best = -1
+	for i, d in prog.Loaded {
+		if strings.HasPrefix(def, d.Path+".") && (best < 0 || d.Path.Len() > prog.Loaded[best].Path.Len()) {
+			best = i
+		}
+	}
+	best
+}
+
+// backendOwnPackage is whether def is declared in a package of the program
+// itself: root's module, by the first element of the import path, which no
+// std package shares.
+func backendOwnPackage(prog load.Program, root string, def string) bool {
+	let i = backendPackageOf(prog, def)
+	i >= 0 && strings.Split(prog.Loaded[i].Path, "/")[0] == strings.Split(root, "/")[0]
+}
+
+// backendFileOf is the file of pos, whose mir.Pos holds only its base
+// name: a file of the program itself as the check displays it, one of
+// another package after its import path (exec/sessionsnative.ergo).
+func backendFileOf(prog load.Program, root string, pos mir.Pos) string {
+	let i = backendPackageOf(prog, pos.Def)
+	if i < 0 {
+		return pos.File
+	}
+	if !backendOwnPackage(prog, root, pos.Def) {
+		return prog.Loaded[i].Path + "/" + pos.File
+	}
+	for f in prog.Loaded[i].K.Files {
+		if f.Name[strings.LastIndex(f.Name, "/")+1:f.Name.Len()] == pos.File {
+			return f.Name
+		}
+	}
+	pos.File
 }
 
 // layoutRefusal is the refusal Direct.Build gives a program whose types do

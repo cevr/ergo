@@ -10,7 +10,6 @@ import compiler/check/types
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
-import compiler/nb2/rc
 import compiler/nativeabi
 import compiler/nativert
 import compiler/objfmt
@@ -236,14 +235,7 @@ func libLower(prog load.Program, root string, name string, externs string, rows 
 	let whole = mir.Program{..mp, Funcs: mp.Funcs.Append(stub), Entry: mp.Funcs.Len()}
 	let raw = emit.HostedObjectFor(emit.LinuxAmd64, whole) catch {
 	case emit.NotEmitted as n:
-		let counted = rc.Insert(whole)
-		let refs = collectEmitRefusals(counted, n)
-		let mut lines = []string{}
-		for rf in refs {
-			lines = lines.Append(FormatRefusal(rf))
-		}
-		lines = lines.Append("nb2 refused \(refs.Len()) construct(s)")
-		return Refused{strings.Join(lines, "\n")}
+		return emitRefused(prog, root, mp, n)
 	}
 	let object = try libExport(raw, "nb2.\(mp.Entry).\(f.Name)", name, "ergo.lib.\(name).main")
 	libLowered{object: object, proto: libProto(mp.Types, f, name), why: ""}

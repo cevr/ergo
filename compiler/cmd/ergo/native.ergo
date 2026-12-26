@@ -3,14 +3,17 @@ import compiler/check/load
 import compiler/check/modcheck
 import compiler/contentmap
 import compiler/driver
+import compiler/evict
 import compiler/nb2/backend
 import compiler/nb2/emit
 import compiler/nb2/laws
 import compiler/syntax
 import compiler/testexec
+import exec
 import filepath
 import fs
 import fstest
+import io
 import option
 import strings
 
@@ -27,7 +30,104 @@ type NotBuilt { Why string }
 
 // refusalText is a native refusal as build and run print it.
 func refusalText(n NotBuilt) string {
-	"native route refused: " + n.Why
+	nativeRefusal + n.Why
+}
+
+// nativeRefusal opens a refusal of the native route.
+let nativeRefusal = "native route refused: "
+
+// nativeRefusedCalls is the calls a build's error msg names when it is a
+// native refusal (refusalText), and the rest of the refusal; no call and
+// "" of any other error.
+func nativeRefusedCalls(msg string) ([]backend.RefusedCall, string) {
+	if !strings.HasPrefix(msg, nativeRefusal) {
+		return ([]backend.RefusedCall{}, "")
+	}
+	backend.RefusedCallsOf(strings.TrimPrefix(msg, nativeRefusal))
+}
+
+// nativeCallsJSON is calls as --json lists them: the fields of a check's
+// diagnostic, and the extern's name.
+func nativeCallsJSON(calls []backend.RefusedCall) string {
+	let mut rows = []string{}
+	for c in calls {
+		rows = rows.Append("{\"code\":" + jsonQuote(c.Code) + ",\"file\":" + jsonQuote(c.File) + ",\"line\":\(c.Line),\"column\":\(c.Column),\"extern\":" + jsonQuote(c.Extern) + ",\"message\":" + jsonQuote(c.Message) + "}")
+	}
+	"[" + strings.Join(rows, ",") + "]"
+}
+
+// nativeRefusedFixture is a module whose app's main opens a door of the std
+// package dev, whose host has no compiled body: a call of dev.Open, or of
+// the operation dev.Door.Open under dev.Host.
+func nativeRefusedFixture(mem fstest.Memory, operation bool) bool {
+	if !laws.MountFixtureStd(mem) {
+		return false
+	}
+	let dev = "extern go github.com/cevr/ergo/runtime/v1/dev.DevOpen func hostOpen() int\n\n" +
+		"type Door {\n\tOpen() int,\n}\n\ntype Host {} implements Door\n\n" +
+		"func Open(_ Host) int { hostOpen() }\n\nfunc OpenOne() int { hostOpen() }\n"
+	let calls = if operation {
+		"func enter() int needs dev.Door {\n\tdev.Door.Open()\n}\n\nfunc main() {\n\tlet _ = with context { dev.Door: dev.Host } { enter() }\n}\n"
+	} else {
+		"func enter() int {\n\tdev.OpenOne()\n}\n\nfunc main() {\n\tlet _ = enter()\n}\n"
+	}
+	let paths = []string{"/std/dev/dev.ergo", "/std/native.externs", "/ws/ergo.mod", "/ws/app/main.ergo"}
+	let texts = []string{dev, "github.com/cevr/ergo/runtime/v1/dev.DevOpen\tm\t\tint\n", "module sample\n", "import dev\n\n" + calls}
+	for i, path in paths {
+		mem.MkdirAll(filepath.Dir(path)) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+		mem.WriteFile(path, texts[i]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	true
+}
+
+// ARefusedExternNamesItsCallAndItsErgoName: a build or run of a program that
+// reaches an extern with no compiled body ends in 1 and one diagnostic: the
+// file, line and column of the program's own call that reaches it (of a
+// function or of an operation), S109, and the extern's Ergo name with its
+// place in std, never the runtime's import path. --json gives the same
+// place, code and name as fields. The package cache's route and the direct
+// one say the same.
+//
+// Kills cmd-ergo-native-refusal-drops-the-calls-position.
+law ARefusedExternNamesItsCallAndItsErgoName(operation bool, run bool, asJSON bool, cached bool) {
+	let mem = fstest.NewMemory()
+	if !nativeRefusedFixture(mem, operation) || !buildCacheWrite(mem, "/bin/ergo", buildCacheFakeElf("native-refused-law-1")) {
+		return false
+	}
+	let self = if cached { HostSelf{Exe: "/bin/ergo", UnderGoTest: true, Pid: 7, Disk: evict.NewMemoryDisk()} } else { NoHostSelf() }
+	let env = if cached { []string{"ERGO_CACHE=/cache"} } else { []string{} }
+	let flags = []string{"--std", "/std"}.Concat(if asJSON { []string{"--json"} } else { []string{} })
+	let out = io.NewRecorder()
+	let err = io.NewRecorder()
+	let code = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   out,
+		io.Stderr:   err,
+	} {
+		if run {
+			RunRunExec(flags.Append("./app"), "/ws", env, self)
+		} else {
+			RunBuildExec(flags.Concat([]string{"-o", "/ws/out/app", "./app"}), "/ws", env, self)
+		}
+	}
+	let within = if operation { "dev/dev.ergo:9:25" } else { "dev/dev.ergo:11:22" }
+	let message = "extern dev.hostOpen has no compiled body: ergo build does not support it yet (called at " + within + ")"
+	if !asJSON {
+		assert err.Text() == "app/main.ergo:4:2: S109: "+message+"\n"
+		return code == 1 && out.Text() == ""
+	}
+	let row = "{\"code\":\"S109\",\"file\":\"app/main.ergo\",\"line\":4,\"column\":2,\"extern\":\"dev.hostOpen\",\"message\":" + jsonQuote(message) + "}"
+	let want = "{\"ok\":false,\"command\":\"" + (if run { "run" } else { "build" }) + "\",\"exit_code\":1,\"error\":" + jsonQuote("native route refused: app/main.ergo:4:2: S109: "+message) + ",\"diagnostics\":["+row+"]}\n"
+	assert out.Text() == want
+	code == 1 && err.Text() == ""
 }
 
 // nativeSource is a package as the build reads it to find the program's

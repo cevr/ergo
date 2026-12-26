@@ -254,9 +254,24 @@ func ParseRunOptions(args []string) RunOptions fails FlagError {
 	opts
 }
 
+// emitBuildError prints why cmd ended in code: msg after the command's name,
+// or, for a native refusal, each call it names as the check prints a
+// diagnostic and then what else it refused (nativeRefusedCalls). As JSON,
+// error is msg and diagnostics those calls, field by field.
 func emitBuildError(cmd string, asJSON bool, code int, msg string) needs io.Stdout | io.Stderr {
+	let (calls, rest) = nativeRefusedCalls(msg)
 	if asJSON {
-		io.Stdout.Println("{\"ok\":false,\"command\":" + jsonQuote(cmd) + ",\"exit_code\":" + strconv.Itoa(code) + ",\"error\":" + jsonQuote(msg) + "}")
+		let found = if calls.Len() > 0 { ",\"diagnostics\":" + nativeCallsJSON(calls) } else { "" }
+		io.Stdout.Println("{\"ok\":false,\"command\":" + jsonQuote(cmd) + ",\"exit_code\":" + strconv.Itoa(code) + ",\"error\":" + jsonQuote(msg) + found + "}")
+		return
+	}
+	if calls.Len() > 0 {
+		for c in calls {
+			io.Stderr.Eprintln(c.Text())
+		}
+		if rest != "" {
+			io.Stderr.Eprintln("ergo " + cmd + ": " + refusalText(NotBuilt{Why: rest}))
+		}
 		return
 	}
 	io.Stderr.Eprintln("ergo " + cmd + ": " + msg)
@@ -537,7 +552,8 @@ func buildCmdSharedLibrary(prog load.Program, root string, externs string, targe
 	}
 	let progObj = emit.HostedObjectFor(emit.LinuxAmd64, mp) catch {
 	case emit.NotEmitted as n:
-		fail buildCmdSharedRefused{Why: n.Op + ": " + n.Why}
+		let calls = backend.EmitRefusedCalls(prog, root, mp)
+		fail buildCmdSharedRefused{Why: if calls != "" { calls } else { n.Op + ": " + n.Why }}
 	}
 	let mut names = []string{}
 	let mut syms = []string{}
