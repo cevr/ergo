@@ -2095,7 +2095,8 @@ law SkipLawReportsItsSkip(testFail bool, failFirst bool, pick uint8) {
 }
 
 // testCmdLoadDemo checks an in-memory single-package module demo/demo with
-// source src and returns its loaded program.
+// source src, whose ergo.mod links the C library za, and returns its loaded
+// program.
 func testCmdLoadDemo(src string) option.Option[load.Program] {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/ws/demo") catch {
@@ -2106,7 +2107,7 @@ func testCmdLoadDemo(src string) option.Option[load.Program] {
 	case fs.Denied | fs.Failed:
 		return option.None
 	}
-	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	mem.WriteFile("/ws/ergo.mod", "module demo\n\nlink c za shared libza.so\n") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return option.None
 	}
@@ -2153,10 +2154,12 @@ func testCmdLoadDemo(src string) option.Option[load.Program] {
 }
 
 // testCmdHandedOnWhy is the refusal testCmdPastTheBudget gives, with workRoot
-// over the files of mem, for the one C-call law JudgeNames handed on, from an
-// empty demo package with no laws and an exec.Runner that runs nothing; "" when
+// over the files of mem, for the one C-call law JudgeNames handed on, from a
+// demo package with no laws and an exec.Runner that runs nothing; "" when
 // the law was not handed on or is not refused. The native tier's own refusal
-// carries "; native: ".
+// carries "; native: ": the demo package names the C library za, for which no
+// link c line is given, so the tier refuses at its link, before it emits an image
+// (backend.HostedLink), which the evaluator would need over 8 GiB for.
 func testCmdHandedOnWhy(workRoot string, mem fstest.Memory) string {
 	let cAbsSrc = "// ergo:wait none (vouched: abs reads its argument and nothing else)\nextern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n\ntype Abs {\n\tOf(x int32) int32,\n\n\tlaw NonNegative(x int32) {\n\t\tx == int32(-2147483648) || Of(x) >= int32(0)\n\t},\n}\n\ntype CAbs {} implements Abs\n\nfunc Of(_ CAbs, x int32) int32 needs c.Foreign {\n\tcAbs(x)\n}\n"
 	let prog = match testCmdLoadDemo(cAbsSrc) {
@@ -2165,7 +2168,7 @@ func testCmdHandedOnWhy(workRoot string, mem fstest.Memory) string {
 	case option.None:
 		return ""
 	}
-	let emptyProg = match testCmdLoadDemo("func keep() int { 1 }\n") {
+	let emptyProg = match testCmdLoadDemo("// ergo:wait none (vouched: never called)\nextern c za.f func f(x int32) int32 needs c.Foreign\n") {
 	case option.Some as p:
 		p.Value
 	case option.None:
@@ -2204,7 +2207,7 @@ func testCmdHandedOnWhy(workRoot string, mem fstest.Memory) string {
 // PastTheBudgetJudgesHandedOnEntriesDirectly: testCmdPastTheBudget judges a
 // handed-on law directly from its already-lowered HandedOn batch via
 // laws.JudgeHandedOnNative without re-collecting candidates from prog: given a
-// C-call law handed on by JudgeNames and an empty demo package with no laws,
+// C-call law handed on by JudgeNames and a demo package with no laws,
 // it still runs the native tier (refusal carries "; native: ") instead of
 // leaving the Tier-2 refusal untouched.
 // Mutant: cmd-ergo-past-the-budget-reruns-judge-native.
