@@ -1145,7 +1145,9 @@ type pkgimageRun { Cases []backend.TestCase, Links int }
 // one linked image, and says each case when it is decided: a body that is
 // in no image in its turn, any other when its process ends. A run "for P"
 // that a context's run may stand for (selflawsDropBuilt) is said last.
-// source is the package's source as its cases read it.
+// source is the package's source as its cases read it. The image stays in
+// opts.NativeDir when the run ends: the caller made that folder and removes
+// it, or keeps it (ergo test -work).
 func pkgimageJudge(loaded Loaded, opts Options, source string, said func(backend.TestCase)) pkgimageRun needs fs.Files | fs.Writes | exec.Runner {
 	let sel = lawsSelect(opts)
 	let mut merge = pkgimageNew()
@@ -1256,7 +1258,6 @@ func pkgimageJudge(loaded Loaded, opts Options, source string, said func(backend
 			said(pkgimageLawCase(r))
 		}
 	}
-	unlinkBin(bin)
 	let (kept, dropped) = selflawsDropBuilt(selected, keep, results)
 	for r in kept {
 		out = out.Append(pkgimageLawCase(r))
