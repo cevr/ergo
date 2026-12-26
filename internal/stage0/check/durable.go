@@ -10,11 +10,14 @@ import (
 // Pure parameters (rows.md, Footprints 6; grammar.md, Declarations 16): a
 // function declaration's parameter written `m pure T` requires of each
 // call that the checker sees the function its argument runs, and that the
-// function is pure: its footprint is empty (Footprints 2 and 3), no
-// capability, no task start and no opaque call. For a machine (a prelude
-// Machine or a machine declaration's type) that function is the step; for
-// a function type it is the function itself. The diagnostic names the
-// first call in that function's body that makes it impure.
+// function is pure within T's capability row R: its footprint (Footprints
+// 2 and 3) has no task start, no opaque call, and only capabilities in R.
+// R is the row of the call's instance, so a row parameter stands for its
+// argument; it is empty when unwritten, and for a machine. For a machine
+// (a prelude Machine or a machine declaration's type) that function is the
+// step; for a function type it is the function itself. The diagnostic
+// names R when it is not empty, and the first call in that function's body
+// that goes outside it.
 //
 // The checker sees the function of an argument that is:
 //   - a machine declaration's value X, whose step its declaration names;
@@ -36,6 +39,8 @@ import (
 // checkPureArgs, which runs once the footprints are known.
 type pureArg struct {
 	arg    syntax.Expr
+	call   *syntax.CallExpr // its Info.Calls entry holds the callee's instance once checked
+	at     int              // the parameter's index in the callee's declaration
 	callee string
 	param  string
 	fn     bool  // the parameter's type is a function type, not a machine
@@ -128,12 +133,51 @@ func (c *checker) recordPureArgs(x *syntax.CallExpr) {
 		if !ok {
 			continue // the declaration's own S108 (checkPureClauses)
 		}
-		c.pureArgs = append(c.pureArgs, pureArg{arg: arg, callee: name, param: sig.Params[i].Name, fn: fn, encl: encl, file: c.cur})
+		c.pureArgs = append(c.pureArgs, pureArg{arg: arg, call: x, at: i, callee: name, param: sig.Params[i].Name, fn: fn, encl: encl, file: c.cur})
 	}
 }
 
+// pureWithin is the capability row a pure parameter admits; the zero value
+// admits none.
+type pureWithin struct {
+	types *typeTable
+	row   *Row
+}
+
+// pureRow is the row of d's parameter in its call's instance.
+func (c *checker) pureRow(d pureArg) pureWithin {
+	k := c.pkg.Info.Calls[d.call]
+	if !d.fn || k == nil || k.Func == nil {
+		return pureWithin{}
+	}
+	sig := k.Func.Sig
+	fn, ok := under(sig.Params[d.at].Type).(*Signature)
+	if !ok {
+		return pureWithin{}
+	}
+	return pureWithin{types: c.types, row: c.types.resolve(c.substRow(fn.Uses, paramMap(sig.TParams, k.TypeArgs)))}
+}
+
+// has reports whether the row holds the capability t.
+func (w pureWithin) has(t Type) bool {
+	return !w.row.Empty() && w.row.has(w.types, t)
+}
+
+// admits reports whether the footprint fp stays within the row.
+func (w pureWithin) admits(fp Footprint) bool {
+	return !fp.Tasks && !fp.Opaque && !slices.ContainsFunc(fp.Caps, func(t Type) bool { return !w.has(t) })
+}
+
+// String is the refusal's " within R", or "" for an empty row.
+func (w pureWithin) String() string {
+	if w.row.Empty() {
+		return ""
+	}
+	return " within " + w.row.String()
+}
+
 // checkPureArgs reports each argument of a pure parameter whose function
-// the checker does not see, or sees impure; and each clause written where
+// the checker does not see, or sees outside the parameter's row; and each clause written where
 // it means nothing.
 func (c *checker) checkPureArgs() {
 	c.checkPureClauses()
@@ -162,10 +206,11 @@ func (c *checker) checkPureArgs() {
 			continue
 		}
 		fp, ok := info.Footprints[f.Decl]
-		if !ok || fp.Empty() {
+		within := c.pureRow(d)
+		if !ok || within.admits(fp) {
 			continue
 		}
-		c.errorf(d.arg, CodeType, "%s requires its parameter %s to be pure: %s (rows.md, Footprints 6)", d.callee, d.param, impureCall(role, f, fp))
+		c.errorf(d.arg, CodeType, "%s requires its parameter %s to be pure%s: %s (rows.md, Footprints 6)", d.callee, d.param, within, within.impureCall(role, f, fp))
 	}
 }
 
@@ -446,6 +491,12 @@ func declaredStep(n *Named) *Func {
 // names what step is to its caller: "step", "function", or "predicate"
 // for an invariant law's (machinelaw.go).
 func impureCall(role string, step *Func, fp Footprint) string {
+	return pureWithin{}.impureCall(role, step, fp)
+}
+
+// impureCall is the function impureCall for a step that may use the row w:
+// it names the first call outside w.
+func (w pureWithin) impureCall(role string, step *Func, fp Footprint) string {
 	info := step.Pkg.Info
 	var found syntax.Node
 	var why string
@@ -459,8 +510,8 @@ func impureCall(role string, step *Func, fp Footprint) string {
 				found, why = n, "a for over a Seq, which calls unknown code"
 			}
 		case *syntax.CallExpr:
-			if w := impureWhy(info, n); w != "" {
-				found, why = n, w
+			if s := w.impureWhy(info, n); s != "" {
+				found, why = n, s
 			}
 		}
 		return found == nil
@@ -469,9 +520,12 @@ func impureCall(role string, step *Func, fp Footprint) string {
 		line, col := step.file.syntax.Position(found.Pos())
 		return fmt.Sprintf("%s %s calls %s at %d:%d", role, step.Name, why, line, col)
 	}
+	for _, t := range fp.Caps {
+		if !w.has(t) {
+			return fmt.Sprintf("%s %s uses the capability %s", role, step.Name, t)
+		}
+	}
 	switch {
-	case len(fp.Caps) > 0:
-		return fmt.Sprintf("%s %s uses the capability %s", role, step.Name, fp.Caps[0])
 	case fp.Tasks:
 		return fmt.Sprintf("%s %s starts a task", role, step.Name)
 	default:
@@ -497,6 +551,13 @@ func MakesHost(f *Func) bool { return BodyOf(f).Inert }
 // impureWhy is the reason the call x adds to its frame's footprint, or ""
 // when it adds nothing (footprinter.call is the rule it follows).
 func impureWhy(info *Info, x *syntax.CallExpr) string {
+	return pureWithin{}.impureWhy(info, x)
+}
+
+// impureWhy is the function impureWhy for a frame that may use the row w:
+// a capability operation in w, and a call of a function within w, add
+// nothing.
+func (w pureWithin) impureWhy(info *Info, x *syntax.CallExpr) string {
 	k := info.Calls[x]
 	if k == nil {
 		return "a call whose footprint is unknown"
@@ -504,6 +565,9 @@ func impureWhy(info *Info, x *syntax.CallExpr) string {
 	switch k.Kind {
 	case CallProviderOp:
 		if sel, ok := unparen(x.Fun).(*syntax.SelectorExpr); ok {
+			if t := info.Types[sel.X]; t != nil && w.has(t) {
+				return ""
+			}
 			switch r := sel.X.(type) {
 			case *syntax.Ident:
 				return "the capability operation " + r.Name + "." + sel.Sel.Name
@@ -531,7 +595,7 @@ func impureWhy(info *Info, x *syntax.CallExpr) string {
 			return "the host function " + f.Name
 		}
 		if f.Pkg != nil && f.Pkg.Info != nil {
-			if g, ok := f.Pkg.Info.Footprints[f.Decl]; ok && g.Empty() {
+			if g, ok := f.Pkg.Info.Footprints[f.Decl]; ok && w.admits(g) {
 				return ""
 			}
 		}
