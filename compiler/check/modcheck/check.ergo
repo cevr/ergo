@@ -3,6 +3,7 @@ import compiler/check/diag
 import compiler/check/expr
 import compiler/check/load
 import compiler/check/lowerfacts
+import compiler/check/pureargs
 import compiler/check/store
 import compiler/check/task
 import compiler/check/types
@@ -1182,7 +1183,9 @@ type typedPkg { facts []string, findings []Finding, emb option.Option[load.Typed
 // whether the package is std's (checkIsStds).
 func typePkg(prog load.Program, i int, path string, expanded []Expanded, bootstrapCount int, known Map[string, bool], gaps []Map[string, string], deps Map[string, Map[string, bool]], withFacts bool, remap option.Option[func(int, int, string, string) Finding], std bool) typedPkg {
 	let ui = prog.Units[i]
-	let typed = load.TypeAt(prog, i)
+	let near = load.TypeAt(prog, i)
+	// A pure argument's footprint reads the bodies below the imports.
+	let typed = if pureargs.Called(near.K, near.T) { load.TypeWholeAt(prog, i) } else { near }
 	let mut facts = []string{}
 	if withFacts && typed.K.Files.Len() > 0 {
 		let dir = filepath.Dir(typed.K.Files[0].Name)

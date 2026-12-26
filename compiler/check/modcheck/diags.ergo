@@ -13,6 +13,7 @@ import compiler/check/facts
 import compiler/check/footprint
 import compiler/check/load
 import compiler/check/providing
+import compiler/check/pureargs
 import compiler/check/rows
 import compiler/check/store
 import compiler/check/types
@@ -358,6 +359,9 @@ func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string
 	for g in diag.Dropped(d.S, d.K, d.T, footprint.Of(d.S, d.K, d.T), deps) {
 		ds = ds.Append(g)
 	}
+	for g in pureargs.Findings(d.S, d.K, d.T) {
+		ds = ds.Append(g)
+	}
 	// A diagnostic in a generated file stands at its derive.
 	let mut at = []diag.Diag{}
 	for g in ds {
@@ -440,4 +444,34 @@ law ImportedRefinementsDecidedOncePerImport(n int) {
 	}
 	let (lines, decided) = refineUseLines("type T int where 0 < it && it < 10\n", "import lib\n\nfunc F() {\n"+body+"}\n")
 	decided == 1 && lines.Len() == uses
+}
+
+// DiagsReportsAnImpureArgumentOfAPureParameter: a package's diagnostics have
+// S108 at an argument of a pure parameter whose body reaches unknown code in a
+// package below the package's imports, and none where what it reaches there
+// runs nothing. Seed n picks which, and whether the argument is a block or a
+// literal.
+law DiagsReportsAnImpureArgumentOfAPureParameter(n int) {
+	let m = (n%4 + 4) % 4
+	let unit = func(name string, path string, src string) load.Unit { load.UnitOf(load.TablesOf("", "@pkg \(name) \(path) 1\n"), []bind.File{bind.File{Name: "\(name).ergo", Parsed: syntax.Parse(src)}}, []string{"\(path)/\(name).ergo"}) }
+	let host = unit("host", "m/host", "extern go github.com/cevr/ergo/runtime/v1.Wild func Wild() int\n\nfunc Loud() int { Wild() }\n\nfunc Quiet() int { 1 }\n")
+	let run = unit("run", "m/run", "import m/host\n\nfunc Run(body pure func() int) int { body() }\n\nfunc Deep() int { host.Loud() }\n\nfunc Below() int { host.Quiet() }\n")
+	let call = if m%2 == 0 { "run.Deep()" } else { "run.Below()" }
+	let src = "import m/run\n\nfunc F() int { " + (if m/2 == 0 { "run.Run() { \(call) }" } else { "run.Run(func() int { \(call) })" }) + " }\n"
+	let app = unit("app", "m/app", src)
+	let p = load.LoadAll([]load.Unit{host, run, app}, []types.Iface{}, 1)
+	let mut got = []int{}
+	for i, d in p.Loaded {
+		if d.Path == "m/app" {
+			for g in Diags(load.TypeWholeAt(p, i), Unexpanded(app, []string{src}), []string{}, Map[string, Map[string, bool]]{}) {
+				if g.Code == "S108" && strings.Contains(g.Message, "m/run.Run requires its parameter body to be pure") {
+					got = got.Append(g.Offset)
+				}
+			}
+		}
+	}
+	if m%2 == 1 {
+		return got.Len() == 0
+	}
+	got == []int{strings.Index(src, if m/2 == 0 { "{ run.Deep" } else { "func() int { run" })}
 }
