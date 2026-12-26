@@ -26,6 +26,10 @@ func emitCore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		storeFrom(*c, e, ins.D, 0, t, 8)
 		e.MoveImm(t, uint64(c.P.Strs[ins.A].Len()))
 		storeFrom(*c, e, ins.D, 8, t, 8)
+		if typeOf(*c, ins.D).Kind == mir.KSlice {
+			// A []byte over the static block is full: an append copies.
+			storeFrom(*c, e, ins.D, 16, t, 8)
+		}
 	} else if op == mir.OZero {
 		let t = scratch(*c, 0)
 		let n = typeOf(*c, ins.D).Size
@@ -157,6 +161,31 @@ test LiteralsAreStaticBlocks {
 	assert b[16:19].Text() == "lit"
 	assert at%16 == 0
 	assert strSym(&c, 1) == sym
+}
+
+// AByteSliceLiteralWritesItsCapacity: an OStr into a []byte writes all three
+// words, the capacity too: the machine model poisons what nothing wrote,
+// so the empty literal's capacity reads as 0 only when the branch stored
+// it, and it stores the length whatever the text. (The model runs no
+// AddrSym, so the text here is "", whose pointer is null.)
+//
+// Kills 'emit-static-byte-slice-without-its-capacity'.
+law AByteSliceLiteralWritesItsCapacity() {
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let bytes = mir.SliceOf(&t, u8)
+	let code = []mir.Ins{
+		coreShiftIns(mir.OStr, 0, 0, -1, -1, 0),
+		coreShiftIns(mir.OLen, 1, 0, -1, -1, 0),
+		coreShiftIns(mir.OCap, 2, 0, -1, -1, 0),
+		coreShiftIns(mir.OBin, 3, 1, 2, mir.BAdd, 0),
+		coreShiftIns(mir.ORet, -1, 3, -1, -1, 0),
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{mir.NewFunc("lit", 0, []int{bytes, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, code, 0)}, Strs: []string{""}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let (me, emitted) = coreShiftEmitModel(p)
+	assert emitted
+	let (got, _, ran) = coreShiftExec(me, []uint64{})
+	(ran, got) == (true, uint64(0))
 }
 
 // staticFlag is ERGO_RC_FLAG_STATIC (compiler/nativert/ergo_rt.h).

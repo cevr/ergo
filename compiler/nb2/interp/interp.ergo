@@ -1333,7 +1333,16 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			let k = m.P.Types.Types[f.Locals[ins.D]].Kind
 			ls[ins.D] = if k == mir.KFloat { narrow(m.P.Types, f.Locals[ins.D], V{..unit(), F: ins.F}) } else { IntV(ins.K) }
 		} else if op == mir.OStr {
-			ls[ins.D] = V{..unit(), S: m.P.Strs[ins.A]}
+			let lit = m.P.Strs[ins.A]
+			if m.P.Types.Types[f.Locals[ins.D]].Kind == mir.KSlice {
+				let mut bytes = MakeSlice[V](lit.Len())
+				for i in 0..lit.Len() {
+					bytes = bytes.Append(IntV(int(lit[i])))
+				}
+				ls[ins.D] = interpNewSliceBuf(m, bytes, 0)
+			} else {
+				ls[ins.D] = V{..unit(), S: lit}
+			}
 		} else if op == mir.OMove {
 			ls[ins.D] = ls[ins.A]
 		} else if op == mir.OBin {
