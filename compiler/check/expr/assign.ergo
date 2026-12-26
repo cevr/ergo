@@ -733,6 +733,9 @@ func isErrorReturnOpt(s mut store.Store, k Pkg, gt option.Option[dense.ID[store.
 // k that names an imported union names none of its variants (rule 4).
 func isErrorReturnType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 	let mut stack = []dense.ID[store.TKey]{ty}
+	// away holds, for each entry of stack, whether an imported union holds it:
+	// only its own package's rows make that variant an error type (rule 4).
+	let mut away = []bool{false}
 	let mut steps = 0
 	for stack.Len() > 0 {
 		steps = steps + 1
@@ -741,6 +744,8 @@ func isErrorReturnType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 		}
 		let cur = stack[stack.Len()-1]
 		stack = stack.Slice(0, stack.Len()-1)
+		let mut inner = away[away.Len()-1]
+		away = away.Slice(0, away.Len()-1)
 		let u = infer.Unmarked(*s, cur)
 		if hasInvalidT(*s, u, 0) {
 			return false
@@ -753,6 +758,7 @@ func isErrorReturnType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 			}
 			for o in ops {
 				stack = stack.Append(o)
+				away = away.Append(inner)
 			}
 			continue
 		}
@@ -774,18 +780,20 @@ func isErrorReturnType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 				if di >= 0 && di < k.facts.errDecls.Len() && k.facts.errDecls[di] {
 					ok = true
 				}
-			} else if namesImport(k.facts.errImports, ref) && unionVariantsOf(s, k, k.facts, u).Len() == 0 {
+			} else if !inner && namesImport(k.facts.errImports, ref) && unionVariantsOf(s, k, k.facts, u).Len() == 0 {
 				ok = true
 			} else if int(ref.Import) <= k.Ifaces.Len() {
 				let ic = k.Ifaces[int(ref.Import)-1]
 				ok = assignDeclarerRowNames(k, ic.Path, ic.Decls[int(ref.Decl)].Name)
 			}
+			inner = inner || ref.Import != uint32(0)
 		case option.None:
 			// A prelude type has no import: its row is in the foreign table.
 			let f = foreignIdxOf(*s, u)
 			if f >= 0 && f < k.Foreign.Len() {
-				ok = namesImport(k.facts.errImports, assignForeignRef(*s, u)) && unionVariantsOf(s, k, k.facts, u).Len() == 0 || assignDeclarerRowNames(k, k.Foreign[f].Path, k.Foreign[f].Name)
+				ok = !inner && namesImport(k.facts.errImports, assignForeignRef(*s, u)) && unionVariantsOf(s, k, k.facts, u).Len() == 0 || assignDeclarerRowNames(k, k.Foreign[f].Path, k.Foreign[f].Name)
 			}
+			inner = inner || f >= 0
 		}
 		if ok {
 			continue
@@ -796,6 +804,7 @@ func isErrorReturnType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 		}
 		for v in vs {
 			stack = stack.Append(v)
+			away = away.Append(inner)
 		}
 	}
 	steps > 0

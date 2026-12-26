@@ -2940,24 +2940,25 @@ law FailArmTakesAnErrorType(kind int, named bool, n int) {
 // other (types.md, Error types 1; stmt's fail arm). The seed draws the
 // declaring package (this one, an import or the prelude), whether a row there
 // names the type, the row of this package that does (none, the failing
-// function's, another function's, or one naming a union of the type), and the
-// value, written at fail or bound, as the union when a row names that. A row
-// that names an import's union makes no variant an error type (rule 4).
+// function's, another function's, one naming a union of the type, or one
+// naming that union's variants), and the value, written at fail or bound, as
+// the union in the last two. An import's union is an error type only where its
+// own package makes each variant one (rule 4).
 law FailTakesAnImportedTypeThisPackagesRowNames(n int, who int, own int, declared bool, bound bool) {
 	let m = ((n % 7) + 7) % 7
 	let w = (who%3 + 3) % 3
-	let o = if w == 2 { (own%3 + 3) % 3 } else { (own%4 + 4) % 4 }
+	let o = if w == 2 { (own%3 + 3) % 3 } else { (own%5 + 5) % 5 }
 	let q = if w == 1 { "lib." } else { "" }
 	let ty = "\(q)E"
-	let vt = if o == 3 && bound { "\(q)U" } else { ty }
-	let union = if o == 3 { "type G { M int }\n\ntype U = E | G\n\n" } else { "" }
-	let decl = "type E { N int }\n\n\(union)" + if declared { "func mark(n int) fails \(if o == 3 { "U" } else { "E" }) { let _ = n }\n\n" } else { "" }
+	let vt = if o == 4 || o == 3 && bound { "\(q)U" } else { ty }
+	let union = if o >= 3 { "type G { M int }\n\ntype U = E | G\n\n" } else { "" }
+	let decl = "type E { N int }\n\n\(union)" + if declared { "func mark(n int) fails \(if o >= 3 { "U" } else { "E" }) { let _ = n }\n\n" } else { "" }
 	let head = []string{decl, "import m/lib\n\n", ""}[w]
 	let other = if o == 2 { "func g(n int) fails \(ty) { let _ = n }\n\n" } else { "" }
-	let row = []string{"F", ty, "F", "\(q)U"}[o]
-	let body = if bound { "\tlet v \(vt) = \(ty){N: \(m)}\n\tfail v\n" } else { "\tfail \(ty){N: \(m)}\n" }
+	let row = []string{"F", ty, "F", "\(q)U", "\(q)E | \(q)G"}[o]
+	let body = if bound || o == 4 { "\tlet v \(vt) = \(ty){N: \(m)}\n\tfail v\n" } else { "\tfail \(ty){N: \(m)}\n" }
 	let src = "\(head)type F { N int }\n\n\(other)func f() fails \(row) {\n\(body)}\n"
-	let want = if declared || o == 1 || o == 2 || o == 3 && w == 0 {
+	let want = if declared || o == 1 || o == 2 || o >= 3 && w == 0 {
 		[]string{}
 	} else {
 		[]string{"S108 fail takes a failure: a value of an error type, and this is \(vt) (rows.md, Error rows 4)"}
