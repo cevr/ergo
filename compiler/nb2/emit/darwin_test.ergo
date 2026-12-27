@@ -9,6 +9,7 @@ import fs
 import fstest
 import option
 import os
+import slices
 import strings
 // darwinGuardProgram is Main(argc) calling f(argc, 6, 7) = argc*6+7: a
 // multi-argument non-leaf program whose every prologue takes the stack
@@ -224,28 +225,28 @@ func darwinKeepsLink(obj []byte, head int, stp int) (bool, int) {
 			return (false, calls.Len())
 		}
 		let key = "\(pc) \(held)"
-		if seen.Contains(key) {
+		if slices.Contains(seen, key) {
 			continue
 		}
 		seen = seen.Append(key)
 		let w = elfLE(obj, pc*4, 4)
 		if w&uint64(0xFC000000) == uint64(0x94000000) {
-			if !calls.Contains(pc) {
+			if !slices.Contains(calls, pc) {
 				calls = calls.Append(pc)
 			}
-			todo = todo.Append((pc+1, held&uint64(0x3FFFF)))
+			todo = todo.Append((pc + 1, held & uint64(0x3FFFF)))
 		} else if w&uint64(0xFC000000) == uint64(0x14000000) {
 			let d = int(w & uint64(0x3FFFFFF))
-			todo = todo.Append((pc+(if d >= 0x2000000 { d - 0x4000000 } else { d }), held))
+			todo = todo.Append((pc + (if d >= 0x2000000 { d - 0x4000000 } else { d }), held))
 		} else if w&uint64(0xFF000010) == uint64(0x54000000) {
 			let d = int((w >> uint64(5)) & uint64(0x7FFFF))
-			todo = todo.Append((pc+1, held))
-			todo = todo.Append((pc+(if d >= 0x40000 { d - 0x80000 } else { d }), held))
+			todo = todo.Append((pc + 1, held))
+			todo = todo.Append((pc + (if d >= 0x40000 { d - 0x80000 } else { d }), held))
 		} else {
 			let bit = uint64(1) << (w & uint64(31))
 			let from = (held >> ((w >> uint64(16)) & uint64(31))) & uint64(1)
 			let copied = w&uint64(0xFFE0FFE0) == uint64(0xAA0003E0) && from == uint64(1)
-			todo = todo.Append((pc+1, if copied { held | bit } else { held &^ bit }))
+			todo = todo.Append((pc + 1, if copied { held | bit } else { held &^ bit }))
 		}
 	}
 	(true, calls.Len())
