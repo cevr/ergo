@@ -42,19 +42,19 @@ extern go github.com/cevr/ergo/runtime/v1.FSHostShm type Shm {
 
 extern go github.com/cevr/ergo/runtime/v1.FSHostShmCreate func shmCreate(name string, size int) Shm fails ShmFailed
 
-// shmOps is the host primitive set of one Shm on the native route, behind
-// function fields so the handle methods reach no host extern themselves.
+// shmOps is the host primitive set of one Shm on the native route, each over
+// the raw handle it holds, so the handle methods reach no host extern
+// themselves and a law's stand-in needs no raw handle.
 type shmOps {
-	resize func(raw shmRaw, size int) int,
-	dupFD  func(raw shmRaw) int,
-	write  func(raw shmRaw, off int, src string) int,
-	read   func(raw shmRaw, off int, n int) (string, int),
-	close  func(raw shmRaw),
+	resize func(size int) int,
+	dupFD  func() int,
+	write  func(off int, src string) int,
+	read   func(off int, n int) (string, int),
+	close  func(),
 }
 
 // shmBody is the native route's Ergo-bodied state of a Shm.
 type shmBody {
-	raw    shmRaw,
 	size   int,
 	closed bool,
 	ops    shmOps,
@@ -73,11 +73,11 @@ func shmCreateState(_ Host, size int) shmBody fails ShmFailed {
 	}
 	let h = shmRawCreate(size)
 	let ops = shmOps{
-		resize: func(r shmRaw, n int) int { r.Resize(n) },
-		dupFD:  func(r shmRaw) int { r.DupFD() },
-		write:  func(r shmRaw, off int, src string) int { r.Write(off, src) },
-		read:   func(r shmRaw, off int, n int) (string, int) {
-			let fd = r.DupFD()
+		resize: func(n int) int { h.Resize(n) },
+		dupFD:  func() int { h.DupFD() },
+		write:  func(off int, src string) int { h.Write(off, src) },
+		read:   func(off int, n int) (string, int) {
+			let fd = h.DupFD()
 			if fd < 0 {
 				return ("", -fd)
 			}
@@ -88,9 +88,9 @@ func shmCreateState(_ Host, size int) shmBody fails ShmFailed {
 			}
 			(text.Slice(off, off+n), 0)
 		},
-		close: func(r shmRaw) { r.Close() },
+		close: func() { h.Close() },
 	}
-	shmBody{raw: h, size: size, closed: false, ops: ops}
+	shmBody{size: size, closed: false, ops: ops}
 }
 
 // shmCreateHost is FSHostShmCreate's native route body.
@@ -125,7 +125,7 @@ law ClosedShmRefusesEachOperation() {
 		func(b mut shmBody) fails ShmFailed { let _ = try b.read(0, 4) },
 	}
 	for op in ops {
-		let mut b = shmBody{raw: shmClosedRaw, size: 4, closed: false, ops: shmClosedOps()}
+		let mut b = shmBody{size: 4, closed: false, ops: shmClosedOps()}
 		assert shmClosedAnswer(&b, op) == "ok"
 		b.close()
 		assert shmClosedAnswer(&b, op) == "ShmFailed use of closed Shm"
@@ -133,26 +133,14 @@ law ClosedShmRefusesEachOperation() {
 	true
 }
 
-// shmClosedRaw is a raw handle of no host, whose every call succeeds.
-type shmClosedRaw {} implements shmRaw
-
-func runtimeOnly(_ shmClosedRaw) {}
-
-func Resize(_ shmClosedRaw, _ int) int { 0 }
-
-func DupFD(_ shmClosedRaw) int { 0 }
-
-func Write(_ shmClosedRaw, _ int, _ string) int { 0 }
-
-func Close(_ shmClosedRaw) {}
-
+// shmClosedOps is the primitive set of no host, whose every call succeeds.
 func shmClosedOps() shmOps {
 	shmOps{
-		resize: func(r shmRaw, n int) int { r.Resize(n) },
-		dupFD:  func(r shmRaw) int { r.DupFD() },
-		write:  func(r shmRaw, off int, src string) int { r.Write(off, src) },
-		read:   func(_ shmRaw, _ int, n int) (string, int) { ("abcd".Slice(0, n), 0) },
-		close:  func(r shmRaw) { r.Close() },
+		resize: func(_ int) int { 0 },
+		dupFD:  func() int { 0 },
+		write:  func(_ int, _ string) int { 0 },
+		read:   func(_ int, n int) (string, int) { ("abcd".Slice(0, n), 0) },
+		close:  func() {},
 	}
 }
 
@@ -180,7 +168,7 @@ func resize(b mut shmBody, n int) fails ShmFailed {
 	if n <= 0 {
 		fail shmFailed("invalid shared-memory size")
 	}
-	let e = b.ops.resize(b.raw, n)
+	let e = b.ops.resize(n)
 	if e != 0 {
 		fail shmErrno(-e)
 	}
@@ -192,7 +180,7 @@ func dupFD(b shmBody) int fails ShmFailed {
 	if b.closed {
 		fail shmFailed("use of closed Shm")
 	}
-	let fd = b.ops.dupFD(b.raw)
+	let fd = b.ops.dupFD()
 	if fd < 0 {
 		fail shmErrno(-fd)
 	}
@@ -210,7 +198,7 @@ func write(b mut shmBody, off int, src string) fails ShmFailed {
 	if src.Len() == 0 {
 		return
 	}
-	let e = b.ops.write(b.raw, off, src)
+	let e = b.ops.write(off, src)
 	if e != 0 {
 		fail shmErrno(-e)
 	}
@@ -261,7 +249,7 @@ func read(b shmBody, off int, n int) string fails ShmFailed {
 	if n == 0 {
 		return ""
 	}
-	let (text, e) = b.ops.read(b.raw, off, n)
+	let (text, e) = b.ops.read(off, n)
 	if e != 0 {
 		fail shmErrno(e)
 	}
@@ -275,5 +263,5 @@ func close(b mut shmBody) {
 		return
 	}
 	b.closed = true
-	b.ops.close(b.raw)
+	b.ops.close()
 }

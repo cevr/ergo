@@ -1,6 +1,7 @@
 import compiler/build
 import compiler/evict
 import compiler/lint/copystore
+import compiler/nb2/pkgcache
 import compiler/obs/host
 import compiler/report
 import exec
@@ -168,13 +169,49 @@ func mainStreamExeDigest(seam mainExeSeam, exe string) string needs fs.Files {
 	seam.hash(stream)
 }
 
-// mainToolingWithDigest constructs Tooling from one streaming SHA-256
-// pass over self.Exe, deriving both Identity (report.Revision's exact
-// hex SHA-256) and copystore.Store.Tool from that single digest.
-func mainToolingWithDigest(env Map[string, string], cores int, self HostSelf, seam mainExeSeam) Tooling needs fs.Files {
+// mainExeStamp is self.Exe's stamp (pkgcache.ExeStamp) on self.Disk.
+func mainExeStamp(self HostSelf) string {
+	with context { fs.Entries: buildCacheDisk{self.Disk} } {
+		pkgcache.ExeStamp(self.Exe)
+	}
+}
+
+// mainStampedExeDigest is mainStreamExeDigest's digest of self.Exe, read
+// from check/exe-digest.txt under the cache folder root when that file was
+// written under the executable's present stamp. Else it hashes the
+// executable and writes the file, unless the executable's stamp changed
+// while it was read. The file is apart from nb2/compiler-id.txt, whose
+// identity may be an ELF build id.
+func mainStampedExeDigest(seam mainExeSeam, self HostSelf, root string) string needs fs.Files {
+	let stamp = if root == "" || self.Exe == "" { "" } else { mainExeStamp(self) }
+	if stamp == "" {
+		return seam.mainStreamExeDigest(self.Exe)
+	}
+	let dir = filepath.Join([]string{root, "check"})
+	let file = filepath.Join([]string{dir, "exe-digest.txt"})
+	let text = self.Disk.Read(file) catch { case evict.Unread: "" }
+	if strings.HasPrefix(text, stamp) {
+		let kept = strings.TrimSpace(strings.TrimPrefix(text, stamp))
+		if kept.Len() == 64 {
+			return kept
+		}
+	}
 	let digest = seam.mainStreamExeDigest(self.Exe)
+	if digest != "" && mainExeStamp(self) == stamp {
+		self.Disk.MakeDirs(dir) catch { case evict.Unread: }
+		self.Disk.Replace(file, stamp+digest+"\n") catch { case evict.Unread: }
+	}
+	digest
+}
+
+// mainToolingWithDigest constructs Tooling from self.Exe's one SHA-256
+// digest (mainStampedExeDigest), deriving both Identity (report.Revision's
+// exact hex SHA-256) and copystore.Store.Tool from it.
+func mainToolingWithDigest(env Map[string, string], cores int, self HostSelf, seam mainExeSeam) Tooling needs fs.Files {
+	let cache = host.Root(env.Get("ERGO_CACHE"), env.Get("XDG_CACHE_HOME"), env.Get("HOME"), os.Current().OS)
+	let digest = seam.mainStampedExeDigest(self, cache)
 	let identity = if digest == "" { "process:ergo" } else { digest }
-	let root = if digest == "" { "" } else { host.Root(env.Get("ERGO_CACHE"), env.Get("XDG_CACHE_HOME"), env.Get("HOME"), os.Current().OS) }
+	let root = if digest == "" { "" } else { cache }
 	let copies = if root == "" {
 		copystore.None()
 	} else {
@@ -190,7 +227,7 @@ func mainToolingWithDigest(env Map[string, string], cores int, self HostSelf, se
 }
 
 // mainToolingForCommand returns Tooling for args: commands that need the
-// executable digest compute it once via mainToolingWithDigest; commands
+// executable digest take it once via mainToolingWithDigest; commands
 // that do not skip reading and hashing the executable.
 func mainToolingForCommand(args []string, env Map[string, string], cores int, self HostSelf, seam mainExeSeam) Tooling needs fs.Files {
 	if mainCommandNeedsDigest(args) {
@@ -568,6 +605,99 @@ law ACommandHashesItsExecutableAtMostOnce(payload string, sel uint8, chunk uint8
 			}
 		}
 		true
+	}
+}
+
+// mainCheckDigestCost reports whether one command args over the
+// executable of text exeBytes on self.Disk hashes it hashes times (0 or
+// 1), opening it and reading its bytes as often, and has the identity and
+// the store keys of exeBytes' SHA-256.
+func mainCheckDigestCost(args []string, env Map[string, string], self HostSelf, exeBytes string, hashes int) bool needs fs.Files {
+	let p = mainNewExeProbe(self.Exe, exeBytes, 16)
+	let t = mainToolingForCommand(args, env, 4, self, p.mainSeam())
+	let want = report.Revision(exeBytes)
+	let keyed = if t.Cache == "" {
+		t.Copies.Tool == ""
+	} else {
+		t.Copies.Tool == want && CheckStoreFile(t.Cache, t.Identity, "/ws") == CheckStoreFile("/cache", want, "/ws")
+	}
+	p.opens.Get() == hashes && p.bytes.Get() == hashes*exeBytes.Len() && p.digests.Get() == hashes && t.Identity == want && keyed
+}
+
+// ASecondCheckReadsNoByteOfItsExecutable holds that a command that needs
+// the executable's digest hashes it once for each stamp: the next command
+// under the same stamp opens it 0 times, reads 0 bytes of it, computes 0
+// digests and has the same identity and store keys. An executable with
+// another size, second, nanosecond, inode or device, a stamp file cut
+// short, and an executable replaced while it was read are each hashed once
+// again, to their own digest; without a cache folder every command hashes.
+law ASecondCheckReadsNoByteOfItsExecutable(payload string, sel uint8, cut uint8) {
+	let exe = "/bin/ergo"
+	let old = "old:" + payload
+	let new = "new:" + payload
+	let env = Map[string, string]{"ERGO_CACHE": "/cache"}
+	let disk = evict.NewMemoryDisk()
+	let self = HostSelf{Exe: exe, UnderGoTest: false, Pid: 42, Disk: disk}
+	let cmds = [][]string{[]string{"check", "."}, []string{"diagnostics", "."}, []string{"lint", "."}, []string{"dev", "."}}
+	let one = cmds[int(sel)%4]
+	let two = cmds[int(sel)/4%4]
+	let was = evict.Item{
+		Name:    "ergo",
+		Dir:     false,
+		Regular: true,
+		Size:    int64(old.Len()),
+		MTime:   int64(1700000000000000001),
+		Dev:     uint64(1),
+		Ino:     uint64(900),
+	}
+	let others = []evict.Item{
+		evict.Item{..was, Size: was.Size + int64(1)},
+		evict.Item{..was, MTime: was.MTime + int64(1000000000)},
+		evict.Item{..was, MTime: was.MTime + int64(1)},
+		evict.Item{..was, Ino: uint64(901)},
+		evict.Item{..was, Dev: uint64(2)},
+	}
+	with context { fs.Files: fstest.NewMemory() } {
+		disk.Put(exe, was, old)
+		if !mainCheckDigestCost(one, env, self, old, 1) || !mainCheckDigestCost(two, env, self, old, 0) {
+			return false
+		}
+		for other in others {
+			disk.Put(exe, other, new)
+			if !mainCheckDigestCost(one, env, self, new, 1) || !mainCheckDigestCost(two, env, self, new, 0) {
+				return false
+			}
+			disk.Put(exe, was, old)
+			if !mainCheckDigestCost(two, env, self, old, 1) {
+				return false
+			}
+		}
+		let file = "/cache/check/exe-digest.txt"
+		let whole = disk.Read(file) catch { case evict.Unread: return false }
+		let short = whole[0 : int(cut)%(whole.Len()-1)]
+		disk.Replace(file, short) catch { case evict.Unread: return false }
+		if !mainCheckDigestCost(one, env, self, old, 1) || !mainCheckDigestCost(two, env, self, old, 0) {
+			return false
+		}
+		disk.Remove(file) catch { case evict.Unread: return false }
+		let p = mainNewExeProbe(exe, new, 16)
+		let seam = p.mainSeam()
+		let swapped = mainExeSeam{
+			..seam,
+			open: func(path string, size int) mainExeStream needs fs.Files {
+				disk.Put(exe, others[3], new)
+				seam.open(path, size)
+			},
+		}
+		if mainToolingForCommand(one, env, 4, self, swapped).Identity != report.Revision(new) {
+			return false
+		}
+		disk.Put(exe, was, old)
+		if !mainCheckDigestCost(two, env, self, old, 1) {
+			return false
+		}
+		let bare = Map[string, string]{}
+		mainCheckDigestCost(one, bare, self, old, 1) && mainCheckDigestCost(two, bare, self, old, 1)
 	}
 }
 
