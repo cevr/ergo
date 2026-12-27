@@ -758,14 +758,15 @@ func TestStdHostProvidersHaveAuthority(t *testing.T) {
 	// come from the host), so there is no construction to guard, and the
 	// function that returns one holds the authority to make it. rpc.Conn
 	// left the list in R3b when Dial's reach was pinned by
-	// TestStdExternCallersHoldAuthority; exec.Running is the program
-	// exec.Start returns (Start requires exec.Processes, that test's rule),
+	// TestStdExternCallersHoldAuthority; exec.hostRunning is the program
+	// exec.Start starts (Start requires exec.Processes, that test's rule),
+	// exec.Running the opaque record that holds one,
 	// and exec.reader is the view of it Running.Chunks and Running.Lines
 	// read through (rawReader). net.FD is a descriptor only the host gives
 	// (AdoptFD and OpenFileFD under a Host, DupFD, RecvFDs); its native
 	// body's makers from a number or a path (adoptFDBody, openFileFDBody)
 	// list Ambient.
-	hostHandles := map[string]bool{"exec.Running": true, "exec.reader": true, "net.FD": true}
+	hostHandles := map[string]bool{"exec.Running": true, "exec.hostRunning": true, "exec.reader": true, "net.FD": true}
 	var found []string
 	for _, pkg := range pkgs {
 		for _, tn := range hostProviderTypes(pkg) {

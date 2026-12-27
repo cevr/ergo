@@ -394,11 +394,57 @@ func bracketNames(p syntax.Parsed, l dense.ID[syntax.Node]) ([]string, []bool) {
 // of the package, in collect order, with its name: kindType, kindErrors,
 // kindUses or KindConflict per parameter. Raw is the kinds the positions
 // give, before a constraint makes its parameter a type.
-// at indexes them by declaration (genSide).
-type Kinds { Names []string, Of [][]int, Raw [][]int, Steps int, at dense.Side[store.Decl, int] }
+// at indexes them by declaration (genSide). read is whether the files'
+// type names were read with them: callDerive is then the call derive's
+// name (CallsDeriveName) and aliased the names an ergo:alias directive
+// gives a declaration to (bind.Aliased), so a name question walks no file.
+type Kinds {
+	Names      []string,
+	Of         [][]int,
+	Raw        [][]int,
+	Steps      int,
+	at         dense.Side[store.Decl, int],
+	read       bool,
+	callDerive string,
+	aliased    dense.Strings,
+}
 
-// NoKinds is an empty kind table.
-func NoKinds() Kinds { Kinds{Names: []string{}, Of: [][]int{}, Raw: [][]int{}, Steps: 0, at: dense.NewSide[store.Decl, int](-1)} }
+// NoKinds is an empty kind table, which read no file's type names.
+func NoKinds() Kinds {
+	Kinds{Names: []string{}, Of: [][]int{}, Raw: [][]int{}, Steps: 0, at: dense.NewSide[store.Decl, int](-1), read: false, callDerive: "", aliased: dense.NewStrings()}
+}
+
+// kindsCallDerive is CallsDeriveName(files), from k when it read them.
+func kindsCallDerive(k Kinds, files []syntax.Parsed) string { if k.read { k.callDerive } else { CallsDeriveName(files) } }
+
+// kindsAliases is whether name is an ergo:alias type declaration's of
+// files, from k when it read them.
+func kindsAliases(k Kinds, files []syntax.Parsed, name string) bool {
+	let at = if k.read { dense.FindText(k.aliased, name) } else { dense.FindText(kindsAliasedNames(files), name) }
+	match at {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+}
+
+// kindsAliasedNames is the names of the type declarations of files that
+// stand below an ergo:alias directive.
+func kindsAliasedNames(files []syntax.Parsed) dense.Strings {
+	let mut out = dense.NewStrings()
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl && bind.Aliased(p, d) {
+				let _ = dense.InternText(&out, nameText(p, syntax.TypeDeclOf(p.Tree, d).Name))
+			}
+		}
+	}
+	out
+}
 
 // rawKinds is the kinds the positions give the parameters of the local
 // generic type name.
@@ -596,7 +642,7 @@ func gensOf(files []syntax.Parsed) []gen {
 // SolveKinds solves the kinds of the generic type declarations of the
 // package whose store bind.Collect built from files.
 func SolveKinds(s store.Store, files []syntax.Parsed, ext []Ext) Kinds {
-	let mut st = solve{s: s, gens: []gen{}, genAt: dense.NewSide[store.Decl, int](-1), ext: ext, sv: solver{parent: []int{}, seen: []int{}, steps: 0}, ownMap: false, fn: false, local: Kinds{Names: []string{}, Of: [][]int{}, Raw: [][]int{}, Steps: 0, at: dense.NewSide[store.Decl, int](-1)}}
+	let mut st = solve{s: s, gens: []gen{}, genAt: dense.NewSide[store.Decl, int](-1), ext: ext, sv: solver{parent: []int{}, seen: []int{}, steps: 0}, ownMap: false, fn: false, local: NoKinds()}
 	match store.Lookup(s, "Map") {
 	case option.Some[dense.ID[store.Decl]] as d:
 		st.ownMap = store.KindName(int(store.DeclOf(s, d.Value).Kind)) == "type"
@@ -659,7 +705,7 @@ func SolveKinds(s store.Store, files []syntax.Parsed, ext []Ext) Kinds {
 			}
 		}
 	}
-	let mut out = Kinds{Names: []string{}, Of: [][]int{}, Raw: [][]int{}, Steps: 0, at: st.genAt}
+	let mut out = Kinds{..NoKinds(), at: st.genAt, read: true, callDerive: CallsDeriveName(files), aliased: kindsAliasedNames(files)}
 	for g in st.gens {
 		let mut ks = []int{}
 		let mut raw = []int{}
@@ -676,6 +722,64 @@ func SolveKinds(s store.Store, files []syntax.Parsed, ext []Ext) Kinds {
 	}
 	out.Steps = st.sv.steps
 	out
+}
+
+// kindsNamed is a package of files, its first call derive's name, the
+// names of its ergo:alias types and every name its declarations could give.
+type kindsNamed { files []syntax.Parsed, derive string, aliases []string, names []string }
+
+// kindsNamedOf draws a package from xs: each file holds a plain type and
+// maybe a call derive, an ergo:alias type or a declaration that fails to
+// parse, whose file then names nothing.
+func kindsNamedOf(xs []int) kindsNamed {
+	let mut out = kindsNamed{files: []syntax.Parsed{}, derive: "", aliases: []string{}, names: []string{"Unknown"}}
+	for i, x in xs {
+		let calls = "\(if x&2 == 0 { "Calls" } else { "calls" })\(i)"
+		let mut src = "type Plain\(i) { V int }\n"
+		if x&1 != 0 {
+			src = src + "type \(calls)[S] derive Calls(Of[S]())\n"
+		}
+		if x&4 != 0 {
+			src = src + "// ergo:alias Target\ntype Alias\(i) {}\n"
+		}
+		if x&24 == 24 {
+			src = src + "type {\n"
+		}
+		let p = syntax.Parse(src)
+		out.files = out.files.Append(p)
+		if !p.Failed && x&1 != 0 && out.derive == "" {
+			out.derive = calls
+		}
+		if !p.Failed && x&4 != 0 {
+			out.aliases = out.aliases.Append("Alias\(i)")
+		}
+		for name in []string{"Plain\(i)", "Alias\(i)", calls} {
+			out.names = out.names.Append(name)
+		}
+	}
+	out
+}
+
+// KindsNameTheCallDeriveTheFilesDeclare: the kinds of a package hold its
+// first call derive's name and its ergo:alias types' names, and answer as
+// the walk of its files does (NoKinds), for files with none, one or
+// several of each and files that failed to parse among them.
+law KindsNameTheCallDeriveTheFilesDeclare(xs []int) {
+	for drawn in [][]int{xs, []int{0, 1, 3}, []int{4, 1, 5, 4}, []int{29, 3, 4}} {
+		let n = kindsNamedOf(drawn)
+		let mut bound = []bind.File{}
+		for i, p in n.files {
+			bound = bound.Append(bind.File{Name: "f\(i).ergo", Parsed: p})
+		}
+		let k = SolveKinds(bind.Collect("main", bound), n.files, []Ext{})
+		assert k.read && !NoKinds().read
+		assert k.kindsCallDerive(n.files) == n.derive && NoKinds().kindsCallDerive(n.files) == n.derive
+		for name in n.names {
+			let want = slices.Contains(n.aliases, name)
+			assert k.kindsAliases(n.files, name) == want && NoKinds().kindsAliases(n.files, name) == want
+		}
+	}
+	true
 }
 
 // ConstrainedParameterIsAType: a type declaration's constrained bracket
