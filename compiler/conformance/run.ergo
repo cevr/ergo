@@ -769,10 +769,27 @@ func runScriptResult(status int, stdout string, stderr string) exec.Result {
 	exec.Result{Status: status, Stdout: stdout, Stderr: stderr}
 }
 
+// runLawCheck is check --run over mapping with script's results: its exit
+// code and what it printed.
+func runLawCheck(mem fstest.Memory, results Map[string, exec.Result], mapping string) (int, string) {
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner:   exec.Script{Results: results},
+		fs.Files:      mem,
+		SnapshotLinks: foldkitMemoryLinks{Targets: Map[string, string]{}},
+		io.Stdout:     rec,
+		io.Stderr:     rec,
+	} {
+		Run([]string{"check", "--root", "/", "--run", "--mapping", mapping}, []string{})
+	}
+	(code, rec.Text())
+}
+
 // ConformanceCliDispatchLaw: Run over an in-memory repository and a
 // scripted runner dispatches check (valid mapping summary, check failure
-// exits 1, and --run executes Go and Ergo evidence runners and checks their
-// claims) and foldkit --self-check (a bad snapshot exits 1), and a bad
+// exits 1, and --run executes Go and Ergo evidence runners, one go test per
+// package, and checks their claims: a runner that cannot start or a skipped
+// subtest exits 1) and foldkit --self-check (a bad snapshot exits 1), and a bad
 // command, unknown flag, missing flag value or bad foldkit mode exits 2.
 law ConformanceCliDispatchLaw(seed uint64) {
 	let mem = fstest.NewMemory()
@@ -803,6 +820,28 @@ law ConformanceCliDispatchLaw(seed uint64) {
 	results[goKey] = runScriptResult(0, "{\"Action\":\"output\",\"Output\":\"=== RUN   TestOne/effect.alpha\\n\"}\n{\"Action\":\"pass\",\"Test\":\"TestOne/effect.alpha\"}\n", "")
 	results[ergoKey] = runScriptResult(0, "ok law Thing.ThingCheck\n", "")
 	let script = exec.Script{Results: results}
+	let twoGo = mappingText(mappingCaseJSON("effect.alpha", "covered", "10", "[{\"file\":\"alpha/one_test.go\",\"test\":\"TestOne\",\"targets\":[\"go\"]}]") + "," + mappingCaseJSON("effect.gamma", "covered", "20", "[{\"file\":\"beta/two_test.go\",\"test\":\"TestTwo\",\"targets\":[\"go\"]}]"))
+	if !runPut(mem, "/beta/two_test.go", "package beta\n\nfunc TestTwo(t *testing.T) { t.Run(\"effect.gamma\", func(t *testing.T) {}) }\n") || !runPut(mem, "/two.json", twoGo) {
+		return false
+	}
+	let betaKey = exec.Key(exec.New("go", []string{"test", "-json", "./beta", "-run", "^(TestTwo)$", "-count=1"}))
+	let mut twoResults = Map[string, exec.Result]{}
+	twoResults[trackedKey] = runScriptResult(0, "alpha/one_test.go\nbeta/two_test.go\n", "")
+	let (absentCode, absentText) = runLawCheck(mem, twoResults, "/two.json")
+	if absentCode != 1 || !strings.Contains(absentText, "cannot execute Go evidence runner") {
+		return false
+	}
+	twoResults[goKey] = runScriptResult(0, "{\"Action\":\"pass\",\"Test\":\"TestOne/effect.alpha\"}\n", "")
+	twoResults[betaKey] = runScriptResult(0, "{\"Action\":\"pass\",\"Test\":\"TestTwo/effect.gamma\"}\n", "")
+	let (twoCode, _) = runLawCheck(mem, twoResults, "/two.json")
+	if twoCode != 0 {
+		return false
+	}
+	twoResults[betaKey] = runScriptResult(0, "{\"Action\":\"skip\",\"Test\":\"TestTwo/effect.gamma\"}\n", "")
+	let (skipCode, skipText) = runLawCheck(mem, twoResults, "/two.json")
+	if skipCode != 1 || !strings.Contains(skipText, "evidence subtests of ./beta did not run and pass: TestTwo/effect.gamma") {
+		return false
+	}
 	let reps = 1 + int(seed%uint64(2))
 	for _ in 0..reps {
 		let rec = io.NewRecorder()

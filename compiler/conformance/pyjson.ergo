@@ -682,6 +682,12 @@ func encodingLawOk() bool {
 	if CanonicalJSON(ConfList{[]ConfValue{}}) != "[]" || CanonicalJSON(ConfObject{[]ConfField{}}) != "{}" {
 		return false
 	}
+	if IndentedJSON(ConfString{"\x7fé😀"}) != "\"\\u007f\\u00e9\\ud83d\\ude00\"" {
+		return false
+	}
+	if CanonicalJSON(ConfFloat{"0.0001"}) != "0.0001" || CanonicalJSON(ConfFloat{"0.00001"}) != "1e-05" {
+		return false
+	}
 	let text = PyRepr(ConfString{"tab\there\x7f\u00a0é😀'"})
 	if text != "\"tab\\there\\x7f\\xa0é😀'\"" {
 		return false
@@ -715,6 +721,12 @@ func encodingLawOk() bool {
 		return false
 	}
 	CanonicalJSON(decoded) == "{\"a\":2,\"b\":3}" && PyEqual(decoded, ConfObject{[]ConfField{ConfField{Key: "a", Value: ConfInt{"2"}}, ConfField{Key: "b", Value: ConfInt{"3"}}}})
+}
+
+// pyBlank reports whether Python's str.strip() leaves nothing of value.
+// Python also counts U+001C to U+001F as white space.
+func pyBlank(value string) bool {
+	strings.TrimFunc(value, func(r rune) bool { utf8.IsSpace(r) || int(r) >= 0x1c && int(r) <= 0x1f }) == ""
 }
 
 func conformancePyJsonOk(seed uint64) bool {
