@@ -123,7 +123,7 @@ func TestCheckTreeLeavesNativeOnlyOut(t *testing.T) {
 	native := map[string]string{
 		"ergo.mod":       "module treenative\n",
 		"db/db.ergo":     "// A C type.\nextern c m type Db\n",
-		"user/user.ergo": "import treenative/db\n\ntype Session = {db db.Db}\n",
+		"user/user.ergo": "import treenative/db\n\ntype Session { db db.Db }\n",
 	}
 	mixed := maps.Clone(native)
 	mixed["plain/plain.ergo"] = "func One() int32 { int32(1) }\n"
