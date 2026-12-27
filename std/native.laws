@@ -596,13 +596,7 @@ github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeWrite	exec.PipeCarriesBytesAsGo
 github.com/cevr/ergo/runtime/v1/exec.ExecHostCloseFD	exec.PipeCarriesBytesAsGo	ergo_exec_fd_close
 github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSpawn	exec.PTYStartAndSpawnViaAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningDetach	exec.DetachAndReattachPTYPreservesSession
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier	exec.MemoryInteractiveRunEchoesItsStdin
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierEmit	exec.MemoryInteractiveRunEchoesItsStdin
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	exec.MemInteractiveDetachAgreesWithGo
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach	exec.MemInteractiveDetachAgreesWithGo
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached	exec.MemInteractiveDetachAgreesWithGo
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete	exec.MemInteractiveDetachAgreesWithGo
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierState	exec.MemInteractiveDetachAgreesWithGo
 github.com/cevr/ergo/runtime/v1.TaskAlarm.Cancel	task.CancelBeforeFireNeverStops	ergo_task_alarm_cancel
 github.com/cevr/ergo/runtime/v1.TaskAlarm.Close	task.CancelBeforeFireNeverStops
 github.com/cevr/ergo/runtime/v1.TaskStopAfter	task.CancelBeforeFireNeverStops
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningStop	exec.EndedReplaysTheResult	ergo_exec_running_stop

@@ -1,0 +1,6 @@
+type I { Go() int }
+type J { ..I, Go() int } // want S108 "method Go is declared twice"
+type K { Go() string }
+type M { ..I, ..K } // want S108 "method Go is declared twice: ..K includes it"
+type Rec { f func() int, f func() int } // want S108 "field f is declared twice"
+func main() {}
