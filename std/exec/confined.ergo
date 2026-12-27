@@ -225,7 +225,7 @@ func runConfined(h Host, c Command) Result fails NotFound | Denied | Failed {
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecRunIn func hostRunIn(root string, name string, args []string, env Map[string, string], dir string, stdin string, grace duration) Result fails NotFound | Denied | Failed
 
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecStartIn func hostStartIn(root string, name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) Running fails NotFound | Denied | Failed
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecStartIn func hostStartIn(root string, name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) hostRunning fails NotFound | Denied | Failed
 
 // startConfined starts c in the folder of a test's Host, h, as Start
 // starts it on the host.
@@ -233,5 +233,5 @@ func startConfined(h Host, c Command, s Streams) Running fails NotFound | Denied
 	let dir = try confine(h.root, c.Dir, c.Args)
 	let out = try confineSink(h.root, sinkPath(s.Stdout))
 	let errs = try confineSink(h.root, sinkPath(s.Stderr))
-	try hostStartIn(h.root, c.Name, c.Args, testEnv(h.root, c.Env), dir, c.Stdin, c.Grace, sinkKind(s.Stdout), out, sinkAppends(s.Stdout), sinkKind(s.Stderr), errs, sinkAppends(s.Stderr))
+	execHosted(try hostStartIn(h.root, c.Name, c.Args, testEnv(h.root, c.Env), dir, c.Stdin, c.Grace, sinkKind(s.Stdout), out, sinkAppends(s.Stdout), sinkKind(s.Stderr), errs, sinkAppends(s.Stderr)))
 }

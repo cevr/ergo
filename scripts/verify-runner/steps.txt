@@ -43,7 +43,7 @@ nativert-freestanding 1800 8G make -C compiler/nativert test-free test-map test-
 nativert-std 1800 8G make -C compiler/nativert test-std
 nativert-hosted 1800 8G make -C compiler/nativert test-hosted test-std-compile test-sched test-io test-actor test-host test-fs-flags
 nativert-sanitizers 1800 8G make -C compiler/nativert test-asan test-sched-asan test-sched-tsan test-io-asan test-io-tsan test-exec-running
-nativert-actor-sanitizers 1800 8G make -C compiler/nativert test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-task-alarms-join-tsan test-host-clock-tsan test-deadline-pop
+nativert-actor-sanitizers 1800 8G make -C compiler/nativert test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-task-alarms-join-tsan test-task-workers-tsan test-host-clock-tsan test-deadline-pop
 nativert-stack 600 8G make -C compiler/nativert test-stack
 nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-asan test-scope-tsan
 nativert-heap 1800 8G make -C compiler/nativert test-heap-tsan test-heap-check

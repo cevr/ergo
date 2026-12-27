@@ -340,32 +340,32 @@ func confinedText(f func() string fails Denied) string {
 // has no acquire attribute: Go's ExecStart registers no release on its
 // caller's frame, the Running's owner releases it (Close, Stop), and the
 // handle's last drop ends the program as Close does.
-func startBody(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) Running fails NotFound | Denied | Failed needs os.Ambient {
-	try startVia("", false, name, args, env, dir, stdin, grace, outKind, outPath, outAppend, errKind, errPath, errAppend, func(root string, interactive bool, g duration, req string) (Running, int, int, int, string) { rawStart(root, interactive, g, req) })
+func startBody(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) hostRunning fails NotFound | Denied | Failed needs os.Ambient {
+	try startVia("", false, name, args, env, dir, stdin, grace, outKind, outPath, outAppend, errKind, errPath, errAppend, func(root string, interactive bool, g duration, req string) (hostRunning, int, int, int, string) { rawStart(root, interactive, g, req) })
 }
 
 // startInBody is ExecStartIn's native body: startBody in the sandbox of
 // the test's folder root.
-func startInBody(root string, name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) Running fails NotFound | Denied | Failed needs os.Ambient {
-	try startVia(root, false, name, args, env, dir, stdin, grace, outKind, outPath, outAppend, errKind, errPath, errAppend, func(r string, interactive bool, g duration, req string) (Running, int, int, int, string) { rawStart(r, interactive, g, req) })
+func startInBody(root string, name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) hostRunning fails NotFound | Denied | Failed needs os.Ambient {
+	try startVia(root, false, name, args, env, dir, stdin, grace, outKind, outPath, outAppend, errKind, errPath, errAppend, func(r string, interactive bool, g duration, req string) (hostRunning, int, int, int, string) { rawStart(r, interactive, g, req) })
 }
 
 // startInteractiveBody is ExecStartInteractive's native body: startBody
 // with a standard input pipe WriteStdin writes.
-func startInteractiveBody(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) Running fails NotFound | Denied | Failed needs os.Ambient {
-	try startVia("", true, name, args, env, dir, stdin, grace, outKind, outPath, outAppend, errKind, errPath, errAppend, func(root string, interactive bool, g duration, req string) (Running, int, int, int, string) { rawStart(root, interactive, g, req) })
+func startInteractiveBody(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) hostRunning fails NotFound | Denied | Failed needs os.Ambient {
+	try startVia("", true, name, args, env, dir, stdin, grace, outKind, outPath, outAppend, errKind, errPath, errAppend, func(root string, interactive bool, g duration, req string) (hostRunning, int, int, int, string) { rawStart(root, interactive, g, req) })
 }
 
 // startInteractiveInBody is ExecStartInteractiveIn's native body.
-func startInteractiveInBody(root string, name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) Running fails NotFound | Denied | Failed needs os.Ambient {
-	try startVia(root, true, name, args, env, dir, stdin, grace, outKind, outPath, outAppend, errKind, errPath, errAppend, func(r string, interactive bool, g duration, req string) (Running, int, int, int, string) { rawStart(r, interactive, g, req) })
+func startInteractiveInBody(root string, name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) hostRunning fails NotFound | Denied | Failed needs os.Ambient {
+	try startVia(root, true, name, args, env, dir, stdin, grace, outKind, outPath, outAppend, errKind, errPath, errAppend, func(r string, interactive bool, g duration, req string) (hostRunning, int, int, int, string) { rawStart(r, interactive, g, req) })
 }
 
 // startVia is the start bodies' over the primitive start: an interactive
 // start with a buffered standard input fails first, as Go's does; then
 // spawnVia's request and its failures, kind 8 the sandbox's step (which is
 // the step times 256 plus its argument) and kind 9 Go's twin's reason.
-func startVia(root string, interactive bool, name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool, start func(string, bool, duration, string) (Running, int, int, int, string)) Running fails NotFound | Denied | Failed {
+func startVia(root string, interactive bool, name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool, start func(string, bool, duration, string) (hostRunning, int, int, int, string)) hostRunning fails NotFound | Denied | Failed {
 	if interactive && stdin != "" {
 		fail Failed{Name: name, Reason: "interactive start cannot specify buffered Stdin; use WriteStdin"}
 	}
@@ -401,7 +401,7 @@ func sinkRequest(outKind int, outPath string, outAppend bool, errKind int, errPa
 
 // replayBody is ExecReplay's native body: a Running whose program ended
 // with status and whose Chunks give cs when caller.
-func replayBody(cs []Chunk, status int, caller bool) Running {
+func replayBody(cs []Chunk, status int, caller bool) hostRunning {
 	let mut texts = []string{}
 	let mut errs = []int{}
 	for c in cs {
@@ -422,7 +422,7 @@ extern go github.com/cevr/ergo/runtime/v1/exec.RunningReader type reader {
 }
 
 // chunksBody is r.Chunks(): the chunks rawNext gives until none is left.
-func chunksBody(r Running) core.Seq[Chunk] {
+func chunksBody(r hostRunning) core.Seq[Chunk] {
 	let rd = rawReader(r)
 	core.Seq[Chunk](func(yield func(c Chunk) bool) {
 		for true {
@@ -434,16 +434,21 @@ func chunksBody(r Running) core.Seq[Chunk] {
 	})
 }
 
-// linesBody is r.Lines(): the chunks cut at their line feeds, a stream's
-// last line at its end; a break puts back what it read and did not give
-// (each stream's held bytes, standard output's first, then the end chunk
-// it stopped at), as Go's Lines does.
-func linesBody(r Running) core.Seq[Line] {
+// linesBody is r.Lines(): linesOver r's chunks.
+func linesBody(r hostRunning) core.Seq[Line] {
 	let rd = rawReader(r)
+	linesOver(func() (string, bool, bool) { rawNext(rd) }, func(text string, stderr bool) { rawUnread(rd, text, stderr) })
+}
+
+// linesOver is the chunks next gives cut at their line feeds, a stream's
+// last line at its end; a break puts back with unread what it read and did
+// not give (each stream's held bytes, standard output's first, then the end
+// chunk it stopped at), as Go's Lines does.
+func linesOver(next own func() (string, bool, bool), unread own func(string, bool)) core.Seq[Line] {
 	core.Seq[Line](func(yield func(l Line) bool) {
 		let mut held = []string{"", ""}
 		for true {
-			let (text, stderr, ok) = rawNext(rd)
+			let (text, stderr, ok) = next()
 			if !ok {
 				return
 			}
@@ -452,8 +457,8 @@ func linesBody(r Running) core.Seq[Line] {
 			held[s] = ""
 			if text == "" {
 				if t != "" && !yield(Line{Text: t, Stderr: stderr}) {
-					rawUnread(rd, "", stderr)
-					putBack(rd, held)
+					unread("", stderr)
+					putBack(unread, held)
 					return
 				}
 				continue
@@ -465,7 +470,7 @@ func linesBody(r Running) core.Seq[Line] {
 				t = t.Slice(i+1, t.Len())
 				if !yield(Line{Text: l, Stderr: stderr}) {
 					held[s] = t
-					putBack(rd, held)
+					putBack(unread, held)
 					return
 				}
 				i = strings.Index(t, "\n")
@@ -477,23 +482,23 @@ func linesBody(r Running) core.Seq[Line] {
 
 // putBack puts the held bytes back, standard output's before standard
 // error's, before every chunk not given yet.
-func putBack(r reader, held []string) {
+func putBack(unread func(string, bool), held []string) {
 	if held[1] != "" {
-		rawUnread(r, held[1], true)
+		unread(held[1], true)
 	}
 	if held[0] != "" {
-		rawUnread(r, held[0], false)
+		unread(held[0], false)
 	}
 }
 
 // writeStdinBody is r.WriteStdin(data).
-func writeStdinBody(r Running, data string) fails Failed {
+func writeStdinBody(r hostRunning, data string) fails Failed {
 	let (kind, e, name, reason) = rawWriteStdin(r, data)
 	try stdinFailed(kind, e, name, reason, "process has no writable stdin pipe")
 }
 
 // closeStdinBody is r.CloseStdin().
-func closeStdinBody(r Running) fails Failed {
+func closeStdinBody(r hostRunning) fails Failed {
 	let (kind, e, name, reason) = rawCloseStdin(r)
 	try stdinFailed(kind, e, name, reason, "process has no open stdin pipe")
 }
@@ -512,19 +517,19 @@ func stdinFailed(kind int, e int, name string, reason string, none string) fails
 	}
 }
 
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostStart func rawStart(root string, interactive bool, grace duration, req string) (Running, int, int, int, string)
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostStart func rawStart(root string, interactive bool, grace duration, req string) (hostRunning, int, int, int, string)
 
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostReplay func rawReplay(texts []string, stderr []int, status int, caller bool) Running
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostReplay func rawReplay(texts []string, stderr []int, status int, caller bool) hostRunning
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningNext func rawNext(r reader) (string, bool, bool)
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningUnread func rawUnread(r reader, text string, stderr bool)
 
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningReader func rawReader(r Running) reader
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningReader func rawReader(r hostRunning) reader
 
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningWriteStdin func rawWriteStdin(r Running, data string) (int, int, string, string)
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningWriteStdin func rawWriteStdin(r hostRunning, data string) (int, int, string, string)
 
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningCloseStdin func rawCloseStdin(r Running) (int, int, string, string)
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningCloseStdin func rawCloseStdin(r hostRunning) (int, int, string, string)
 
 // startText is f's answer as text: its failure, or the started program's
 // chunks to their end and its status. The status is Wait's, the program's
@@ -565,11 +570,11 @@ func runningText(text string, n int, start func() Running fails NotFound | Denie
 	}
 	let mut out = ""
 	if body {
-		writeStdinBody(p, text) catch {
+		writeStdinBody(p.host, text) catch {
 		case Failed as f:
 			out = out + "w:" + f.Reason
 		}
-		closeStdinBody(p) catch {
+		closeStdinBody(p.host) catch {
 		case Failed as f:
 			out = out + "c:" + f.Reason
 		}
@@ -584,7 +589,7 @@ func runningText(text string, n int, start func() Running fails NotFound | Denie
 		}
 	}
 	let mut seen = 0
-	let lines = if body { linesBody(p) } else { p.Lines() }
+	let lines = if body { linesBody(p.host) } else { p.Lines() }
 	for l in lines {
 		out = out + " L\(l.Stderr):" + l.Text
 		seen = seen + 1
@@ -593,17 +598,17 @@ func runningText(text string, n int, start func() Running fails NotFound | Denie
 		}
 	}
 	let mut rest = ""
-	let chunks = if body { chunksBody(p) } else { p.Chunks() }
+	let chunks = if body { chunksBody(p.host) } else { p.Chunks() }
 	for c in chunks {
 		rest = rest + c.Text
 	}
 	out = out + " rest:" + rest
 	if body {
-		writeStdinBody(p, "x") catch {
+		writeStdinBody(p.host, "x") catch {
 		case Failed as f:
 			out = out + " w2:\(f.Name):" + f.Reason
 		}
-		closeStdinBody(p) catch {
+		closeStdinBody(p.host) catch {
 		case Failed as f:
 			out = out + " c2:\(f.Name):" + f.Reason
 		}
@@ -622,7 +627,7 @@ func runningText(text string, n int, start func() Running fails NotFound | Denie
 
 // replayText is a replay's transcript: its pid, its lines, its status
 // from Wait and Stop, and the chunks left after the Wait.
-func replayText(p own Running) string {
+func replayText(p own hostRunning) string {
 	let mut out = "pid \(p.Pid())"
 	for l in p.Lines() {
 		out = out + " \(l.Stderr):\(l.Text.Len()):" + l.Text
@@ -831,13 +836,13 @@ type hostrunBodies {
 			("sh", []string{"-c", "printf " + t + " >&2; exit 5"}, "", "", true, []int{1, 3})
 		}
 		let viaBody = startText(func() Running fails NotFound | Denied | Failed {
-			try startVia("", interactive, name, args, base, dir, stdin, 0s, sinks[0], bad, false, sinks[1], bad, false, func(root string, ia bool, g duration, req string) (Running, int, int, int, string) { rawStart(root, ia, g, req) })
+			execHosted(try startVia("", interactive, name, args, base, dir, stdin, 0s, sinks[0], bad, false, sinks[1], bad, false, func(root string, ia bool, g duration, req string) (hostRunning, int, int, int, string) { rawStart(root, ia, g, req) }))
 		})
 		let viaGo = startText(func() Running fails NotFound | Denied | Failed {
 			if interactive {
-				return try hostStartInteractive(name, args, base, dir, stdin, 0s, sinks[0], bad, false, sinks[1], bad, false)
+				return execHosted(try hostStartInteractive(name, args, base, dir, stdin, 0s, sinks[0], bad, false, sinks[1], bad, false))
 			}
-			try hostStart(name, args, base, dir, stdin, 0s, sinks[0], bad, false, sinks[1], bad, false)
+			execHosted(try hostStart(name, args, base, dir, stdin, 0s, sinks[0], bad, false, sinks[1], bad, false))
 		})
 		viaBody == viaGo
 	},
@@ -856,7 +861,7 @@ type hostrunBodies {
 		}
 		text = text + "tail \(k)"
 		let base = Map[string, string]{"PATH": "/usr/bin:/bin"}
-		let cat = func() Running fails NotFound | Denied | Failed { try hostStartInteractive("cat", []string{}, base, "", "", 0s, 3, "", false, 1, "", false) }
+		let cat = func() Running fails NotFound | Denied | Failed { execHosted(try hostStartInteractive("cat", []string{}, base, "", "", 0s, 3, "", false, 1, "", false)) }
 		let viaBody = runningText(text, n, cat, true)
 		viaBody == runningText(text, n, cat, false)
 	},
