@@ -1,5 +1,6 @@
 import compiler/cmd/ergo/stdroot
 import compiler/gen
+import compiler/task
 import exec
 import filepath
 import fs
@@ -264,19 +265,18 @@ law GenWritesWhatGenDirGenerates(check bool) {
 	}
 }
 
-// genMixedLawRunner is AStrayBesideAHandWrittenFileIsNamed's exec.Runner:
-// each generator finds its files current and writes nothing.
-type genMixedLawRunner {} implements exec.Runner
-
-func Run(_ genMixedLawRunner, _ exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
-	exec.Result{Status: 0, Stdout: "", Stderr: ""}
+// genMixedLawScript is AStrayBesideAHandWrittenFileIsNamed's exec.Runner:
+// each generator of the workspace at root finds its files current and writes
+// nothing. It knows no other command.
+func genMixedLawScript(root string, skips []string) exec.Script needs fs.Files {
+	let (members, _) = task.DiscoverMemberGens(root, skips, "ergo")
+	let mut results = Map[string, exec.Result]{}
+	for node in members.Nodes {
+		let c = exec.New(node.Argv[0], node.Argv[1:node.Argv.Len()])
+		results = results.Put(c.Key(), exec.Result{Status: 0, Stdout: "", Stderr: ""})
+	}
+	exec.Script{Results: results}
 }
-
-func Start(r genMixedLawRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
-	exec.Ended(try r.Run(c), s)
-}
-
-func Env(_ genMixedLawRunner) Map[string, string] { Map[string, string]{} }
 
 // AStrayBesideAHandWrittenFileIsNamed: in a generated folder that also holds
 // a hand-written test, ergo task gen --check names the file its generator's
@@ -308,9 +308,10 @@ law AStrayBesideAHandWrittenFileIsNamed(hand uint8, strays uint8, improved bool,
 		mem.MkdirAll(filepath.Dir("/ws/" + path)) catch { case fs.Denied | fs.Failed: return false }
 		mem.WriteFile("/ws/"+path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	}
+	let script = with context { fs.Files: mem } { genMixedLawScript("/ws", []string{"std"}) }
 	let rec = io.NewRecorder()
 	let code = with context {
-		exec.Runner: genMixedLawRunner,
+		exec.Runner: script,
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   rec,
