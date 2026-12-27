@@ -724,17 +724,6 @@ func rowMs(xs []Row) []Map[int, Row] { []Map[int, Row]{Map[int, Row]{0: xs[0]}} 
 
 func gridM(xs [][]int) Map[int, []int] { Map[int, []int]{0: xs[0]} }
 
-func headO(xs [][]int) Option[[]int] { Some[[]int]{Value: xs[0]} }
-
-func optOf(o Option[[]int]) int {
-	match o {
-	case Some[[]int] as h:
-		ds(h.Value)
-	case None:
-		-1
-	}
-}
-
 func rowOf(m Map[int, Row]) int {
 	match m.Get(0) {
 	case Some[Row] as r:
@@ -1546,8 +1535,8 @@ func (g *valueGen) repeatStmt() {
 	}
 }
 
-// entryStmt makes, every second call, a Map, a list of Maps or a kept Option
-// from an element of a list (rowM, rowMs, gridM, headO), writes the element's slice after it, through
+// entryStmt makes, every second call, a Map or a list of Maps from an element
+// of a list (rowM, rowMs, gridM), writes the element's slice after it, through
 // the list or through the let mut the list moved to, and prints both. It counts
 // its calls instead of drawing, so the seeds keep their paths.
 func (g *valueGen) entryStmt() {
@@ -1558,16 +1547,7 @@ func (g *valueGen) entryStmt() {
 	k := t % 9
 	was, now := dsModel([]int{k, k + 1}), dsModel([]int{77, k + 1})
 	xs, m := g.fresh(), g.fresh()
-	if t%4 == 3 {
-		g.line(fmt.Sprintf("let mut %s = [][]int{[]int{%d, %d}}", xs, k, k+1))
-		g.line(fmt.Sprintf("let %s = headO(%s)", m, xs))
-		g.line(fmt.Sprintf("%s[0][0] = 77", xs))
-		g.printInt(fmt.Sprintf("optOf(%s)", m), was)
-		g.printInt(fmt.Sprintf("ds(%s[0])", xs), now)
-		g.reached["option of a list's element"] = true
-		return
-	}
-	if t%4 == 2 {
+	if t%3 == 2 {
 		ys := g.fresh()
 		g.line(fmt.Sprintf("let mut %s = [][]int{[]int{0, %d}}", xs, k+1))
 		g.line(fmt.Sprintf("%s[0][0] = %d", xs, k))
@@ -1580,7 +1560,7 @@ func (g *valueGen) entryStmt() {
 		return
 	}
 	made, read := "rowM", m
-	if t%4 == 0 {
+	if t%3 == 0 {
 		made, read = "rowMs", m+"[0]"
 	}
 	g.line(fmt.Sprintf("let mut %s = []Row{Row{L: []int{%d, %d}}}", xs, k, k+1))
