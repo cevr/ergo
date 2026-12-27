@@ -69,7 +69,7 @@ func controlEnding(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], ret bool) bool
 // ending fact, controlEnding): as its last expression, a tail match arm's,
 // "return e", a catch arm's binding returned, a tail if's branch and the
 // value of a tail "try", at distinct T and E, at T == E and at T a union
-// holding E's argument; and in a function "Cap fails X" with X an
+// holding E's argument, or that same union as E's; and in a function "Cap fails X" with X an
 // implementation of the operation type Cap, a with block's last value of X
 // fails it, a trailing block's is the block's result, and a with block's
 // that ends a function with no result is dropped.
@@ -77,14 +77,19 @@ func controlEnding(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], ret bool) bool
 // Mutant: nb2-ending-fact-return-is-a-value.
 // Mutant: nb2-ending-fact-valued-fails.
 // Mutant: nb2-ending-fact-unsaid-tail-fails-a-unit-function.
+// Mutant: nb2-ending-fact-union-failure-is-its-result.
 law AnEndingValueOfTheFailsRowFailsOnTheNativeRoute(shape uint8, inst uint8, bad bool) {
 	let fname = []string{"last", "arm", "pick", "caught", "tailIf", "tailTry", "withCap", "blockCap", "dropCap"}[int(shape)%9]
 	let cap = int(shape)%9 >= 6
-	let i = if cap { 3 } else { int(inst) % 3 }
-	let targs = []string{"[int, X]", "[X, X]", "[U, X]", ""}[i]
-	let v = []string{"7", "X", "Y", "P{n: 1}"}[i]
-	let back = []string{"0", "X", "Y", "P{n: 1}"}[i]
-	let src = controlEndingSrc + "func Main(argc int) int {\n\tlet mut failed = 0\n\tlet _ = " + fname + targs + "(" + v + ", X, \(bad)) catch {\n\tcase X:\n\t\tfailed = 1\n\t\t" + back + "\n\t}\n\tfailed\n}\n"
+	let i = if cap { 4 } else { int(inst) % 4 }
+	let targs = []string{"[int, X]", "[X, X]", "[U, X]", "[U, U]", ""}[i]
+	let v = []string{"7", "X", "Y", "X", "P{n: 1}"}[i]
+	let back = []string{"0", "X", "Y", "X", "P{n: 1}"}[i]
+	// At [U, U] the failure is the union's second member: failing with the
+	// first gives 2.
+	let e = if i == 3 { "Y" } else { "X" }
+	let other = if i == 3 { "\n\tcase X:\n\t\tfailed = 2\n\t\tX" } else { "" }
+	let src = controlEndingSrc + "func Main(argc int) int {\n\tlet mut failed = 0\n\tlet _ = " + fname + targs + "(" + v + ", " + e + ", \(bad)) catch {\n\tcase " + e + ":\n\t\tfailed = 1\n\t\t" + back + other + "\n\t}\n\tfailed\n}\n"
 	let (got, st) = controlRunMain(src)
 	assert st == "ok"
 	got == if bad && fname != "blockCap" && fname != "dropCap" { 1 } else { 0 }
@@ -96,7 +101,10 @@ let controlEndingSrc = "type Cap {\n\tGet() int,\n}\n\ntype P { n int } implemen
 // failure (the checker's ending fact). A law's row may not list it (a
 // catch arm's "return c" of an error value, rows.md, Error rows 4): there
 // coerce carries it out as the law's failure (its open row; types.md
-// Laws 7), as the Go route's error result does.
+// Laws 7), as the Go route's error result does. A failure whose type is a
+// union the row holds (E bound to X | Y: the row lists X and Y) fails as
+// the member its tag names, before retValue: a result of that same union
+// would take it as the function's value.
 func controlFailEnding(pb mut Pb, fb mut Fb, l int) fails Refused {
 	let have = fb.locals[l]
 	for f in fb.failset {
@@ -107,6 +115,11 @@ func controlFailEnding(pb mut Pb, fb mut Fb, l int) fails Refused {
 	}
 	if fb.failset.Len() == 0 && !fb.open {
 		return refuse("return: the value fails the function by the checker's ending fact, and its fails row is empty (a literal's inferred row leaves out what it returns)")
+	}
+	let ht = pb.tab.Types[have]
+	if ht.Kind == mir.KUnion && exprFailsHold(pb, fb.failset, ht.Variants) {
+		try tasksFailWith(pb, fb, l, ht.Variants, "a returned failure")
+		return
 	}
 	try retValue(pb, fb, l)
 }
