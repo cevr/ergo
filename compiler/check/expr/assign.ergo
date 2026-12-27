@@ -57,7 +57,8 @@ type declFact {
 
 // errImportRef is one imported type an error row of a package names: the
 // index of its import among the package's imports (Pkg.Ifaces, 1-based) and
-// the declaration's index in that import's interface.
+// the declaration's index in that import's interface; for a prelude type,
+// store.ForeignBit and its index in the foreign table.
 type errImportRef { imp uint32, decl uint32 }
 
 type typeFacts {
@@ -609,11 +610,15 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 	for _ in 0..nDecls {
 		errDecls = errDecls.Append(false)
 	}
+	// A signature's row lists an imported union's variants, which only their
+	// own package's rows make error types (types.md, Error types 4), so the
+	// imports come from the rows as written, below.
+	let mut sigImports = []errImportRef{}
 	let mut errImports = []errImportRef{}
 	for f in fns {
 		match sigErrors(*s, f.Sig) {
 		case option.Some{Value: er}:
-			markErrTypes(*s, &errDecls, &errImports, er)
+			markErrTypes(*s, &errDecls, &sigImports, er)
 		case option.None:
 		}
 	}
@@ -621,7 +626,7 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 		for m in r.Members {
 			match sigErrors(*s, m.Sig) {
 			case option.Some{Value: er}:
-				markErrTypes(*s, &errDecls, &errImports, er)
+				markErrTypes(*s, &errDecls, &sigImports, er)
 			case option.None:
 			}
 		}
@@ -676,7 +681,39 @@ func markErrTypes(s store.Store, errDecls mut []bool, errImports mut []errImport
 				*errImports = (*errImports).Append(errImportRef{imp: ref.Import, decl: ref.Decl})
 			}
 		case option.None:
+			let ref = assignForeignRef(s, u)
+			if int(ref.Import) == store.ForeignBit && !namesImport(*errImports, ref) {
+				*errImports = (*errImports).Append(errImportRef{imp: ref.Import, decl: ref.Decl})
+			}
 		}
+	}
+}
+
+// assignForeignRef is the reference of a type the foreign table holds (a
+// prelude type), its table index marked by store.ForeignBit as an instance's
+// origin is; the zero reference for any other type.
+func assignForeignRef(s store.Store, u dense.ID[store.TKey]) store.XRef {
+	let f = foreignIdxOf(s, u)
+	if f < 0 {
+		return store.XRef{Import: uint32(0), Decl: uint32(0)}
+	}
+	store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(f)}
+}
+
+// assignDeclarerRowNames is whether an error row of the dependency at path
+// names its own declaration name.
+func assignDeclarerRowNames(k Pkg, path string, name string) bool {
+	let di = depIdxForPath(k, path)
+	if di < 0 {
+		return false
+	}
+	let d = k.Deps[di]
+	match store.Lookup(d.S, name) {
+	case option.Some{Value: dd}:
+		let ddi = dense.Index(dd)
+		ddi >= 0 && ddi < d.K.facts.errDecls.Len() && d.K.facts.errDecls[ddi]
+	case option.None:
+		false
 	}
 }
 
@@ -689,8 +726,16 @@ func isErrorReturnOpt(s mut store.Store, k Pkg, gt option.Option[dense.ID[store.
 	}
 }
 
+// isErrorReturnType is whether a value of type ty is a failure of package k:
+// each struct of it (a row's elements, a union's variants) is named by an
+// error row of k, an imported or prelude type's too, or of the package that
+// declares it (types.md, Error types 1), or is the prelude's Error. A row of
+// k that names an imported union names none of its variants (rule 4).
 func isErrorReturnType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 	let mut stack = []dense.ID[store.TKey]{ty}
+	// away holds, for each entry of stack, whether an imported union holds it:
+	// only its own package's rows make that variant an error type (rule 4).
+	let mut away = []bool{false}
 	let mut steps = 0
 	for stack.Len() > 0 {
 		steps = steps + 1
@@ -699,6 +744,8 @@ func isErrorReturnType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 		}
 		let cur = stack[stack.Len()-1]
 		stack = stack.Slice(0, stack.Len()-1)
+		let mut inner = away[away.Len()-1]
+		away = away.Slice(0, away.Len()-1)
 		let u = infer.Unmarked(*s, cur)
 		if hasInvalidT(*s, u, 0) {
 			return false
@@ -711,6 +758,7 @@ func isErrorReturnType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 			}
 			for o in ops {
 				stack = stack.Append(o)
+				away = away.Append(inner)
 			}
 			continue
 		}
@@ -732,23 +780,20 @@ func isErrorReturnType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 				if di >= 0 && di < k.facts.errDecls.Len() && k.facts.errDecls[di] {
 					ok = true
 				}
+			} else if !inner && namesImport(k.facts.errImports, ref) && unionVariantsOf(s, k, k.facts, u).Len() == 0 {
+				ok = true
 			} else if int(ref.Import) <= k.Ifaces.Len() {
 				let ic = k.Ifaces[int(ref.Import)-1]
-				let di = depIdxForPath(k, ic.Path)
-				if di >= 0 {
-					let d = k.Deps[di]
-					let dec = ic.Decls[int(ref.Decl)]
-					match store.Lookup(d.S, dec.Name) {
-					case option.Some{Value: dd}:
-						let ddi = dense.Index(dd)
-						if ddi >= 0 && ddi < d.K.facts.errDecls.Len() && d.K.facts.errDecls[ddi] {
-							ok = true
-						}
-					case option.None:
-					}
-				}
+				ok = assignDeclarerRowNames(k, ic.Path, ic.Decls[int(ref.Decl)].Name)
 			}
+			inner = inner || ref.Import != uint32(0)
 		case option.None:
+			// A prelude type has no import: its row is in the foreign table.
+			let f = foreignIdxOf(*s, u)
+			if f >= 0 && f < k.Foreign.Len() {
+				ok = !inner && namesImport(k.facts.errImports, assignForeignRef(*s, u)) && unionVariantsOf(s, k, k.facts, u).Len() == 0 || assignDeclarerRowNames(k, k.Foreign[f].Path, k.Foreign[f].Name)
+			}
+			inner = inner || f >= 0
 		}
 		if ok {
 			continue
@@ -759,6 +804,7 @@ func isErrorReturnType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 		}
 		for v in vs {
 			stack = stack.Append(v)
+			away = away.Append(inner)
 		}
 	}
 	steps > 0
