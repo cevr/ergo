@@ -2136,20 +2136,339 @@ func isRefusedType(s store.Store, t Typer, ty dense.ID[store.TKey]) bool {
 // a parameter that may hold a resource and the other does not; "" when
 // they agree or the shapes differ (typeops.go assignability: takesEffect;
 // resources R19, Gap 39). A caller of want gives up what want marks. A
-// declared function type is not compared: its underlying type leaves out
-// the own its declaration writes. A want that inference made from a name
-// may have lost the name's marks too (assignWantIsWritten), so there the
-// types as typed must differ as well.
+// declared function type is compared by what its declaration writes
+// (assignDeclaredWhy). A want that inference made from a name may have
+// lost the name's marks too (assignWantIsWritten), so there the types as
+// typed must differ as well.
 func assignTakesWhy(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], got dense.ID[store.TKey], want dense.ID[store.TKey]) string {
 	let gs = infer.Unmarked(*s, got)
 	let ws = infer.Unmarked(*s, want)
-	if store.KindOfType(*s, gs) != store.KSig || store.KindOfType(*s, ws) != store.KSig || !assignTakesDiffer(s, k, assignWrittenOwn(s, k, *t, x, gs, ws), ws) {
+	if assignIsDeclared(*s, gs) != assignIsDeclared(*s, ws) && (store.KindOfType(*s, gs) == store.KSig || store.KindOfType(*s, ws) == store.KSig) {
+		return assignDeclaredWhy(s, k, t, x, gs, ws, false)
+	}
+	if store.KindOfType(*s, gs) != store.KSig || store.KindOfType(*s, ws) != store.KSig {
+		return ""
+	}
+	let marked = assignLetMarks(s, k, t, x, ws).sig
+	let given = assignWrittenOwn(s, k, *t, x, gs, marked)
+	if !assignTakesDiffer(s, k, given, marked) {
+		return ""
+	}
+	// A branch's or a call's type may have lost the marks that the let writes.
+	if marked != ws && !assignWritesOwn(*s, given) && !callOwnIsKnown(s, k, *t, x) {
 		return ""
 	}
 	if !assignWantIsWritten(*t) && !assignTakesDiffer(s, k, gs, ws) {
 		return ""
 	}
-	"its takes clause is not \(typePrint(*s, k, *t, want))'s (resources R19, Gap 39)"
+	"its takes clause is not \(typePrint(*s, k, *t, marked))'s (resources R19, Gap 39)"
+}
+
+// assignDeclared is what a function type says of the parameters a value of
+// it takes: its signature with the own marks written on them, and each
+// parameter's name.
+type assignDeclared { sig dense.ID[store.TKey], names []string }
+
+// assignIsDeclared is whether t is a type that a declaration names, as a
+// declared function type is.
+func assignIsDeclared(s store.Store, t dense.ID[store.TKey]) bool {
+	let kind = store.KindOfType(s, infer.Unmarked(s, t))
+	kind == store.KNamed || kind == store.KInstance || kind == store.KForeign
+}
+
+// assignDeclFact is the package that declares the type t, one of k's
+// imports' or k, and the index of its declaration there; -1 where k holds
+// no declaration of it.
+func assignDeclFact(s store.Store, k Pkg, t dense.ID[store.TKey]) (Pkg, int) {
+	let mut path = ""
+	let mut name = ""
+	match lookupTypeDeclRef(s, k, t) {
+	case option.Some{Value: ref}:
+		if ref.Import == uint32(0) {
+			return (k, int(ref.Decl))
+		}
+		if int(ref.Import) > k.Ifaces.Len() {
+			return (k, -1)
+		}
+		let dep = k.Ifaces[int(ref.Import)-1]
+		path = dep.Path
+		name = dep.Decls[int(ref.Decl)].Name
+	case option.None:
+		let (from, rec, _) = importedRec(s, k, t)
+		path = from
+		name = rec
+	}
+	let di = depIdxForPath(k, path)
+	if di < 0 {
+		return (k, -1)
+	}
+	match store.Lookup(k.Deps[di].S, name) {
+	case option.Some{Value: d}:
+		(k.Deps[di].K, dense.Index(d))
+	case option.None:
+		(k, -1)
+	}
+}
+
+// assignDeclaredMarks is the function type a declared type t stands for,
+// with the own marks its declaration writes, which its underlying type
+// leaves out: read where the declaration, or the one it is defined over,
+// writes func(…). None for a type over no function type.
+func assignDeclaredMarks(s mut store.Store, k Pkg, t dense.ID[store.TKey]) option.Option[assignDeclared] {
+	let sig = underType(s, k, k.facts, t)
+	if store.KindOfType(*s, sig) != store.KSig {
+		return option.None
+	}
+	let mut cur = infer.Unmarked(*s, t)
+	for _ in 0..25 {
+		let (from, di) = assignDeclFact(*s, k, cur)
+		if di < 0 || di >= from.facts.decls.Len() || from.facts.decls[di].file >= from.Parsed.Len() {
+			return option.None
+		}
+		let fact = from.facts.decls[di]
+		let p = from.Parsed[fact.file]
+		match dense.Unpack(fact.specNode) {
+		case option.Some{Value: spec}:
+			let ft = syntax.Unparen(p, spec)
+			if syntax.KindOf(p.Tree, ft) == syntax.KFuncType {
+				return option.Some{Value: assignMarksOf(s, p, ft, sig)}
+			}
+		case option.None:
+			return option.None
+		}
+		match directUnderlying(s, k, k.facts, cur) {
+		case option.Some{Value: next}:
+			cur = infer.Unmarked(*s, next)
+		case option.None:
+			return option.None
+		}
+	}
+	option.None
+}
+
+// assignDeclaredWhy is assignTakesWhy where got or want is a declared
+// function type and the other a written one; two declared ones are no
+// assignment. A value or a want whose marks its type may have lost
+// (callOwnIsKnown, assignWantIsWritten) is not refused. A literal that
+// writes no own takes want's marks, but not where it is converted.
+func assignDeclaredWhy(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], got dense.ID[store.TKey], want dense.ID[store.TKey], converted bool) string {
+	let gotDeclared = assignIsDeclared(*s, got)
+	let wantDeclared = assignIsDeclared(*s, want)
+	if gotDeclared == wantDeclared || !gotDeclared && store.KindOfType(*s, got) != store.KSig || !wantDeclared && (store.KindOfType(*s, want) != store.KSig || !assignWantIsWritten(*t)) {
+		return ""
+	}
+	match assignDeclaredMarks(s, k, if gotDeclared { got } else { want }) {
+	case option.Some{Value: d}:
+		let w = if wantDeclared { d } else { assignLetMarks(s, k, t, x, want) }
+		let g = if gotDeclared { d } else { assignValueMarks(s, k, t, unparenExpr(tree(k, t.file), x), got, if converted { got } else { w.sig }) }
+		let known = gotDeclared || assignWritesOwn(*s, g.sig) || callOwnIsKnown(s, k, *t, x)
+		if !known || !assignTakesDiffer(s, k, g.sig, w.sig) || !assignSameResult(*s, k, g.sig, w.sig) {
+			return ""
+		}
+		let gives = assignTakesText(*s, g.sig, g.names)
+		let wants = assignTakesText(*s, w.sig, w.names)
+		"its takes clause\(gives) is not \(typePrint(*s, k, *t, if wantDeclared { want } else { w.sig }))'s\(wants) (resources R19, Gap 39)"
+	case option.None:
+		""
+	}
+}
+
+// assignSameResult is whether the signatures g and w have one result, and
+// g defects only where w does: a difference there is told before their
+// takes clauses (typeops.go assignability).
+func assignSameResult(s store.Store, k Pkg, g dense.ID[store.TKey], w dense.ID[store.TKey]) bool {
+	let gs = store.OperandsOf(s, g)
+	let ws = store.OperandsOf(s, w)
+	(store.SigDefects(s, w) || !store.SigDefects(s, g)) && identicalType(s, k, gs[gs.Len()-3], ws[ws.Len()-3])
+}
+
+// assignMarksOf is the function type ft that p writes, resolved as sig,
+// with the own marks and the names it writes; a parameter of no name is _.
+func assignMarksOf(s mut store.Store, p syntax.Parsed, ft dense.ID[syntax.Node], sig dense.ID[store.TKey]) assignDeclared {
+	let mut names = []string{}
+	for n in factsOf(*s, p, "", ft, sig, []string{}).names {
+		names = names.Append(if n == "" { "_" } else { n })
+	}
+	assignDeclared{sig: TakenSignature(s, []string{}, p, "", ft, sig), names: names}
+}
+
+// assignSpecMarks is sig with the marks of the function type that the
+// parameter or the let at the node spec of the file writes; none where it
+// writes no function type in place.
+func assignSpecMarks(s mut store.Store, k Pkg, file int, spec dense.ID[syntax.Node], sig dense.ID[store.TKey]) option.Option[assignDeclared] {
+	let p = k.Parsed[file]
+	let kind = syntax.KindOf(p.Tree, spec)
+	let written = if kind == syntax.KField {
+		syntax.FieldOf(p.Tree, spec).Type
+	} else if kind == syntax.KVarSpec {
+		syntax.VarSpecOf(p.Tree, spec).Type
+	} else {
+		dense.NoID[syntax.Node]()
+	}
+	match dense.Unpack(written) {
+	case option.Some{Value: ty}:
+		let ft = syntax.Unparen(p, ty)
+		if syntax.KindOf(p.Tree, ft) == syntax.KFuncType { option.Some{Value: assignMarksOf(s, p, ft, sig)} } else { option.None }
+	case option.None:
+		option.None
+	}
+}
+
+// assignLetMarks is want, the function type x is given to, with the marks
+// of the let that writes it: a let's type is resolved without them. It is
+// want as it is where no let writes it.
+func assignLetMarks(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], want dense.ID[store.TKey]) assignDeclared {
+	let plain = assignDeclared{sig: want, names: []string{}}
+	if !strings.HasPrefix(t.what, "let ") {
+		return plain
+	}
+	let mut at = bind.ParentOf(k.Ps, pnode(k, t.file, x))
+	for {
+		match dense.Unpack(at) {
+		case option.Some{Value: up}:
+			let (file, row) = bind.RowOf(k.Ps, up)
+			let id = syntax.NodeAt(tree(k, file), row)
+			if syntax.KindOf(tree(k, file), id) == syntax.KVarSpec {
+				return match assignSpecMarks(s, k, file, id, want) {
+				case option.Some{Value: d}:
+					d
+				case option.None:
+					plain
+				}
+			}
+			at = bind.ParentOf(k.Ps, up)
+		case option.None:
+			return plain
+		}
+	}
+}
+
+// assignValueMarks is got, the type of the function value x, with the own
+// marks and the parameter names of its declaration: a literal's, a
+// declared function's, a parameter's or a let's written type, or the value
+// of the let it names. A literal that writes no own takes w's
+// (assignWrittenOwn). A value of no such declaration has no names.
+func assignValueMarks(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], got dense.ID[store.TKey], w dense.ID[store.TKey]) assignDeclared {
+	let p = k.Parsed[t.file]
+	let u = unparenExpr(p.Tree, x)
+	let kind = syntax.KindOf(p.Tree, u)
+	let sig = assignWrittenOwn(s, k, *t, u, got, w)
+	if kind == syntax.KFuncLit {
+		return assignDeclared{sig: sig, names: assignMarksOf(s, p, syntax.FuncLitOf(p.Tree, u).Type, got).names}
+	}
+	let mut names = []string{}
+	if kind == syntax.KSelectorExpr {
+		match importedFn(s, k, t, dense.OptOf(syntax.SelectorExprOf(p.Tree, u).Sel)) {
+		case option.Some{Value: f}:
+			names = f.Pnames
+		case option.None:
+		}
+	} else if kind == syntax.KIdent {
+		match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, u)) {
+		case bind.Declared as d:
+			let f = FnAt(k, d.At)
+			if f >= 0 {
+				return assignDeclared{sig: sig, names: k.Fns[f].Pnames}
+			}
+			match dense.Unpack(assignLetValue(k, *t, d.At)) {
+			case option.Some{Value: v}:
+				return assignValueMarks(s, k, t, v, got, got)
+			case option.None:
+			}
+			match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
+			case option.Some{Value: up}:
+				let (file, row) = bind.RowOf(k.Ps, up)
+				match assignSpecMarks(s, k, file, syntax.NodeAt(tree(k, file), row), sig) {
+				case option.Some{Value: marked}:
+					return marked
+				case option.None:
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+	assignDeclared{sig: sig, names: names}
+}
+
+// assignUnmarkedOwn is g with no parameter marked own as a value its
+// callee takes, as a declared function type's underlying type has them;
+// g itself where it is no function type.
+func assignUnmarkedOwn(s mut store.Store, g dense.ID[store.TKey]) dense.ID[store.TKey] {
+	if store.KindOfType(*s, g) != store.KSig || !assignWritesOwn(*s, g) {
+		return g
+	}
+	let ops = store.OperandsOf(*s, g)
+	let n = ops.Len() - 3
+	let mut params = []dense.ID[store.TKey]{}
+	for i in 0..n {
+		params = params.Append(if assignOwnMark(*s, ops[i]) { infer.Unmarked(*s, ops[i]) } else { ops[i] })
+	}
+	store.TSigWith(s, params, ops[n], ops[n+1], ops[n+2], store.SigDefects(*s, g))
+}
+
+// assignTakesText is sig's takes clause as a message shows it, " (takes r)"
+// or " (takes nothing)" (takes.go takesText); "" where the name of a
+// parameter it takes is not in names.
+func assignTakesText(s store.Store, sig dense.ID[store.TKey], names []string) string {
+	let ops = store.OperandsOf(s, sig)
+	let mut taken = []string{}
+	for i in 0..ops.Len()-3 {
+		if !assignOwnMark(s, ops[i]) {
+			continue
+		}
+		if i >= names.Len() {
+			return ""
+		}
+		taken = taken.Append(names[i])
+	}
+	if taken.Len() == 0 { " (takes nothing)" } else { " (takes \(strings.Join(taken, ", ")))" }
+}
+
+// DeclaredFunctionTypeIsComparedByItsMarks: a function type compares the
+// parameters it takes the same whether it is written in place, declared,
+// declared over a declared one or imported: given to a let, converted
+// from a name or a literal, or given on to a written type. It is refused,
+// once, where exactly one of the two marks own a parameter that may hold a
+// resource; own on plain data is no difference. The refusal of a let shows
+// both clauses, as stage 0's. A branch that yields functions of the wanted
+// marks is not refused.
+law DeclaredFunctionTypeIsComparedByItsMarks(drawn uint8) {
+	let n = int(drawn)
+	let form = n % 4
+	let wants = (n/8)%2 == 1
+	let holds = (n/16)%2 == 1
+	let site = (n / 32) % 4
+	let gives = (n/4)%2 == 1
+	let ty = if holds { "*int" } else { "int" }
+	let mark = func(own bool) string { if own { "own " } else { "" } }
+	let written = "func(r \(mark(wants))\(ty))"
+	let name = []string{written, "R", "Q", "lib.R"}[form]
+	let head = []string{"", "type R \(written)\n", "type R \(written)\ntype Q R\n", "import m/lib\n\n"}[form]
+	let converts = site%2 == 1 && form > 0
+	let body = if site == 2 {
+		"func f(v \(name)) { let g func(r \(mark(gives))\(ty)) = v }\n"
+	} else if converts && site == 3 {
+		"func f() { let g = \(name)(func(r \(mark(gives))\(ty)) {}) }\n"
+	} else if converts {
+		"func v(r \(mark(gives))\(ty)) {}\n\nfunc f() { let g = \(name)(v) }\n"
+	} else {
+		"func v(r \(mark(gives))\(ty)) {}\n\nfunc f() { let g \(name) = v }\n"
+	}
+	let got = assignDeclaredSetDiags("m/lib", "type R \(written)\n", head+body)
+	let branch = "func v(r \(mark(wants))\(ty)) {}\n\nfunc f(b bool) { let g \(name) = if b { v } else { v } }\n"
+	if assignDeclaredSetDiags("m/lib", "type R \(written)\n", head+branch).Len() != 0 {
+		return false
+	}
+	let clause = func(own bool) string { if own { "(takes r)" } else { "(takes nothing)" } }
+	let why = if converts {
+		"cannot convert func(\(mark(gives))mut int) to \(name): "
+	} else if form > 0 && site != 2 {
+		"cannot use func(\(mark(gives))mut int) as \(name) in let g: its takes clause \(clause(gives)) is not \(name)'s \(clause(wants)) (resources R19, Gap 39)"
+	} else {
+		"its takes clause "
+	}
+	if holds && gives != wants { got.Len() == 1 && got[0].Code == "S108" && strings.Contains(got[0].Message, why) } else { got.Len() == 0 }
 }
 
 // assignInferred is what an argument is called whose parameter's type is a
@@ -3203,7 +3522,10 @@ func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[sy
 	if hasInvalidT(*s, g, 0) {
 		return
 	}
-	let why = convertible(s, k, *t, g, target)
+	// Only a declared function type's own marks need the argument itself.
+	let from = infer.Unmarked(*s, g)
+	let takes = if store.KindOfType(*s, from) == store.KSig && assignIsDeclared(*s, target) { assignDeclaredWhy(s, k, t, argNode, from, infer.Unmarked(*s, target), true) } else { "" }
+	let why = if takes != "" { takes } else { convertible(s, k, *t, if assignIsDeclared(*s, target) { assignUnmarkedOwn(s, g) } else { g }, target) }
 	if why == "" {
 		return
 	}
@@ -3212,7 +3534,7 @@ func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[sy
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: callNode, Code: "S108", Message: "an integer does not convert to string; write \"\\(\(nm))\" for its decimal text (types.md, Conversions)"})
 		return
 	}
-	let gs = typePrint(*s, k, *t, g)
+	let gs = if takes != "" { assignShown(s, k, *t, argNode, g) } else { typePrint(*s, k, *t, g) }
 	let ws = typePrint(*s, k, *t, target)
 	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: callNode, Code: "S108", Message: "cannot convert \(gs) to \(ws): a conversion is between numeric types, between duration and int64, or between a defined type and the type it is defined over (types.md, Conversions)"})
 }

@@ -23,12 +23,35 @@ test OpNamesFollowMir {
 // emitFunc writes function fi through e: its frame, its locals' homes
 // (homesOf), its parameters' arrival, then each instruction by its
 // family's emitter.
+// It emits a copy of the function: the emitters write c, which holds it.
+// It is the tests' and the tools' form (EmitFuncIn); a build holds its
+// program apart from c and calls funcEmit, which copies nothing.
 func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
-	let f = c.P.Funcs[fi]
+	let f = funcCopied(c, fi)
+	let (code, skip) = maskFolds(c.P, f)
+	try funcWrite(c, e, f, code, skip, fi)
+}
+
+// funcCopied is a copy of function fi of c's program.
+func funcCopied(c mut Ctx, fi int) mir.Func {
+	let mut own = []mir.Func{}
+	own = own.Append(c.P.Funcs[fi])
+	own[0]
+}
+
+// funcEmit writes f, function fi of the program p, through e. p and f lie
+// apart from c, so they are read in place while the emitters write c.
+func funcEmit[E objfmt.Emitter](c mut Ctx, e mut E, p mir.Program, f mir.Func, fi int) fails NotEmitted {
+	let (code, skip) = maskFolds(p, f)
+	try funcWrite(c, e, f, code, skip, fi)
+}
+
+// funcWrite is funcEmit of f's instructions code, less those skip marks
+// (maskFolds).
+func funcWrite[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, code []mir.Ins, skip []bool, fi int) fails NotEmitted {
 	c.fn = fi
 	linePos(e, f.Pos)
 	let (_, bytes) = frameOf(c.P.Types, f)
-	let (code, skip) = maskFolds(c.P, f)
 	c.homes = homesOf(c.P, f, code, skip, c.regs.homes, c.rcMode, retNeedsCall(*c))
 	let saved = savedUse(c.homes, c.regs.homes.saved)
 	let saveBytes = savedFrame(saved)
