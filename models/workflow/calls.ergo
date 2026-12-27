@@ -65,7 +65,7 @@ func callsMoved(slip int, l Line, a Move) Option[Line] {
 func callsAskedBeforeSent(l Line) bool { !l.Bare }
 func callsSentBare(l Line) bool        { l.Bare }
 func callsOnceByKey(l Line) bool       { l.Done[0] <= 1 && l.Done[1] <= 1 }
-func callsTwice(l Line) bool           { !callsOnceByKey(l) }
+func callsTwice(l Line) bool           { !l.callsOnceByKey() }
 func callsFailureKept(l Line) bool {
 	for m in l.Marks {
 		match m {
