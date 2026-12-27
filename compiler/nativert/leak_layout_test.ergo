@@ -1,0 +1,112 @@
+import exec
+import fs
+import os
+import strings
+
+// leakLayoutProbe is a C unit that compiles only when every number of
+// LeakLayout is the C sources': it includes ergo_alloc.c, which keeps Chunk
+// and class_size to itself. A class whose size differs leaves a call of a
+// function no call may reach.
+func leakLayoutProbe() string {
+	let l = LeakLayout
+	let mut c = "#include \"ergo_alloc.c\"\n"
+	let facts = [](string, int){
+		("offsetof(ErgoThreadBlock, all_next)", l.ThreadNext),
+		("offsetof(ErgoThreadBlock, heap.avail)", l.Avail),
+		("offsetof(ErgoThreadBlock, heap.avail) + sizeof(((ErgoHeap *)0)->avail)", l.AvailEnd),
+		("offsetof(ErgoThreadBlock, heap.seg_next)", l.SegNext),
+		("offsetof(ErgoThreadBlock, heap.seg_end)", l.SegEnd),
+		("SEGMENT_SIZE", l.SegBytes),
+		("CHUNK_SIZE", l.ChunkBytes),
+		("CHUNK_HDR", l.ChunkHead),
+		("offsetof(Chunk, free)", l.ChunkFree),
+		("offsetof(Chunk, remote)", l.ChunkRemote),
+		("offsetof(Chunk, cls)", l.ChunkClass),
+		("offsetof(Chunk, carved)", l.ChunkCarved),
+		("CLASS_COUNT", l.Classes.Len()),
+		("sizeof(void *)", 8),
+		("sizeof(((Chunk *)0)->cls)", 4),
+		("sizeof(((Chunk *)0)->carved)", 2),
+		("offsetof(Chunk, next)", 0),
+		("offsetof(Block, next)", 0),
+	}
+	for fact in facts {
+		let (read, held) = fact
+		c = c + "_Static_assert(\(read) == \(held), \"LeakLayout holds \(held) for \(read)\");\n"
+	}
+	let mut calls = ""
+	for cls, size in l.Classes {
+		c = c + "void leak_class_\(cls)(void) __attribute__((error(\"LeakLayout holds \(size) for class_size(\(cls))\")));\n"
+		calls = calls + "    if (class_size(\(cls)u) != \(size)u) {\n        leak_class_\(cls)();\n    }\n"
+	}
+	c + "void leak_layout_probe(void) {\n" + calls + "}\n"
+}
+
+// leakLayoutCompile compiles leakLayoutProbe with target's C compiler and is
+// "", or what the compiler said.
+func leakLayoutCompile(target string, cc string) string needs fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	for s in Headers().Concat(Freestanding()) {
+		fs.Writes.WriteFile(s.Name, s.Bytes.Text()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(s.Name)" }
+	}
+	let probe = "leak_layout_probe.c"
+	fs.Writes.WriteFile(probe, leakLayoutProbe()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(probe)" }
+	let args = FreestandingFlagsFor(probe, dir).Concat([]string{"-c", "-o", probe + ".o", probe})
+	let r = runHostTool(cc, args) catch {
+	case exec.NotFound as nf:
+		return "\(target) is not held: no \(nf.Name)"
+	case exec.Denied as dn:
+		return "\(target) is not held: \(dn.Name) denied"
+	case exec.Failed as ff:
+		return "\(target) is not held: \(ff.Name): \(ff.Reason)"
+	}
+	if r.Status != 0 {
+		return "\(target) is not held: \(cc) status \(r.Status): \(strings.ReplaceAll(r.Stderr, "\n", "; "))"
+	}
+	""
+}
+
+// leakLayoutSuite compiles the probe under the test ambient
+// (leakLayoutOnHost).
+type leakLayoutSuite {
+	// LeakLayoutHeld is "" when cc, target's C compiler, reads every number
+	// of LeakLayout in the C sources, else what it said.
+	LeakLayoutHeld(target string, cc string) string,
+
+	// LeakLayoutIsTheHeaders: every number of LeakLayout is the one the C
+	// sources give, for linux/amd64 and linux/arm64. It builds C because
+	// offsetof and sizeof are the C compiler's and nothing in process gives
+	// them; it only compiles one unit and runs no image. It stands in a test file, not beside LeakLayout,
+	// because only the test runner grants its host (os.TestAmbient). A host
+	// without aarch64-linux-gnu-gcc fails it, with "linux/arm64 is not held"
+	// and the compiler's name: a pass would say that arm64 was read.
+	law LeakLayoutIsTheHeaders() {
+		let plat = os.Current()
+		if plat.OS != "linux" || plat.Arch != "amd64" {
+			return true
+		}
+		assert LeakLayoutHeld("linux/amd64", "/usr/bin/cc") == ""
+		assert LeakLayoutHeld("linux/arm64", "/usr/bin/aarch64-linux-gnu-gcc") == ""
+		true
+	},
+}
+
+type leakLayoutHost {
+	writes fs.Host,
+	runner exec.Host,
+	self   os.Host,
+} implements leakLayoutSuite
+
+func LeakLayoutHeld(h leakLayoutHost, target string, cc string) string {
+	with context { fs.Writes: h.writes, exec.Runner: h.runner, os.Self: h.self } {
+		leakLayoutCompile(target, cc)
+	}
+}
+
+let leakLayoutOnHost = context needs os.TestAmbient {
+	leakLayoutSuite: leakLayoutHost{
+		writes: fs.NewTestHost(),
+		runner: exec.NewTestHost(),
+		self:   os.NewTestHost(),
+	},
+}
