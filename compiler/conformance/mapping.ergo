@@ -1,5 +1,4 @@
-// Effect conformance mapping validation, the Ergo twin of
-// scripts/conformance/mapping.go's validateMapping. The mapping is checked
+// Effect conformance mapping validation. The mapping is checked
 // against the pinned Effect commit, a closed schema, unique case ids, the
 // status/evidence rules, and tracked Go or Ergo evidence declarations read
 // through fs.Files. Valid claims are returned sorted by (evidenceKey,
@@ -476,7 +475,7 @@ func ValidateMapping(mapping ConfValue, tracked Map[string, bool]) []EvidenceCla
 			return MappingError{"invalid status for " + identity}
 		}
 		for key in []string{"behavior", "limits"} {
-			if !confIsString(confField(caseValue, key)) || strings.TrimSpace(confStringField(caseValue, key)) == "" {
+			if !confIsString(confField(caseValue, key)) || pyBlank(confStringField(caseValue, key)) {
 				return MappingError{"behavior and limits are required for " + identity}
 			}
 		}
@@ -488,7 +487,7 @@ func ValidateMapping(mapping ConfValue, tracked Map[string, bool]) []EvidenceCla
 		case ConfError as e:
 			return MappingError{e.Message}
 		}
-		if !isUpstreamTestFile(upstreamPath) || !isPositiveLine(confField(upstream, "line")) || !confIsString(confField(upstream, "label")) || strings.TrimSpace(confStringField(upstream, "label")) == "" {
+		if !isUpstreamTestFile(upstreamPath) || !isPositiveLine(confField(upstream, "line")) || !confIsString(confField(upstream, "label")) || pyBlank(confStringField(upstream, "label")) {
 			return MappingError{"upstream target is invalid for " + identity}
 		}
 		let lineText = match confField(upstream, "line") {
@@ -644,6 +643,21 @@ func mappingLawChecks(tracked Map[string, bool]) bool needs fs.Files {
 	if otherFunctionOk {
 		return false
 	}
+	let pending = mappingCaseJSON("effect.alpha", "pending", "10", "[]")
+	let refused = []string{
+		mappingCaseJSON("effect.zeta", "covered", "10", "[{\"file\":\"alpha/untracked_test.go\",\"test\":\"TestOne\",\"targets\":[\"go\"]}]"),
+		mappingCaseJSON("effect.zeta", "covered", "10", "[{\"file\":\"alpha/one_test.go\",\"test\":\"TestOne\",\"targets\":[\"go\",\"ergo\"]}]"),
+		mappingCaseJSON("effect.zeta", "pending", "10", goEvidence),
+		mappingCaseJSON("effect.zeta", "covered", "10", "[]"),
+		pending + "," + mappingCaseJSON("effect.beta", "pending", "10", "[]"),
+		strings.ReplaceAll(pending, "\"label\":\"label\"", "\"label\":\"\\u001f\""),
+	}
+	for cases in refused {
+		let (_, refusedOk) = mappingClaims(mappingText(cases), tracked)
+		if refusedOk {
+			return false
+		}
+	}
 	let missingEvidence = "[{\"file\":\"pkg/missing.ergo\",\"test\":\"Thing.ThingCheck\",\"targets\":[\"ergo\"]}]"
 	let missingText = mappingText(mappingCaseJSON("effect.mid", "covered", "10", missingEvidence))
 	let (_, missingOk) = mappingClaims(missingText, tracked)
@@ -658,6 +672,7 @@ func conformanceMappingOk(seed uint64) bool {
 	mem.MkdirAll("/alpha") catch { case fs.Denied | fs.Failed: return false }
 	mem.MkdirAll("/pkg") catch { case fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/alpha/one_test.go", "package alpha\n\nfunc TestOne(t *testing.T) { t.Run(\"effect.zeta\", func(t *testing.T) {}) }\nfunc TestTwo(t *testing.T) { t.Run(\"effect.alpha\", func(t *testing.T) {}) }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/alpha/untracked_test.go", "package alpha\n\nfunc TestOne(t *testing.T) { t.Run(\"effect.zeta\", func(t *testing.T) {}) }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/pkg/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/pkg/thing.ergo", "law ThingCheck(seed uint64) { true }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/pkg/missing.ergo", "law OtherCheck(seed uint64) { true }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
@@ -677,9 +692,10 @@ func conformanceMappingOk(seed uint64) bool {
 
 // ConformanceMappingValidationLaw: valid Go and Ergo evidence claims are
 // accepted and sorted ascending by (evidenceKey, caseID), while duplicate
-// case ids, extra undocumented case keys, Go evidence whose case another
-// function of the file runs, and Ergo evidence naming an undeclared law are
-// refused.
+// case ids and upstream lines, extra undocumented case keys, Go evidence
+// whose case another function of the file runs, untracked evidence, an extra
+// target, a status that its evidence contradicts, a label Python reads as
+// blank, and Ergo evidence naming an undeclared law are refused.
 law ConformanceMappingValidationLaw(seed uint64) {
 	conformanceMappingOk(seed)
 }
