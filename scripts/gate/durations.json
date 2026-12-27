@@ -2844,7 +2844,7 @@
     "TestUsableCPUsFollowAffinity": 0,
     "TestVariantB2KeyedRootFIFO": 1.52,
     "TestWaitForProcessGroupKeepsZombieLeaderWithThreads": 0.21,
-    "TestWayfinderSnapshotCheckKeysOnTheSnapshotSourcesAndGo": 0.04,
+    "TestWayfinderSnapshotCheckKeysOnTheSnapshotSourcesAndTheCompiler": 0.04,
     "TestWholeGateKeyCollector": 3.04,
     "TestWholeGateRecordNamesItsTier": 1.34,
     "TestWholeGateRunRecordsAndReplays": 3.55,

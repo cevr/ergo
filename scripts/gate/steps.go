@@ -342,13 +342,13 @@ func declareSteps(root string, packages []string) ([]*Step, error) {
 		return step
 	}
 	add(&Step{Name: "no tracked python bytecode", Argv: bytecodeScript.command(), Class: classFast})
-	add(&Step{Name: "wayfinder snapshot check", Argv: []string{"go", "run", "./cmd/wayfinder", "check", "--snapshot"}, Inputs: wayfinderSnapshotInputs(), Class: classFast})
+	add(&Step{Name: "wayfinder snapshot check", Needs: []string{buildSelfStep}, Argv: []string{"./bin/ergo-self", "run", "./compiler/cmd/wayfinder", "check", "--snapshot"}, Inputs: wayfinderSnapshotInputs(), Writes: ergoRunOutputs, Class: classFast})
 
-	// The Foldkit checks walk the snapshot directory, so files Git ignores
-	// there are inputs too. The importer's controls run with the other Go
-	// packages.
-	foldkit := &Inputs{Paths: []string{"scripts/conformance/", "conformance/", "go.mod"}, Tools: []string{"go"}, Installed: []string{"conformance/upstream/foldkit-d21db423"}}
-	add(&Step{Name: "foldkit corpus self-check", Argv: []string{"go", "run", "./scripts/conformance", "foldkit", "--self-check"}, Inputs: foldkit, Class: classFast})
+	// The Foldkit check walks the snapshot directory, so files Git ignores
+	// there are inputs too.
+	foldkit := ergoRunInputs("conformance", "conformance/")
+	foldkit.Installed = []string{"conformance/upstream/foldkit-d21db423"}
+	add(&Step{Name: foldkitStep, Needs: []string{buildSelfStep}, Argv: []string{"./bin/ergo-self", "run", "./compiler/cmd/conformance", "foldkit", "--self-check"}, Inputs: foldkit, Writes: ergoRunOutputs, Class: classFast})
 	add(effectMappingStep())
 
 	add(&Step{Name: "gofmt", Argv: gofmtScript.command(append([]string{"gofmt"}, gofmtDirectories...)...), Class: classFast})
@@ -650,12 +650,28 @@ func generatedSteps() []*Step {
 // tests. The check reads the mapping, the evidence files it names and Git's
 // index: an evidence file must be tracked. No digest of declared paths sees
 // the index, so the step has no receipt of its own and runs on every
-// whole-gate miss; it takes about 0.15 s (measured, gate-testcache-gap
-// mapping-cost.log), less than the receipt lookup it replaces. A whole-gate
-// record keys the index, so the step still replays inside one. Its own
-// tests run with the other Go packages.
+// whole-gate miss. A whole-gate record keys the index, so the step still
+// replays inside one. It needs the foldkit step, whose run writes the same
+// .ergo-run/conformance.bin.
 func effectMappingStep() *Step {
-	return &Step{Name: "effect conformance mapping", Argv: []string{"go", "run", "./scripts/conformance", "check"}, Class: classFast}
+	return &Step{Name: "effect conformance mapping", Needs: []string{foldkitStep}, Argv: []string{"./bin/ergo-self", "run", "./compiler/cmd/conformance", "check"}, Writes: ergoRunOutputs, Class: classFast}
+}
+
+// foldkitStep names the check of the committed Foldkit snapshot.
+const foldkitStep = "foldkit corpus self-check"
+
+// ergoRunOutputs is where ergo run writes the program it starts.
+var ergoRunOutputs = []string{".ergo-run/"}
+
+// ergoRunInputs keys a step that runs compiler/cmd/<name> with
+// bin/ergo-self: the command, the package of the same name it runs (both
+// import std besides, which bin/ergo-self holds), the module file, the
+// binary and the data paths.
+func ergoRunInputs(name string, data ...string) *Inputs {
+	return &Inputs{
+		Paths: append([]string{"compiler/cmd/" + name + "/", "compiler/" + name + "/", "compiler/ergo.mod"}, data...),
+		Built: []string{"bin/ergo-self"},
+	}
 }
 
 // provenanceAnalyzer returns a command that runs the provenance analyzer's own
@@ -685,11 +701,6 @@ func provenanceAnalyzer(root string) []string {
 	return provenanceScript.command("provenance", binary, provenanceManifest)
 }
 
-// wayfinderSnapshotInputs keys the check that the committed Wayfinder snapshot
-// is a structurally valid map: the snapshot, the command's non-test sources
-// (it imports only the standard library) and the Go toolchain. The check never
-// reads GitHub, so a stale snapshot passes; the command's fixture tests run
-// with the other Go packages.
 // vetInputs are go vet's: the content of the files the go command and its
 // analyzers read (Go and assembly sources, go.mod and go.sum, which pin
 // the module cache's dependencies), the name of every other file, and Go
@@ -708,13 +719,11 @@ func vetInputs() *Inputs {
 	}
 }
 
+// wayfinderSnapshotInputs keys the check that the committed Wayfinder snapshot
+// is a structurally valid map: the snapshot and the command. The check never
+// reads GitHub, so a stale snapshot passes.
 func wayfinderSnapshotInputs() *Inputs {
-	return &Inputs{
-		Paths:   []string{"docs/wayfinder/snapshot.json", "cmd/wayfinder/", "go.mod"},
-		Exclude: []string{"cmd/wayfinder/*_test.go"},
-		Tools:   []string{"go"},
-		Env:     []string{"GOFLAGS", "GOEXPERIMENT"},
-	}
+	return ergoRunInputs("wayfinder", "docs/wayfinder/snapshot.json")
 }
 
 // examplesStep runs the example programs of the default tag against their

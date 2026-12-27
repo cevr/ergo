@@ -49,6 +49,18 @@ func Lstat(f confMainFiles, path string) fs.Info fails fs.NotFound | fs.Denied |
 	return try f.base.Lstat(confMainAt(f.root, path))
 }
 
+// confMainLinks are the host's symbolic links below root, as confMainFiles
+// names its files.
+type confMainLinks { base fs.Host, root string } implements conformance.SnapshotLinks
+
+func IsLink(l confMainLinks, path string) bool fails fs.NotFound | fs.Denied | fs.Failed {
+	return try fs.IsLink(l.base, confMainAt(l.root, path))
+}
+
+func ReadLink(l confMainLinks, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	return try fs.Readlink(l.base, confMainAt(l.root, path))
+}
+
 func confMainHasGoMod(host fs.Files, dir string) bool {
 	let path = if dir == "." { "go.mod" } else if dir == "/" { "/go.mod" } else { dir + "/go.mod" }
 	let _ = host.Stat(path) catch {
@@ -101,10 +113,11 @@ func main() fails os.Exit needs os.Ambient {
 		env = env.Append("PWD=" + repoRoot)
 	}
 	let code = with context {
-		exec.Runner: exec.NewHost().InheritEnv(envMap),
-		fs.Files:    confMainFiles{base: raw, root: repoRoot},
-		io.Stdout:   io.NewHost(),
-		io.Stderr:   io.NewErrors(),
+		exec.Runner:               exec.NewHost().InheritEnv(envMap),
+		fs.Files:                  confMainFiles{base: raw, root: repoRoot},
+		conformance.SnapshotLinks: confMainLinks{base: raw, root: repoRoot},
+		io.Stdout:                 io.NewHost(),
+		io.Stderr:                 io.NewErrors(),
 	} {
 		conformance.Run(args, env)
 	}
