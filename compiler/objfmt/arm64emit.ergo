@@ -215,9 +215,21 @@ func LoadThread(a mut Arm64Asm, dst uint8, off int) {
 	a.a64Mem("LoadThread", dst, dst, off, 8, false, false)
 }
 
+// a64TrapBelowZero is the end of a count: b.pl over the slow path, then
+// mov x17, x30; bl trap; mov x30, x17. A prologue counts before its frame
+// saves x30, which bl overwrites; the trap keeps x17, dead once the count
+// is stored. A count on a loop's back-edge, where the frame holds x30
+// already, takes the same form: only its slow path is longer.
+func a64TrapBelowZero(a mut Arm64Asm, trap uint32) {
+	a.Code.U32(uint32(0x54000085))
+	a.a64Put(a64I(A64Orr, A64X17, A64Xzr, A64Lr))
+	a.Call(trap)
+	a.a64Put(a64I(A64Orr, A64Lr, A64Xzr, A64X17))
+}
+
 // CountStep is mrs x16, tpidr_el0; ldr x17, [x16, #off]; subs x17, x17,
-// #1; str x17, [x16, #off]; b.pl over the call; bl trap. off is a
-// multiple of 8 below 32768 (the scaled unsigned offset).
+// #1; str x17, [x16, #off]; then a64TrapBelowZero. off is a multiple of 8
+// below 32768 (the scaled unsigned offset).
 func CountStep(a mut Arm64Asm, off int, trap uint32) {
 	if off < 0 || off%8 != 0 || off/8 >= 4096 {
 		a.a64RefuseIn("CountStep", "off", off)
@@ -227,8 +239,7 @@ func CountStep(a mut Arm64Asm, off int, trap uint32) {
 	a.a64Put(a64Imm(A64LdrOff, A64X17, A64X16, off, 3))
 	a.a64Put(a64Imm(A64SubsImm, A64X17, A64X17, 1, 0))
 	a.a64Put(a64Imm(A64StrOff, A64X17, A64X16, off, 3))
-	a.Code.U32(uint32(0x54000045))
-	a.Call(trap)
+	a.a64TrapBelowZero(trap)
 }
 
 // a64TsdHead loads the fixed TSD slot byte offset named by sym into
@@ -276,8 +287,7 @@ func CountStepTSD(a mut Arm64Asm, off int, sym uint32, trap uint32) {
 	a.a64Put(a64Imm(A64LdrOff, A64X17, A64X16, off, 3))
 	a.a64Put(a64Imm(A64SubsImm, A64X17, A64X17, 1, 0))
 	a.a64Put(a64Imm(A64StrOff, A64X17, A64X16, off, 3))
-	a.Code.U32(uint32(0x54000045))
-	a.Call(trap)
+	a.a64TrapBelowZero(trap)
 }
 
 func Store(a mut Arm64Asm, src uint8, base uint8, disp int, width int) {

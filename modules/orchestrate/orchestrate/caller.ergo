@@ -1,12 +1,17 @@
 import json
 import option
 
-// Caller is where a call comes from: the directory whose git origin remote names its project ("" when unknown), whether the caller named it (--cwd) or it is only the process's working directory, and whether its reads show every project (--all-projects).
-type Caller { Dir string, Explicit bool, AllProjects bool }
+// Caller is where a call comes from: the directory whose git origin remote names its project ("" when unknown), whether the caller named it (--cwd) or it is only the process's working directory, and whether its reads show every project (--all-projects). Project is that directory's project when the call resolved it already.
+type Caller { Dir string, Explicit bool, AllProjects bool, Project option.Option[string] }
 
 // WithCaller is s answering for a caller in dir; explicit when the caller named dir (--cwd), so every repo it gives must be dir's project.
 func WithCaller(s Service, dir string, explicit bool) Service {
-	Service{..s, caller: Caller{..s.caller, Dir: dir, Explicit: explicit}}
+	Service{..s, caller: Caller{..s.caller, Dir: dir, Explicit: explicit, Project: option.None}}
+}
+
+// WithProject is s for one call whose directory's project, key, is resolved already (ProjectResolve), so the call does not ask git and the projects table for it again.
+func WithProject(s Service, key string) Service {
+	Service{..s, caller: Caller{..s.caller, Project: option.Some[string]{key}}}
 }
 
 // WithAllProjects is s whose reads (queue-list, question-list, commitment-list, dock, leftover, doc-list, land-queue-list) show every project, as --all-projects asks.
@@ -16,6 +21,21 @@ func WithAllProjects(s Service) Service {
 
 // callerProject is the project of the caller's directory: its origin remote through the projects table.
 func callerProject(s Service) string fails NoProject | StoreFailed {
+	match s.caller.Project {
+	case option.Some[string] as key:
+		key.Value
+	case option.None:
+		try callerProjectOf(s, try s.store.Projects())
+	}
+}
+
+// callerProjectOf is callerProject by the projects table's rows.
+func callerProjectOf(s Service, projects []Project) string fails NoProject {
+	match s.caller.Project {
+	case option.Some[string] as key:
+		return key.Value
+	case option.None:
+	}
 	let dir = s.caller.Dir
 	if dir == "" {
 		return NoProject{Dir: "", Why: "no directory to tell the project from: pass --cwd or --repo"}
@@ -26,7 +46,7 @@ func callerProject(s Service) string fails NoProject | StoreFailed {
 	}
 	match remote {
 	case option.Some[string] as r:
-		match ResolveProject(remote, try s.store.Projects()) {
+		match ResolveProject(remote, projects) {
 		case option.Some[string] as key:
 			key.Value
 		case option.None:
@@ -41,15 +61,16 @@ func callerProject(s Service) string fails NoProject | StoreFailed {
 func projectFor(s Service, repo json.Optional[string]) string fails NoProject | StoreFailed {
 	match repo {
 	case json.Present[string] as r:
+		let projects = try s.store.Projects()
 		let mut known = false
-		for p in try s.store.Projects() {
+		for p in projects {
 			known = known || p.Key == r.Value
 		}
 		if !known {
 			return NoProject{Dir: s.caller.Dir, Why: "no project is named " + r.Value + " (project-set --key " + r.Value + ")"}
 		}
 		if s.caller.Explicit {
-			let here = try callerProject(s)
+			let here = try callerProjectOf(s, projects)
 			if here != r.Value {
 				return NoProject{Dir: s.caller.Dir, Why: "--repo " + r.Value + " is not this directory's project " + here}
 			}

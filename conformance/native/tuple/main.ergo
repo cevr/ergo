@@ -1,0 +1,38 @@
+// A for binds a pattern as a let does: over a slice, a map and a range
+// function, nested, with "_" inside, and beside an index or a key.
+import io
+
+type Seq[T own] func(yield func(v T) bool)
+
+func both(a (string, int), b (string, int)) Seq[(string, int)] {
+	Seq[(string, int)](func(yield func(v (string, int)) bool) {
+		if yield(a) {
+			let _ = yield(b)
+		}
+	})
+}
+
+func main() needs Ambient {
+	let out = io.NewHost()
+	let pairs = [](string, int){("a", 1), ("b", 2)}
+	for (name, n) in pairs {
+		out.Println("\(name) \(n)")
+	}
+	for i, (name, _) in pairs {
+		out.Println("\(i) \(name)")
+	}
+	let deep = [](string, (int, int)){("c", (0, 3)), ("d", (0, 4))}
+	for (name, (_, n)) in deep {
+		out.Println("\(name) \(n)")
+	}
+	let byKey = Map[string, (string, int)]{"k": ("e", 5)}
+	for key, (name, n) in byKey {
+		out.Println("\(key) \(name) \(n)")
+	}
+	for (name, n) in both(("f", 6), ("g", 7)) {
+		if n == 7 {
+			break
+		}
+		out.Println("\(name) \(n)")
+	}
+}

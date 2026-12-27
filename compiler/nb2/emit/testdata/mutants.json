@@ -1821,7 +1821,7 @@
       "name": "emit-stack-compare-dropped",
       "origin": "wf10 NB2-MAIN-STACK r15",
       "file": "compiler/nb2/emit/func.ergo",
-      "decl": "emitFunc",
+      "decl": "funcWrite",
       "from": "\t\tstackGuard(c, e, frameFuncUse(c, bytes, f)+saveBytes)\n",
       "to": "",
       "rule": "A function that is not exempt compares sp minus its whole use against the stack limit at its head, before it opens its frame (ruling 2).",
@@ -2074,7 +2074,7 @@
       "name": "emit-reg-callee-not-restored-on-fail",
       "origin": "wf10 W-NB2-EMIT-REG-HOMES-ACROSS-CALLS r1",
       "file": "compiler/nb2/emit/func.ergo",
-      "decl": "emitFunc",
+      "decl": "funcWrite",
       "from": "\t\tif endsCallee(ins) {\n\t\t\trestoreCallee(*c, e, saved, bytes)\n\t\t}\n",
       "to": "\t\tif endsCallee(ins) && ins.Op != mir.OFail {\n\t\t\trestoreCallee(*c, e, saved, bytes)\n\t\t}\n",
       "rule": "A failure return restores the callee-saved registers before it returns: the registers the function uses are as its caller left them on the failure path too.",
@@ -2182,7 +2182,7 @@
       "name": "emit-steps-prologue-not-counted",
       "origin": "wf10 NB2-BACK-EDGES-COUNT-REDUCTIONS-WHEN-A-PROGRAM-SPAWNS r1",
       "file": "compiler/nb2/emit/func.ergo",
-      "decl": "emitFunc",
+      "decl": "funcWrite",
       "from": "\t\tstackGuard(c, e, frameFuncUse(c, bytes, f)+saveBytes)\n\t\tcountStep(c, e)\n",
       "to": "\t\tstackGuard(c, e, frameFuncUse(c, bytes, f)+saveBytes)\n",
       "rule": "A non-leaf prologue counts one reduction, so a recursion with no loop yields too: uncounted, the spinning recursion reads -1 (and the loop's first read of k moves past the grant).",
@@ -2218,7 +2218,7 @@
       "name": "nb2-dwarf-ignores-inst-codepos",
       "origin": "NB2-MIR-INSTRUCTION-CARRIES-ITS-POSITION r1",
       "file": "compiler/nb2/emit/func.ergo",
-      "decl": "emitFunc",
+      "decl": "funcWrite",
       "from": "\t\tlet pos = mir.InsPos(f, at)\n",
       "to": "\t\tlet pos = f.Pos\n",
       "rule": "An instruction's own statement (mir.Func.CodePos, mir.InsPos) is what makes a body line a row of its own: reading the function's declaration at every instruction holds every PC of the body on the header line, so a stack trace, a profiler or a debugger names the declaration for all of the function's work.",
@@ -2327,7 +2327,7 @@
       "origin": "wf10 NB2-TASK-STACKS-MAP-UNDER-A-SMALL-ADDRESS-SPACE r1",
       "file": "compiler/nb2/emit/frame.ergo",
       "decl": "stackGuard",
-      "from": "\t\te.Call(rtSym(c, \"ergo_stack_grow_trap\"))\n\t\te.Jump(again)\n",
+      "from": "\t\tframeTrapCall(c, e, \"ergo_stack_grow_trap\")\n\t\te.Jump(again)\n",
       "to": "\t\te.ArithImm(objfmt.ArithSub, stackOf(*e), 8)\n\t\te.Call(rtSym(c, \"ergo_stack_overflow\"))\n\t\te.Trap()\n",
       "rule": "In a program that spawns, the prologue's slow path grows the task's stack in place and compares again (ergo_stack_grow_trap), as a goroutine's stack grows: a recursion of 30,000 or 120,000 levels on a task runs to its result from a 256 KiB writable top.",
       "killers": [
@@ -2534,6 +2534,8 @@
     {"name":"emit-sliceclone-reuses-without-uniqueness","origin":"wf10 STD-SLICES-DROP-ALLOCATES-ONCE-NATIVELY-WHERE-IT-ALLOCATES-TWICE r1","file":"compiler/nb2/emit/seq.ergo","decl":"emitSliceClone","from":"\ttry callC(c, e, rtSym(c, \"ergo_rc_is_unique\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n\te.CompareImm(c.regs.rets[0], 0)\n\te.JumpIf(objfmt.CondEq, copyAndDrop)\n","to":"\ttry callC(c, e, rtSym(c, \"ergo_rc_is_unique\"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)\n\te.CompareImm(c.regs.rets[0], 0)\n\tif false {\n\t\te.JumpIf(objfmt.CondEq, copyAndDrop)\n\t}\n","rule":"emitSliceClone (K = 1) must check ergo_rc_is_unique before reusing src's block in place; skipping the uniqueness check lets a mutation of the clone corrupt a shared source slice.","killers":["compiler/nb2/emit:EmitSliceCloneOwnedReuseAndGuards"]},
     {"name":"emit-sliceclone-reuses-without-size","origin":"wf10 STD-SLICES-DROP-ALLOCATES-ONCE-NATIVELY-WHERE-IT-ALLOCATES-TWICE r1","file":"compiler/nb2/emit/seq.ergo","decl":"emitSliceClone","from":"\te.Compare(c.regs.rets[0], t0)\n\te.JumpIf(objfmt.CondNe, copyAndDrop)\n","to":"\te.Compare(c.regs.rets[0], t0)\n\tif false {\n\t\te.JumpIf(objfmt.CondNe, copyAndDrop)\n\t}\n","rule":"emitSliceClone (K = 1) must check ergo_rc_payload_size == kept bytes before reusing src's block in place; skipping the size check keeps an oversized sub-sliced block alive instead of shrinking it.","killers":["compiler/nb2/emit:EmitSliceCloneOwnedReuseAndGuards"]},
     {"name":"emit-sliceclone-always-copies","origin":"wf10 STD-SLICES-DROP-ALLOCATES-ONCE-NATIVELY-WHERE-IT-ALLOCATES-TWICE r1","file":"compiler/nb2/emit/seq.ergo","decl":"emitSliceClone","from":"\t// In-place reuse: keep ptr and len, clip cap to len.\n\tif ins.D != ins.A {\n","to":"\t// In-place reuse: keep ptr and len, clip cap to len.\n\te.Jump(copyAndDrop)\n\tif ins.D != ins.A {\n","rule":"emitSliceClone (K = 1) reuses a unique exact-sized slice block in place so OSub+OSliceClone makes 1 allocation rather than 2.","killers":["compiler/nb2/emit:EmitSliceCloneOwnedReuseAndGuards"]},
-    {"name":"emit-package-let-crosses-unshared","origin":"wf10 NATIVERT-THE-TASKS-OF-A-NATIVE-PROGRAM-RUN-ON-FOUR-WORKERS-WHERE-A-SECOND-WORKER-ENDS-IT-IN-A-CRASH-OR-A-LOST-WAKEUP r1","file":"compiler/nb2/emit/entry.ergo","decl":"entryTasksCross","from":"x.S == \"ergo_tasks_transform_spawn\"","to":"x.S == \"ergo_set_go\"","rule":"The entry marks a program's counted globals shared where a Transform's call may read them on another worker, as where a task or a Set's member may: the runtime counts an unmarked block with plain loads and stores.","killers":["compiler/nb2/emit:law:APackageLetIsSharedWhereATaskMayReadIt"]}
+    {"name":"emit-package-let-crosses-unshared","origin":"wf10 NATIVERT-THE-TASKS-OF-A-NATIVE-PROGRAM-RUN-ON-FOUR-WORKERS-WHERE-A-SECOND-WORKER-ENDS-IT-IN-A-CRASH-OR-A-LOST-WAKEUP r1","file":"compiler/nb2/emit/entry.ergo","decl":"entryTasksCross","from":"x.S == \"ergo_tasks_transform_spawn\"","to":"x.S == \"ergo_set_go\"","rule":"The entry marks a program's counted globals shared where a Transform's call may read them on another worker, as where a task or a Set's member may: the runtime counts an unmarked block with plain loads and stores.","killers":["compiler/nb2/emit:law:APackageLetIsSharedWhereATaskMayReadIt"]},
+    {"name":"emit-arm64-trap-call-does-not-keep-the-link-register","origin":"wf10 NB2-EMIT-AN-ARM64-ROUTINE-KEEPS-ITS-RETURN-ADDRESS-ACROSS-THE-STEPS-TRAP-OF-ITS-PROLOGUE-WHERE-IT-RETURNS-INTO-ITSELF-AFTER-THE-TRAP r1","file":"compiler/nb2/emit/frame.ergo","decl":"frameTrapCall","from":"\te.Move(keep, objfmt.A64Lr)\n","to":"","rule":"On arm64 the stack guard's call of ergo_stack_grow_trap (and a hosted count's of ergo_steps_trap) copies x30 first: the frame that saves it is not open yet.","killers":["compiler/nb2/emit:Arm64ARoutineKeepsItsReturnAddressAcrossATrapOfItsPrologue"]},
+    {"name":"emit-arm64-trap-call-does-not-restore-the-link-register","origin":"wf10 NB2-EMIT-AN-ARM64-ROUTINE-KEEPS-ITS-RETURN-ADDRESS-ACROSS-THE-STEPS-TRAP-OF-ITS-PROLOGUE-WHERE-IT-RETURNS-INTO-ITSELF-AFTER-THE-TRAP r1","file":"compiler/nb2/emit/frame.ergo","decl":"frameTrapCall","from":"\te.Move(objfmt.A64Lr, keep)\n","to":"","rule":"On arm64 the guard puts the return address back in x30 after the trap, before the frame saves it.","killers":["compiler/nb2/emit:Arm64ARoutineKeepsItsReturnAddressAcrossATrapOfItsPrologue"]}
   ]
 }
