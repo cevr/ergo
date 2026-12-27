@@ -868,6 +868,7 @@ func classifyNode(b nativeBound, secs int, r exec.Result, n int, counted bool) n
 	// refuse): exit 1 and a first line "refused: <why>". Any such refusal,
 	// whatever its why, is the tier's refusal, never its verdict.
 	if r.Status == 1 && strings.HasPrefix(r.Stderr, nodeRefusedMark) {
+		let rawFirst, _ = strings.CutOrAll(r.Stderr, "\n")
 		return nodeOutcome{Kind: nodeFinal, Case: -1, Missed: 0, Res: NativeResult{Status: NativeRefused, Why: "\(who) runtime: " + strings.TrimPrefix(rawFirst, nodeRefusedMark), FailCase: -1}}
 	}
 	let cut = b.nativeCut(secs, r, if counted { "rc image" } else { "image" })
