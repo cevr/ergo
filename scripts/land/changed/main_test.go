@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cevr/ergo/internal/testinputs"
@@ -85,7 +87,7 @@ func TestLinkedTargetReadsTheGeneratorsInputs(t *testing.T) {
 		"internal/stage0/check/dry_probe.go",
 		"internal/stage0/check/gone.go",
 		"go.mod",
-		"internal/linked/code/code.go",
+		"internal/linked/compiler/compiler.go",
 		"docs/unrelated.md",
 		"examples/dry/main.ergo",
 	} {
@@ -100,11 +102,102 @@ func TestLinkedTargetReadsTheGeneratorsInputs(t *testing.T) {
 		"internal/stage0/check/dry_probe.go",
 		"internal/stage0/check/gone.go",
 		"go.mod",
-		"internal/linked/code/code.go",
+		"internal/linked/compiler/compiler.go",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("linked target matched %v, want %v", got, want)
 	}
+}
+
+// TestASyntaxEditIsAnInputOfBothGenerators checks that an edit of an Ergo
+// package the linked parser is made from is an input of the body table and of
+// the std snapshot while internal/linked is not made again yet: on this tree,
+// and through run on a small repository whose compiler/api reaches
+// compiler/syntax by way of compiler/format. compiler/nb2, which compiler/api
+// does not reach, is no input, and an import that names no folder exits 2,
+// never 1. It is a Go test because its subject is this Go command. Catches
+// the mutants land-changed-linked-ergo-* in scripts/land/testdata/mutants.json.
+func TestASyntaxEditIsAnInputOfBothGenerators(t *testing.T) {
+	both := []string{"bodies", "stdsnap"}
+	root := repoRoot(t)
+	for _, target := range both {
+		files, dirs, err := goListClosure(root, targets[target].pkgs)
+		if err != nil {
+			t.Fatalf("%s goListClosure: %v", target, err)
+		}
+		ergo, err := linkedErgoMatch(root, dirs)
+		if err != nil {
+			t.Fatalf("%s linkedErgoMatch: %v", target, err)
+		}
+		got := matchesClosure([]string{
+			"compiler/api/dump.ergo",
+			"compiler/nb2/x.ergo",
+			"compiler/syntax/README.md",
+			"compiler/syntax/gone.ergo",
+			"compiler/syntax/parse.ergo",
+		}, files, dirs, ergo)
+		want := []string{"compiler/api/dump.ergo", "compiler/syntax/gone.ergo", "compiler/syntax/parse.ergo"}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s matched %v, want %v", target, got, want)
+		}
+	}
+
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"--no-optional-locks", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	// commit writes the files, name and text by turns, and is their commit.
+	commit := func(files ...string) string {
+		t.Helper()
+		for i := 0; i < len(files); i += 2 {
+			p := filepath.Join(dir, filepath.FromSlash(files[i]))
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(files[i+1]), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		git("add", "-A")
+		git("commit", "-q", "-m", "edit")
+		return git("rev-parse", "HEAD")
+	}
+	check := func(base string, code int, says string) {
+		t.Helper()
+		for _, target := range both {
+			var out, errBuf bytes.Buffer
+			got := run([]string{"-base", base, "-dir", dir, target}, &out, &errBuf)
+			if got != code || !strings.Contains(out.String()+errBuf.String(), says) {
+				t.Errorf("%s exited %d and said %q %q, want exit %d and %q", target, got, out.String(), errBuf.String(), code, says)
+			}
+		}
+	}
+	const parser = "import _ \"github.com/cevr/ergo/internal/linked/compiler\"\n"
+	git("init", "-q")
+	at := commit(
+		"go.mod", "module github.com/cevr/ergo\n\ngo 1.24\n",
+		"internal/linked/compiler/compiler.go", "package compiler\n",
+		"internal/stage0/syntax/decode.go", "package syntax\n\n"+parser,
+		"internal/stage0front/front.go", "package stage0front\n\n"+parser,
+		"std/strings/strings.ergo", "",
+		"compiler/ergo.mod", "module compiler\n",
+		"compiler/api/api.ergo", "/* Package\napi */\nimport go gobits math/bits\nimport layout compiler/format // the layout\nimport strings\n\nfunc A() {}\n",
+		"compiler/format/format.ergo", "import compiler/syntax\n",
+		"compiler/syntax/scan.ergo", "",
+		"compiler/nb2/nb2.ergo", "",
+	)
+	next := commit("compiler/syntax/scan.ergo", "// edited\n")
+	check(at, 0, "compiler/syntax/scan.ergo\n")
+	at, next = next, commit("compiler/nb2/nb2.ergo", "// edited\n")
+	check(at, 1, "")
+	at = next
+	commit("compiler/nb2/nb2.ergo", "", "compiler/format/format.ergo", "import compiler/gone\n")
+	check(at, 2, "compiler/format/format.ergo: import compiler/gone names no folder")
 }
 
 // TestGoListClosures verifies that goListClosure computes each target's Go
