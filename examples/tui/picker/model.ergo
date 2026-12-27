@@ -64,10 +64,9 @@ func ViewOf(m Mode) View {
 
 // Visible is the items whose text holds the filter, in any case, in order.
 func Visible(v View) []string {
-	let want = strings.ToLower(v.Filter)
 	let mut out = []string{}
 	for item in v.Items {
-		if strings.Contains(strings.ToLower(item), want) {
+		if strings.ContainsFold(item, v.Filter) {
 			out = out.Append(item)
 		}
 	}
@@ -94,7 +93,7 @@ func matches(items []string, filter string) bool {
 	let shown = Visible(View{Items: items, Filter: filter, Cursor: 0})
 	let mut at = 0
 	for item in items {
-		if strings.Contains(strings.ToLower(item), strings.ToLower(filter)) {
+		if strings.ContainsFold(item, filter) {
 			if at >= shown.Len() || shown[at] != item {
 				return false
 			}

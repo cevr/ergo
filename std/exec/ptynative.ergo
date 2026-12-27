@@ -1105,7 +1105,7 @@ extern go github.com/cevr/ergo/runtime/v1/exec.PTY type ptynativeGoPTY {
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecOpenPTY func ptynativeGoOpenPTY() ptynativeGoPTY fails Failed | Unsupported
 
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecStartWithPTY func ptynativeGoStartWithPTY(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, p ptynativeGoPTY) Running fails NotFound | Denied | Failed | Unsupported
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecStartWithPTY func ptynativeGoStartWithPTY(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, p ptynativeGoPTY) hostRunning fails NotFound | Denied | Failed | Unsupported
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecSpawnWithPTY func ptynativeGoSpawnWithPTY(name string, args []string, env Map[string, string], dir string, stdin string, p ptynativeGoPTY) Detached fails NotFound | Denied | Failed | Unsupported
 
@@ -1114,10 +1114,10 @@ extern go github.com/cevr/ergo/runtime/v1/exec.ExecSpawnWithPTY func ptynativeGo
 // refused, it then closes the slave this process holds, as Go's
 // releaseParentSlave does: the child has its own, and while a parent's copy
 // is open the master's reads never end.
-func ptynativeStartWithPTY(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, p ptyBody, launch func(int, string, duration, string) (Running, int, int)) Running fails NotFound | Denied | Failed | Unsupported {
+func ptynativeStartWithPTY(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, p ptyBody, launch func(int, string, duration, string) (hostRunning, int, int)) hostRunning fails NotFound | Denied | Failed | Unsupported {
 	let fd = p.Fd()
 	let path = p.SlavePath()
-	try startWithPTYVia(name, args, env, dir, stdin, grace, fd, func(g duration, req string) (Running, int, int) {
+	try startWithPTYVia(name, args, env, dir, stdin, grace, fd, func(g duration, req string) (hostRunning, int, int) {
 		let launched = launch(fd, path, g, req)
 		p.CloseSlave()
 		launched
@@ -1172,8 +1172,8 @@ law PTYLaunchReleasesTheParentsSlave(spawn bool, refused bool) {
 			}
 		})
 	} else {
-		ptyprocnativeStartText(func() Running fails NotFound | Denied | Failed {
-			try ptynativeStartWithPTY("cat", []string{}, Map[string, string]{}, "", "", 0s, bp, func(_ int, _ string, _ duration, _ string) (Running, int, int) {
+		ptyprocnativeStartText(func() hostRunning fails NotFound | Denied | Failed {
+			try ptynativeStartWithPTY("cat", []string{}, Map[string, string]{}, "", "", 0s, bp, func(_ int, _ string, _ duration, _ string) (hostRunning, int, int) {
 				atLaunch.Set(closed.Get().Len())
 				(rawReplay([]string{}, []int{}, 0, false), kind, e)
 			}) catch {
@@ -1188,8 +1188,8 @@ law PTYLaunchReleasesTheParentsSlave(spawn bool, refused bool) {
 // ptynativeStartWithPTYBody is ExecStartWithPTY's native body: the command
 // started on p's slave terminal, as its controlling terminal, in a session
 // of its own; a closed p (Fd -1) is refused before the launch.
-func ptynativeStartWithPTYBody(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, p ptyBody) Running fails NotFound | Denied | Failed | Unsupported needs os.Ambient {
-	try ptynativeStartWithPTY(name, args, env, dir, stdin, grace, p, func(fd int, path string, g duration, req string) (Running, int, int) {
+func ptynativeStartWithPTYBody(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, p ptyBody) hostRunning fails NotFound | Denied | Failed | Unsupported needs os.Ambient {
+	try ptynativeStartWithPTY(name, args, env, dir, stdin, grace, p, func(fd int, path string, g duration, req string) (hostRunning, int, int) {
 		hostStartWithPTY(fd, path, g, req)
 	})
 }
@@ -1362,7 +1362,7 @@ law StartWithPTYEchoesAsGo(line string) {
 			}
 			return (echoed, "\(k) \(s) \(g) \(nc) \(why)")
 		}
-		let r = ptynativeStartWithPTY("cat", []string{}, env, "", "", 0s, bp, func(fd int, path string, g duration, req string) (Running, int, int) {
+		let r = ptynativeStartWithPTY("cat", []string{}, env, "", "", 0s, bp, func(fd int, path string, g duration, req string) (hostRunning, int, int) {
 			hostStartWithPTY(fd, path, g, req)
 		}) catch {
 		case NotFound, Denied, Failed, Unsupported:
@@ -1389,9 +1389,9 @@ law StartWithPTYEchoesAsGo(line string) {
 // writeOps.
 type ptynativeOps {
 	run       func(string) (int, string, string, int, int),
-	start     func(string, bool, duration, string) (Running, int, int, int, string),
-	goStart   func(string, []string, Map[string, string], ptynativeRoute, string, string) Running fails NotFound | Denied | Failed,
-	goStartIn func(string, string, []string, Map[string, string], ptynativeRoute, string, string) Running fails NotFound | Denied | Failed,
+	start     func(string, bool, duration, string) (hostRunning, int, int, int, string),
+	goStart   func(string, []string, Map[string, string], ptynativeRoute, string, string) hostRunning fails NotFound | Denied | Failed,
+	goStartIn func(string, string, []string, Map[string, string], ptynativeRoute, string, string) hostRunning fails NotFound | Denied | Failed,
 }
 
 // ptynativeSh runs sh -c script with args as $1.. through o.run, so the
@@ -1459,7 +1459,7 @@ func ptynativeRouteOf(n int) ptynativeRoute {
 
 // ptynativeStartOutcome is f's answer as text: its failure's name and
 // reason, or that the program started (then stopped).
-func ptynativeStartOutcome(f func() Running fails NotFound | Denied | Failed) string {
+func ptynativeStartOutcome(f func() hostRunning fails NotFound | Denied | Failed) string {
 	let p = f() catch {
 	case NotFound as n:
 		return "NotFound \(n.Name)"
@@ -1481,8 +1481,8 @@ func ptynativePrepare(o ptynativeOps, path string) {
 // ptynativeStartText starts through start, feeds text to its standard
 // input, closes it, drains the caller-read streams and waits for the
 // program, then reads every file sink back; the answer is its transcript.
-func ptynativeStartText(o ptynativeOps, start func() Running fails NotFound | Denied | Failed, r ptynativeRoute, outPath string, errPath string, text string) string {
-	let p = start() catch {
+func ptynativeStartText(o ptynativeOps, start func() hostRunning fails NotFound | Denied | Failed, r ptynativeRoute, outPath string, errPath string, text string) string {
+	let started = start() catch {
 	case NotFound as n:
 		return "NotFound \(n.Name)"
 	case Denied as d:
@@ -1490,6 +1490,7 @@ func ptynativeStartText(o ptynativeOps, start func() Running fails NotFound | De
 	case Failed as x:
 		return "Failed \(x.Name) \(x.Reason)"
 	}
+	let p = execHosted(started)
 	let mut events = []string{}
 	p.WriteStdin(text) catch {
 	case Failed as f:
@@ -1528,10 +1529,10 @@ func ptynativeStartText(o ptynativeOps, start func() Running fails NotFound | De
 // and the Go binding (o.goStart, or o.goStartIn in root) over one route,
 // resetting its files before each side.
 func ptynativeRoutesAgree(o ptynativeOps, root string, inForm bool, name string, args []string, env Map[string, string], r ptynativeRoute, text string, outPath string, errPath string) bool {
-	let startBody = func() Running fails NotFound | Denied | Failed {
+	let startBody = func() hostRunning fails NotFound | Denied | Failed {
 		try startVia(root, true, name, args, env, if inForm { root } else { "" }, "", 0s, r.outKind, outPath, r.outAppend, r.errKind, errPath, r.errAppend, o.start)
 	}
-	let startGo = func() Running fails NotFound | Denied | Failed {
+	let startGo = func() hostRunning fails NotFound | Denied | Failed {
 		if inForm {
 			return try o.goStartIn(root, name, args, env, r, outPath, errPath)
 		}
@@ -1572,11 +1573,11 @@ type ptynativeBodies {
 	law StartInteractiveRoutesStreamsAsGo(outKind uint8, text string) {
 		let o = ptynativeOps{
 			run:     func(req string) (int, string, string, int, int) { rawRun(req) },
-			start:   func(rt string, ia bool, g duration, req string) (Running, int, int, int, string) { rawStart(rt, ia, g, req) },
-			goStart: func(name string, args []string, env Map[string, string], r ptynativeRoute, outPath string, errPath string) Running fails NotFound | Denied | Failed {
+			start:   func(rt string, ia bool, g duration, req string) (hostRunning, int, int, int, string) { rawStart(rt, ia, g, req) },
+			goStart: func(name string, args []string, env Map[string, string], r ptynativeRoute, outPath string, errPath string) hostRunning fails NotFound | Denied | Failed {
 				try hostStartInteractive(name, args, env, "", "", 0s, r.outKind, outPath, r.outAppend, r.errKind, errPath, r.errAppend)
 			},
-			goStartIn: func(root string, name string, args []string, env Map[string, string], r ptynativeRoute, outPath string, errPath string) Running fails NotFound | Denied | Failed {
+			goStartIn: func(root string, name string, args []string, env Map[string, string], r ptynativeRoute, outPath string, errPath string) hostRunning fails NotFound | Denied | Failed {
 				try hostStartInteractiveIn(root, name, args, env, root, "", 0s, r.outKind, outPath, r.outAppend, r.errKind, errPath, r.errAppend)
 			},
 		}
@@ -1593,14 +1594,14 @@ type ptynativeBodies {
 		let okOut = ptynativeRoutesAgree(o, "", false, name, args, env, r, text, base+"/out", base+"/err")
 		let okIn = ptynativeRoutesAgree(o, root, true, name, args, env, r, text, root+"/out", root+"/err")
 		let outside = base + "/outside"
-		let viaGo = ptynativeStartOutcome(func() Running fails NotFound | Denied | Failed {
+		let viaGo = ptynativeStartOutcome(func() hostRunning fails NotFound | Denied | Failed {
 			let cmd = New("cat", []string{})
 			let dir = try confine(root, cmd.Dir, cmd.Args)
 			let out = try confineSink(root, outside)
 			let errs = try confineSink(root, "")
 			try hostStartInteractiveIn(root, cmd.Name, cmd.Args, testEnv(root, env), dir, cmd.Stdin, cmd.Grace, 2, out, false, 1, errs, false)
 		})
-		let viaBody = ptynativeStartOutcome(func() Running fails NotFound | Denied | Failed {
+		let viaBody = ptynativeStartOutcome(func() hostRunning fails NotFound | Denied | Failed {
 			let cmd = New("cat", []string{})
 			let dir = try confineVia(root, cmd.Dir, cmd.Args, func(rt string, p string) (string, bool) { rawConfine(rt, p) })
 			let out = try confineSinkVia(root, outside, func(rt string, p string) (string, bool) { rawConfine(rt, p) })

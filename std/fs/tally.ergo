@@ -1,6 +1,7 @@
 import filepath
 import option
 import strings
+import testing/allocs
 
 // TallyOptions configures TallyTree: Exclusive reads each file's extent
 // map for the bytes no other file shares; Stop and StopPrefixes name
@@ -46,7 +47,9 @@ type Tallied {
 // pending is a folder still to read and where to resume in it.
 type pending { dir string, from DirCursor }
 
-// TallyTree sums the tree at root a page of children at a time.
+// TallyTree sums the tree at root a page of children at a time. A child
+// gets a path only where one is read: a folder to walk, a file to measure
+// and the stop. The others are counted in place in the page.
 func TallyTree(root string, o TallyOptions) Tallied fails NotFound | Denied | Failed needs Pages | Owns {
 	let limit = if o.PageLimit < 1 { 1 } else { o.PageLimit }
 	let top = try Pages.ReadEntry(root)
@@ -82,10 +85,9 @@ func TallyTree(root string, o TallyOptions) Tallied fails NotFound | Denied | Fa
 		case option.None:
 		}
 		for c in page.Children {
-			let path = filepath.Join([]string{at.dir, c.Name})
 			let e = c.Entry
 			if stops(o, c.Name) || stopsAsFile(o, c.Name, e.Kind) {
-				t.Stopped = option.Some[string]{Value: path}
+				t.Stopped = option.Some[string]{Value: filepath.Join([]string{at.dir, c.Name})}
 				return finished(t)
 			}
 			if Dev(e.ID) != dev {
@@ -96,7 +98,7 @@ func TallyTree(root string, o TallyOptions) Tallied fails NotFound | Denied | Fa
 				t.Dirs = t.Dirs + 1
 				t.Allocated = t.Allocated + e.AllocatedBytes
 				t.Exclusive = t.Exclusive + e.AllocatedBytes
-				stack = stack.Append(pending{dir: path, from: DirStart()})
+				stack = stack.Append(pending{dir: filepath.Join([]string{at.dir, c.Name}), from: DirStart()})
 			case FileEntry, SymlinkEntry, OtherEntry:
 				if e.Nlink > 1 {
 					if seen.Get(e.ID) != option.None {
@@ -109,7 +111,7 @@ func TallyTree(root string, o TallyOptions) Tallied fails NotFound | Denied | Fa
 				match e.Kind {
 				case FileEntry:
 					if t.Measured && e.AllocatedBytes > 0 {
-						t = owned(t, path, e.AllocatedBytes, t.Exclusive)
+						t = owned(t, filepath.Join([]string{at.dir, c.Name}), e.AllocatedBytes, t.Exclusive)
 					} else {
 						t.Exclusive = t.Exclusive + e.AllocatedBytes
 					}
@@ -140,6 +142,70 @@ func owned(t Tallied, path string, allocated int, base int) Tallied needs Owns {
 
 // finished is t with Exclusive read as Allocated when not Measured.
 func finished(t Tallied) Tallied { if t.Measured { t } else { Tallied{..t, Exclusive: t.Allocated} } }
+
+// tallyDisk gives the tally's law the file system of its folder as a value,
+// so a body the counter runs binds it itself: PerRun takes a function that
+// needs nothing.
+type tallyDisk { tallyHost() Host }
+
+type tallyFolder { host Host } implements tallyDisk
+
+func tallyHost(f tallyFolder) Host { f.host }
+
+// tallyFolderOf is the test's folder as a tallyDisk.
+func tallyFolderOf() tallyFolder needs TestAmbient { tallyFolder{NewTestHost()} }
+
+// tallyCounted is the test's folder and the allocation counter over it.
+let tallyCounted = context needs TestAmbient {
+	Writes:        NewTestHost(),
+	tallyDisk:     tallyFolderOf(),
+	allocs.Allocs: allocs.New(),
+}
+
+// TallyTreeMakesNoPathForAPlainFile: a tally of a folder of 64 files
+// allocates no more beyond the page it is given than one of 8: a file it
+// only counts gets no path. The pages are the test host's, so each count
+// takes off what reading the same page costs.
+test TallyTreeMakesNoPathForAPlainFile {
+	let o = DefaultTallyOptions()
+	let mut ok = true
+	let mut extras = []int{}
+	with tallyCounted {
+		let h = tallyDisk.tallyHost()
+		for n in []int{8, 64} {
+			let dir = "flat\(n)"
+			try Writes.MkdirAll(dir)
+			for i in 0..n {
+				try Writes.WriteFile("\(dir)/f\(i)", "x")
+			}
+			let whole = allocs.Allocs.PerRun(5, func() {
+				with context { Pages: h, Owns: h } {
+					let t = TallyTree(dir, o) catch {
+					case NotFound | Denied | Failed:
+						ok = false
+						return
+					}
+					ok = ok && t.Files == n
+				}
+			})
+			let read = allocs.Allocs.PerRun(5, func() {
+				let _ = h.ReadEntry(dir) catch {
+				case NotFound | Denied | Failed:
+					ok = false
+					return
+				}
+				let _ = h.ReadDirPage(dir, DirStart(), o.PageLimit) catch {
+				case NotFound | Denied | Failed:
+					ok = false
+					return
+				}
+			})
+			extras = extras.Append(whole - read)
+		}
+	}
+	assert ok
+	assert extras[1] == extras[0]
+}
 
 func stops(o TallyOptions, name string) bool {
 	for s in o.Stop {
