@@ -1127,8 +1127,9 @@ func pureargsGoMember(k expr.Pkg, file int, x dense.ID[syntax.Node]) string {
 }
 
 // pureargsCallbacks is what the functions do that the call c, at place at,
-// passes to Go, which may call each: an argument whose type the typer did not
-// record counts as one.
+// passes to Go, which may call each. An argument whose type the typer did not
+// record counts as one, unless it is a call of a pure Go function, whose own
+// arguments are judged at that call.
 func pureargsCallbacks(w pureargsWorld, st mut pureargsState, within pureargsRow, q pureargsPkg, at pureargsPlace, c syntax.CallExpr) option.Option[pureargsWhy] {
 	let p = q.k.Parsed[at.file]
 	let mut given = []dense.ID[syntax.Node]{}
@@ -1138,7 +1139,8 @@ func pureargsCallbacks(w pureargsWorld, st mut pureargsState, within pureargsRow
 		case option.Some{t}:
 			store.KindOfType(q.s, if store.KindOfType(q.s, t) == store.KOwn { store.OperandsOf(q.s, t)[0] } else { t }) == store.KSig
 		case option.None:
-			syntax.KindOf(p.Tree, a) != syntax.KBasicLit
+			let member = if syntax.KindOf(p.Tree, a) == syntax.KCallExpr { pureargsGoMember(q.k, at.file, syntax.CallExprOf(p.Tree, a).Fun) } else { "" }
+			syntax.KindOf(p.Tree, a) != syntax.KBasicLit && (member == "" || !pureargsGoPure(member))
 		}
 		if runs {
 			given = given.Append(a)
