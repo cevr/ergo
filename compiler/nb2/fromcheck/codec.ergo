@@ -2044,7 +2044,7 @@ func builtinPairEncodeSource(s string, own bool) string {
 	let more = if own { "\tcodec.Encode(Own{text: \"o\", n: 0}, r)\n\tlet a = Alt{r: Rec{log: sync.NewRef[string](\"\")}}\n\tcodec.Encode(Own{text: \"o\", n: 0}, a)\n" } else { "" }
 	let alt = if own {
 		`
-type Alt { r Rec }
+type Alt { r Rec } implements Writer
 
 func Bool(a Alt, b bool) { a.r.Bool(b) }
 
