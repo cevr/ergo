@@ -803,7 +803,7 @@ func testCmdSecondTier(host option.Option[laws.LawHost], prog load.Program, root
 		try laws.JudgeNames(prog, root, externs, names)
 	}
 	secondTierWrite(names, reasons, cases, handOn.Names, false)
-	let judged = testCmdPastTheBudget(cases, handOn, host, prog, root, externs, cacheRoot, seed, links)
+	let judged = testCmdPastTheBudget(cases, handOn, host, prog, root, externs, cacheRoot, seed, links, testCmdRuntime)
 	secondTierWrite(names, reasons, judged, handOn.Names, true)
 	judged
 }
@@ -818,8 +818,9 @@ func testCmdSecondTier(host option.Option[laws.LawHost], prog load.Program, root
 // work folder cannot be made, each handed-on law stays refused and its
 // refusal says so (testCmdNoWorkFolder). links is the root module's link c
 // lines, which link the image of a law whose case calls C as ergo build links
-// the program.
-func testCmdPastTheBudget(cases []backend.TestCase, handOn laws.HandedOn, host option.Option[laws.LawHost], prog load.Program, root string, externs string, workRoot string, seed uint64, links []driver.CLink) []backend.TestCase needs fs.Files | fs.Writes | exec.Runner {
+// the program; runtime is the runtime objects a freestanding image links,
+// decoded only when a law was handed on.
+func testCmdPastTheBudget(cases []backend.TestCase, handOn laws.HandedOn, host option.Option[laws.LawHost], prog load.Program, root string, externs string, workRoot string, seed uint64, links []driver.CLink, runtime func() [][]byte) []backend.TestCase needs fs.Files | fs.Writes | exec.Runner {
 	let spent = handOn.Names
 	if spent.Len() == 0 {
 		return cases
@@ -833,7 +834,7 @@ func testCmdPastTheBudget(cases []backend.TestCase, handOn laws.HandedOn, host o
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return testCmdNoWorkFolder(cases, spent, below)
 	}
-	let runner = laws.NativeImageRunner{NativeDir: dir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host, Links: links}
+	let runner = laws.NativeImageRunner{NativeDir: dir, RuntimeObjs: runtime(), Seed: seed, Host: host, Links: links}
 	let tests = laws.HandedTests(handOn)
 	let testCases = if tests.Len() == 0 {
 		[]backend.TestCase{}
@@ -2161,7 +2162,8 @@ func testCmdLoadDemo(src string) option.Option[load.Program] {
 // the law was not handed on or is not refused. The native tier's own refusal
 // carries "; native: ": the demo package names the C library za, for which no
 // link c line is given, so the tier refuses at its link, before it emits an image
-// (backend.HostedLink), which the evaluator would need over 8 GiB for.
+// (backend.HostedLink), and it is given no runtime objects: decoding them and
+// emitting an image take the evaluator over 8 GiB.
 func testCmdHandedOnWhy(workRoot string, mem fstest.Memory) string {
 	let cAbsSrc = "// ergo:wait none (vouched: abs reads its argument and nothing else)\nextern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n\ntype Abs {\n\tOf(x int32) int32,\n\n\tlaw NonNegative(x int32) {\n\t\tx == int32(-2147483648) || Of(x) >= int32(0)\n\t},\n}\n\ntype CAbs {} implements Abs\n\nfunc Of(_ CAbs, x int32) int32 needs c.Foreign {\n\tcAbs(x)\n}\n"
 	let prog = match testCmdLoadDemo(cAbsSrc) {
@@ -2193,7 +2195,7 @@ func testCmdHandedOnWhy(workRoot string, mem fstest.Memory) string {
 		return ""
 	}
 	let judged = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
-		testCmdPastTheBudget(cases, handOn, option.None, emptyProg, "demo/demo", "", workRoot, uint64(1), []driver.CLink{})
+		testCmdPastTheBudget(cases, handOn, option.None, emptyProg, "demo/demo", "", workRoot, uint64(1), []driver.CLink{}, func() [][]byte { [][]byte{} })
 	}
 	if judged.Len() != 1 {
 		return ""
