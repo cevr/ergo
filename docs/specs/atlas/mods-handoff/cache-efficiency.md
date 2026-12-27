@@ -146,3 +146,12 @@ Atlas document: `modules/atlas/cache/RULES.md` (with `docs/specs/atlas/spec.md` 
 - **What failed, a change of provider in mid-task.** 26 workers moved to another provider's model with their whole conversation: 2.09M written, 80k each. No cache survives such a move, so the fold costs nothing extra there.
 - **For Atlas:** start from the fold whenever the old prefix cannot be read again (expired, or another provider), and set the lower bound from the fold's own size, not a round number.
 - **Still open:** two workers' prefixes broke on tool text at an install although that text should be frozen (133k written). New text is 72 to 83% of all writes, about 4.0k tokens per request.
+
+## Added Dec 26 (daily riff after the Sabbath, three stores, 24 h to 22:30Z, almost no work)
+
+- **What we measured:** efficiency 93.17% on the Mac, 94.01% on the Ergo box, 94.48% for the work user there. The working half-day before the rest: 97.17, 97.37 and 97.51; counting only expired rewrites against it: 99.92, 99.72 and 99.98.
+- **What worked, the lower fold.** A cold worker now starts from its fold above 64k tokens, the break-even of a derived checkpoint. 43 workers with prompts of 64k to 100k did so: 3.33M of prompts became 0.95M written, 22k each.
+- **What failed, roots.** The same rule leaves out every root session. 38 root prompts above 64k were sent whole on an expired cache in 8 days, 3.67M written; 30 of them came on one day from hourly wakes that have since stopped. A root that waits on its workers cannot compact before its cache ends, so the resume is the only moment left.
+- **Correction to Dec 25:** the prefixes counted as broken by tool text were probably folds, which take up new tool text as designed.
+- **For Atlas:** the rule at a resume should ask only whether the old prefix can still be read, not whose session it is.
+- **Still open:** in the first minute after a restart five cold workers above 64k were sent whole (403k). Cause not found.
