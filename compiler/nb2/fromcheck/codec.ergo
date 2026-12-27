@@ -483,7 +483,7 @@ func codecOwnPlaceSource(n int, pad int, cell bool) string {
 		ops = ops + decl
 	}
 	let text = if cell { "func Text(r mut Rec2) string { r.out }\n\n" } else { "func Text(r Rec2) string { r.out }\n\n" }
-	"import codec\n\ntype Own { text string }\n\nfunc Wire(x Own) string { x.text }\n\nfunc ParseOwn(s string) Own { Own{text: s} }\n\n// law-exempt: Log is a test's writer.\ntype Log {\n\tmut Null(),\n\tmut Number(text string),\n\tmut Bool(b bool),\n\tmut Int(n int64),\n\tmut Uint(n uint64),\n\tmut Float(f float64),\n\tmut String(s string),\n\tmut StringBytes(b []byte),\n\tmut BeginList(n int),\n\tmut EndList(),\n\tmut BeginObject(n int),\n\tmut Tag(name string),\n\tmut Key(k string),\n\tmut EndObject(),\n\tmut Text() string,\n}\n\ntype Pad { " + strings.Join(fields, ", ") + " }\n\ntype Rec2 { out string, pad Pad } implements Log\n\nfunc add(r mut Rec2, s string) { r.out = r.out + \" \" + s }\n\n" + ops + text + "func WireWrite(x Own, r mut Rec2) { r.add(\"own:\" + x.text) }\n\ntype Held { A Own, N int, B []Own }\n\nfunc Main(argc int) string {\n\tlet l Log = Rec2{out: \"\", pad: Pad{" + strings.Join(zero, ", ") + "}}\n\tcodec.Encode(Held{A: Own{text: \"o\"}, N: argc, B: []Own{" + strings.Join(owns, ", ") + "}}, l)\n\tlet t = l.Text()\n\tif len(t) == 0 {\n\t\treturn \"\"\n\t}\n\tt[1:len(t)]\n}\n"
+	"import codec\n\ntype Own { text string }\n\nfunc Wire(x Own) string { x.text }\n\nfunc ParseOwn(s string) Own { Own{text: s} }\n\n// law-exempt: Log is a test's writer.\ntype Log {\n\tmut Null(),\n\tmut Number(text string),\n\tmut Bool(b bool),\n\tmut Int(n int64),\n\tmut Uint(n uint64),\n\tmut Float(f float64),\n\tmut String(s string),\n\tmut StringBytes(b []byte),\n\tmut BeginList(n int),\n\tmut EndList(),\n\tmut BeginObject(n int),\n\tmut Tag(name string),\n\tmut Key(k string),\n\tmut EndObject(),\n\tmut Text() string,\n\tseal(),\n}\n\ntype Pad { " + strings.Join(fields, ", ") + " }\n\ntype Rec2 { out string, pad Pad } implements Log\n\nfunc seal(r Rec2) {}\n\nfunc add(r mut Rec2, s string) { r.out = r.out + \" \" + s }\n\n" + ops + text + "func WireWrite(x Own, r mut Rec2) { r.add(\"own:\" + x.text) }\n\ntype Held { A Own, N int, B []Own }\n\nfunc Main(argc int) string {\n\tlet l Log = Rec2{out: \"\", pad: Pad{" + strings.Join(zero, ", ") + "}}\n\tcodec.Encode(Held{A: Own{text: \"o\"}, N: argc, B: []Own{" + strings.Join(owns, ", ") + "}}, l)\n\tlet t = l.Text()\n\tif len(t) == 0 {\n\t\treturn \"\"\n\t}\n\tt[1:len(t)]\n}\n"
 }
 
 // needsNothing is whether function fi of package at has an empty needs
@@ -2079,7 +2079,15 @@ func EndObject(a Alt) { a.r.EndObject() }
 	}
 	let end = if own { "let ys = a.r.log.Get()\n\tif len(ys) == 0 {\n\t\treturn \"\"\n\t}\n\txs[1:len(xs)] + \"|\" + ys[1:len(ys)]" } else { "xs[1:len(xs)]" }
 	builtinPairShared(decl) + `
-type Rec { log sync.Ref[string] }
+// law-exempt: Sink is a test's writer.
+type Sink {
+	..Writer,
+	seal(),
+}
+
+type Rec { log sync.Ref[string] } implements Sink
+
+func seal(r Rec) {}
 
 func push(r Rec, s string) { r.log.Update(func(x string) string { x + " " + s }) }
 
@@ -2112,11 +2120,12 @@ func Key(r mut Rec, k string) { push(Rec{log: r.log}, "key:" + k) }
 func EndObject(r Rec) { push(r, "endobj") }
 ` + alt + `
 func Main(argc int) string {
-	let r = Rec{log: sync.NewRef[string]("")}
+	let log = sync.NewRef[string]("")
+	let r Sink = Rec{log: log}
 	let x = Id{text: ` + strconv.Quote(s) + `}
 	codec.Encode(x, r)
 	codec.Encode(Held{ID: x, N: argc}, r)
-` + more + `	let xs = r.log.Get()
+` + more + `	let xs = log.Get()
 	if len(xs) == 0 {
 		return ""
 	}
