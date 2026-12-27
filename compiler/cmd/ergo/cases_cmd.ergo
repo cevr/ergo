@@ -5,6 +5,8 @@ import fs
 import fstest
 import io
 import maps
+import option
+import os
 import slices
 import strconv
 import strings
@@ -191,20 +193,35 @@ func runVerifyCases(args []string, workDir string, environ []string, exe string,
 }
 
 // casesBoundRunner is an exec.Runner that runs each command under Bound
-// with Inner, the Runner it stands in front of (wrapMutantCommand: a zero
-// Bound leaves the command as it is). Env is Inner's, since cases.Execute
-// reads it to give a case exactly its own environment.
+// with Inner, the Runner it stands in front of (casesBoundCommand). Env is
+// Inner's, since cases.Execute reads it to give a case exactly its own
+// environment.
 type casesBoundRunner { Bound MutantBound, Inner Context[exec.Runner] } implements exec.Runner
+
+// casesBoundCommand is c under bound, as the Runner in force is to run it;
+// a zero bound leaves it as it is. It holds the Runner's environment under
+// c's own, so Wrap knows whether PWD is set; and since the bound's /bin/sh
+// finds a program where no PATH is set, a bare name is not found there.
+func casesBoundCommand(bound MutantBound, c exec.Command) exec.Command fails exec.NotFound needs exec.Runner {
+	if bound.Memory == uint64(0) && bound.DeadlineSecs == 0 {
+		return c
+	}
+	let whole = c.WithEnvFrom(exec.Runner.Env())
+	if !strings.Contains(c.Name, "/") && whole.Env.Get("PATH") == option.None {
+		return exec.NotFound{Name: c.Name}
+	}
+	Wrap(bound, whole)
+}
 
 func Run(r casesBoundRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
 	with r.Inner {
-		try exec.Runner.Run(wrapMutantCommand(r.Bound, c))
+		try exec.Runner.Run(try casesBoundCommand(r.Bound, c))
 	}
 }
 
 func Start(r casesBoundRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
 	with r.Inner {
-		try exec.Runner.Start(wrapMutantCommand(r.Bound, c), s)
+		try exec.Runner.Start(try casesBoundCommand(r.Bound, c), s)
 	}
 }
 
@@ -212,6 +229,16 @@ func Env(r casesBoundRunner) Map[string, string] {
 	with r.Inner {
 		exec.Runner.Env()
 	}
+}
+
+// casesOnBoundRunner is where exec.Runner's laws run on casesBoundRunner.
+let casesOnBoundRunner = context needs os.TestAmbient { exec.Runner: casesBoundOnTestHost() }
+
+// casesBoundOnTestHost runs each command on the test's Host under a bound
+// the laws' programs stay in: 1 GiB and 60 seconds.
+func casesBoundOnTestHost() casesBoundRunner needs os.TestAmbient {
+	let inner = with context { exec.Runner: exec.NewTestHost() } { InForce[exec.Runner]() }
+	casesBoundRunner{Bound: MutantBound{Memory: uint64(1073741824), DeadlineSecs: 60}, Inner: inner}
 }
 
 // casesExecuteBounded is cases.Execute of c with each of its commands, the
@@ -487,9 +514,9 @@ law EachCommandOfACaseIsBounded(setup bool, inherits bool, mib uint16, secs uint
 		io.Stdout:   said,
 		io.Stderr:   said,
 	} {
-		runVerifyCases([]string{"--cases", "cases"}, "/ws", []string{}, "ergo", "", bound)
+		runVerifyCases([]string{"--cases", "cases"}, "/ws", []string{"PATH=/bin"}, "ergo", "", bound)
 	}
-	let limit = "ulimit -d " + strconv.Itoa((int(mib)+1)*1024) + " && exec timeout -k 10 " + strconv.Itoa(int(secs)+1) + " "
+	let limit = "ulimit -d " + strconv.Itoa((int(mib)+1)*1024) + " && unset PWD && exec timeout -k 10 " + strconv.Itoa(int(secs)+1) + " "
 	let mut ran = []string{}
 	for c in seen.Get() {
 		if c.Name != "/bin/sh" || c.Args.Len() < 3 || c.Args[0] != "-c" || !strings.HasPrefix(c.Args[1], limit) {
