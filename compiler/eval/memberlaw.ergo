@@ -1,10 +1,12 @@
 import compiler/check/bind
+import compiler/check/expr
 import compiler/check/load
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import slices
 import strings
 
 // The member rewrite laws of an operation type run as licence runs at each
@@ -560,14 +562,22 @@ func memberlawProgramTracked(lp load.Program) (load.Program, []memberlawBound, m
 			}
 		}
 	}
-	let mut bound = []memberlawBound{}
 	if ops.Len() == 0 {
-		return (lp, bound, stats)
+		return (lp, []memberlawBound{}, stats)
 	}
-	let mut out = lp
-	for i in 0..lp.Loaded.Len() {
+	let (out, bound) = memberlawBindFrom(lp, ops, 0, []memberlawBound{}, &stats)
+	(out, bound, stats)
+}
+
+// memberlawBindFrom is lp with each package from the from-th on that
+// provides an operation of ops checked again with its laws bound, and
+// bound with those laws. A package that binds hands the program it makes
+// to the rest of the packages as an argument: a program is never assigned
+// to a let mut, which would copy every package's checked facts.
+func memberlawBindFrom(lp load.Program, ops []memberlawOp, from int, bound []memberlawBound, stats mut memberlawStats) (load.Program, []memberlawBound) {
+	for i in from..lp.Loaded.Len() {
 		let dep = lp.Loaded[i]
-		let claims = memberlawClaimsOf(memberlawParsed(lp, i, "implements", &stats))
+		let claims = memberlawClaimsOf(memberlawParsed(lp, i, "implements", stats))
 		if claims.Len() == 0 {
 			continue
 		}
@@ -595,18 +605,28 @@ func memberlawProgramTracked(lp load.Program) (load.Program, []memberlawBound, m
 		if again.Loaded.Len() != 1 {
 			continue
 		}
-		let mut loaded = out.Loaded
-		loaded[i] = again.Loaded[0]
-		let next = load.Program{Loaded: loaded, Units: out.Units, Assets: out.Assets, ExternRows: out.ExternRows}
-		if memberlawDiags(next, i, &stats) != memberlawDiags(out, i, &stats) {
+		let next = memberlawSwap(lp, i, again.Loaded[0])
+		if memberlawDiags(next, i, stats) != memberlawDiags(lp, i, stats) {
 			continue
 		}
-		out = next
+		let mut more = bound
 		for k, label in labels {
-			bound = bound.Append(memberlawBound{Pkg: i, Name: "ErgoMemberLaw\(k)", Label: label})
+			more = more.Append(memberlawBound{Pkg: i, Name: "ErgoMemberLaw\(k)", Label: label})
 		}
+		return memberlawBindFrom(next, ops, i+1, more, stats)
 	}
-	(out, bound, stats)
+	(lp, bound)
+}
+
+// memberlawSwap is lp with dep as its package i; the other packages are
+// shared with lp, not copied (a Transform, as load.LoadAll builds them).
+func memberlawSwap(lp load.Program, i int, dep expr.Dep) load.Program {
+	let mut at = []int{}
+	for j in 0..lp.Loaded.Len() {
+		at = at.Append(j)
+	}
+	let loaded = slices.Transform(at, func(j int) expr.Dep { if j == i { dep } else { lp.Loaded[j] } })
+	load.Program{..lp, Loaded: loaded}
 }
 
 func memberlawParsedEqual(a []syntax.Parsed, b []syntax.Parsed) bool {
@@ -764,16 +784,17 @@ func memberlawAt(m Map[string, string], k string) string {
 	}
 }
 
-// memberlawName gives each bound law of prog the name it is reported under.
-func memberlawName(prog mut Program, bound []memberlawBound) {
+// memberlawName gives each bound law of prog the name it is reported under
+// in wt, prog's witness table.
+func memberlawName(prog Program, wt mut WitnessTable, bound []memberlawBound) {
 	for b in bound {
-		for fnIdx, fm in (*prog).Fns {
+		for fnIdx, fm in prog.Fns {
 			if fm.Pkg != uint32(b.Pkg) || fm.Kind != FnKindLaw || fm.Name != b.Name {
 				continue
 			}
-			let (lidx, ok) = FindLawMetaIndex(prog.Witnesses, uint32(fnIdx))
+			let (lidx, ok) = FindLawMetaIndex(*wt, uint32(fnIdx))
 			if ok {
-				prog.Witnesses.LawQualified[int(lidx)] = b.Label
+				wt.LawQualified[int(lidx)] = b.Label
 			}
 		}
 	}
