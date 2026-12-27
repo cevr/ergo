@@ -9,6 +9,7 @@ import fs
 import fstest
 import option
 import os
+import slices
 import strings
 // darwinGuardProgram is Main(argc) calling f(argc, 6, 7) = argc*6+7: a
 // multi-argument non-leaf program whose every prologue takes the stack
@@ -178,6 +179,131 @@ test DarwinArm64CountStepLoadsThreadBlockFromSlot {
 		}
 	}
 	assert obj.Len() > 0 && loadsBlock
+}
+
+// darwinShiftProgram is darwinStepProgram with f(a, b, c) = (a >> b) + c:
+// a small arithmetic routine that calls no function and is guarded and
+// counted all the same, as okra's bit count was (a shift's count is checked).
+func darwinShiftProgram() mir.Program {
+	let mut p = darwinStepProgram()
+	for i, f in p.Funcs {
+		if f.Name == "f" {
+			let mut code = f.Code
+			code[0] = targetIns(mir.OBin, 3, 0, 1, mir.BShr)
+			p.Funcs[i] = mir.Func{..f, Code: code}
+		}
+	}
+	p
+}
+
+// darwinKeepsLink is whether the routine whose guard compares from word
+// head and whose frame opens at word stp ("stp x29, x30, [sp, #-16]!") of
+// the arm64 object obj saves the return address it was called with,
+// whichever way each branch between them goes, with the number of calls
+// met on the way. It walks those words with the set of registers that
+// hold that address, x30 alone at the head: a bl keeps x0-x17 and
+// overwrites x30 (ergo_steps_trap and ergo_stack_grow_trap keep x0-x18,
+// and x18 is the platform's on darwin); mov xD, xM copies; any other
+// word that is no branch clears the register its low five bits name,
+// which a store names without writing it.
+func darwinKeepsLink(obj []byte, head int, stp int) (bool, int) {
+	let link = uint64(1) << uint64(30)
+	let mut seen = []string{}
+	let mut calls = []int{}
+	let mut todo = [](int, uint64){(head, link)}
+	let mut i = 0
+	for i < todo.Len() {
+		let (pc, held) = todo[i]
+		i = i + 1
+		if pc == stp {
+			if held&link == uint64(0) {
+				return (false, calls.Len())
+			}
+			continue
+		}
+		if pc < 0 || pc > stp {
+			return (false, calls.Len())
+		}
+		let key = "\(pc) \(held)"
+		if slices.Contains(seen, key) {
+			continue
+		}
+		seen = seen.Append(key)
+		let w = elfLE(obj, pc*4, 4)
+		if w&uint64(0xFC000000) == uint64(0x94000000) {
+			if !slices.Contains(calls, pc) {
+				calls = calls.Append(pc)
+			}
+			todo = todo.Append((pc + 1, held & uint64(0x3FFFF)))
+		} else if w&uint64(0xFC000000) == uint64(0x14000000) {
+			let d = int(w & uint64(0x3FFFFFF))
+			todo = todo.Append((pc + (if d >= 0x2000000 { d - 0x4000000 } else { d }), held))
+		} else if w&uint64(0xFF000010) == uint64(0x54000000) {
+			let d = int((w >> uint64(5)) & uint64(0x7FFFF))
+			todo = todo.Append((pc + 1, held))
+			todo = todo.Append((pc + (if d >= 0x40000 { d - 0x80000 } else { d }), held))
+		} else {
+			let bit = uint64(1) << (w & uint64(31))
+			let from = (held >> ((w >> uint64(16)) & uint64(31))) & uint64(1)
+			let copied = w&uint64(0xFFE0FFE0) == uint64(0xAA0003E0) && from == uint64(1)
+			todo = todo.Append((pc + 1, if copied { held | bit } else { held &^ bit }))
+		}
+	}
+	(true, calls.Len())
+}
+
+// darwinTrapPrologues is, over the guarded routines of the arm64 object
+// obj, how many call two traps before their frame opens (the stack guard's
+// and the step count's), how many call one, and how many lose their return
+// address there (darwinKeepsLink). A guarded routine's head is the
+// "sub x9, sp, #use" nearest its "stp x29, x30, [sp, #-16]!".
+func darwinTrapPrologues(obj []byte) (int, int, int) {
+	let mut head = -1
+	let mut two = 0
+	let mut one = 0
+	let mut lost = 0
+	for i in 0..obj.Len()/4 {
+		let w = elfLE(obj, i*4, 4)
+		if w&uint64(0xFFC003FF) == uint64(0xD10003E9) {
+			head = i
+		} else if w == uint64(0xA9BF7BFD) && head >= 0 {
+			let (kept, calls) = darwinKeepsLink(obj, head, i)
+			head = -1
+			if calls == 2 {
+				two = two + 1
+			} else if calls == 1 {
+				one = one + 1
+			}
+			if !kept {
+				lost = lost + 1
+			}
+		}
+	}
+	(two, one, lost)
+}
+
+// Arm64ARoutineKeepsItsReturnAddressAcrossATrapOfItsPrologue: in a program
+// that spawns, every guarded routine of a darwin/arm64, a linux/arm64 and
+// a hosted linux/arm64 object saves in its frame the return address it was
+// called with, though the stack guard's ergo_stack_grow_trap or the step
+// count's ergo_steps_trap ran first: bl overwrites x30 before the frame is
+// open, and a routine that saves that address returns into its own prologue
+// and runs its body again (okra's crash-std spun so on a Mac, in a bit
+// count). Main and the small f take both traps, the entry the guard's
+// alone. It reads emitted words, so it holds on any host.
+test Arm64ARoutineKeepsItsReturnAddressAcrossATrapOfItsPrologue {
+	let p = darwinShiftProgram()
+	let objs = [][]byte{
+		objectWithUnique(DarwinArm64, p, objfmt.NewArm64Asm, true, false, false, false) catch { case NotEmitted: []byte{} },
+		objectWithUnique(LinuxArm64, p, objfmt.NewArm64Asm, true, false, false, false) catch { case NotEmitted: []byte{} },
+		entryObject(LinuxArm64, p, objfmt.NewArm64Asm, true, false, false, false, true) catch { case NotEmitted: []byte{} },
+	}
+	for obj in objs {
+		let (two, one, lost) = darwinTrapPrologues(obj)
+		assert two == 2
+		assert one > 0
+		assert lost == 0
+	}
 }
 
 // DarwinArm64PrologueReadsTPIDRROInBytes: a darwin/arm64 object's
