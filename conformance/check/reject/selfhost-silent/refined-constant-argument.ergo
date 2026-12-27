@@ -1,0 +1,4 @@
+type Small int where 0 <= it && it < 10
+func small(p Small) int { int(p) }
+func arg() int { small(20) } // want S108 "20 is not a Small: its where is 0 <= it && it < 10 (types.md, Refineme"
+func main() { let _ = arg() }
