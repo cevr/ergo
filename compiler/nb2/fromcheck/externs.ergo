@@ -662,6 +662,28 @@ func externCStringCheck(pb mut Pb, fb mut Fb, l int) fails Refused {
 	label(fb, done)
 }
 
+// externCOwnBuffer makes the buffer of the mut []byte local l l's own before
+// C writes it: b[0] = b[0], when l holds a byte. That store is no dead code:
+// an OSetIndex copies a buffer another value shares before it writes, and
+// leaves one that is l's alone in place, so the CCall after it hands C the
+// bytes of l and of no value l was copied from.
+func externCOwnBuffer(pb mut Pb, fb mut Fb, l int) {
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, n, l, -1, -1))
+	let zero = constInt(fb, mir.TInt, 0)
+	let some = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, some, zero, n, mir.BLt))
+	let own = newLabel(fb)
+	let done = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, some, own, done))
+	label(fb, own)
+	let v = newLocal(fb, mir.Int(&pb.tab, 1, false))
+	emit(fb, ins(mir.OIndex, v, l, zero, -1))
+	emit(fb, ins(mir.OSetIndex, l, v, zero, -1))
+	jump(fb, done)
+	label(fb, done)
+}
+
 // externCFunc lowers an extern c function declaration: a direct CCall of
 // its symbol with each parameter's C ABI class, copied to a NUL when it is
 // c.CString (failing c.InteriorNul on an interior NUL), an Option of an
@@ -741,6 +763,11 @@ func externCFunc(pb mut Pb, pkg int, fn int, targs []int, target string) mir.Fun
 	} else {
 		let d0 = newLocal(&fb, result)
 		d0
+	}
+	for i in 0..n {
+		if store.KindOfType(s, ops[i]) == store.KPointer && externCByteSlice(s, store.OperandsOf(s, ops[i])[0]) {
+			externCOwnBuffer(pb, &fb, argLocals[i])
+		}
 	}
 	emit(&fb, mir.CCallIns(resultLocal, sym, classes, argLocals, resClass))
 	for i in mutOptionArgs {
@@ -979,6 +1006,81 @@ func externsInForceFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey
 	mir.Func{..mir.NewFunc(name0, fb.params, fb.locals, result, []int{}, fb.code, fb.labels), MutArgs: muts, Pos: pos}
 }
 
+// externsErrnoUndeclared is whether a declaration of package at with the
+// fails row errs leaves out the failure its c row answers. A function of
+// Go's syscall package returns an error, and its row's body answers the
+// negative errno in its result's place; the row spells no failure, so its Go
+// package tells it from the runtime's own int rows, whose errno is the value
+// std declares and reads. Only go.Error is that failure.
+func externsErrnoUndeclared(pb mut Pb, at int, d load.Typed, row nativert.Row, errs dense.ID[store.TKey]) bool {
+	if row.Package != "" || row.Extern.Path != "syscall" {
+		return false
+	}
+	if store.KindOfType(d.S, errs) == store.KRow {
+		for t in store.OperandsOf(d.S, errs) {
+			let k = store.KindOfType(d.S, t)
+			if k == store.KForeign || k == store.KInstance {
+				let (path, name, _) = instanceOf(pb, at, d, t)
+				if path == "go" && name == "Error" {
+					return false
+				}
+			}
+		}
+	}
+	true
+}
+
+// ARowThatAnswersAnErrnoIsRefusedWhereItsDeclarationHasNoFailure: a program's
+// own declaration of a Go system call bound to a c row is refused by name
+// unless its fails row names go.Error: the row answers a negative errno,
+// which the program would read as a descriptor or a count, and another
+// failure would never be raised. The rule reads the row's Go package,
+// syscall, and no list of names; a runtime row of the same shape, whose
+// errno is its value, is the plain call of its symbol with no failure
+// declared.
+//
+// Kills mutant 'fromcheck-errno-row-admitted-without-its-failure'.
+law ARowThatAnswersAnErrnoIsRefusedWhereItsDeclarationHasNoFailure(call int where 0 <= call && call <= 2, declared int where 0 <= declared && declared <= 3) {
+	let calls = [](string, string, string, string){
+		("Open", "path string, mode int, perm uint32", "string,int,uint32", "\"\", 0, uint32(0)"),
+		("Read", "fd int, p []byte", "int,[]uint8", "-2, []byte{1}"),
+		("Write", "fd int, p []byte", "int,[]uint8", "-2, []byte{1}"),
+	}
+	let (name, params, spelled, args) = calls[call]
+	// The last is the runtime row, with no failure.
+	let failure = []string{"", "Miss", "go.Error", ""}[declared]
+	let path = if declared == 3 { "example.com/ext" } else { "syscall" }
+	let symbol = "ergo_exec_pipe_sys_" + strings.ToLower(name)
+	let clause = if failure == "" { "" } else { " fails " + failure }
+	let caught = if failure == "" { "" } else { " catch {\n\tcase \(failure):\n\t\t0\n\t}" }
+	let src = "type Miss { N int }\n\nextern go \(path).\(name) func call(\(params)) int\(clause)\n\nfunc Main(argc int) int {\n\tcall(\(args))\(caught)\n}\n"
+	let (lowered, why) = handleSlotsLower(src, "\(path).\(name)\tc\t\(symbol)\t\(spelled)\tint\n", "m")
+	let got = match lowered {
+	case option.Some as p:
+		externsCallsOf(p.Value, "m.call")
+	case option.None:
+		"refused: " + why
+	}
+	let refusal = "refused: extern: syscall.\(name) answers its failure as a negative number: declare m.call with fails go.Error"
+	if declared == 3 {
+		assert "\(name): \(got)" == "\(name): \(symbol)"
+	} else {
+		assert "\(name): \(got == refusal) \(got)" == "\(name): \(failure != "go.Error") \(got)"
+	}
+	true
+}
+
+// externsCallsOf is the symbol of p's function name when its body is that
+// one call and its return, else what it holds.
+func externsCallsOf(p mir.Program, name string) string {
+	for f in p.Funcs {
+		if f.Name == name {
+			return if f.Code.Len() == 2 && f.Code[0].Op == mir.OExt && f.Code[1].Op == mir.ORet { f.Code[0].S } else { "\(f.Code.Len()) instructions" }
+		}
+	}
+	"no function " + name
+}
+
 // externFunc is the extern declaration fn of package pkg lowered: a body
 // that calls the Ergo function its native.externs row names with its
 // parameters and returns that call's result. A row function that takes two
@@ -1081,8 +1183,11 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 		args = args.Append(i)
 	}
 	let result = try typeIn(pb, pkg, ops[n], targs)
-	let failset = try failsOf(pb, pkg, ops[n+1], targs)
 	let name0 = pb.paths[pkg] + "." + syntax.NameText(d.K.Parsed[f.File], f.Name)
+	if externsErrnoUndeclared(pb, pkg, d, row, ops[n+1]) {
+		return refuse("extern: \(target) answers its failure as a negative number: declare \(name0) with fails go.Error")
+	}
+	let failset = try failsOf(pb, pkg, ops[n+1], targs)
 	let mut muts = []bool{}
 	for _ in 0..n {
 		muts = muts.Append(false)
