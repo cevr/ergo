@@ -849,39 +849,71 @@ func toUpper(s string) string {
 }
 
 // equalFold is Go's strings.EqualFold: equal under simple case folding,
-// rune by rune, an invalid byte being U+FFFD.
-func equalFold(s0 string, t0 string) bool {
-	let mut s = s0
-	let mut t = t0
-	for s != "" && t != "" {
-		let ds = utf8.DecodeRuneInString(s)
-		let dt = utf8.DecodeRuneInString(t)
-		s = s.Slice(ds.Size, s.Len())
-		t = t.Slice(dt.Size, t.Len())
-		let mut sr = ds.Rune
-		let mut tr = dt.Rune
-		if tr != sr {
-			if tr < sr {
-				let x = tr
-				tr = sr
-				sr = x
-			}
-			if tr < rune(0x80) {
-				if !(sr >= 'A' && sr <= 'Z' && tr == sr+rune(32)) {
-					return false
-				}
-			} else {
-				let mut r = simpleFold(sr)
-				for r != sr && r < tr {
-					r = simpleFold(r)
-				}
-				if r != tr {
-					return false
-				}
+// rune by rune, an invalid byte being U+FFFD. One index walks both texts
+// while both bytes are ASCII, where only the letters fold, by 0x20; the
+// first other byte hands over to equalFoldRunes. No tail is cut.
+func equalFold(s string, t string) bool {
+	let n = if s.Len() < t.Len() { s.Len() } else { t.Len() }
+	for i in 0..n {
+		let a = s[i]
+		let b = t[i]
+		if (a | b) >= byte(0x80) {
+			return equalFoldRunes(s, t, i)
+		}
+		if a != b {
+			let low = a | byte(0x20)
+			if low != (b|byte(0x20)) || low < 'a' || low > 'z' {
+				return false
 			}
 		}
 	}
-	s == t
+	s.Len() == t.Len()
+}
+
+// equalFoldRunes is equalFold of s[from:] and t[from:], decoding at an
+// index of each: case pairs may differ in size (K and the Kelvin sign).
+func equalFoldRunes(s string, t string, from int) bool {
+	let mut i = from
+	let mut j = from
+	for i < s.Len() && j < t.Len() {
+		let ds = nativeDecodeAt(s, i)
+		let dt = nativeDecodeAt(t, j)
+		i = i + ds.Size
+		j = j + dt.Size
+		if ds.Rune != dt.Rune {
+			let sr = if ds.Rune < dt.Rune { ds.Rune } else { dt.Rune }
+			let tr = if ds.Rune < dt.Rune { dt.Rune } else { ds.Rune }
+			let mut r = simpleFold(sr)
+			for r != sr && r < tr {
+				r = simpleFold(r)
+			}
+			if r != tr {
+				return false
+			}
+		}
+	}
+	i == s.Len() && j == t.Len()
+}
+
+// EqualFoldReadsWholeRunes: a case pair is equal at every rune size and
+// where its sizes differ (K and the Kelvin sign), and two four-byte runes
+// of no pair are not.
+law EqualFoldReadsWholeRunes(s string, t string) {
+	assert equalFold(s+"k\u00C9\u03A3\U00010400"+t, s+"\u212A\u00E9\u03C2\U00010428"+t)
+	!equalFold(s+"\U00010400"+t, s+"\U00010429"+t)
+}
+
+// EqualFoldFoldsOnlyLetters: of two ASCII bytes 0x20 apart, only a letter
+// pair is equal; @ and `, [ and {, are not.
+law EqualFoldFoldsOnlyLetters(s string) {
+	for k in 0..128 {
+		let c = byte(k)
+		let x = MakeSlice[byte](0).Append(c).Text()
+		let y = MakeSlice[byte](0).Append(c ^ byte(0x20)).Text()
+		let letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+		assert equalFold(x+s, y+s) == letter
+	}
+	true
 }
 
 func caseBody(t string, u string) string { "\(q(toLower(t))) \(q(toUpper(t))) \(equalFold(t, u)) \(equalFold(t, toUpper(t))) \(equalFold(toLower(t), toUpper(u)))" }
@@ -1028,7 +1060,7 @@ law PoolBodiesAgree(s string) {
 }
 
 // nativeAllocs provides the test heap allocation counter (std testing/allocs)
-// to APrefixTestAllocatesNothing under TestAmbient.
+// to its laws under TestAmbient.
 type nativeAllocs {
 	nativePerRun(runs int, f func()) int,
 
@@ -1090,6 +1122,25 @@ type nativeAllocs {
 		assert "trimSpace \(spaceOver[1] - spaceOver[0])" == "trimSpace 0"
 		assert "trimLeft \(leftOver[1] - leftOver[0])" == "trimLeft 0"
 		true
+	},
+
+	// EqualFoldAllocatesNothing: equalFold cuts no text of either side, on
+	// ASCII, hit or miss, and past the first byte that is not ASCII, where
+	// it reads runes of every size and an invalid byte.
+	law EqualFoldAllocatesNothing(k uint8) {
+		let pad = "abcdefghijklmnopqrstuvwxyz@[`{ 09".Slice(0, int(k%uint8(34)))
+		let ascii = pad + "Content-Type"
+		let asciiFold = pad + "content-tYPE"
+		let asciiMiss = pad + "content-typo"
+		let wide = pad + "K\u00C9\U00010400\xFF" + ascii
+		let wideFold = pad + "\u212A\u00E9\U00010428\xFF" + asciiFold
+		let mut keepFold = false
+		let mut keepMiss = true
+		let mut keepWide = false
+		let aFold = nativePerRun(10, func() { keepFold = equalFold(ascii, asciiFold) })
+		let aMiss = nativePerRun(10, func() { keepMiss = equalFold(ascii, asciiMiss) })
+		let aWide = nativePerRun(10, func() { keepWide = equalFold(wide, wideFold) })
+		keepFold && !keepMiss && keepWide && aFold == 0 && aMiss == 0 && aWide == 0
 	},
 }
 
