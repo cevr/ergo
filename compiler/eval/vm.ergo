@@ -141,6 +141,9 @@ type VM {
 	// TaskExits holds the scope.OnExit actions of the live frames, the
 	// innermost frame's last (natives_tasks).
 	TaskExits []nativesTasksExit,
+	// Firing is the running task's firing mark (natives_machines); a task's
+	// body starts with it clear (nativesTasksRun).
+	Firing bool,
 }
 
 // vmCtxEntry is one binding of a `with` block: the operation type, the
@@ -209,6 +212,7 @@ func NewVM(prog Program, budget Budget) VM {
 		Owned:          []releaseEntry{},
 		TaskCells:      []nativesTasksCell{},
 		TaskExits:      []nativesTasksExit{},
+		Firing:         false,
 	}
 }
 
@@ -2858,8 +2862,8 @@ func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args
 		nativesTasksExec(prog, vm, id, targs, args, file, node)
 		return
 	}
-	if id == NatMachinesFiringOn || id == NatMachinesFiringOff {
-		nativesMachinesExec(prog, vm, args)
+	if nativesMachinesOwns(id) {
+		nativesMachinesExec(prog, vm, id, args)
 		return
 	}
 	// A builder reached through a borrow (strings.WriteByte(&b, c) on a

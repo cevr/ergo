@@ -331,7 +331,7 @@
       "name": "summary-interface-drops-binds-of-a-context",
       "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WITH-EVERY-FACT-AN-IMPORTERS-FINDINGS-READ-WHERE-FIVE-DEPENDENCY-EDITS-LEAVE-IT-UNCHANGED r1",
       "file": "compiler/check/summary/extract.ergo",
-      "from": "\t\t\t*out = (*out).Append(resolveNodeType(st, fileIdx, []string{}, e.Key))\n",
+      "from": "\t\t\tout.extractAddRow(NoIdx, resolveNodeType(st, fileIdx, []string{}, e.Key), more+1)\n",
       "to": "",
       "rule": "A context's bindings are in the interface: a with of it provides them to the importer's block.",
       "killers": [
@@ -490,6 +490,28 @@
       "rule": "An unexported type that an exported declaration names is in the interface: an importer reads its fields.",
       "killers": [
         "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-digest-forgets-entry-order",
+      "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WHEN-A-CONTEXTS-ENTRIES-CHANGE-ORDER-WHERE-A-STALE-ANSWER-IS-SERVED r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\tfor t in rows.Types {",
+      "to": "\tfor t in slices.Sort(rows.Types) {",
+      "rule": "A context's keys are in the interface in source order: an importer's with facts name an entry by its position.",
+      "killers": [
+        "compiler/check/summary:law:ContextEntryOrderMovesTheInterfaceDigest"
+      ]
+    },
+    {
+      "name": "summary-digest-forgets-entry-bounds",
+      "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WHEN-A-CONTEXTS-ENTRIES-CHANGE-ORDER-WHERE-A-STALE-ANSWER-IS-SERVED r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\t\tout.Spans[at] = uint32(out.Names.Len() - at)\n\t}\n\topen",
+      "to": "\t\tout.Spans[at] = uint32(out.Names.Len() - at)\n\t\tif out.Names.Len() == at+1 {\n\t\t\tout.Names = out.Names[0:at]\n\t\t\tout.Types = out.Types[0:at]\n\t\t\tout.Spans = out.Spans[0:at]\n\t\t}\n\t}\n\topen",
+      "rule": "An include that binds nothing is an entry of the interface too: a swap of it with another entry moves the position an importer's with facts name.",
+      "killers": [
+        "compiler/check/summary:law:ContextEntryOrderMovesTheInterfaceDigest"
       ]
     }
   ]

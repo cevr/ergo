@@ -196,6 +196,8 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 // Diags is told no std folder, so it refuses none.
 func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string], deps Map[string, Map[string, bool]], std bool) []diag.Diag {
 	let srcs = x.Srcs
+	// The passes that make types share one working copy; d.S is not written.
+	let mut s = d.S
 	let held = diag.Held(d.S, d.K, d.T, deps)
 	let mut ds = diag.UnknownImports(d.K.Files, slices.Filter(miss, func(imp string) bool { why.Get(imp) == option.None }))
 	for g in diag.LockedImports(d.K.Files, why) {
@@ -204,7 +206,7 @@ func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string
 	for g in diag.GoImports(d.K.Files, std) {
 		ds = ds.Append(g)
 	}
-	for g in diag.ImportedMembers(d.S, d.K) {
+	for g in diag.ImportedMembers(&s, d.K) {
 		ds = ds.Append(g)
 	}
 	for g in diag.OwnMarks(d.S, d.K, d.T) {
@@ -222,7 +224,7 @@ func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string
 	for g in diag.Entry(d.K.Parsed) {
 		ds = ds.Append(g)
 	}
-	for g in diag.EntryNeeds(d.S, d.K) {
+	for g in diag.EntryNeeds(&s, d.K) {
 		ds = ds.Append(g)
 	}
 	for g in diag.PackageLets(d.K.Parsed) {
@@ -246,7 +248,7 @@ func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string
 	for g in diag.ErrorMethods(d.K.Parsed) {
 		ds = ds.Append(g)
 	}
-	for g in diag.SameNames(d.K.Parsed) {
+	for g in diag.SameNames(d.K.Files, x.Unit.Path == "prelude") {
 		ds = ds.Append(g)
 	}
 	for g in diag.UnusedValues(d.K.Parsed) {
@@ -270,7 +272,7 @@ func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string
 	for g in diag.Captures(d.K.Files, d.K.U, d.K.Ps, d.S, d.T.Calls) {
 		ds = ds.Append(g)
 	}
-	for g in diag.Cells(d.S, d.K, d.T) {
+	for g in diag.Cells(&s, d.K, d.T) {
 		ds = ds.Append(g)
 	}
 	for g in diag.TestOnly(d.K.Files, d.K.U, d.K.Ps, d.T.Calls) {
@@ -316,7 +318,7 @@ func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string
 	for g in rows.Rows(d.S, d.K, d.T) {
 		ds = ds.Append(g)
 	}
-	for g in providing.Check(d.S, d.K) {
+	for g in providing.Check(&s, d.K) {
 		ds = ds.Append(g)
 	}
 	for g in d.T.SelfInference {
@@ -337,7 +339,6 @@ func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string
 	for g in d.T.ExactDiags {
 		ds = ds.Append(diag.Diag{File: g.File, Offset: g.Offset, Length: g.Length, Code: g.Code, Message: g.Message})
 	}
-	let mut s = d.S
 	for g in facts.Diags(&s, d.K) {
 		ds = ds.Append(g)
 	}

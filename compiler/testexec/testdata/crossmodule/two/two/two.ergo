@@ -1,0 +1,10 @@
+// Package two provides Size wrongly: its law must FAIL.
+
+import example.com/one/size
+
+// Minus breaks CountIsNotNegative.
+type Minus {} implements size.Size
+
+func Count(_ Minus) int { -1 }
+
+let underMinus = context { size.Size: Minus }

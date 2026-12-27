@@ -7,6 +7,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import strings
 
 type dropper {
 	s      store.Store,
@@ -711,7 +712,10 @@ func dropExpr(d dropper, o mut drops, x dense.ID[syntax.Node]) {
 
 func trailingDiscards(d dropper, file int, x dense.ID[syntax.Node]) bool {
 	let j = footprint.Callee(d.k, file, x)
-	if j < 0 || d.k.Fns[j].Params.Len() > 0 {
+	if j < 0 {
+		return blockValueDropped(d, file, x)
+	}
+	if d.k.Fns[j].Params.Len() > 0 {
 		return false
 	}
 	let ops = store.OperandsOf(d.s, d.k.Fns[j].Sig)
@@ -720,6 +724,67 @@ func trailingDiscards(d dropper, file int, x dense.ID[syntax.Node]) bool {
 	}
 	let last = infer.Unmarked(d.s, ops[ops.Len()-4])
 	store.KindOfType(d.s, last) == store.KSig && noResult(d.s, last)
+}
+
+// blockValueDropped is whether the call x of a function value (a
+// parameter, a let, a field, an element) drops the value of its trailing
+// block: the last parameter of the signature the typer recorded at the
+// callee is a function with no result (stage 0's stmt.go unusedValue, asked
+// of a trailing block's tail). A callee with no recorded signature drops
+// nothing here.
+func blockValueDropped(d dropper, file int, x dense.ID[syntax.Node]) bool {
+	let tr = dtree(d, file)
+	let at = bind.PNodeOf(d.k.Ps, file, dun(tr, syntax.CallExprOf(tr, x).Fun))
+	if !dense.In(d.types, at) {
+		return false
+	}
+	match dense.Unpack(dense.Of(d.types, at)) {
+	case option.Some{Value: t}:
+		let sig = blockValueSig(d, t)
+		let ops = store.OperandsOf(d.s, sig)
+		if store.KindOfType(d.s, sig) != store.KSig || ops.Len() < 4 {
+			return false
+		}
+		let last = blockValueSig(d, ops[ops.Len()-4])
+		store.KindOfType(d.s, last) == store.KSig && noResult(d.s, last)
+	case option.None:
+		false
+	}
+}
+
+// blockValueSig is t without its marks, a named function type as the
+// signature it is declared over.
+func blockValueSig(d dropper, t dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let mut sc = d.s
+	match expr.Underlying(&sc, d.k, t) {
+	case option.Some{Value: under}:
+		infer.Unmarked(d.s, under)
+	case option.None:
+		infer.Unmarked(d.s, t)
+	}
+}
+
+// BlockValueDroppedByAFunctionValueIsRefused: a value that ends the
+// trailing block of a call of a function value is S110 at the value when
+// the block's parameter gives no result, whatever the callee is (a
+// parameter, a field, a let, an element, a value of a named function type,
+// or one whose block has a named type), and is the block's result when the
+// parameter has one. Seed n picks the callee, the value and the result.
+law BlockValueDroppedByAFunctionValueIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let callee = []string{"r", "h.Go", "l", "rs[0]", "(r)", "p", "q"}[m%7]
+	let v = []string{"1", "x", "x + 1"}[m/7%3]
+	let used = m/21%2 == 1
+	let block = if used { "func() int" } else { "func()" }
+	let sig = "func(body own \(block))"
+	let src = "type Run \(sig)\n\ntype Body \(block)\n\ntype Holder { Go \(sig) }\n\nfunc F(x int, r \(sig), h Holder, rs []\(sig), p Run, q func(body own Body)) {\n\tlet l = r\n\t\(callee)() { \(v) }\n}\n"
+	let got = droppedOf(src)
+	let at = strings.Index(src, "() { \(v) }") + 5
+	let mut ok = got.Len() == (if used { 0 } else { 1 })
+	for g in got {
+		ok = ok && g.Code == CodeUnused && g.Offset == at && g.Length == v.Len() && g.Message == "this value is not used; an expression statement is a call, try, catch or with"
+	}
+	ok
 }
 
 func candidate(d dropper, o mut drops, at dense.ID[syntax.Node], x dense.ID[syntax.Node]) {
