@@ -284,32 +284,205 @@ func decodeLast(s string, end int) utf8.Decoded {
 	d
 }
 
-func indexAny(s string, chars string) int {
-	if chars == "" {
-		return -1
-	}
+// nativeIndexAnyHasRune reports whether chars holds the non-ASCII rune r
+// (including U+FFFD for any invalid byte), decoding chars in place.
+func nativeIndexAnyHasRune(chars string, r rune) bool {
+	let n = chars.Len()
 	let mut i = 0
-	for i < s.Len() {
-		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
-		if indexRune(chars, d.Rune) >= 0 {
-			return i
+	for i < n {
+		if chars[i] < byte(0x80) {
+			i = i + 1
+		} else {
+			let d = nativeDecodeAt(chars, i)
+			if d.Rune == r {
+				return true
+			}
+			i = i + d.Size
 		}
-		i = i + d.Size
+	}
+	false
+}
+
+// nativeIndexAnyDecodeLast decodes the last rune of s[:end] (end > 0) in place
+// without slicing s, returning (U+FFFD, 1) when the trailing bytes end no valid
+// UTF-8 sequence.
+func nativeIndexAnyDecodeLast(s string, end int) utf8.Decoded {
+	let c = s[end-1]
+	if c < byte(0x80) {
+		return utf8.Decoded{Rune: rune(c), Size: 1}
+	}
+	let mut start = end - 1
+	let lim = end - 4
+	for start >= lim && start >= 0 && (s[start]&byte(0xC0)) == byte(0x80) {
+		start = start - 1
+	}
+	if start < 0 {
+		start = 0
+	}
+	let d = nativeDecodeAt(s, start)
+	if start+d.Size != end {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	d
+}
+
+// nativeIndexAnyRunes is indexAny when chars holds a byte at or above 0x80
+// (first seen at from): ASCII bytes of s test the bitset of ASCII bytes in
+// chars, and bytes at or above 0x80 decode in place via nativeDecodeAt.
+func nativeIndexAnyRunes(s string, chars string, from int, w00 uint64, w10 uint64) int {
+	let mut w0 = w00
+	let mut w1 = w10
+	let cn = chars.Len()
+	for i in (from + 1)..cn {
+		let c = chars[i]
+		if c < byte(0x40) {
+			w0 = w0 | (uint64(1) << uint64(c))
+		} else if c < byte(0x80) {
+			w1 = w1 | (uint64(1) << uint64(c-byte(0x40)))
+		}
+	}
+	let sn = s.Len()
+	let mut i = 0
+	for i < sn {
+		let c = s[i]
+		if c < byte(0x80) {
+			let w = if c < byte(0x40) { w0 } else { w1 }
+			if (w>>uint64(c&byte(0x3F)))&uint64(1) != uint64(0) {
+				return i
+			}
+			i = i + 1
+		} else {
+			let d = nativeDecodeAt(s, i)
+			if nativeIndexAnyHasRune(chars, d.Rune) {
+				return i
+			}
+			i = i + d.Size
+		}
 	}
 	-1
 }
 
-func lastIndexAny(s string, chars string) int {
-	if chars == "" {
-		return -1
+// nativeLastIndexAnyRunes is lastIndexAny when chars holds a byte at or above
+// 0x80 (first seen at from), decoding in place from the end of s.
+func nativeLastIndexAnyRunes(s string, chars string, from int, w00 uint64, w10 uint64) int {
+	let mut w0 = w00
+	let mut w1 = w10
+	let cn = chars.Len()
+	for i in (from + 1)..cn {
+		let c = chars[i]
+		if c < byte(0x40) {
+			w0 = w0 | (uint64(1) << uint64(c))
+		} else if c < byte(0x80) {
+			w1 = w1 | (uint64(1) << uint64(c-byte(0x40)))
+		}
 	}
 	let mut i = s.Len()
 	for i > 0 {
-		let d = decodeLast(s, i)
-		i = i - d.Size
-		if indexRune(chars, d.Rune) >= 0 {
-			return i
+		let c = s[i-1]
+		if c < byte(0x80) {
+			i = i - 1
+			let w = if c < byte(0x40) { w0 } else { w1 }
+			if (w>>uint64(c&byte(0x3F)))&uint64(1) != uint64(0) {
+				return i
+			}
+		} else {
+			let d = nativeIndexAnyDecodeLast(s, i)
+			i = i - d.Size
+			if nativeIndexAnyHasRune(chars, d.Rune) {
+				return i
+			}
 		}
+	}
+	-1
+}
+
+// indexAny is Go's strings.IndexAny: when chars is ASCII, each byte of s is
+// tested against two 64-bit words in locals (bytes >= 0x80 have zero bits and
+// need no UTF-8 decode); otherwise nativeIndexAnyRunes decodes in place.
+func indexAny(s string, chars string) int {
+	let sn = s.Len()
+	let cn = chars.Len()
+	if sn == 0 || cn == 0 {
+		return -1
+	}
+	if cn == 1 {
+		let c = chars[0]
+		if c < byte(0x80) {
+			return indexByte(s, c)
+		}
+		return nativeIndexAnyRunes(s, chars, 0, uint64(0), uint64(0))
+	}
+	let mut w0 = uint64(0)
+	let mut w1 = uint64(0)
+	for i in 0..cn {
+		let c = chars[i]
+		if c >= byte(0x80) {
+			return nativeIndexAnyRunes(s, chars, i, w0, w1)
+		}
+		if c < byte(0x40) {
+			w0 = w0 | (uint64(1) << uint64(c))
+		} else {
+			w1 = w1 | (uint64(1) << uint64(c-byte(0x40)))
+		}
+	}
+	for i in 0..sn {
+		let c = s[i]
+		if c < byte(0x80) {
+			let w = if c < byte(0x40) { w0 } else { w1 }
+			if (w>>uint64(c&byte(0x3F)))&uint64(1) != uint64(0) {
+				return i
+			}
+		}
+	}
+	-1
+}
+
+// lastIndexAny is Go's strings.LastIndexAny: when chars is ASCII, s is scanned
+// backwards testing each byte against two 64-bit words in locals; otherwise
+// nativeLastIndexAnyRunes decodes in place.
+func lastIndexAny(s string, chars string) int {
+	let sn = s.Len()
+	let cn = chars.Len()
+	if sn == 0 || cn == 0 {
+		return -1
+	}
+	if cn == 1 {
+		let c = chars[0]
+		if c < byte(0x80) {
+			let mut i = sn - 1
+			for i >= 0 {
+				if s[i] == c {
+					return i
+				}
+				i = i - 1
+			}
+			return -1
+		}
+		return nativeLastIndexAnyRunes(s, chars, 0, uint64(0), uint64(0))
+	}
+	let mut w0 = uint64(0)
+	let mut w1 = uint64(0)
+	for i in 0..cn {
+		let c = chars[i]
+		if c >= byte(0x80) {
+			return nativeLastIndexAnyRunes(s, chars, i, w0, w1)
+		}
+		if c < byte(0x40) {
+			w0 = w0 | (uint64(1) << uint64(c))
+		} else {
+			w1 = w1 | (uint64(1) << uint64(c-byte(0x40)))
+		}
+	}
+	let mut i = sn - 1
+	for i >= 0 {
+		let c = s[i]
+		if c < byte(0x80) {
+			let w = if c < byte(0x40) { w0 } else { w1 }
+			if (w>>uint64(c&byte(0x3F)))&uint64(1) != uint64(0) {
+				return i
+			}
+		}
+		i = i - 1
 	}
 	-1
 }
@@ -697,11 +870,50 @@ func searchGo(t string, sub string, c byte, r rune) string {
 	"\(strings.HasPrefix(t, sub)) \(strings.HasSuffix(t, sub)) \(q(strings.TrimPrefix(t, sub))) \(q(strings.TrimSuffix(t, sub))) \(strings.Index(t, sub)) \(strings.IndexByte(t, c)) \(strings.LastIndex(t, sub)) \(strings.Contains(t, sub)) \(strings.ContainsRune(t, r)) \(strings.ContainsRune(t, runeError)) \(strings.IndexAny(t, sub)) \(strings.LastIndexAny(t, sub)) \(strings.Count(t, sub)) \(strings.Compare(t, sub))"
 }
 
+// nativeIndexAnySet draws an ASCII set of 1 to 8 bytes from s, j and k that
+// exercises word 1's boundaries (0x40 and 0x7F) alongside drawn ASCII bytes.
+func nativeIndexAnySet(s string, j int, k int) string {
+	let n = 1 + (((k % 8) + 8) % 8)
+	let edges = []byte{byte(0x40), byte(0x7F), byte(0x00), byte(0x3F), 'a', 'z', '?', '/'}
+	let mut b = MakeSlice[byte](n)
+	let off = ((j % edges.Len()) + edges.Len()) % edges.Len()
+	if n == 1 {
+		b = b.Append(edges[off&1])
+		return b.Text()
+	}
+	b = b.Append(byte(0x40))
+	b = b.Append(byte(0x7F))
+	for i in 2..n {
+		if i-2 < s.Len() {
+			b = b.Append(s[i-2] & byte(0x7F))
+		} else {
+			b = b.Append(edges[(off+i)%edges.Len()])
+		}
+	}
+	b.Text()
+}
+
+// nativeIndexAnyText combines t with ASCII boundary bytes (0x00, 0x3F, 0x40,
+// 0x7F) and non-ASCII bytes so word-0/word-1 hits and misses are both tested.
+func nativeIndexAnyText(t string, j int, k int) string {
+	let marks = []string{"", "\x40", "\x7F", "\x00", "\x3F", "\x40\x7F", "\xFF\x40", "\x80\x7F"}
+	let a = marks[((j%marks.Len())+marks.Len())%marks.Len()]
+	let b = marks[((k%marks.Len())+marks.Len())%marks.Len()]
+	a + t + b
+}
+
 // SearchAgreesWithGo: the prefix, suffix, index and count bodies find
 // what Go's strings finds, on texts of the drawn pieces; a failing case
 // prints both rows of results.
 law SearchAgreesWithGo(s string, ks []int, j int, k int) {
-	assert searchBody(mix(s, ks), subOf(s, j, k), byteOf(mix(s, ks), j), rune(j%70000)) == searchGo(mix(s, ks), subOf(s, j, k), byteOf(mix(s, ks), j), rune(j%70000))
+	let t = mix(s, ks)
+	let sub = subOf(s, j, k)
+	let c = byteOf(t, j)
+	let r = rune(j % 70000)
+	assert searchBody(t, sub, c, r) == searchGo(t, sub, c, r)
+	let aset = nativeIndexAnySet(s, j, k)
+	let atext = nativeIndexAnyText(t, j, k)
+	assert "\(indexAny(atext, aset)) \(lastIndexAny(atext, aset))" == "\(strings.IndexAny(atext, aset)) \(strings.LastIndexAny(atext, aset))"
 	true
 }
 

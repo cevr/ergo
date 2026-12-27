@@ -1130,7 +1130,16 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		}
 		let mut kk = sink{want: option.None, join: option.None, valued: false, bad: false, needValue: false}
 		openTries(t)
+		let from = callEmptyBlockOpen(*t)
 		yieldBlock(s, k, t, b, &kk)
+		match sigResult(*s, bsig) {
+		case option.Some{Value: want}:
+			// A result that names a type parameter is the block's to give.
+			if !namesParam(*s, want) {
+				callEmptyBlock(s, k, t, b, want, from)
+			}
+		case option.None:
+		}
 		if t.tries.Len() > 0 {
 			collectTailBlockErrs(s, k, t, t.tries.Len()-1, b)
 		}
@@ -1296,7 +1305,9 @@ func callTrailingBlock(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.
 	openUses(t)
 	match sigResult(*s, bsig) {
 	case option.Some{Value: r}:
+		let from = callEmptyBlockOpen(*t)
 		tailBlock(s, k, t, b, Exactly{T: r})
+		callEmptyBlock(s, k, t, b, r, from)
 	case option.None:
 		expr(s, k, t, b, Unsure)
 	}
@@ -1304,6 +1315,208 @@ func callTrailingBlock(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.
 	let _ = closeTries(t)
 	t.what = outerWhat
 	t.deferBranchHint = outerDefer
+}
+
+// ABlockYieldsTheValueItsParameterGives: a trailing block whose parameter
+// gives a value yields one on every path, or is S107 at the closing brace
+// its path ends at, and nothing else is told of it: the callee a declared
+// function, a function value, a function with only a row parameter or one
+// with a type parameter its block's result does not name. A parameter
+// that gives none takes each block (call.go yieldingBlock). A path in a
+// with that ends the block is told once, as the with's own.
+law ABlockYieldsTheValueItsParameterGives(callee uint8, last uint8, gives bool) {
+	let res = if gives { " int" } else { "" }
+	let (decls, params, call) = match callee % 4 {
+	case 0:
+		("func run(body func()\(res)) { let _ = body\n}\n", "", "run()")
+	case 1:
+		("", "run func(body func()\(res)), ", "run()")
+	case 2:
+		("func run[E](body func()\(res) fails E) { let _ = body\n}\n", "", "run()")
+	case _:
+		("func run[A](a A, body func()\(res)) { let _ = a\nlet _ = body\n}\n", "", "run(1)")
+	}
+	let (body, end) = match last % 8 {
+	case 0:
+		("", 0)
+	case 1:
+		("one()", -1)
+	case 2:
+		("program()", 9)
+	case 3:
+		("let _ = one()", 13)
+	case 4:
+		("if n > 0 { one() }", 18)
+	case 5:
+		("if n > 0 { for { program() } } else { program() }", 48)
+	case 6:
+		("with Live { program() }", 12)
+	case _:
+		("with Live { let _ = one() }", 26)
+	}
+	let head = "let Live = context {}\n\nfunc program() {}\n\nfunc one() int { 1 }\n\n\(decls)\nfunc use(\(params)n int) {\n\t\(call) {"
+	let src = head + body + "}\n}\n"
+	let why = match last % 8 {
+	case 6:
+		"program returns nothing, and the block's value is used: use the block as a statement, without let _ ="
+	case 7:
+		"this path can reach the end of the block without a value, and the block's value is used: end it with an expression, return or an else"
+	case _:
+		"this path can reach the end of the block without a value, and the block yields a value of type int: end it with an expression, return or an else"
+	}
+	let want = if gives && end >= 0 { "\(head.Len() + end) S107 \(why) (rows.md, Totality 3)" } else { "" }
+	typerDiags(src) == want
+}
+
+// callEmptyBlockFrom is where the typer stood before it typed a block.
+type callEmptyBlockFrom { Entries int, Lookups int, Diags int }
+
+func callEmptyBlockOpen(t Typer) callEmptyBlockFrom { callEmptyBlockFrom{Entries: t.Entries.Len(), Lookups: t.LookupDiags.Len(), Diags: t.Diags.Len()} }
+
+// callEmptyBlock tells of each path of the trailing block b, typed since
+// from, that ends without a value where its parameter gives an r: S107 at
+// the closing brace the path ends at. It stands for the mismatch a last
+// call that returns nothing made (call.go yieldingBlock). A with that ends
+// b judges its own paths, in its own words: its block's value is used.
+func callEmptyBlock(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node], r dense.ID[store.TKey], from callEmptyBlockFrom) {
+	let p = k.Parsed[t.file]
+	if !t.record || syntax.KindOf(p.Tree, b) != syntax.KBlockStmt {
+		return
+	}
+	let none = infer.NoValue(s)
+	let mut noValue = Map[int, bool]{}
+	for i in from.Entries..t.Entries.Len() {
+		if t.Entries[i].T == none {
+			noValue[dense.Index(t.Entries[i].At)] = true
+		}
+	}
+	let mut paths = typerUsedWithPaths{Tails: []dense.ID[syntax.Node]{}, Calls: []dense.ID[syntax.Node]{}, Ends: []int{}, NoneFirst: false}
+	let bs = syntax.BlockStmtOf(p.Tree, b)
+	typerUsedWithList(k, *t, noValue, bs.List, bs.Rbrace, &paths)
+	let mut told = Map[int, bool]{}
+	let mut ends = []int{}
+	for e in paths.Calls {
+		told[dense.Index(pnode(k, t.file, e))] = true
+		if callEmptyBlockInWith(k, *t, e, b) {
+			callEmptyBlockWithCall(k, t, e, from.Lookups)
+		} else {
+			ends = ends.Append(callEmptyBlockEnd(k, *t, e, bs.Rbrace))
+		}
+	}
+	if paths.Calls.Len() > 0 {
+		let lookups = t.LookupDiags
+		t.LookupDiags = lookups[0:from.Lookups]
+		for i in from.Lookups..lookups.Len() {
+			let d = lookups[i]
+			if d.Code != "S108" || !isSome(told.Get(dense.Index(pnode(k, d.File, d.At)))) {
+				t.LookupDiags = t.LookupDiags.Append(d)
+			}
+		}
+		let diags = t.Diags
+		t.Diags = diags[0:from.Diags]
+		for i in from.Diags..diags.Len() {
+			if !isSome(told.Get(dense.Index(diags[i].At))) {
+				t.Diags = t.Diags.Append(diags[i])
+			}
+		}
+	}
+	for end in paths.Ends {
+		if end != bs.Rbrace && callEmptyBlockEndsInWith(k, *t, end, b) {
+			t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, end), Length: 1, Code: "S107", Message: "this path can reach the end of the block without a value, and the block's value is used: end it with an expression, return or an else (rows.md, Totality 3)"})
+		} else {
+			ends = ends.Append(end)
+		}
+	}
+	for end in ends {
+		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, end), Length: 1, Code: "S107", Message: "this path can reach the end of the block without a value, and the block yields a value of type \(typePrint(*s, k, *t, r)): end it with an expression, return or an else (rows.md, Totality 3)"})
+	}
+}
+
+// callEmptyBlockInWith is whether a with's block holds x inside the block b.
+func callEmptyBlockInWith(k Pkg, t Typer, x dense.ID[syntax.Node], b dense.ID[syntax.Node]) bool {
+	let mut at = pnode(k, t.file, x)
+	for {
+		match dense.Unpack(bind.ParentOf(k.Ps, at)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(k.Ps, up)
+			let n = syntax.NodeAt(tree(k, t.file), row)
+			if n == b {
+				return false
+			}
+			if withBlockCall(k, t, n) {
+				return true
+			}
+			at = up
+		case option.None:
+			return false
+		}
+	}
+}
+
+// callEmptyBlockEndsInWith is callEmptyBlockInWith of the block or match
+// the closing brace end closes.
+func callEmptyBlockEndsInWith(k Pkg, t Typer, end int, b dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let kd = syntax.KindOf(tr, x)
+		let close = if kd == syntax.KBlockStmt {
+			syntax.BlockStmtOf(tr, x).Rbrace
+		} else if kd == syntax.KSwitchStmt {
+			syntax.SwitchStmtOf(tr, x).Rbrace
+		} else if kd == syntax.KTypeSwitchStmt {
+			syntax.TypeSwitchStmtOf(tr, x).Rbrace
+		} else {
+			-1
+		}
+		if close == end {
+			return callEmptyBlockInWith(k, t, x, b)
+		}
+	}
+	false
+}
+
+// callEmptyBlockWithCall tells of the call e, which returns nothing and
+// ends a path of a with whose value is used, unless the with told of it
+// since from (typerUsedWith).
+func callEmptyBlockWithCall(k Pkg, t mut Typer, e dense.ID[syntax.Node], from int) {
+	for i in from..t.LookupDiags.Len() {
+		let d = t.LookupDiags[i]
+		if d.Code == "S107" && d.File == t.file && d.At == e {
+			return
+		}
+	}
+	let p = k.Parsed[t.file]
+	let text = goExprText(p, syntax.CallExprOf(p.Tree, e).Fun)
+	let name = if text == "this expression" { "this call" } else { text }
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: e, Code: "S107", Message: "\(name) returns nothing, and the block's value is used: use the block as a statement, without let _ = (rows.md, Totality 3)"})
+}
+
+// callEmptyBlockEnd is the closing brace of the statement list the call e
+// ends: its block's, or its match's for an arm; outer when e has none.
+func callEmptyBlockEnd(k Pkg, t Typer, e dense.ID[syntax.Node], outer int) int {
+	let tr = tree(k, t.file)
+	let mut at = pnode(k, t.file, e)
+	for {
+		match dense.Unpack(bind.ParentOf(k.Ps, at)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(k.Ps, up)
+			let x = syntax.NodeAt(tr, row)
+			let kd = syntax.KindOf(tr, x)
+			if kd == syntax.KBlockStmt {
+				return syntax.BlockStmtOf(tr, x).Rbrace
+			}
+			if kd == syntax.KSwitchStmt {
+				return syntax.SwitchStmtOf(tr, x).Rbrace
+			}
+			if kd == syntax.KTypeSwitchStmt {
+				return syntax.TypeSwitchStmtOf(tr, x).Rbrace
+			}
+			at = up
+		case option.None:
+			return outer
+		}
+	}
 }
 
 // callTrailingValue types v(a…) { block }, v a function value (a
@@ -1432,7 +1645,16 @@ func blockResult(s mut store.Store, k Pkg, t mut Typer, at dense.ID[store.PNode]
 	let bops = store.OperandsOf(*s, bsig)
 	let mut kk = sink{want: option.None, join: option.None, valued: false, bad: false, needValue: false}
 	openTries(t)
+	let from = callEmptyBlockOpen(*t)
 	yieldBlock(s, k, t, b, &kk)
+	match sigResult(*s, bsig) {
+	case option.Some{Value: want}:
+		// A result that names a type parameter is the block's to give.
+		if !namesParam(*s, want) {
+			callEmptyBlock(s, k, t, b, want, from)
+		}
+	case option.None:
+	}
 	if t.tries.Len() > 0 {
 		collectTailBlockErrs(s, k, t, t.tries.Len()-1, b)
 	}
@@ -1982,6 +2204,17 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 			option.None
 		}
 	}
+}
+
+// ValueCalls is the node of each call t records as a call of a function
+// value or of a generic function its trailing block instantiates. No
+// conversion is one: its callee names a type.
+func ValueCalls(t Typer) []dense.ID[store.PNode] {
+	let mut out = slices.WithCapacity[dense.ID[store.PNode]](t.valueCalls.Len())
+	for vc in t.valueCalls {
+		out = out.Append(vc.call)
+	}
+	out
 }
 
 // calledFnSig is the signature a call of a value of type ft is checked
@@ -2564,12 +2797,17 @@ func writtenSlot(f Fn, i int) (bool, bool) {
 // type is reported here, since a call types its written arguments as no
 // expression. The refused call's arguments are typed on their own, and a
 // function literal or block among them adds no finding (callArgsRefusedLit).
+// DrawCall[S] of a call derive names the instance the derive wrote for S, so
+// its type argument is read already (callArgsNameInstance).
 func callArgsRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], f Fn) bool {
 	let p = k.Parsed[t.file]
 	let at = unparen(p.Tree, c.Fun)
 	let ie = syntax.IndexExprOf(p.Tree, at)
 	let n = syntax.Len(ie.Indices)
 	let mark = t.LookupDiags.Len()
+	if callArgsNameInstance(k, *t, fun) {
+		return false
+	}
 	if f.Params.Len() == 0 {
 		let sig = typePrint(*s, k, *t, f.Sig)
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: at, Code: "S108", Message: "cannot index \(sig)"})
@@ -2600,6 +2838,53 @@ func callArgsRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 	markBadNode(k, t, x, uint8(1))
 	callArgsRefusedAll(s, k, t, c)
 	true
+}
+
+// callArgsNameInstance is whether the callee fun, written with type
+// arguments, names an instance a call derive declares (DrawCall[Store] is
+// DrawCall__Store; patterns.md, Call derives 8): the binder resolves the name
+// by the derive's site table (bind.CallsSites), so its declaration has
+// another name than the one written.
+func callArgsNameInstance(k Pkg, t Typer, fun dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(tree(k, t.file), fun) != syntax.KIdent {
+		return false
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, fun)) {
+	case bind.Declared as d:
+		let (file, row) = bind.RowOf(k.Ps, d.At)
+		let q = k.Parsed[file]
+		strings.HasPrefix(syntax.SourceOf(q), bind.CallsHeader) && types.NameText(q, syntax.NodeAt(q.Tree, row)) != types.NameText(k.Parsed[t.file], fun)
+	case _:
+		false
+	}
+}
+
+// ADerivedCallTakesItsInstance: DrawCall[S]() of a call derive is a call of
+// the function the derive declares for S, in a function, a function literal
+// and a law, whatever the derive's name; with no site of the derive at the
+// name, the same brackets on the same function are refused as an index.
+law ADerivedCallTakesItsInstance(place int, renamed bool, derived bool) {
+	let d = types.CallsCompanion(if renamed { "Ops" } else { "Calls" }, "DrawCall")
+	let inst = types.CallsInstanceName(d, "S")
+	let call = if derived { "\(d)[S]()" } else { "\(inst)[S]()" }
+	let src = "type S {}\n\n" + match (place%3 + 3) % 3 {
+	case 0:
+		"func one() int { \(call) }\n"
+	case 1:
+		"func one() func() int { func() int { \(call) } }\n"
+	case _:
+		"law One() { \(call) == 0 }\n"
+	}
+	let at = strings.Index(src, call)
+	let gen = "\(bind.CallsHeader)\n" + (if derived { "\(bind.CallsSiteLine)0 \(at) \(inst)\n" } else { "" }) + "\nfunc \(inst)() int { 0 }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}, bind.File{Name: "calls_derived.ergo", Parsed: syntax.Parse(gen)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let got = slices.Transform(t.LookupDiags, func(l LookupDiag) string { "\(l.Code) \(l.Message)" })
+	got == if derived { []string{} } else { []string{"S108 cannot index func() int"} }
 }
 
 // callWrapperListRefused is whether the call x writes a list of type
