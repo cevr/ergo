@@ -3,9 +3,11 @@ import compiler/semhash
 import compiler/syntax
 import dense
 import option
+import os
 import slices
 import strconv
 import strings
+import testing
 
 // CopiesTextVersion names the form EncodePackageCopies writes: a change
 // of the form or of what PackageCopiesOf computes is a new version, and a
@@ -267,23 +269,134 @@ func spotKindText(k semhash.SpotKind) string {
 	}
 }
 
-func readField(r mut copiesReader) string fails badCopiesText {
-	let rest = r.text[r.at:r.text.Len()]
+// FieldBounds is where one field's bytes stand in its framed text: from
+// Start up to End, where the next field starts.
+type FieldBounds { Start int, End int }
+
+// BadField is a text that holds no whole field at the place asked.
+type BadField {}
+
+// FieldAt is the bounds of the field PutField wrote at at (from 0 up to
+// text's length) in text. It reads the length where it stands and copies
+// no byte: a slice of a native string is a new block, so a reader that
+// sliced the rest of the text to find one ":" copied the whole rest at
+// every field. A length is digits only, at least one, and never past the
+// text's end.
+func FieldAt(text string, at int) FieldBounds fails BadField {
+	let size = text.Len()
+	let mut i = at
+	let mut n = 0
+	for i < size && text[i] != byte(':') {
+		let c = text[i]
+		if c < byte('0') || c > byte('9') {
+			return BadField
+		}
+		n = n*10 + int(c-byte('0'))
+		if n > size {
+			return BadField
+		}
+		i += 1
+	}
+	if i == at || i >= size {
+		return BadField
+	}
+	let start = i + 1
+	if n > size-start {
+		return BadField
+	}
+	FieldBounds{Start: start, End: start + n}
+}
+
+// FieldAtAgreesWithAtoi: FieldAt finds the field a reader that slices the
+// rest of the text and gives its digits to strconv.Atoi finds, and refuses
+// what that reader refuses, and a sign. Each text is read as it is, before
+// 600 more bytes (so a byte that is no digit, taken for one, gives a length
+// that fits), and after digits whose value is past an int (2^64, which
+// wraps to 0).
+law FieldAtAgreesWithAtoi(picks []int, at int) {
+	let alphabet = "01239:::+-a"
+	let mut tail = ""
+	for p in picks {
+		let k = ((p % alphabet.Len()) + alphabet.Len()) % alphabet.Len()
+		tail += alphabet[k : k+1]
+	}
+	let from = ((at % (tail.Len() + 1)) + tail.Len() + 1) % (tail.Len() + 1)
+	copiesTextAgrees(tail+strings.Repeat("x", 600), from) && copiesTextAgrees(tail, from) && copiesTextAgrees("18446744073709551616"+tail, 0)
+}
+
+// copiesTextAgrees reports whether FieldAt answers as copiesTextSliced does.
+func copiesTextAgrees(text string, at int) bool {
+	let want = copiesTextSliced(text, at)
+	let got = FieldAt(text, at) catch {
+	case BadField:
+		return want == option.None
+	}
+	want == option.Some[FieldBounds]{got}
+}
+
+// copiesTextSliced is the reference: the field at at, read from a slice of
+// the rest of the text.
+func copiesTextSliced(text string, at int) option.Option[FieldBounds] {
+	let rest = text[at:text.Len()]
 	let colon = strings.Index(rest, ":")
-	if colon <= 0 {
-		return badCopiesText
+	if colon <= 0 || rest[0] == byte('+') || rest[0] == byte('-') {
+		return option.None
 	}
 	let n = strconv.Atoi(rest[0:colon]) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		return badCopiesText
+		return option.None
 	}
-	let start = r.at + colon + 1
-	if n < 0 || n > r.text.Len()-start {
-		return badCopiesText
+	let start = at + colon + 1
+	if n > text.Len()-start {
+		return option.None
 	}
-	r.at = start + n
-	r.text[start : start+n]
+	option.Some[FieldBounds]{FieldBounds{Start: start, End: start + n}}
 }
+
+func readField(r mut copiesReader) string fails badCopiesText {
+	let f = FieldAt(r.text, r.at) catch {
+	case BadField:
+		return badCopiesText
+	}
+	r.at = f.End
+	r.text[f.Start:f.End]
+}
+
+type copiesTextAllocs {
+	copiesTextCount(runs int, f func()) int,
+
+	// AStoredFieldIsReadWithOneBlock: a field is read from the middle of a
+	// text with one block at most, the field's own bytes: neither the rest
+	// of the text nor the length's digits are copied.
+	law AStoredFieldIsReadWithOneBlock() {
+		let body = strings.Repeat("x", 200)
+		let text = "3:abc200:" + body + "3:end"
+		let mut r = copiesReader{text: text, at: 0}
+		let mut ok = true
+		let blocks = copiesTextCount(10, func() {
+			r.at = 5
+			let s = readField(&r) catch {
+			case badCopiesText:
+				ok = false
+				return
+			}
+			if s.Len() != 200 || r.at != 209 {
+				ok = false
+			}
+		})
+		ok && blocks <= 1
+	},
+}
+
+type copiesTextAllocHost { allocs testing.Allocs } implements copiesTextAllocs
+
+func newCopiesTextAllocHost() copiesTextAllocHost needs os.TestAmbient {
+	copiesTextAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+func copiesTextCount(h copiesTextAllocHost, runs int, f func()) int { h.allocs.PerRun(runs, f) }
+
+let onCopiesTextAllocHost = context needs os.TestAmbient { copiesTextAllocs: newCopiesTextAllocHost() }
 
 func readInt(r mut copiesReader) int fails badCopiesText {
 	let s = try readField(r)
