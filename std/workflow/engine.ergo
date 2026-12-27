@@ -1,0 +1,512 @@
+// The engine: a body's effects through a run's journal, asked before sent.
+
+import hex
+import option
+import queue
+import sha256
+import scope
+import sync
+import task
+import time
+
+// Key names one call of a run for the receiver of its effect: the run, the
+// operation, and which call of that operation it is. Every attempt of one
+// call has the same key.
+type Key { Run RunID, Op string, N int }
+
+// Answer is what a call gave: its result, or its typed failure, as the text
+// the recording provider wrote.
+type Answer = Answered{Result string} | Refused{Failure string}
+
+// Diverged is a replay whose body asked for something else than the journal
+// holds at At: Kept is the journal's call there, Asked the body's.
+type Diverged { At int, Kept string, Asked string }
+
+type engineSaid =
+	| engineAsking{Op string, Input string}
+	| engineAnswering{Op string, N int, Answer Answer}
+	| engineEnding{}
+
+type engineTold = engineSending{Key Key} | engineHeld{Answer Answer} | engineRecorded{}
+
+// Replay joins a recording provider to the Run that answers it: a queue of
+// what the body's task says, and one of what Run tells it. One Replay serves
+// one Run, and its calls come one at a time: a body that performs two calls
+// at once has no order to replay.
+type Replay { said queue.Queue[engineSaid], told queue.Queue[engineTold] }
+
+// NewReplay is a Replay for the next Run.
+func NewReplay() Replay { Replay{said: queue.New[engineSaid](2), told: queue.New[engineTold](1)} }
+
+// engineAnswerOf is the answer e records for the n-th call of op, when it
+// is that.
+func engineAnswerOf(e Event, op string, n int) option.Option[Answer] {
+	match e {
+	case StepDone as d:
+		if d.Op == op && d.N == n { option.Some[Answer]{Value: Answered{Result: d.Result}} } else { option.None }
+	case StepFailed as f:
+		if f.Op == op && f.N == n { option.Some[Answer]{Value: Refused{Failure: f.Failure}} } else { option.None }
+	case _:
+		option.None
+	}
+}
+
+// engineShown is a step event as Diverged shows it.
+func engineShown(e Event) string {
+	match e {
+	case StepAsked as a:
+		"\(a.Op)#\(a.N)(\(a.Input))"
+	case StepDone as d:
+		"done \(d.Op)#\(d.N)"
+	case StepFailed as f:
+		"failed \(f.Op)#\(f.N)"
+	case _:
+		"no step"
+	}
+}
+
+// engineKeep is the cursor after e, committed after the events the run has: a
+// signal admitted since moves the cursor and is no divergence.
+func engineKeep(s Store, c Claimed, from Cursor, e Event) Cursor fails Fenced | Failed {
+	let mut at = from
+	for {
+		let mut behind = false
+		at = s.Commit(c, at, []Event{e}, option.None) catch {
+		case Conflict as k:
+			behind = true
+			k.Actual
+		case Fenced as f:
+			return f
+		case Failed as f:
+			return f
+		}
+		if !behind {
+			return at
+		}
+	}
+}
+
+// Run is body over the payload that the run of c recorded when it started,
+// with every call that body performs through r answered from the run's
+// journal. A call the journal does not hold is recorded as asked, sent with
+// its key, and its answer recorded, in that order; a call the journal holds
+// with its answer is not sent; a call asked and not answered is sent again
+// under the same key, so a receiver that keeps its answers by key performs
+// it once.
+//
+// A body that asks something else than the journal holds at that entry, or
+// ends before the entries do, makes Run fail with Diverged. Run does not
+// answer such a call: it stops the body's task, and no catch of the body
+// sees a stop. A stop reaches the body where it waits, so a body that loops
+// without a call is not stopped. A signal admitted during the run moves the
+// cursor and is no divergence.
+//
+// Run writes no Ended event and does not settle c: its caller does both.
+// What body reads must come from its payload and its contract: a value it
+// captures is not in the journal, and a replay cannot tell that it changed.
+// Until the checker enforces the pure clause, that is the caller's to keep.
+//
+// The layout: one list of the run's step events, one index into it, one
+// cursor and one count per operation. A replayed call commits nothing and a
+// new one commits two events, one a commit.
+func Run[T, E, R](s Store, c Claimed, r Replay, body pure own func(payload string) T fails E needs R) T fails E | Diverged | Fenced | Failed needs R {
+	let l = try s.Load(GrantOf(c).Run, 0)
+	let mut cursor = l.Next
+	let mut steps = []Event{}
+	let mut payload = ""
+	for e in l.Events {
+		match e {
+		case Started as x:
+			payload = x.Payload
+		case StepAsked | StepDone | StepFailed:
+			steps = steps.Append(e)
+		case _:
+		}
+	}
+	let given = payload
+	let t = task.Go() {
+		scope.OnExit() {
+			r.said.Push(engineEnding) catch {
+			case queue.Closed:
+			}
+		}
+		try body(given)
+	}
+	let mut counts = Map[string, int]{}
+	let mut next = 0
+	for {
+		let ask = r.said.Pop() catch {
+		case queue.Closed:
+			engineEnding
+		}
+		match ask {
+		case engineEnding:
+			if next < steps.Len() {
+				return Diverged{At: next, Kept: engineShown(steps[next]), Asked: "the end"}
+			}
+			return try t.Wait()
+		case engineAsking as a:
+			let n = (match counts.Get(a.Op) {
+			case option.Some{Value: x}:
+				x
+			case option.None:
+				0
+			}) + 1
+			counts[a.Op] = n
+			let digest = hex.Encode(sha256.Sum(a.Input))
+			if next < steps.Len() {
+				let fits = match steps[next] {
+				case StepAsked as k:
+					k.Op == a.Op && k.N == n && k.Digest == digest
+				case _:
+					false
+				}
+				if !fits {
+					return Diverged{At: next, Kept: engineShown(steps[next]), Asked: "\(a.Op)#\(n)(\(a.Input))"}
+				}
+			} else {
+				cursor = try engineKeep(s, c, cursor, StepAsked{Op: a.Op, N: n, Digest: digest, Input: a.Input})
+			}
+			next = next + 1
+			let mut reply engineTold = engineSending{Key: Key{Run: GrantOf(c).Run, Op: a.Op, N: n}}
+			if next < steps.Len() {
+				match engineAnswerOf(steps[next], a.Op, n) {
+				case option.Some{Value: x}:
+					reply = engineHeld{Answer: x}
+					next = next + 1
+				case option.None:
+					return Diverged{At: next, Kept: engineShown(steps[next]), Asked: "the answer of \(a.Op)#\(n)"}
+				}
+			}
+			r.engineTell(reply)
+		case engineAnswering as d:
+			let e Event = match d.Answer {
+			case Answered as x:
+				StepDone{Op: d.Op, N: d.N, Result: x.Result}
+			case Refused as x:
+				StepFailed{Op: d.Op, N: d.N, Failure: x.Failure}
+			}
+			cursor = try engineKeep(s, c, cursor, e)
+			next = next + 1
+			r.engineTell(engineRecorded)
+		}
+	}
+}
+
+func engineTell(r Replay, x engineTold) {
+	r.told.Push(x) catch {
+	case queue.Closed:
+	}
+}
+
+func engineHear(r Replay, x engineSaid) engineTold {
+	r.said.Push(x) catch {
+	case queue.Closed:
+	}
+	r.told.Pop() catch {
+	case queue.Closed:
+		engineRecorded
+	}
+}
+
+// Perform is the answer of the next call of op, for a recording provider:
+// the journal's, or send's under the call's key, recorded before Perform
+// returns it.
+func Perform(r Replay, op string, input string, send func(key Key) Answer) Answer {
+	match r.engineHear(engineAsking{Op: op, Input: input}) {
+	case engineHeld as k:
+		k.Answer
+	case engineRecorded:
+		Refused{Failure: "no Run answers this Replay"}
+	case engineSending as x:
+		let a = send(x.Key)
+		let _ = r.engineHear(engineAnswering{Op: op, N: x.Key.N, Answer: a})
+		a
+	}
+}
+
+// engineDeclined is the typed failure of the laws' contract.
+type engineDeclined { Amount string }
+
+// engineShop is the laws' contract: a clock read, a draw, a line, and a
+// charge that can fail.
+type engineShop {
+	Now() string,
+	Draw(n int) string,
+	Append(line string) string,
+	Charge(amount string) string fails engineDeclined,
+}
+
+// engineWorld is the receiver of engineShop's effects. book is what it
+// performed, seen its answers by key when keyed, bare the calls that came
+// without being the last entry of the journal in state, and signal is
+// whether it sends the run a signal at each call.
+type engineWorld { keyed bool, book sync.Ref[[]string], seen sync.Ref[Map[Key, Answer]], state sync.Ref[State], signal bool, bare sync.Ref[int] }
+
+func engineNewWorld(keyed bool) engineWorld { engineWorldOver(keyed, sync.NewRef(Empty()), false) }
+
+func engineWorldOver(keyed bool, st sync.Ref[State], signal bool) engineWorld { engineWorld{keyed: keyed, book: sync.NewRef([]string{}), seen: sync.NewRef(Map[Key, Answer]{}), state: st, signal: signal, bare: sync.NewRef(0)} }
+
+func engineReceive(w engineWorld, key Key, input string) Answer {
+	let events = LoadOf(w.state.Get(), key.Run, 0).Events
+	if events.Len() > 0 {
+		match events[events.Len()-1] {
+		case StepAsked as a:
+			if a.Op != key.Op || a.N != key.N || a.Input != input {
+				w.bare.Set(w.bare.Get() + 1)
+			}
+		case _:
+			w.bare.Set(w.bare.Get() + 1)
+		}
+	}
+	if w.signal {
+		let (_, st, _) = ApplyAdmit(w.state.Get(), key.Run, "\(key.Op)\(key.N)", "go", "v", at(0))
+		w.state.Set(st)
+	}
+	if w.keyed {
+		match w.seen.Get().Get(key) {
+		case option.Some{Value: a}:
+			return a
+		case option.None:
+		}
+	}
+	let book = w.book.Get().Append("\(key.Op) \(input)")
+	w.book.Set(book)
+	let a Answer = if key.Op == "Charge" && key.N == 1 { Refused{Failure: input} } else { Answered{Result: "\(key.Op)\(book.Len())"} }
+	w.seen.Set(w.seen.Get().Put(key, a))
+	a
+}
+
+// engineRecording is the recording provider of engineShop, by hand: each
+// operation is one Perform.
+type engineRecording { replay Replay, world engineWorld } implements engineShop
+
+func engineText(r engineRecording, op string, input string) string {
+	match Perform(r.replay, op, input, func(key Key) Answer { r.world.engineReceive(key, input) }) {
+	case Answered as d:
+		d.Result
+	case Refused as f:
+		f.Failure
+	}
+}
+
+func Now(r engineRecording) string { r.engineText("Now", "") }
+
+func Draw(r engineRecording, n int) string { r.engineText("Draw", "\(n)") }
+
+func Append(r engineRecording, line string) string { r.engineText("Append", line) }
+
+func Charge(r engineRecording, amount string) string fails engineDeclined {
+	match Perform(r.replay, "Charge", amount, func(key Key) Answer { r.world.engineReceive(key, amount) }) {
+	case Answered as d:
+		d.Result
+	case Refused as f:
+		return engineDeclined{Amount: f.Failure}
+	}
+}
+
+// engineOrder is the laws' body: eight calls, the fifth a charge that is
+// declined and caught.
+func engineOrder(customer string) string fails engineDeclined needs engineShop {
+	let at = engineShop.Now()
+	let mut draws = ""
+	for _ in 0..2 {
+		draws = draws + engineShop.Draw(50)
+	}
+	let _ = engineShop.Append("order of \(customer) at \(at) for \(draws)")
+	let mut refused = ""
+	let paid = engineShop.Charge("500" + draws) catch {
+	case engineDeclined as d:
+		refused = d.Amount
+		let _ = engineShop.Append("declined \(d.Amount)")
+		try engineShop.Charge(draws)
+	}
+	"\(refused) \(engineShop.Append("paid with \(paid)"))"
+}
+
+// engineOrderOther is engineOrder with its first line changed.
+func engineOrderOther(customer string) string fails engineDeclined needs engineShop {
+	let _ = engineShop.Now()
+	let _ = engineShop.Draw(50)
+	let _ = engineShop.Draw(51)
+	"caught"
+}
+
+// engineOrderEarly is engineOrder cut after its first call.
+func engineOrderEarly(customer string) string fails engineDeclined needs engineShop { engineShop.Now() }
+
+// engineDying is a store whose process ends at commit cut: that commit is written
+// when wrote, and nothing after it answers. cut below 0 is never.
+type engineDying { state sync.Ref[State], cut sync.Ref[int], wrote bool, dead sync.Ref[bool] } implements Store
+
+// newEngineDying is a store that is never cut: the laws of Store run on it.
+func newEngineDying() engineDying {
+	engineDying{state: sync.NewRef(Empty()), cut: sync.NewRef(-1), wrote: false, dead: sync.NewRef(false)}
+}
+
+func engineAlive(s engineDying) fails Failed {
+	if s.dead.Get() {
+		return Failed{Reason: "the process ended"}
+	}
+}
+
+func Create(s engineDying, run RunID, first Event, now time.Time) bool fails Failed {
+	try s.engineAlive()
+	let (x, st, _) = ApplyCreate(s.state.Get(), run, first, now)
+	s.state.Set(st)
+	x
+}
+
+func Admit(s engineDying, run RunID, key string, signal string, value string, now time.Time) Admission fails Failed {
+	try s.engineAlive()
+	let (x, st, _) = ApplyAdmit(s.state.Get(), run, key, signal, value, now)
+	s.state.Set(st)
+	x
+}
+
+func Load(s engineDying, run RunID, from Cursor) Loaded fails Failed {
+	try s.engineAlive()
+	LoadOf(s.state.Get(), run, from)
+}
+
+func Claim(s engineDying, now time.Time, lease duration) option.Option[Grant] fails Failed {
+	try s.engineAlive()
+	let (x, st, _) = ApplyClaim(s.state.Get(), now, lease)
+	s.state.Set(st)
+	x
+}
+
+func Commit(s engineDying, c Claimed, expected Cursor, events []Event, next option.Option[time.Time]) Cursor fails Conflict | Fenced | Failed {
+	try s.engineAlive()
+	let left = s.cut.Get()
+	s.cut.Set(left - 1)
+	if left == 0 && !s.wrote {
+		s.dead.Set(true)
+		return Failed{Reason: "the process ended"}
+	}
+	let (x, st, _) = ApplyCommit(s.state.Get(), GrantOf(c), expected, events, next)
+	s.state.Set(st)
+	if left == 0 {
+		s.dead.Set(true)
+		return Failed{Reason: "the process ended"}
+	}
+	match x {
+	case CommitOK as k:
+		k.Next
+	case CommitConflict as b:
+		return Conflict{Expected: b.Expected, Actual: b.Actual}
+	case CommitFenced as u:
+		return Fenced{Run: u.Run}
+	}
+}
+
+func Settle(s engineDying, c own Claimed) fails Fenced | Failed {
+	try s.engineAlive()
+	let (x, st, _) = Apply(s.state.Get(), Settling{Grant: GrantOf(c)})
+	s.state.Set(st)
+	match x {
+	case Unfenced as u:
+		return Fenced{Run: u.Run}
+	case _:
+	}
+}
+
+func GiveBack(s engineDying, g Grant) fails Failed {
+	try s.engineAlive()
+	let (_, st, _) = Apply(s.state.Get(), GivingBack{Grant: g})
+	s.state.Set(st)
+}
+
+func Close(_ engineDying) {}
+
+// engineLived is one process over the runs in state: it claims the run at sec,
+// runs the body, and is the result, or how it ended.
+func engineLived(w engineWorld, state sync.Ref[State], sec int64, cut int, wrote bool, body pure own func(customer string) string fails engineDeclined needs engineShop) string {
+	let s Store = engineDying{state: state, cut: sync.NewRef(cut), wrote: wrote, dead: sync.NewRef(false)}
+	let g = match s.Claim(at(sec), 1s) catch {
+	case Failed:
+		return "no store"
+	} {
+	case option.Some{Value: x}:
+		x
+	case option.None:
+		return "no wake"
+	}
+	let r = NewReplay()
+	with context { engineShop: engineRecording{replay: r, world: w} } {
+		let got = Run(s, Claimed{grant: g}, r, body) catch {
+		case engineDeclined:
+			"declined"
+		case Diverged as d:
+			"diverged at \(d.At)"
+		case Fenced:
+			"fenced"
+		case Failed:
+			"ended"
+		}
+		got
+	}
+}
+
+func engineBegin(customer string) sync.Ref[State] {
+	let (_, st, _) = ApplyCreate(Empty(), "r", Started{Payload: customer, Version: "1", At: at(0)}, at(0))
+	sync.NewRef(st)
+}
+
+// KillAndResume: a process ended at any of the sixteen commits of engineOrder's
+// eight calls, before or after the write, and started again gives the
+// result and the receiver's book of a process that was not ended. The
+// fifth call's failure is recorded and replayed among them.
+law KillAndResume(wrote bool) {
+	let whole = engineNewWorld(true)
+	let want = whole.engineLived(engineBegin("c"), 0, -1, false, engineOrder)
+	for cut in 0..16 {
+		let st = engineBegin("c")
+		let w = engineNewWorld(true)
+		if w.engineLived(st, 0, cut, wrote, engineOrder) != "ended" || w.engineLived(st, 2, -1, false, engineOrder) != want || w.book.Get() != whole.book.Get() {
+			return false
+		}
+	}
+	whole.book.Get().Len() == 8
+}
+
+// AnUnkeyedReceiverRepeatsALostAnswer: with the answer of any one call
+// lost, a receiver that ignores the key performs nine effects, and one that
+// knows it performs eight.
+law AnUnkeyedReceiverRepeatsALostAnswer(keyed bool) {
+	for i in 0..8 {
+		let st = engineBegin("c")
+		let w = engineNewWorld(keyed)
+		let _ = w.engineLived(st, 0, 2*i+1, false, engineOrder)
+		let _ = w.engineLived(st, 2, -1, false, engineOrder)
+		if w.book.Get().Len() != if keyed { 8 } else { 9 } {
+			return false
+		}
+	}
+	true
+}
+
+// AskedBeforeSent: when a call reaches its receiver, the run's journal ends
+// with that call, asked. A signal the receiver sends the run meanwhile
+// moves the cursor and is no divergence. The eight calls record sixteen
+// events, and a second Run over them records none and sends nothing.
+law AskedBeforeSent(signal bool) {
+	let st = engineBegin("c")
+	let w = engineWorldOver(true, st, signal)
+	let got = w.engineLived(st, 0, -1, false, engineOrder)
+	let sent = LoadOf(st.Get(), "r", 0).Events.Len()
+	let again = w.engineLived(st, 2, -1, false, engineOrder)
+	let events = LoadOf(st.Get(), "r", 0).Events.Len()
+	w.bare.Get() == 0 && w.book.Get().Len() == 8 && got != "ended" && got != "fenced" && again == got && sent == (if signal { 25 } else { 17 }) && events == sent
+}
+
+// ADivergingBodyIsStopped: a body that asks for another input, or ends
+// before the journal does, ends as Diverged at that entry; the calls after
+// it are not sent.
+law ADivergingBodyIsStopped(early bool) {
+	let st = engineBegin("c")
+	let w = engineNewWorld(true)
+	let _ = w.engineLived(st, 0, 9, true, engineOrder)
+	let got = if early { w.engineLived(st, 2, -1, false, engineOrderEarly) } else { w.engineLived(st, 2, -1, false, engineOrderOther) }
+	got == (if early { "diverged at 2" } else { "diverged at 4" }) && w.book.Get().Len() == 5
+}
