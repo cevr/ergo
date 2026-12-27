@@ -339,6 +339,11 @@ func engineOrderEarly(customer string) string fails engineDeclined needs engineS
 // when wrote, and nothing after it answers. cut below 0 is never.
 type engineDying { state sync.Ref[State], cut sync.Ref[int], wrote bool, dead sync.Ref[bool] } implements Store
 
+// newEngineDying is a store that is never cut: the laws of Store run on it.
+func newEngineDying() engineDying {
+	engineDying{state: sync.NewRef(Empty()), cut: sync.NewRef(-1), wrote: false, dead: sync.NewRef(false)}
+}
+
 func engineAlive(s engineDying) fails Failed {
 	if s.dead.Get() {
 		return Failed{Reason: "the process ended"}
@@ -397,8 +402,13 @@ func Commit(s engineDying, c Claimed, expected Cursor, events []Event, next opti
 
 func Settle(s engineDying, c own Claimed) fails Fenced | Failed {
 	try s.engineAlive()
-	let (_, st, _) = Apply(s.state.Get(), Settling{Grant: GrantOf(c)})
+	let (x, st, _) = Apply(s.state.Get(), Settling{Grant: GrantOf(c)})
 	s.state.Set(st)
+	match x {
+	case Unfenced as u:
+		return Fenced{Run: u.Run}
+	case _:
+	}
 }
 
 func GiveBack(s engineDying, g Grant) fails Failed {
