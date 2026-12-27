@@ -12,12 +12,14 @@ import timeout
 
 let half = "HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n{\"data\":{"
 
-// stall takes one connection of l, reads the request, writes answer and then holds the connection.
+// stall takes one connection of l, writes answer once, at the first part of the request, and then holds the connection:
+// a client may send a request in several parts.
 func stall(l net.Listener, answer string) {
 	let c = l.Accept() catch {
 	case net.Failed:
 		return
 	}
+	let mut left = answer
 	for {
 		let part = c.Read() catch {
 		case net.Failed:
@@ -26,11 +28,12 @@ func stall(l net.Listener, answer string) {
 		if part == "" {
 			return
 		}
-		if answer != "" {
-			c.Write(answer) catch {
+		if left != "" {
+			c.Write(left) catch {
 			case net.Failed:
 				return
 			}
+			left = ""
 		}
 	}
 }
