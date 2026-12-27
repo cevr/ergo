@@ -50,3 +50,8 @@
 - **A list must name its scope.** A root listed its alarms, did not see one that another session had set, recorded that none existed and started the same work twice. The answer should say "this session's only".
 - **One definition, one place.** The code ended the rest 15 minutes after sunset and a brief said 30, so a session started by the first rule stopped by the second. A brief should call the definition, not restate it.
 - **A fix that must not change who is admitted needs that as its law from the start.** One such fix failed its verifier twice, each time by changing admission.
+
+## Lessons of Dec 27 (mods)
+
+- **A Done line must say which cases are outside it.** A quiet-time change met its main promise in round 1; rounds 2 to 5 were about order in rarer and rarer cases.
+- **Before handing back one small hole, compare the fix with the brief.** The orchestrator's own small fix replaced a round of 733 requests.

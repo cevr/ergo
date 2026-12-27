@@ -293,9 +293,9 @@
       "name": "orch4-api-queue-upsert-replay-skips-events",
       "origin": "wf10/ORCH-4",
       "file": "modules/orchestrate/orchestrate/api.ergo",
-      "from": "\t\tcase CommandAccepted as e:\n\t\t\tmatched = e.ID == req.CommandID\n",
-      "to": "\t\tcase CommandAccepted:\n\t\t\tmatched = false\n",
-      "rule": "QueueUpsert idempotent replay must recover the recorded QueueItem from the event log by CommandID: ApiQueueRoundTrips.",
+      "from": "\tfor ev in try s.store.CommandEvents(req.CommandID) {\n\t\tmatch ev {\n\t\tcase QueueUpserted as e:\n\t\t\treturn e.Item\n",
+      "to": "\tfor ev in try s.store.CommandEvents(req.CommandID) {\n\t\tmatch ev {\n\t\tcase QueueUpserted:\n\t\t\tcontinue\n",
+      "rule": "QueueUpsert idempotent replay must recover the recorded QueueItem from the event log by CommandID: ApiQueueRoundTrips. The edit is in QueueUpsert's own replay loop, not in the store's CommandEvents: the loop carries this rule for every store, and CommandEvents has its own law (NarrowReadsMatchSnapshot).",
       "killers": [
         "modules/orchestrate/memory:law:orchestrate.Api.ApiQueueRoundTrips"
       ],
@@ -2054,6 +2054,42 @@
       "rule": "A process limit above maxProcessLimit is refused as InvalidInput on the field limit.",
       "killers": [
         "modules/orchestrate/orchestrate:HostTelemetryQueriesAndErrors"
+      ]
+    },
+    {
+      "name": "orch-sqlite-runs-miss-logged-runs",
+      "origin": "wf10 CLIMB-ORCHESTRATE-OPUS",
+      "file": "modules/orchestrate/sqlite/project.ergo",
+      "decl": "queryRunsTx",
+      "from": " UNION SELECT repo, run FROM logged WHERE run IS NOT NULL",
+      "to": "",
+      "rule": "Runs names every run the store holds a row of, also a run that has only event log rows.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:orchestrate.Store.NarrowReadsMatchSnapshot"
+      ]
+    },
+    {
+      "name": "orch-sqlite-standing-reads-closed-questions",
+      "origin": "wf10 CLIMB-ORCHESTRATE-OPUS",
+      "file": "modules/orchestrate/sqlite/project.ergo",
+      "decl": "standingTx",
+      "from": "queryQuestionsTx(true)",
+      "to": "queryQuestionsTx(false)",
+      "rule": "Standing holds the open questions only: the closed ones grow with the store and no reader of what stands now reads them.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:orchestrate.Store.NarrowReadsMatchSnapshot"
+      ]
+    },
+    {
+      "name": "orch-sqlite-standing-reads-other-runs",
+      "origin": "wf10 CLIMB-ORCHESTRATE-OPUS",
+      "file": "modules/orchestrate/sqlite/read.ergo",
+      "decl": "querySessionsTx",
+      "from": "where = where.Append(\"run = ?\")",
+      "to": "where = where.Append(\"run IS NOT ?\")",
+      "rule": "Standing holds the sessions of the scope asked, no other run's.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:orchestrate.Store.NarrowReadsMatchSnapshot"
       ]
     }
   ]

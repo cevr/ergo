@@ -1,5 +1,7 @@
 import github.com/cevr/ergo/modules/work/memory
 import github.com/cevr/ergo/modules/work/work
+import option
+import strconv
 import strings
 
 // TornWriteIsDropped: a line a crash cut short (any prefix of a put with
@@ -15,29 +17,309 @@ law TornWriteIsDropped(kept work.Workspace, torn work.Workspace, cut int) {
 	records == []work.Workspace{kept}
 }
 
-// ReplayIsTheMemoryRegistry: the journal's records after any puts and
-// drops are the memory registry's.
+// ReplayIsTheMemoryRegistry: the journal's records and tombs after any
+// puts, drops and burials are the memory registry's.
 law ReplayIsTheMemoryRegistry(puts []work.Workspace, drops []int) {
 	let r = NewRegistry()
 	let mut want = []work.Workspace{}
+	let mut wantTombs = []work.Tomb{}
 	for i, w in puts {
-		r.Put(w) catch {
-		case work.Unkept:
-			return false
-		}
+		r.Put(w) catch { case work.Unkept: return false }
 		want = memory.Kept(want, w)
-		if i < drops.Len() && drops[i]%2 == 0 && want.Len() > 0 {
+		if i < drops.Len() && want.Len() > 0 {
+			let d = ((drops[i] % 3) + 3) % 3
 			let name = want[((drops[i]%want.Len())+want.Len())%want.Len()].Name
-			r.Drop(name) catch {
-			case work.Unkept:
-				return false
+			if d == 0 {
+				r.Drop(name) catch { case work.Unkept: return false }
+				want = memory.Dropped(want, name)
+			} else if d == 1 {
+				let at = int64(drops[i])
+				r.Bury(name, at) catch { case work.Unkept: return false }
+				let (nextWant, nextTombs) = memory.Buried(want, wantTombs, name, at)
+				want = nextWant
+				wantTombs = nextTombs
 			}
-			want = memory.Dropped(want, name)
 		}
 	}
-	let got = r.All() catch {
-	case work.Unkept:
+	let got = r.All() catch { case work.Unkept: return false }
+	let gotTombs = r.Tombs() catch { case work.Unkept: return false }
+	got == want && gotTombs == wantTombs
+}
+
+// lawsOldFold is the pre-change reference replay over memory.Kept and
+// memory.Dropped: the oracle ReplayIsTheOldFoldOverEveryLine holds the
+// linear fold to, on valid and malformed lines alike.
+func lawsOldFold(text string) ([]work.Workspace, []work.Tomb) fails work.Unkept {
+	let versioned = try checkFormat(text)
+	let mut records = []work.Workspace{}
+	let mut tombs = []work.Tomb{}
+	let lines = strings.Split(text, "\n")
+	for i, line in lines {
+		if i == lines.Len()-1 || line == "" || (i == 0 && versioned) {
+			continue
+		}
+		let fields = strings.Split(line, "\t")
+		match fields[0] {
+		case "tomb":
+			if fields.Len() != 4 {
+				return bad(i, "a tomb has 3 fields")
+			}
+			let since = strconv.ParseInt(fields[2], 10, 64) catch {
+			case strconv.Malformed | strconv.OutOfRange:
+				return bad(i, "the time \(fields[2]) is not a number")
+			}
+			records = memory.Dropped(records, try field(i, fields[1]))
+			tombs = tombs.Append(work.Tomb{Id: try field(i, fields[3]), Since: since})
+		case "buried":
+			if fields.Len() != 3 {
+				return bad(i, "a buried id has 2 fields")
+			}
+			let since = strconv.ParseInt(fields[2], 10, 64) catch {
+			case strconv.Malformed | strconv.OutOfRange:
+				return bad(i, "the time \(fields[2]) is not a number")
+			}
+			tombs = tombs.Append(work.Tomb{Id: try field(i, fields[1]), Since: since})
+		case "put":
+			if fields.Len() != 8 && fields.Len() != 10 && fields.Len() != 12 && fields.Len() != 14 && fields.Len() != 16 {
+				return bad(i, "a put has 7, 9, 11, 13 or 15 fields")
+			}
+			let state = match work.StateNamed(fields[6]) {
+			case option.Some[work.State] as s:
+				s.Value
+			case option.None:
+				return bad(i, "no state \(fields[6])")
+			}
+			let since = strconv.ParseInt(fields[7], 10, 64) catch {
+			case strconv.Malformed | strconv.OutOfRange:
+				return bad(i, "the time \(fields[7]) is not a number")
+			}
+			let mut w = work.Workspace{Name: try field(i, fields[1]), Path: try field(i, fields[2]), Parent: try field(i, fields[3]), Branch: try field(i, fields[4]), Cloner: try field(i, fields[5]), State: state, Since: since, Base: "", Latest: "", Id: "", Deps: "", Token: "", Moving: "", Pinned: false, Until: 0}
+			if fields.Len() >= 10 {
+				w = work.Workspace{..w, Base: try field(i, fields[8]), Latest: try field(i, fields[9])}
+			}
+			if fields.Len() >= 12 {
+				w = work.Workspace{..w, Id: try field(i, fields[10]), Deps: try field(i, fields[11])}
+			}
+			if fields.Len() >= 14 {
+				w = work.Workspace{..w, Token: try field(i, fields[12]), Moving: try field(i, fields[13])}
+			}
+			if fields.Len() == 16 {
+				if fields[14] != "pinned" && fields[14] != "-" {
+					return bad(i, "the pin \(fields[14]) is not pinned or -")
+				}
+				let until = strconv.ParseInt(fields[15], 10, 64) catch {
+				case strconv.Malformed | strconv.OutOfRange:
+					return bad(i, "the time \(fields[15]) is not a number")
+				}
+				w = work.Workspace{..w, Pinned: fields[14] == "pinned", Until: until}
+			}
+			records = memory.Kept(records, w)
+		case "drop":
+			if fields.Len() != 2 {
+				return bad(i, "a drop has 1 field")
+			}
+			records = memory.Dropped(records, try field(i, fields[1]))
+		case _:
+			return bad(i, "unknown word \(fields[0])")
+		}
+	}
+	(records, tombs)
+}
+
+func lawsCheckSame(text string) bool {
+	let mut gotErr = ""
+	let mut gotOk = true
+	let (gotRecords, gotTombs) = ReplayAll(text) catch {
+	case work.Unkept as e:
+		gotOk = false
+		gotErr = e.Reason
+		([]work.Workspace{}, []work.Tomb{})
+	}
+	let mut wantErr = ""
+	let mut wantOk = true
+	let (wantRecords, wantTombs) = lawsOldFold(text) catch {
+	case work.Unkept as e:
+		wantOk = false
+		wantErr = e.Reason
+		([]work.Workspace{}, []work.Tomb{})
+	}
+	if gotOk != wantOk {
 		return false
 	}
-	got == want
+	if !gotOk {
+		return gotErr == wantErr
+	}
+	gotRecords == wantRecords && gotTombs == wantTombs
+}
+
+func lawsPickName(names []int, i int) string {
+	let pool = []string{"a", "b", "c", "d", "caf\u00e9", "q\"\\t"}
+	let raw = if i < names.Len() { names[i] } else { i }
+	pool[((raw%pool.Len())+pool.Len())%pool.Len()]
+}
+
+func lawsPickState(k int) work.State {
+	let states = work.States()
+	states[((k%states.Len())+states.Len())%states.Len()]
+}
+
+func lawsPutWidthLine(w work.Workspace, width int) string {
+	let all = []string{
+		"put",
+		strconv.Quote(w.Name),
+		strconv.Quote(w.Path),
+		strconv.Quote(w.Parent),
+		strconv.Quote(w.Branch),
+		strconv.Quote(w.Cloner),
+		work.StateName(w.State),
+		strconv.FormatInt(w.Since, 10),
+		strconv.Quote(w.Base),
+		strconv.Quote(w.Latest),
+		strconv.Quote(w.Id),
+		strconv.Quote(w.Deps),
+		strconv.Quote(w.Token),
+		strconv.Quote(w.Moving),
+		if w.Pinned { "pinned" } else { "-" },
+		strconv.FormatInt(w.Until, 10),
+	}
+	strings.Join(all.Slice(0, width), "\t") + "\n"
+}
+
+func lawsBuildJournal(ops []int, names []int, versioned bool, extra work.Workspace) (string, int) {
+	let mut text = if versioned { "format\t1\t\"work test\"\n" } else { "" }
+	let mut nLines = 0
+	let limit = if ops.Len() > 4 { 4 } else { ops.Len() }
+	for i in 0..limit {
+		let op = ops[i]
+		let kind = ((op % 9) + 9) % 9
+		let name = lawsPickName(names, i)
+		let w = work.Workspace{
+			Name:   name,
+			Path:   "/work/" + name + "/" + strconv.Itoa(i),
+			Parent: "/base",
+			Branch: if i%2 == 0 { name } else { "br-" + strconv.Itoa(i) },
+			Cloner: if i%3 == 0 { "btrfs" } else { "reflink" },
+			State:  lawsPickState(op + i),
+			Since:  int64(op) * int64(17),
+			Base:   if i%2 == 0 { "abc123" } else { "" },
+			Latest: "snap-" + strconv.Itoa(i),
+			Id:     "id-" + name + "-" + strconv.Itoa(i),
+			Deps:   if i%4 == 0 { "d\t1" } else { "" },
+			Token:  if i%3 == 0 { "tok" } else { "" },
+			Moving: if i%5 == 0 { "/tmp/m" } else { "" },
+			Pinned: i%2 == 0,
+			Until:  int64(i) - int64(5),
+		}
+		if kind == 0 {
+			text = text + PutLine(w)
+		} else if kind == 1 {
+			text = text + lawsPutWidthLine(w, 8)
+		} else if kind == 2 {
+			text = text + lawsPutWidthLine(w, 10)
+		} else if kind == 3 {
+			text = text + lawsPutWidthLine(w, 12)
+		} else if kind == 4 {
+			text = text + lawsPutWidthLine(w, 14)
+		} else if kind == 5 {
+			text = text + "drop\t" + strconv.Quote(name) + "\n"
+		} else if kind == 6 {
+			text = text + "tomb\t" + strconv.Quote(name) + "\t" + strconv.FormatInt(int64(op), 10) + "\t" + strconv.Quote("tid-"+strconv.Itoa(i)) + "\n"
+		} else if kind == 7 {
+			text = text + TombLine(work.Tomb{Id: "bid-" + strconv.Itoa(i), Since: int64(op)})
+		} else {
+			text = text + "\n"
+		}
+		nLines = nLines + 1
+	}
+	text = text + PutLine(extra)
+	nLines = nLines + 1
+	(text, nLines)
+}
+
+func lawsBadLine(kind int) string {
+	let cases = []string{
+		"unknown\t\"a\"\n",
+		"\t\"a\"\n",
+		"put\t\"a\"\n",
+		"put\t\"a\"\t\"p\"\t\"q\"\t\"b\"\t\"c\"\tactive\t1\t\"extra\"\n",
+		"put\t\"a\"\t\"p\"\t\"q\"\t\"b\"\t\"c\"\tbogus\t1\n",
+		"put\t\"a\"\t\"p\"\t\"q\"\t\"b\"\t\"c\"\tactive\tnotanint\n",
+		"put\t\"a\"\t\"p\"\t\"q\"\t\"b\"\t\"c\"\tactive\t999999999999999999999\n",
+		"put\tunquoted\t\"p\"\t\"q\"\t\"b\"\t\"c\"\tactive\t1\n",
+		"put\t\"a\"\t\"p\"\t\"q\"\t\"b\"\t\"c\"\tactive\t1\t\"b\"\t\"l\"\t\"i\"\t\"d\"\t\"t\"\t\"m\"\tyes\t0\n",
+		"put\t\"a\"\t\"p\"\t\"q\"\t\"b\"\t\"c\"\tactive\t1\t\"b\"\t\"l\"\t\"i\"\t\"d\"\t\"t\"\t\"m\"\t-\tbaduntil\n",
+		"drop\t\"a\"\t\"b\"\n",
+		"drop\tunquoted\n",
+		"tomb\t\"a\"\t1\n",
+		"tomb\t\"a\"\tbadtime\t\"id\"\n",
+		"tomb\tbadname\t1\tbadid\n",
+		"buried\t\"id\"\tbadtime\n",
+		"buried\tbadid\t1\n",
+		"buried\t\"id\"\n",
+	}
+	cases[((kind%cases.Len())+cases.Len())%cases.Len()]
+}
+
+// ReplayIsTheOldFoldOverEveryLine: ReplayAll returns the exact records,
+// order, tombs and bad-line refusals of the original memory.Kept/Dropped
+// fold across puts of every field width, drops, tombs, buried lines,
+// empty lines, torn suffixes, re-puts after drop/tomb and bad lines.
+law ReplayIsTheOldFoldOverEveryLine(ops []int, names []int, versioned bool, badKind int, extra work.Workspace) {
+	let (text, _) = lawsBuildJournal(ops, names, versioned, extra)
+	let sample = if badKind%2 == 0 { text + "put\t\"torn" } else { text }
+	if !lawsCheckSame(sample) {
+		return false
+	}
+	// Re-put after drop or tomb must move the name to the end, never reuse
+	// its dead slot in place; also exercise repeated 8-field puts and
+	// Path==Parent / Branch==Parent / empty-field edge cases.
+	let reput = if badKind%2 == 0 {
+			"put\t\"a\"\t\"/a\"\t\"/base\"\t\"a\"\t\"btrfs\"\tactive\t1\n" +
+			"put\t\"b\"\t\"/b\"\t\"/base\"\t\"b\"\t\"btrfs\"\tactive\t1\n" +
+			"put\t\"c\"\t\"/base\"\t\"/base\"\t\"c\"\t\"btrfs\"\tactive\t1\n" +
+			"drop\t\"a\"\n" +
+			"put\t\"a\"\t\"/a2\"\t\"/base\"\t\"br\"\t\"btrfs\"\tactive\t1\n"
+	} else {
+			"put\t\"a\"\t\"/a\"\t\"/base\"\t\"a\"\t\"btrfs\"\tactive\t1\n" +
+			"put\t\"b\"\t\"/b\"\t\"/other\"\t\"/base\"\t\"btrfs\"\tactive\t1\n" +
+			"put\t\"\"\t\"\"\t\"\"\t\"\"\t\"\"\tactive\t1\n" +
+			"tomb\t\"a\"\t5\t\"id-a\"\n" +
+			"put\t\"a\"\t\"/a2\"\t\"/base\"\t\"a\"\t\"btrfs\"\tactive\t1\n"
+	}
+	if !lawsCheckSame(reput) {
+		return false
+	}
+	let prefix = if versioned { "format\t1\t\"work test\"\nput\t\"a\"\t\"/a\"\t\"/base\"\t\"a\"\t\"btrfs\"\tactive\t1\n" } else { "" }
+	lawsCheckSame(prefix + lawsBadLine(badKind))
+}
+
+func lawsCopiesBounded(text string, nLines int) bool {
+	let (records, _, copies) = registryReplayCounted(text) catch { case work.Unkept: return false }
+	copies >= records.Len() && copies <= 2*nLines
+}
+
+// ReplayCopiesEachRecordAtMostTwice: replaying N journal lines writes at
+// most 2N workspace records into slots and the final list.
+law ReplayCopiesEachRecordAtMostTwice(ops []int, names []int, versioned bool, count int, extra work.Workspace) {
+	let (text, nLines) = lawsBuildJournal(ops, names, versioned, extra)
+	if !lawsCopiesBounded(text, nLines) {
+		return false
+	}
+	let m = 3 + ((count%3)+3)%3
+	let mut distinct = if versioned { "format\t1\t\"work test\"\n" } else { "" }
+	for k in 0..m {
+		let nm = "w" + strconv.Itoa(k)
+		distinct = distinct + "put\t" + strconv.Quote(nm) + "\t" + strconv.Quote("/p/"+nm) + "\t\"/base\"\t" + strconv.Quote(nm) + "\t\"btrfs\"\tactive\t" + strconv.FormatInt(int64(100+k), 10) + "\n"
+	}
+	if !lawsCopiesBounded(distinct, m) {
+		return false
+	}
+	if count%2 == 0 {
+		let mut updates = ""
+		for k in 0..m {
+			updates = updates + "put\t\"same\"\t" + strconv.Quote("/p/"+strconv.Itoa(k)) + "\t\"/base\"\t\"same\"\t\"btrfs\"\tactive\t" + strconv.FormatInt(int64(k), 10) + "\n"
+		}
+		return lawsCopiesBounded(updates, m)
+	}
+	lawsCopiesBounded("", 0)
 }
