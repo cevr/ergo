@@ -885,14 +885,22 @@ func pureargsCall(w pureargsWorld, st mut pureargsState, within pureargsRow, at 
 		if q.pureargsConverts(at.file, fun) {
 			return option.None
 		}
-		return w.pureargsRun(st, within, at, pureargsPlace{..at, node: fun})
+		match w.pureargsRun(st, within, at, pureargsPlace{..at, node: fun}) {
+		case option.Some{y}:
+			return option.Some{y}
+		case option.None:
+		}
+		if pureargsGoMember(q.k, at.file, fun) == "" {
+			return option.None
+		}
+		return w.pureargsCallbacks(st, within, q, at, c)
 	}
 	let to = q.t.Calls[q.callAt[n]]
 	let dep = q.pureargsDepOf(to.Callee)
 	if at.dep < 0 && dep >= 0 {
 		let over = q.pureargsCalleeRow(at.file, c, to.Callee).pureargsOver(q.s, q.k, within)
 		if over != "" {
-			return option.Some{pureargsWhy{what: "calls \(w.pureargsName(dep, to.Callee, to.Recv)), which needs \(over),", at: at, deep: "", own: false}}
+			return option.Some{pureargsWhy{what: "calls \(w.pureargsName(dep, to.Callee, to.Recv)), whose row holds \(over),", at: at, deep: "", own: false}}
 		}
 	}
 	let mut fns = []bool{}
@@ -1054,11 +1062,13 @@ func pureargsSame(a []pureargsPlace, b []pureargsPlace, fns []bool) bool {
 	true
 }
 
-// pureargsExternPure is whether the extern e of p binds a Go builtin, a
+// pureargsExternPure is whether the extern e of p binds a pure Go target.
+func pureargsExternPure(p syntax.Parsed, e dense.ID[syntax.Node]) bool { pureargsGoPure(pureargsText(p, syntax.ExternSpecOf(p.Tree, e).Target)) }
+
+// pureargsGoPure is whether the Go target, PATH.Name, is a Go builtin, a
 // runtime body recorded pure or inert (gofacts.IsStdRuntimePureOrInert:
 // actor.NewHost starts nothing), or a member of the reviewed pure Go packages.
-func pureargsExternPure(p syntax.Parsed, e dense.ID[syntax.Node]) bool {
-	let target = pureargsText(p, syntax.ExternSpecOf(p.Tree, e).Target)
+func pureargsGoPure(target string) bool {
 	let dot = strings.LastIndex(target, ".")
 	if dot < 0 {
 		return true
@@ -1072,9 +1082,90 @@ func pureargsExternPure(p syntax.Parsed, e dense.ID[syntax.Node]) bool {
 	gofacts.IsPurePkg(et, path) && !slices.Contains(gofacts.PureExcept(et, path), name) && !option.IsSome(gofacts.EffectOf(et, target))
 }
 
+// pureargsGoMember is the Go target, PATH.Name, that x names through a Go
+// import (import go PATH) of file, "" when it names none.
+func pureargsGoMember(k expr.Pkg, file int, x dense.ID[syntax.Node]) string {
+	let p = k.Parsed[file]
+	let fun = pureargsFun(p, x)
+	if syntax.KindOf(p.Tree, fun) != syntax.KSelectorExpr {
+		return ""
+	}
+	let sel = syntax.SelectorExprOf(p.Tree, fun)
+	if syntax.KindOf(p.Tree, sel.X) != syntax.KIdent {
+		return ""
+	}
+	match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, sel.X)) {
+	case bind.Declared:
+		return ""
+	case _:
+	}
+	let name = types.NameText(p, sel.X)
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+			continue
+		}
+		let is = syntax.ImportSpecOf(p.Tree, spec)
+		if is.NamePos < 0 || syntax.TokKind(p, is.NamePos) != syntax.Go {
+			continue
+		}
+		let path = strings.TrimRight(strings.TrimLeft(pureargsText(p, is.Path), "\""), "\"")
+		let bound = match dense.Unpack(is.Name) {
+		case option.Some{n}:
+			types.NameText(p, n)
+		case option.None:
+			path[strings.LastIndex(path, "/")+1 : path.Len()]
+		}
+		if bound == name {
+			return path + "." + types.NameText(p, sel.Sel)
+		}
+	}
+	""
+}
+
+// pureargsCallbacks is what the functions do that the call c, at place at,
+// passes to Go, which may call each: an argument whose type the typer did not
+// record counts as one.
+func pureargsCallbacks(w pureargsWorld, st mut pureargsState, within pureargsRow, q pureargsPkg, at pureargsPlace, c syntax.CallExpr) option.Option[pureargsWhy] {
+	let p = q.k.Parsed[at.file]
+	let mut given = []dense.ID[syntax.Node]{}
+	for i in 0..syntax.Len(c.Args) {
+		let a = pureargsUnparen(p, syntax.Item(p.Tree, c.Args, i))
+		let runs = match dense.Unpack(q.typeAt[dense.Index(bind.PNodeOf(q.k.Ps, at.file, a))]) {
+		case option.Some{t}:
+			store.KindOfType(q.s, if store.KindOfType(q.s, t) == store.KOwn { store.OperandsOf(q.s, t)[0] } else { t }) == store.KSig
+		case option.None:
+			syntax.KindOf(p.Tree, a) != syntax.KBasicLit
+		}
+		if runs {
+			given = given.Append(a)
+		}
+	}
+	match dense.Unpack(c.Trailing) {
+	case option.Some{b}:
+		given = given.Append(b)
+	case option.None:
+	}
+	for a in given {
+		match w.pureargsRun(st, within, at, pureargsPlace{..at, node: a}) {
+		case option.Some{y}:
+			return option.Some{y}
+		case option.None:
+		}
+	}
+	option.None
+}
+
 // pureargsRun is what a call at of the function value fun does: the function
 // it stands for where the checker sees one, else an unknown effect.
 func pureargsRun(w pureargsWorld, st mut pureargsState, within pureargsRow, at pureargsPlace, fun pureargsPlace) option.Option[pureargsWhy] {
+	let member = pureargsGoMember(w.pureargsK(fun.dep), fun.file, fun.node)
+	if member != "" && pureargsGoPure(member) {
+		return option.None
+	}
 	match w.pureargsSee(st, fun, false, 0) {
 	case pureargsFrame as f:
 		w.pureargsWalk(st, within, f.At, true)
@@ -1368,7 +1459,7 @@ func pureargsLawFound(app string) ([]string, bool) {
 // captured value's write, borrow or use is refused where it stands; and a
 // function with a pure parameter is no value. Seed n picks the form.
 law PureArgumentIsRefusedForEachImpureForm(n int) {
-	let m = (n%17 + 17) % 17
+	let m = (n%19 + 19) % 19
 	let (body, want) = if m == 0 {
 		("func F() int needs run.Tx { run.Run() { run.Tx.Get() + run.Deep(1) } }", "m/run.Run requires its parameter body to be pure within run.Tx: block calls m/run.Deep at 3:56, which calls the opaque operation m/host.Wild at m/host/host.ergo:7:28 (rows.md, Footprints 6)")
 	} else if m == 1 {
@@ -1380,7 +1471,7 @@ law PureArgumentIsRefusedForEachImpureForm(n int) {
 	} else if m == 4 {
 		("func F() int needs run.Tx | run.Other { run.Run() { run.Tx.Get() + run.Other.Peek() } }", "m/run.Run requires its parameter body to be pure within run.Tx: block calls the operation run.Other.Peek, a capability outside its row, at 3:68 (rows.md, Footprints 6)")
 	} else if m == 5 {
-		("func F() int needs run.Tx | run.Other { run.Run() { run.Ask() } }", "m/run.Run requires its parameter body to be pure within run.Tx: block calls m/run.Ask, which needs run.Other, at 3:53 (rows.md, Footprints 6)")
+		("func F() int needs run.Tx | run.Other { run.Run() { run.Ask() } }", "m/run.Run requires its parameter body to be pure within run.Tx: block calls m/run.Ask, whose row holds run.Other, at 3:53 (rows.md, Footprints 6)")
 	} else if m == 6 {
 		("func F() int defects { run.Plain() { run.Must(1) } }", "m/run.Plain requires its parameter body to be pure: block calls m/run.Must, which declares defects, at 3:38 (rows.md, Footprints 6)")
 	} else if m == 7 {
@@ -1397,6 +1488,10 @@ law PureArgumentIsRefusedForEachImpureForm(n int) {
 		("func F(g pure func() int needs run.Tx) int needs run.Tx { run.Plain(g) }", "m/run.Plain requires its parameter body to be pure: the parameter g may need run.Tx (rows.md, Footprints 6)")
 	} else if m == 13 {
 		("func raw() int { run.Deep(1) }\n\nfunc F() int { run.Plain(raw) }", "m/run.Plain requires its parameter body to be pure: function raw calls m/run.Deep at 3:18, which calls the opaque operation m/host.Wild at m/host/host.ergo:7:28 (rows.md, Footprints 6)")
+	} else if m == 17 {
+		("import go os\n\nfunc F() int { run.Plain() { os.Getpid() } }", "m/run.Plain requires its parameter body to be pure: block calls the opaque operation os.Getpid at 5:30 (rows.md, Footprints 6)")
+	} else if m == 18 {
+		("import go strings\n\nfunc F() int {\n\trun.Plain() {\n\t\tlet _ = strings.Map(func(r rune) rune { rune(run.Deep(int(r))) }, \"a\")\n\t\t1\n\t}\n}", "m/run.Plain requires its parameter body to be pure: block calls m/run.Deep at 7:48, which calls the opaque operation m/host.Wild at m/host/host.ergo:7:28 (rows.md, Footprints 6)")
 	} else if m == 14 {
 		("func raw() int { run.Deep(1) }\n\nfunc pick() func() int { raw }\n\nfunc F() int { run.Plain(pick()) }", "")
 	} else if m == 15 {
@@ -1414,11 +1509,12 @@ law PureArgumentIsRefusedForEachImpureForm(n int) {
 // a let mut of its own or calls functions two packages below that run nothing
 // (an inert extern, actor.NewHost, among them), a declared function of the
 // package or of an import, a call of a one-expression wrapper, a machine
-// whose step is one, and an enclosing pure parameter of a row within it. A
+// whose step is one, an enclosing pure parameter of a row within it, and a
+// call of a reviewed pure Go function, whatever pure function it is given. A
 // package that calls no function with a pure parameter reads no package below
 // its imports (Called). Seed n picks the form.
 law PureArgumentWithinItsRowIsAdmitted(n int) {
-	let m = (n%13 + 13) % 13
+	let m = (n%14 + 14) % 14
 	let body = if m == 0 {
 		"func F(a int) int needs run.Tx {\n\trun.Run() {\n\t\tlet mut c = a\n\t\tc = c + int(int64(run.Tx.Get()))\n\t\tc\n\t}\n}"
 	} else if m == 1 {
@@ -1443,9 +1539,11 @@ law PureArgumentWithinItsRowIsAdmitted(n int) {
 		"func loop(n int) int { if n == 0 { 0 } else { loop(n - 1) } }\n\nfunc F() int { run.Plain() { loop(3) } }"
 	} else if m == 11 {
 		"func step(s int) int { s }\n\nfunc make(n int) run.M { run.M{Initial: n, Step: step} }\n\nfunc F() int { run.Follow(make(1)) }"
+	} else if m == 12 {
+		"import go strings\n\nfunc F() int {\n\trun.Plain() {\n\t\tlet _ = strings.Map(func(r rune) rune { r }, strings.TrimSpace(\"a\"))\n\t\t1\n\t}\n}"
 	} else {
 		"func F() int { run.Below(1) }"
 	}
 	let (got, called) = pureargsLawFound("import m/run\n\n\(body)\n")
-	got.Len() == 0 && called == (m != 12)
+	got.Len() == 0 && called == (m != 13)
 }
