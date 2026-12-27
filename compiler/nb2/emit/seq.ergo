@@ -986,7 +986,69 @@ func emitSliceClone[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails Not
 	if dt.Kind != mir.KSlice {
 		return refuse(*c, "sliceclone", "destination is \(dt.Name), not a slice")
 	}
+	if !c.rcMode || ins.K == 0 {
+		try emitCloneSlice(c, e, ins.D, ins.A, dt.Elem)
+		return
+	}
+	// Consuming clone (K = 1, rc.Insert): src is owned and dead after this
+	// op. Reuse src's block in place (clipping cap to len) when len > 0,
+	// the block is unique (non-static, rc == 1), and its payload matches
+	// the exact kept bytes; otherwise clone into a fresh block and drop src.
+	// Prior art: Perceus / Koka reuse checks uniqueness at run time for an
+	// owned dead cell; Roc's in-place list updates guard on refcount == 1
+	// and exact capacity when shrinking.
+	let stride = c.P.Types.Types[dt.Elem].Size
+	let drops = c.P.Types.Types[dt.Elem].Desc.Drop
+	let elemDesc = if drops { try TypeDescSym(c, dt.Elem) } else { uint32(0) }
+	let copyAndDrop = e.Label()
+	let done = e.Label()
+	let t0 = scratch(*c, 0)
+	let t1 = scratch(*c, 1)
+	loadTo(*c, e, t0, ins.A, 8, 8, false)
+	e.CompareImm(t0, 0)
+	e.JumpIf(objfmt.CondEq, copyAndDrop)
+	try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)
+	e.CompareImm(c.regs.rets[0], 0)
+	e.JumpIf(objfmt.CondEq, copyAndDrop)
+	try callC(c, e, rtSym(c, "ergo_rc_payload_size"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}}, NoResult)
+	if stride == 0 {
+		e.MoveImm(t0, uint64(1))
+	} else {
+		loadTo(*c, e, t0, ins.A, 8, 8, false)
+		if stride > 1 {
+			e.MoveImm(t1, uint64(stride))
+			e.Arith(objfmt.ArithMul, t0, t1)
+		}
+	}
+	e.Compare(c.regs.rets[0], t0)
+	e.JumpIf(objfmt.CondNe, copyAndDrop)
+	// In-place reuse: keep ptr and len, clip cap to len.
+	if ins.D != ins.A {
+		loadTo(*c, e, t0, ins.A, 0, 8, false)
+		storeFrom(*c, e, ins.D, 0, t0, 8)
+		loadTo(*c, e, t0, ins.A, 8, 8, false)
+		storeFrom(*c, e, ins.D, 8, t0, 8)
+	} else {
+		loadTo(*c, e, t0, ins.A, 8, 8, false)
+	}
+	storeFrom(*c, e, ins.D, 16, t0, 8)
+	e.Jump(done)
+	e.Place(copyAndDrop)
+	let sp = stackOf(*e)
+	e.ArithImm(objfmt.ArithSub, sp, 16)
+	loadTo(*c, e, t0, ins.A, 0, 8, false)
+	e.Store(t0, sp, 0, 8)
 	try emitCloneSlice(c, e, ins.D, ins.A, dt.Elem)
+	e.Load(c.regs.args[0], sp, 0, 8, false)
+	e.ArithImm(objfmt.ArithAdd, sp, 16)
+	if !drops {
+		e.MoveImm(c.regs.args[1], uint64(0))
+		e.Call(rtSym(c, "ergo_rc_drop"))
+	} else {
+		e.AddrSym(c.regs.args[1], elemDesc, uint64(0))
+		e.Call(rtSym(c, "ergo_rc_drop_elems"))
+	}
+	e.Place(done)
 }
 
 func emitSliceRepeat[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {

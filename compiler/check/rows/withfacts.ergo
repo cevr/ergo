@@ -1414,10 +1414,16 @@ func NeedsWalk(k expr.Pkg) bool {
 // its package lets, machine entries and contexts. A package with neither a
 // with nor a context is not walked (NeedsWalk).
 func Withs(s store.Store, k expr.Pkg, t expr.Typer) []WithFact {
+	let mut tally = walksTally{made: 0}
+	withfactsTallied(s, k, t, &tally)
+}
+
+// withfactsTallied is Withs, its walks counted in tally.
+func withfactsTallied(s store.Store, k expr.Pkg, t expr.Typer, tally mut walksTally) []WithFact {
 	if !NeedsWalk(k) {
 		return []WithFact{}
 	}
-	let (_, _, seen) = rowsPass(s, k, t, uint32(4294967295), 1)
+	let (_, _, seen) = rowsPass(s, k, t, uint32(4294967295), 1, tally)
 	seen.withfactsAcquired(s, k, withfactsOnce(seen.bodies.Concat(seen.others)))
 }
 

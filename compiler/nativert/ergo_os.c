@@ -14,8 +14,8 @@
    are copied once, at their first use, into static blocks (no count, no
    drop), so Args and Environ allocate only their slice, as Go's do.
 
-   One thread: the native program runs on one worker (NB-4); the scheduler
-   lane's freestanding port owns making these lazy tables thread-safe. */
+   Tasks on every worker call in here, so each table made at its first use
+   is made under its lock. Not so yet: standard input's one reader (in). */
 
 #include "ergo_os.h"
 #include "ergo_sysno.h"
@@ -161,8 +161,12 @@ static struct {
     ErgoStr *v;
 } args;
 
+/* Held where args is made, at its first read on any worker. */
+static ErgoLock args_mu = ERGO_LOCK_INIT;
+
 /* Go's os.Args[1:] in a fresh slice: empty when argc < 2. */
 ErgoSlice ergo_os_args(void) {
+    ergo_lock(&args_mu);
     if (!args.made) {
         int64_t argc = ergo_rt_argc();
         char **argv = ergo_rt_argv();
@@ -170,6 +174,7 @@ ErgoSlice ergo_os_args(void) {
         args.v = static_strings(argc > 1 ? argv + 1 : argv, args.n);
         args.made = true;
     }
+    ergo_unlock(&args_mu);
     return fresh_slice(args.v, args.n);
 }
 
@@ -652,12 +657,15 @@ enum {
     H_SIGWINCH = 28, H_POLLIN = 1, H_SFD_NONBLOCK = 04000, H_SFD_CLOEXEC = 02000000
 };
 
-/* The states each Enter saved, latest last (Go's termStack). One thread,
-   as the rest of this file. */
+/* The states each Enter saved, latest last (Go's termStack), under
+   term_mu with the terminal's own state: Enters and Leaves on two workers
+   take turns. */
 static struct {
     HTermios *saved;
     int64_t n, cap;
 } term;
+
+static ErgoLock term_mu = ERGO_LOCK_INIT;
 
 static bool term_get(HTermios *t) {
     __builtin_memset(t, 0, sizeof *t);
@@ -674,7 +682,9 @@ static bool term_set(const HTermios *t) {
    before is pushed, 0 when standard input is no terminal. */
 int64_t ergo_term_enter(int64_t mode) {
     HTermios before;
+    ergo_lock(&term_mu);
     if (!term_get(&before)) {
+        ergo_unlock(&term_mu);
         return 0;
     }
     HTermios next = before;
@@ -689,6 +699,7 @@ int64_t ergo_term_enter(int64_t mode) {
         next.lflag &= ~(uint32_t)(H_ECHO | H_ECHOE | H_ECHOK | H_ECHONL);
     }
     if (!term_set(&next)) {
+        ergo_unlock(&term_mu);
         return 0;
     }
     if (term.n == term.cap) {
@@ -705,6 +716,7 @@ int64_t ergo_term_enter(int64_t mode) {
         term.cap = c;
     }
     term.saved[term.n++] = before;
+    ergo_unlock(&term_mu);
     return 1;
 }
 
@@ -712,11 +724,12 @@ int64_t ergo_term_enter(int64_t mode) {
    back to the state the latest Enter not yet left saved; with none,
    nothing. */
 void ergo_term_leave(void) {
-    if (term.n == 0) {
-        return;
+    ergo_lock(&term_mu);
+    if (term.n > 0) {
+        term.n--;
+        (void)term_set(&term.saved[term.n]);
     }
-    term.n--;
-    (void)term_set(&term.saved[term.n]);
+    ergo_unlock(&term_mu);
 }
 
 /* The size of fd's terminal (runtime/v1 TermHostSize). */
@@ -749,6 +762,8 @@ void ergo_term_drop(int64_t n) {
    host gives none: the peek then waits on the input alone. */
 static int64_t winch = -2;
 static int64_t wake_efd = -2;
+/* Held where either is made, at its first use on any worker. */
+static ErgoLock term_fd_mu = ERGO_LOCK_INIT;
 
 __attribute__((weak)) bool ergo_fiber_stopping(void);
 
@@ -757,6 +772,7 @@ static bool term_stopping(void) {
 }
 
 static int64_t term_winch_fd(void) {
+    ergo_lock(&term_fd_mu);
     if (winch == -2) {
         uint64_t set = 1ull << (H_SIGWINCH - 1);
         winch = ergo_sys_call6(ERGO_NR_RT_SIGPROCMASK, 0 /* SIG_BLOCK */, (int64_t)(uintptr_t)&set, 0, 8, 0, 0);
@@ -765,17 +781,22 @@ static int64_t term_winch_fd(void) {
         }
         winch = winch < 0 ? -1 : winch;
     }
-    return winch;
+    int64_t fd = winch;
+    ergo_unlock(&term_fd_mu);
+    return fd;
 }
 
 /* The descriptor an async ergo_term_wake makes readable, made at its
    first wake or poll: -1 when the host gives none. */
 static int64_t term_wake_fd(void) {
+    ergo_lock(&term_fd_mu);
     if (wake_efd == -2) {
         wake_efd = ergo_sys_call6(ERGO_NR_EVENTFD2, 0, H_SFD_NONBLOCK | H_SFD_CLOEXEC, 0, 0, 0, 0);
         wake_efd = wake_efd < 0 ? -1 : wake_efd;
     }
-    return wake_efd;
+    int64_t fd = wake_efd;
+    ergo_unlock(&term_fd_mu);
+    return fd;
 }
 
 /* std term's Wake (runtime/v1 TermWake): marks the poller woken; the
@@ -1294,7 +1315,15 @@ typedef struct SigWatch {
     int64_t id;
     void *q;
     uint32_t codes;
+    /* The scheduler that counts this watch as a wake to come
+       (ergo_sched_hold): this file's thread may wake a fiber of it. */
+    void *held_by;
 } SigWatch;
+
+/* sched.c's, weak: a program with no task links no scheduler, and its
+   watch is counted nowhere. */
+__attribute__((weak)) void *ergo_sched_hold(void);
+__attribute__((weak)) void ergo_sched_unhold(void *sched);
 
 static struct {
     ErgoLock lock;
@@ -1410,6 +1439,8 @@ int64_t ergo_signal_watch(void *q, const int64_t *kinds, int64_t n, int64_t cap)
     SigWatch *w = (SigWatch *)ergo_alloc(sizeof *w);
     w->q = ergo_rc_dup(q);
     w->codes = 0u;
+    /* Before the thread can offer to it. */
+    w->held_by = ergo_sched_hold != NULL ? ergo_sched_hold() : NULL;
     for (int64_t i = 0; i < n; i++) {
         w->codes |= 1u << code_of_sig(sig_of_code(kinds[i]));
     }
@@ -1449,6 +1480,10 @@ void ergo_signal_unwatch(int64_t id) {
     }
     ergo_unlock(&sig.lock);
     if (w != NULL) {
+        /* After the lock: no offer to its queue is under way. */
+        if (ergo_sched_unhold != NULL) {
+            ergo_sched_unhold(w->held_by);
+        }
         ergo_handle_drop(w->q);
         ergo_free(w);
     }
