@@ -773,6 +773,9 @@ func ClearSelfRole(pb mut Pb, at int, lawFn int) bool {
 		let mut v = e.Value
 		v.K.Fns[lawFn].SelfRole = dense.NoID[store.TKey]()
 		pb.typed = pb.typed.Put(at, v)
+		if at >= 0 && at < pb.typeDecls.typedReady.Len() && pb.typeDecls.typedReady[at] {
+			pb.typeDecls.typedSlice[at] = v
+		}
 		true
 	case option.None:
 		false

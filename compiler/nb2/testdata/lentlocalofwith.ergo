@@ -1,0 +1,111 @@
+// lentlocalofwith: a Closer local a context's entry names is lent to the
+// with that builds the context, so its own frame closes it, once, at the
+// end of its scope (docs/spec/resources.md, R11): after the block, on a
+// value, a second with, a loop's turn, a return and a failure. A trace's
+// digit pairs: 5 the block, 6 after the with, 8 the caller, 9n the Close
+// of One n; the last pair is the function's result.
+import sync
+
+type Bad { N int }
+
+type A { Get() int }
+
+type One { id int, log sync.Ref[int] } implements A, Closer
+
+func Get(o One) int { o.id }
+
+func Close(o One) { o.log.Update(func(v int) int { v*100 + 90 + o.id }) }
+
+func push(log sync.Ref[int], n int) { log.Update(func(v int) int { v*100 + n }) }
+
+func inline(log sync.Ref[int], n int) int fails Bad {
+	let p = One{id: n, log: log}
+	let r = with context { A: p } {
+		push(log, 5)
+		A.Get()
+	}
+	push(log, 6)
+	r
+}
+
+func bound(log sync.Ref[int], n int) int fails Bad {
+	let p = One{id: n, log: log}
+	let w = context { A: p }
+	let r = with w {
+		push(log, 5)
+		A.Get()
+	}
+	push(log, 6)
+	r
+}
+
+func twice(log sync.Ref[int], n int) int fails Bad {
+	let p = One{id: n, log: log}
+	let r = with context { A: p } {
+		push(log, 5)
+		A.Get()
+	}
+	let q = with context { A: p } {
+		push(log, 5)
+		A.Get()
+	}
+	push(log, 6)
+	r + q
+}
+
+func looped(log sync.Ref[int], n int) int fails Bad {
+	let mut s = 0
+	for i in 0..2 {
+		let p = One{id: n + i, log: log}
+		s += with context { A: p } {
+			push(log, 5)
+			A.Get()
+		}
+	}
+	s
+}
+
+func returned(log sync.Ref[int], n int) int fails Bad {
+	let p = One{id: n, log: log}
+	with context { A: p } {
+		push(log, 5)
+		if A.Get() == n {
+			return 4
+		}
+	}
+	push(log, 6)
+	0
+}
+
+func boom(n int) int fails Bad { fail Bad{N: n} }
+
+func failed(log sync.Ref[int], n int) int fails Bad {
+	let p = One{id: n, log: log}
+	let r = with context { A: p } {
+		push(log, 5)
+		try boom(A.Get())
+	}
+	push(log, 6)
+	r
+}
+
+func shown(name string, n int, body func(log sync.Ref[int], n int) int fails Bad) string {
+	let log = sync.NewRef[int](0)
+	let r = body(log, n) catch {
+	case Bad as b:
+		10 + b.N
+	}
+	push(log, 8)
+	"\(name) \(log.Get()*100 + r)\n"
+}
+
+func Main(argc int) string {
+	let mut out = ""
+	out = out + shown("inline", argc, inline)
+	out = out + shown("bound", argc, bound)
+	out = out + shown("twice", argc, twice)
+	out = out + shown("looped", argc, looped)
+	out = out + shown("returned", argc, returned)
+	out = out + shown("failed", argc, failed)
+	out
+}

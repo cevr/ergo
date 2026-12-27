@@ -1,20 +1,25 @@
 import time
 import timeout
 
-// waitForBody is ExecWaitFor's native body: waitForVia over p's view
+// waitForBody is ExecWaitFor's native body: waitforbodyOver p's view
 // (reader), which the deadline's task may keep while the caller owns p.
-// A process that still runs with no time left fails Expired at once: no
+func waitForBody(p hostRunning, d duration) int fails timeout.Expired needs time.Scheduler {
+	let view = rawReader(p)
+	try waitforbodyOver(func() bool { waitforbodyExited(view) }, func() int { waitforbodyEnd(view) }, d)
+}
+
+// waitforbodyOver is waitForVia of a process given by whether it exited and
+// its Wait. One that still runs with no time left fails Expired at once: no
 // Wait of it is started, as a tier whose Wait holds its thread (the
 // interpreter's, on a host process) would see that deadline only at the
 // process's end. With time left the deadline's stop ends the Wait where it
 // stands: Go's Wait selects on the task's end, and the runtime's parks its
 // fiber between two looks at the program (compiler/nativert, ergo_exec.c).
-func waitForBody(p Running, d duration) int fails timeout.Expired needs time.Scheduler {
-	let view = rawReader(p)
-	if d <= 0s && !waitforbodyExited(view) {
+func waitforbodyOver(exited func() bool, wait own func() int, d duration) int fails timeout.Expired needs time.Scheduler {
+	if d <= 0s && !exited() {
 		fail timeout.Expired
 	}
-	try waitForVia(func() bool { waitforbodyExited(view) }, func() int { waitforbodyEnd(view) }, d)
+	try waitForVia(exited, wait, d)
 }
 
 // waitforbodyExited is whether r's program ended, without waiting; its
@@ -24,15 +29,8 @@ extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningExited func waitfo
 // waitforbodyEnd is Wait of the Running r views.
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningWait func waitforbodyEnd(r reader) int
 
-// waitforbodyWait is waitForBody of p, or WaitFor when not body, with
-// Expired as -1.
-func waitforbodyWait(p Running, d duration, body bool) int needs time.Scheduler {
-	if body {
-		return waitForBody(p, d) catch {
-		case timeout.Expired:
-			-1
-		}
-	}
+// waitforbodyWait is WaitFor(p, d), with Expired as -1.
+func waitforbodyWait(p Running, d duration) int needs time.Scheduler {
 	WaitFor(p, d) catch {
 	case timeout.Expired:
 		-1
@@ -42,7 +40,7 @@ func waitforbodyWait(p Running, d duration, body bool) int needs time.Scheduler 
 // waitforbodyRun starts a memory process, waits for it for d (ended
 // before the wait when ended), completes it with status and waits again:
 // both answers, or -2 when it does not start.
-func waitforbodyRun(status int, ended bool, d duration, body bool) (int, int) needs time.Scheduler {
+func waitforbodyRun(status int, ended bool, d duration) (int, int) needs time.Scheduler {
 	let m = NewMemorySessions([]string{"app"})
 	let p = m.StartInteractive(New("app", []string{}), Streams{Stdout: Discard, Stderr: Discard}) catch {
 	case NotFound, Denied, Failed:
@@ -52,23 +50,19 @@ func waitforbodyRun(status int, ended bool, d duration, body bool) (int, int) ne
 	if ended {
 		m.Complete(who, status, 0)
 	}
-	let first = waitforbodyWait(p, d, body)
+	let first = waitforbodyWait(p, d)
 	m.Complete(who, status, 0)
-	(first, waitforbodyWait(p, d, body))
+	(first, waitforbodyWait(p, d))
 }
 
-// WaitForBodyAgreesWithGo: waitForBody gives what Go's ExecWaitFor gives
-// on a memory process: the status of one that ended, whatever d is, and
+// WaitForBodyAgreesWithGo: WaitFor of a memory process gives what Go's
+// ExecWaitFor gives: the status of one that ended, whatever d is, and
 // Expired for one still running with no time left, which its owner waits
-// for again. (A live process with a deadline ahead is not drawn: Go's Wait
-// parks on a channel that a Manual's Advance cannot see settle.)
+// for again. (A live process with a deadline ahead is not drawn: its Wait
+// parks where a Manual's Advance cannot see it settle.)
 law WaitForBodyAgreesWithGo(code uint8, ended bool, k uint8) {
 	let status = int(code)
 	let d = time.Times(1ms, int(k)%(if ended { 4 } else { 2 })-1)
-	let run = func(body bool) (int, int) {
-		with context { time.Scheduler: time.NewManual(0) } {
-			waitforbodyRun(status, ended, d, body)
-		}
-	}
-	run(true) == run(false) && run(true) == (if ended { status } else { -1 }, status)
+	let run = with context { time.Scheduler: time.NewManual(0) } { waitforbodyRun(status, ended, d) }
+	run == (if ended { status } else { -1 }, status)
 }
