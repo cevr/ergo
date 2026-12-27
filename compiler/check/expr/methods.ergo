@@ -14,7 +14,9 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import os
 import strings
+import testing
 
 // ownerOf is the package that declares base's type, base a receiver's
 // type with its pointer and marks taken off: -1 for the package itself,
@@ -585,7 +587,7 @@ type methodsGeneric { text string, role types.Role }
 // methodsGenericOp is the generic operation type x names, of the package
 // or of an import; opReceiver answers the ones without type parameters,
 // whose name is itself a capability.
-func methodsGenericOp(s store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) option.Option[methodsGeneric] {
+func methodsGenericOp(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) option.Option[methodsGeneric] {
 	let p = k.Parsed[t.file]
 	let at = match syntax.ViewOf(p.Tree, x) {
 	case syntax.SelectorExpr as se:
@@ -599,7 +601,7 @@ func methodsGenericOp(s store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) op
 	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, at)) {
 	case bind.Imported as im:
 		let i = int(im.Ref.Import) - 1
-		let paths = store.ImportPaths(s)
+		let paths = store.ImportPaths(*s)
 		if i < 0 || i >= paths.Len() {
 			return option.None
 		}
@@ -619,9 +621,9 @@ func methodsGenericOp(s store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) op
 			return option.None
 		}
 		let name = types.NameText(p, at)
-		match store.Lookup(s, name) {
+		match store.Lookup(*s, name) {
 		case option.Some{Value: id}:
-			let decl = store.DeclOf(s, id)
+			let decl = store.DeclOf(*s, id)
 			let here = bind.PNodeOf(k.Ps, int(decl.File), syntax.NodeAt(k.Parsed[int(decl.File)].Tree, int(decl.Node)))
 			let di = dense.Index(id)
 			if here == d.At && di < k.Roles.Len() && k.Roles[di].Name != "" && k.Roles[di].Params.Len() > 0 {
@@ -665,7 +667,7 @@ func methodsReceiverOf(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[synta
 		}
 		named
 	case option.None:
-		let gen = match methodsGenericOp(*s, k, *t, head) {
+		let gen = match methodsGenericOp(s, k, t, head) {
 		case option.Some{Value: g}:
 			g
 		case option.None:
@@ -675,7 +677,7 @@ func methodsReceiverOf(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[synta
 			return methodsRefuse(t, fun, "S108", "\(gen.text).\(name): \(methodsExpressionText)")
 		}
 		let inst = types.Resolve(s, envOf(*s, k, *t), x)
-		if hasBadNode(k, *t, x, uint8(1)) || hasInvalidT(*s, inst, 0) {
+		if hasBadNode(k, t, x, uint8(1)) || hasInvalidT(*s, inst, 0) {
 			return methodsRefused
 		}
 		let role = gen.role
@@ -702,6 +704,80 @@ func methodsReceiverOf(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[synta
 		return methodsRefuse(t, se.Sel, "S104", "\(name) is not an exported operation of \(nodeText(p, head)) (grammar.md, Visibility 3)")
 	}
 	methodsOp{T: recv}
+}
+
+// methodsSelectorCopies is the heap counter the law of the uncalled
+// selectors measures with: only the test's ambient makes one, so the law
+// is stated on an operation type and runs under onMethodsSelectorCopies.
+type methodsSelectorCopies {
+	methodsPerRun(runs int, f func()) int,
+
+	// AnUncalledSelectorCopiesNoStore: what the check asks of a selector no
+	// call has as its callee (valuesUncalledOperation: a field read, a
+	// method value, a capability operation named and not called) costs less
+	// than a copy of the Store. Reading 24 selectors of one package and not
+	// 8 adds fewer heap allocations than 16 copies of its Store make; one
+	// copy per selector adds at least those.
+	law AnUncalledSelectorCopiesNoStore() {
+		for x in []string{"p.a", "p.inc", "Cap.Put"} {
+			let (s0, k, t0, sels) = methodsUncalledSelectors(x, 24)
+			assert sels.Len() == 24
+			let copy = methodsPerRun(4, func() {
+				let mut s = s0
+				store.SetPath(&s, "q")
+			})
+			let few = methodsPerRun(4, func() { methodsReadUncalled(s0, k, t0, sels[0:8]) })
+			let many = methodsPerRun(4, func() { methodsReadUncalled(s0, k, t0, sels) })
+			assert copy > 0
+			let added = "\(x): 16 more selectors add \(many - few) allocations, 16 Store copies make \(16 * copy)"
+			assert (if many-few < 16*copy { "" } else { added }) == ""
+		}
+		true
+	},
+}
+
+type methodsSelectorHost { allocs testing.Allocs } implements methodsSelectorCopies
+
+func newMethodsSelectorHost() methodsSelectorHost needs os.TestAmbient {
+	methodsSelectorHost{allocs: testing.NewAllocCounter()}
+}
+
+func methodsPerRun(h methodsSelectorHost, runs int, f func()) int { h.allocs.PerRun(runs, f) }
+
+let onMethodsSelectorCopies = context needs os.TestAmbient { methodsSelectorCopies: newMethodsSelectorHost() }
+
+// methodsReadUncalled asks valuesUncalledOperation of each of sels, on a
+// Store and a Typer of its own.
+func methodsReadUncalled(s0 store.Store, k Pkg, t0 Typer, sels []dense.ID[syntax.Node]) {
+	let mut s = s0
+	let mut t = t0
+	for x in sels {
+		let _ = valuesUncalledOperation(&s, k, &t, x)
+	}
+}
+
+// methodsUncalledSelectors is a checked package whose one function names
+// the selector x n times and calls none, and those selectors.
+func methodsUncalledSelectors(x string, n int) (store.Store, Pkg, Typer, []dense.ID[syntax.Node]) {
+	let mut src = "type P { a int }\n\ntype Cap {\n\tPut(v int) int,\n}\n\nfunc inc(p P) int { 1 }\n\nfunc f(p P) {\n"
+	for _ in 0..n {
+		src = src + "\tlet _ = \(x)\n"
+	}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src + "}\n")}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut sels = []dense.ID[syntax.Node]{}
+	for i in 0..syntax.NumNodes(tr) {
+		let node = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, node) == syntax.KSelectorExpr {
+			sels = sels.Append(node)
+		}
+	}
+	(s, k, t, sels)
 }
 
 // methodsTrailingReceiver reports the receiver of the call fun(…) { … }

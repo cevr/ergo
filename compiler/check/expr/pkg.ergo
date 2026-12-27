@@ -204,6 +204,9 @@ type Pkg {
 	GenericOps []GenericOp,
 	// Contexts is the package's contexts, for its importers (contexts.ergo).
 	Contexts []CtxFace,
+	// Heads is the package's type declarations as the resource rules read
+	// them, for its importers and itself (pkg_type_rows.ergo).
+	Heads []TypeHead,
 }
 
 // paramNames is the name node of each parameter of the function type ft,
@@ -762,7 +765,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 		match syntax.ViewOf(p.Tree, f.Decl) {
 		case syntax.FuncDecl as fd:
 			let env = types.NewEnv(*s, parsed, p, f.Params, kinds, ext, foreign, deps)
-			if writesWired(p, fd.Type) && types.WiredOfType(*s, env, fd.Type) {
+			if writesWired(p, fd.Type) && types.WiredOfType(s, env, fd.Type) {
 				continue
 			}
 			let bounds = types.SelfBounds(s, env, roles, fd.TypeParams)
@@ -982,7 +985,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 	let facts = buildTypeFacts(s, parsed, kinds, ext, foreign, deps, roles, fns)
 	let (plans, genericOps) = pkgPlansOf(s, parsed, u, ps, kinds, ext, foreign, deps)
 	Pkg{Files: files, Parsed: parsed, U: u, Ps: ps, Kinds: kinds, Ext: ext, Foreign: foreign, Ifaces: deps, Fns: fns, Recs: recs, Parses: parses, Claims: claims, FunctionClaimIssues: functionClaims, Roles: roles, Deps: []Dep{}, Lets: []LetType{}, Unions: unions, fnBy: fnBy, named: named, sameName: sameName, recBy: recBy, facts: facts, Plans: plans, GenericOps: genericOps,
-		Contexts: contextsOf(s, parsed, kinds, ext, foreign, deps)}
+		Contexts: contextsOf(s, parsed, kinds, ext, foreign, deps), Heads: pkgTypeRowsOf(parsed)}
 }
 
 // WiredFuncOfNoBracketParamIsLeftOut: a function whose type writes

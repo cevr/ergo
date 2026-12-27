@@ -1,122 +1,501 @@
+import core
+import option
+import queue
+import slices
+import strings
 import sync
+import task
+import time
+import timeout
 
-// A memory carrier (sessionsnative.ergo) is made in one place,
-// sessionsnativeCarrier, by an extern with no compiled body
-// (ExecHostMemCarrier, a model row of std/native.externs). The other
-// operations a host Running's calls ask of a carrier are reached through
-// the table here, which that maker sets first: a program that cannot make
-// a carrier reaches none of their externs, so it builds natively, and one
-// that can is refused at the build by the maker's name.
+// A memory carrier is what a memory session's run answers through its
+// Running (Running.carrier; sessionsnative.ergo): no process is behind it.
+// Its session holds it by the run's pid, to write to it and to end it, and
+// its Running holds the session, so both are gone when their last holder is.
 
-// memcarrierOps are the operations on the carriers of this process: Token
-// is the token of the carrier r is, State whether the carrier at
-// (memID, pid, start) ended and with what status and signal, Emit whether
-// its stream took text (r is that carrier), and Complete its end. A memSessions
-// carries them from its construction: the two that Go marks host take the
-// Running whose authority they use.
-type memcarrierOps {
-	Token    func(Running) int,
-	State    func(int, int, int64) (bool, int, int),
-	Emit     func(Running, int, int, int64, string) bool,
-	Complete func(int, int, int64, int, int),
+// memcarrierState is what a carrier's operations change, as Go's
+// execCarrierProc and Running hold it: whether the run ended and with what
+// status and signal, whether it detached, whether its unread bytes are
+// dropped (after Wait, Stop, Close or a streaming run's Detach), whether
+// its stream ended, the status Wait and Stop give (Fin), and the chunks put
+// back before the stream's.
+type memcarrierState { Ended bool, Status int, Signal int, Detached bool, Dropped bool, StreamEnded bool, Fin int, Back []Chunk }
+
+// memcarrierCell is one carrier: its pid and start, which of its streams go
+// to the caller, its state, a latch the run's end opens, and its stream's
+// chunks.
+type memcarrierCell {
+	Pid    int,
+	Start  int64,
+	Out    bool,
+	Err    bool,
+	State  sync.Ref[memcarrierState],
+	End    sync.Latch,
+	Chunks queue.Queue[Chunk],
 }
 
-// memcarrierNone are the operations while no carrier was made: the answers
-// of Go's registry (runtime/v1/exec/exec_pty.go) for a Running and a key it
-// does not hold.
-func memcarrierNone() memcarrierOps {
-	memcarrierOps{
-		Token:    func(_ Running) int { 0 },
-		State:    func(_ int, _ int, _ int64) (bool, int, int) { (false, 0, 0) },
-		Emit:     func(_ Running, _ int, _ int, _ int64, _ string) bool { false },
-		Complete: func(_ int, _ int, _ int64, _ int, _ int) {},
+// memcarrierBuffer is Go's execChunkBuffer, and memcarrierMarks the room a
+// write leaves in it for the two end chunks, so the run's end never waits.
+let memcarrierBuffer = 64
+let memcarrierMarks = 2
+
+// memcarrierNew is the live carrier of the run pid, started at start. It has
+// a stream when its standard output (out) or standard error (err) goes to
+// the caller.
+func memcarrierNew(pid int, start int64, out bool, err bool) memcarrierCell {
+	memcarrierCell{
+		Pid:    pid,
+		Start:  start,
+		Out:    out,
+		Err:    err,
+		State:  sync.NewRef[memcarrierState](memcarrierState{Ended: false, Status: 0, Signal: 0, Detached: false, Dropped: false, StreamEnded: !(out || err), Fin: 0, Back: []Chunk{}}),
+		End:    sync.NewLatch(),
+		Chunks: queue.New[Chunk](memcarrierBuffer),
 	}
 }
 
-// memcarrierEmit is whether the stream of the carrier r, at
-// (memID, pid, start), took text: a writer holds the Running it writes to.
-func memcarrierEmit(_ Running, memID int, pid int, start int64, text string) bool {
-	sessionsnativeMemCarrierEmit(memID, pid, start, text)
-}
-
-// memcarrierHeld are the operations once a carrier may exist: the
-// registry's own.
-func memcarrierHeld() memcarrierOps {
-	memcarrierOps{
-		Token:    func(r Running) int { sessionsnativeMemCarrierToken(r) },
-		State:    func(memID int, pid int, start int64) (bool, int, int) { sessionsnativeMemCarrierState(memID, pid, start) },
-		Emit:     func(r Running, memID int, pid int, start int64, text string) bool { memcarrierEmit(r, memID, pid, start, text) },
-		Complete: func(memID int, pid int, start int64, status int, signal int) { sessionsnativeMemCarrierComplete(memID, pid, start, status, signal) },
-	}
-}
-
-// memcarrierTable is this process's operations: memcarrierNone until the
-// first carrier's maker sets memcarrierHeld, which stays.
-let memcarrierTable = sync.NewRef[memcarrierOps](memcarrierNone())
-
-// memcarrierOpen is make's carrier and token, with table holding held
-// before make runs: no caller sees a carrier that the table does not answer
-// for.
-func memcarrierOpen(table sync.Ref[memcarrierOps], held memcarrierOps, make func() (Running, int)) (Running, int) {
-	table.Set(held)
-	make()
-}
-
-// memcarrierSeen is what ops answers of r and of the carrier at
-// (memID, pid, start): its token, its state, whether it took text, then,
-// ended with status and signal, its state and whether it took text again.
-func memcarrierSeen(ops memcarrierOps, r Running, memID int, pid int, start int64, text string, status int, signal int) string {
-	let token = ops.Token(r)
-	let (done, st, sig) = ops.State(memID, pid, start)
-	let took = ops.Emit(r, memID, pid, start, text)
-	ops.Complete(memID, pid, start, status, signal)
-	let (doneAfter, stAfter, sigAfter) = ops.State(memID, pid, start)
-	let tookAfter = ops.Emit(r, memID, pid, start, text)
-	"\(token): \(done) \(st) \(sig) \(took), \(doneAfter) \(stAfter) \(sigAfter) \(tookAfter)"
-}
-
-// memcarrierSeenByGo is memcarrierSeen by the Go bindings themselves.
-func memcarrierSeenByGo(memID int, pid int, start int64, r Running, text string, status int, signal int) string {
-	let token = sessionsnativeMemCarrierToken(r)
-	let (done, st, sig) = sessionsnativeMemCarrierState(memID, pid, start)
-	let took = sessionsnativeMemCarrierEmit(memID, pid, start, text)
-	sessionsnativeMemCarrierComplete(memID, pid, start, status, signal)
-	let (doneAfter, stAfter, sigAfter) = sessionsnativeMemCarrierState(memID, pid, start)
-	let tookAfter = sessionsnativeMemCarrierEmit(memID, pid, start, text)
-	"\(token): \(done) \(st) \(sig) \(took), \(doneAfter) \(stAfter) \(sigAfter) \(tookAfter)"
-}
-
-// CarrierTableAnswersAsGo: with no carrier made, the table's four
-// operations answer as the Go bindings do for a host's Running and a key
-// no carrier has: token 0, not ended, no text taken, and a completion does
-// nothing. A table no maker set asks no carrier, even one another table's
-// maker made. With one made, they answer of it as the Go bindings do of
-// its twin: its token, its state before and after its end, and whether its
-// stream (it has one when toCaller) took the text. The table answers for
-// carriers by the time the maker runs.
-law CarrierTableAnswersAsGo(k uint8, text string, code uint8, signal uint8, toCaller bool) {
-	let m = sessionsnativeNew([]string{})
-	let pid = 1000 + int(k)
-	let start = int64(pid)
-	let status = 1 + int(code)
-	let sig = int(signal)
-	let host = replayBody([]Chunk{}, status, false)
-	let table = sync.NewRef[memcarrierOps](memcarrierNone())
-	let empty = memcarrierSeen(table.Get(), host, m.id, pid, start, text, status, sig)
-	if empty != "0: false 0 0 false, false 0 0 false" || empty != memcarrierSeenByGo(m.id, pid, start, host, text, status, sig) {
+// memcarrierOffer is whether c's stream took k, without waiting.
+func memcarrierOffer(c memcarrierCell, k Chunk) bool {
+	c.Chunks.Offer(k) catch {
+	case queue.Closed, queue.Full:
 		return false
 	}
-	let (twin, twinToken) = sessionsnativeMemCarrier(m.id, pid+1, start, "app", toCaller, false)
-	if memcarrierSeen(table.Get(), twin, m.id, pid+1, start, text, status, sig) != empty {
-		return false
-	}
-	let atMake = sync.NewRef[int](0)
-	let (r, token) = memcarrierOpen(table, m.carriers, func() (Running, int) {
-		atMake.Set(table.Get().Token(twin))
-		sessionsnativeMemCarrier(m.id, pid, start, "app", toCaller, false)
+	true
+}
+
+// memcarrierEmit is whether c's stream took text. It does not without a
+// stream, once the run ended or detached, or with no room but the end
+// chunks'.
+func memcarrierEmit(c memcarrierCell, text string) bool {
+	c.State.Modify(func(s memcarrierState) (bool, memcarrierState) {
+		let open = !s.StreamEnded && !s.Detached && !s.Dropped && c.Chunks.Len() < memcarrierBuffer-memcarrierMarks
+		(open && c.memcarrierOffer(Chunk{Text: text, Stderr: false}), s)
 	})
-	let ended = "true \(status) \(sig) false"
-	let got = memcarrierSeen(table.Get(), r, m.id, pid, start, text, status, sig)
-	let want = memcarrierSeenByGo(m.id, pid+1, start, twin, text, status, sig)
-	atMake.Get() == twinToken && token != twinToken && got == "\(token): false 0 0 \(toCaller), "+ended && want == "\(twinToken): false 0 0 \(toCaller), "+ended
+}
+
+// memcarrierEndStream is s with c's stream ended, once: after an end chunk
+// for each stream that goes to the caller, unless the run detached.
+func memcarrierEndStream(c memcarrierCell, s memcarrierState) memcarrierState {
+	if s.StreamEnded {
+		return s
+	}
+	if !s.Detached && c.Out {
+		let _ = c.memcarrierOffer(Chunk{Text: "", Stderr: false})
+	}
+	if !s.Detached && c.Err {
+		let _ = c.memcarrierOffer(Chunk{Text: "", Stderr: true})
+	}
+	c.Chunks.End()
+	memcarrierState{..s, StreamEnded: true}
+}
+
+// memcarrierEnd ends c's run with status and signal; the first end holds.
+func memcarrierEnd(c memcarrierCell, status int, signal int) {
+	c.State.Update(func(s memcarrierState) memcarrierState {
+		if s.Ended { s } else { c.memcarrierEndStream(memcarrierState{..s, Ended: true, Status: status, Signal: signal}) }
+	})
+	let _ = c.End.Open()
+}
+
+// memcarrierFinish gives the status of c's ended run and drops what its
+// stream still holds; a detached run keeps the status it had.
+func memcarrierFinish(c memcarrierCell) int {
+	c.State.Modify(func(s memcarrierState) (int, memcarrierState) {
+		if s.Detached {
+			return (s.Fin, s)
+		}
+		(s.Status, memcarrierState{..s, Dropped: true, Fin: s.Status})
+	})
+}
+
+// memcarrierDetach marks c detached and gives the standard output it held
+// unread, put back first; a carrier with a stream gives its caller nothing
+// from then on.
+func memcarrierDetach(c memcarrierCell) string {
+	c.State.Modify(func(s memcarrierState) (string, memcarrierState) {
+		let marked = memcarrierState{..s, Detached: true}
+		if !c.Out && !c.Err {
+			return ("", marked)
+		}
+		let ended = c.memcarrierEndStream(marked)
+		let mut held = ""
+		for k in s.Back {
+			if !k.Stderr {
+				held = held + k.Text
+			}
+		}
+		for k in c.Chunks.Values() {
+			if !k.Stderr {
+				held = held + k.Text
+			}
+		}
+		(held, memcarrierState{..ended, Dropped: true, Back: []Chunk{}})
+	})
+}
+
+// memcarrierPid is Running's Pid: the run's pid, 0 once it detached.
+func memcarrierPid(c memcarrierCell) int { if c.State.Get().Detached { 0 } else { c.Pid } }
+
+// memcarrierSettled is whether a Wait of c answers at once: its run ended,
+// or was detached. Go's WaitFor asks only for the end, so its Wait of a
+// detached run races a deadline of no time.
+func memcarrierSettled(c memcarrierCell) bool {
+	let s = c.State.Get()
+	s.Ended || s.Detached
+}
+
+// memcarrierWait is Running's Wait: at once when c detached before the call.
+func memcarrierWait(c memcarrierCell) int {
+	if !c.State.Get().Detached {
+		c.End.Await()
+	}
+	c.memcarrierFinish()
+}
+
+// memcarrierWaitFor is WaitFor.
+func memcarrierWaitFor(c memcarrierCell, d duration) int fails timeout.Expired needs time.Scheduler {
+	try waitforbodyOver(func() bool { c.memcarrierSettled() }, func() int { c.memcarrierWait() }, d)
+}
+
+// memcarrierStop is Running's Stop: a run that still lives is ended as by
+// SIGKILL (137, signal 9), a memory run having no Grace.
+func memcarrierStop(c memcarrierCell) int {
+	if c.State.Get().Detached {
+		return 0
+	}
+	c.memcarrierEnd(137, 9)
+	c.memcarrierFinish()
+}
+
+// memcarrierHead is what a read of a carrier finds before its stream:
+// whether its bytes are dropped, else the chunks put back, the next first.
+type memcarrierHead { Dropped bool, Back []Chunk }
+
+// memcarrierNext is the next chunk of c's stream, one put back first; its
+// bool is false once the stream is read to its end or dropped.
+func memcarrierNext(c memcarrierCell) (string, bool, bool) {
+	let head = c.State.Modify(func(s memcarrierState) (memcarrierHead, memcarrierState) {
+		let found = memcarrierHead{Dropped: s.Dropped, Back: s.Back}
+		if s.Dropped || s.Back.Len() == 0 { (found, s) } else { (found, memcarrierState{..s, Back: s.Back.Slice(1, s.Back.Len())}) }
+	})
+	if head.Dropped {
+		return ("", false, false)
+	}
+	if head.Back.Len() > 0 {
+		return (head.Back[0].Text, head.Back[0].Stderr, true)
+	}
+	let k = c.Chunks.Pop() catch {
+	case queue.Closed:
+		return ("", false, false)
+	}
+	(k.Text, k.Stderr, true)
+}
+
+// memcarrierUnread puts a chunk back before every chunk of c not given yet.
+func memcarrierUnread(c memcarrierCell, text string, stderr bool) {
+	c.State.Update(func(s memcarrierState) memcarrierState {
+		memcarrierState{..s, Back: slices.Concat([]Chunk{Chunk{Text: text, Stderr: stderr}}, s.Back)}
+	})
+}
+
+// memcarrierChunks is Running's Chunks.
+func memcarrierChunks(c memcarrierCell) core.Seq[Chunk] {
+	core.Seq[Chunk](func(yield func(k Chunk) bool) {
+		if !c.Out && !c.Err {
+			return
+		}
+		for true {
+			let (text, stderr, ok) = c.memcarrierNext()
+			if !ok || !yield(Chunk{Text: text, Stderr: stderr}) {
+				return
+			}
+		}
+	})
+}
+
+// memcarrierLines is Running's Lines.
+func memcarrierLines(c memcarrierCell) core.Seq[Line] {
+	if !c.Out && !c.Err {
+		return core.Seq[Line](func(_ func(l Line) bool) {})
+	}
+	linesOver(func() (string, bool, bool) { c.memcarrierNext() }, func(text string, stderr bool) { c.memcarrierUnread(text, stderr) })
+}
+
+// memcarrierWrite is whether r's carrier took text on its stream.
+func memcarrierWrite(r Running, text string) bool {
+	match r.carrier {
+	case option.None:
+		false
+	case option.Some[sessionsnativeRunRef] as hit:
+		hit.Value.cell.memcarrierEmit(text)
+	}
+}
+
+// memcarrierGive detaches r's carrier and is what it held unread.
+func memcarrierGive(r Running) string {
+	match r.carrier {
+	case option.None:
+		""
+	case option.Some[sessionsnativeRunRef] as hit:
+		hit.Value.cell.memcarrierDetach()
+	}
+}
+
+// memcarrierTake is the first chunk of ks, as text, or "end".
+func memcarrierTake(ks core.Seq[Chunk]) string {
+	for k in ks {
+		return "\(k.Stderr):\(k.Text)"
+	}
+	"end"
+}
+
+// memcarrierScoped runs ops on a carrier made in m at pid, whose scope ends
+// it: what differs from the model, or "".
+func memcarrierScoped(ops []uint8, m memSessions, pid int, out bool, err bool) string needs time.Scheduler {
+	let r = m.sessionsnativeCarrier(pid, "app", out, err)
+	let (bad, _) = r.memcarrierSteps(ops, m, pid, out, err)
+	bad
+}
+
+// memcarrierStopped is memcarrierScoped of a carrier that a Stop ends.
+func memcarrierStopped(ops []uint8, m memSessions, pid int, out bool, err bool) string needs time.Scheduler {
+	let r = m.sessionsnativeCarrier(pid, "app", out, err)
+	let (bad, want) = r.memcarrierSteps(ops, m, pid, out, err)
+	let gave = r.Stop()
+	if bad == "" && gave != want { "stop \(gave), want \(want)" } else { bad }
+}
+
+// memcarrierSteps runs the drawn steps ops on r, the carrier of m's run
+// pid, each held to a model written from Go's runtime/v1/exec
+// (execCarrierProc, execCarrierStream, Running): the first answer that is
+// not the model's, or "", and the status a Stop gives then. A step that
+// would wait in the model is left out.
+func memcarrierSteps(r Running, ops []uint8, m memSessions, pid int, out bool, err bool) (string, int) needs time.Scheduler {
+	let start = int64(pid)
+	let mut ended = false
+	let mut status = 0
+	let mut signal = 0
+	let mut detached = false
+	let mut dropped = false
+	let mut streamEnded = !(out || err)
+	let mut fin = 0
+	let mut held = []string{}
+	let mut n = 0
+	for op in ops {
+		n = n + 1
+		let text = "t\(n);"
+		let (got, want) = match int(op % 8) {
+		case 0, 1:
+			let mut took = 0
+			let mut takes = 0
+			for _ in 0..(if op < 200 { 1 } else { 40 }) {
+				if memcarrierWrite(r, text) {
+					took = took + 1
+				}
+				if !streamEnded && held.Len() < 62 {
+					takes = takes + 1
+					held = held.Append("false:" + text)
+				}
+			}
+			("emit \(took)", "emit \(takes)")
+		case 2:
+			let code = int(op)
+			m.sessionsnativeCarrierEnd(pid, start, code, n)
+			if !ended {
+				ended = true
+				status = code
+				signal = n
+				if !streamEnded {
+					streamEnded = true
+					if out {
+						held = held.Append("false:")
+					}
+					if err {
+						held = held.Append("true:")
+					}
+				}
+			}
+			("", "")
+		case 3:
+			let p = r.Pid()
+			("pid \(p)", "pid \(if detached { 0 } else { pid })")
+		case 4:
+			if op < 128 {
+				("", "")
+			} else {
+				let gave = memcarrierGive(r)
+				let mut unread = ""
+				if out || err {
+					for h in held {
+						if strings.HasPrefix(h, "false:") {
+							unread = unread + h.Slice(6, h.Len())
+						}
+					}
+					held = []string{}
+					dropped = true
+					streamEnded = true
+				}
+				detached = true
+				("detach " + gave, "detach " + unread)
+			}
+		case 5:
+			let gave = WaitFor(r, 0s) catch {
+			case timeout.Expired:
+				-1
+			}
+			if ended && !detached {
+				fin = status
+				dropped = true
+			}
+			("waitfor \(gave)", "waitfor \(if ended || detached { fin } else { -1 })")
+		case 6:
+			if !ended && !detached {
+				("", "")
+			} else {
+				let gave = r.Wait()
+				if !detached {
+					fin = status
+					dropped = true
+				}
+				("wait \(gave)", "wait \(fin)")
+			}
+		case _:
+			if !streamEnded && held.Len() == 0 {
+				("", "")
+			} else {
+				let gave = memcarrierTake(r.Chunks())
+				let mut next = "end"
+				if !dropped && held.Len() > 0 {
+					next = held[0]
+					held = held.Slice(1, held.Len())
+				}
+				("chunk " + gave, "chunk " + next)
+			}
+		}
+		if got != want {
+			return ("step \(n): \(got), want \(want)", 0)
+		}
+		let (e, st, sig) = m.sessionsnativeCarrierState(pid, start)
+		if e != ended || st != status || sig != signal {
+			return ("step \(n): state \(e) \(st) \(sig), want \(ended) \(status) \(signal)", 0)
+		}
+	}
+	("", if detached { 0 } else if ended { status } else { 137 })
+}
+
+// memcarrierCut are the lines of the stream pieces, a piece "" ending the
+// line it stands after, and for each line where in the stream's bytes the
+// rest starts.
+func memcarrierCut(pieces []string) ([]string, []int) {
+	let mut lines = []string{}
+	let mut rests = []int{}
+	let mut line = ""
+	let mut at = 0
+	for p in pieces.Append("") {
+		if p == "" && line != "" {
+			lines = lines.Append(line)
+			rests = rests.Append(at)
+			line = ""
+		}
+		for i in 0..p.Len() {
+			at = at + 1
+			let b = p.Slice(i, i+1)
+			if b == "\n" {
+				lines = lines.Append(line)
+				rests = rests.Append(at)
+				line = ""
+			} else {
+				line = line + b
+			}
+		}
+	}
+	(lines, rests)
+}
+
+// memcarrierReads writes pieces to a carrier's stream, ends its run, takes
+// upTo lines and then the rest's chunks, and says what differs from
+// memcarrierCut's, or "".
+func memcarrierReads(pieces []string, m memSessions, pid int, err bool, upTo int) string {
+	let start = int64(pid)
+	let r = m.sessionsnativeCarrier(pid, "app", true, err)
+	for p in pieces {
+		if !memcarrierWrite(r, p) {
+			return "a piece was not taken"
+		}
+	}
+	m.sessionsnativeCarrierEnd(pid, start, 0, 0)
+	let (lines, rests) = memcarrierCut(pieces)
+	let mut n = 0
+	if upTo > 0 {
+		for l in r.Lines() {
+			if n >= lines.Len() || l.Stderr || l.Text != lines[n] {
+				return "line \(n) is " + l.Text
+			}
+			n = n + 1
+			if n == upTo {
+				break
+			}
+		}
+	}
+	let mut rest = ""
+	for k in r.Chunks() {
+		if !k.Stderr {
+			rest = rest + k.Text
+		}
+	}
+	let whole = strings.Join(pieces, "")
+	let from = if n == 0 { 0 } else { rests[n-1] }
+	let least = if upTo < lines.Len() { upTo } else { lines.Len() }
+	if n != least || rest != whole.Slice(from, whole.Len()) { "\(n) lines, then " + rest } else { "" }
+}
+
+// memcarrierPiece is the k-th piece a stream is drawn from: a line split
+// across pieces, a "\r" whose "\n" opens the next, the empty piece and a
+// last line with no line feed among them.
+func memcarrierPiece(k uint8) string { []string{"ab", "x\n", "cd\r", "\ny", "", "p\nq\n", "z"}[int(k)%7] }
+
+// memcarrierWaited makes a carrier in m at pid, opens made and waits for the
+// run's end.
+func memcarrierWaited(made sync.Latch, m memSessions, pid int) int {
+	let r = m.sessionsnativeCarrier(pid, "app", false, false)
+	let _ = made.Open()
+	r.Wait()
+}
+
+// memcarrierAwaited is what a task that waits for a live carrier gets when
+// another ends its run with status.
+func memcarrierAwaited(status int, m memSessions, pid int) int {
+	let made = sync.NewLatch()
+	let waiter = task.Go() { memcarrierWaited(made, m, pid) }
+	made.Await()
+	m.sessionsnativeCarrierEnd(pid, int64(pid), status, 0)
+	waiter.Wait()
+}
+
+// MemoryProcessIsCarriedOnTheCompiledTier: a memory run's Running answers
+// as a model of Go's carrier over any order of writes, an end, a Detach,
+// waits and reads; a Stop, or the end of the Running's scope, ends a run
+// that still lives with 137 and signal 9; a Wait in one task gets the
+// status another gives; and Lines cuts the stream as memcarrierCut does,
+// wherever it is broken off. Every carrier here ends by Stop on every path
+// or by its scope on every path: a Running that one path stops and another
+// leaves to its scope is not released natively until a record Closer has a
+// drop flag in the native checker, and this law then draws that form too.
+law MemoryProcessIsCarriedOnTheCompiledTier(ops []uint8, out bool, err bool, stop bool, status uint8, cuts []uint8, upTo uint8) {
+	let mut pieces = []string{}
+	for k in cuts {
+		if pieces.Len() < 60 {
+			pieces = pieces.Append(memcarrierPiece(k))
+		}
+	}
+	let m = sessionsnativeNew([]string{})
+	let clock = time.NewManual(0)
+	let bad = with context { time.Scheduler: clock } {
+		if stop { memcarrierStopped(ops, m, 1, out, err) } else { memcarrierScoped(ops, m, 1, out, err) }
+	}
+	assert bad == ""
+	let quiet = !slices.Any(ops, func(op uint8) bool { op%8 == 2 || (op%8 == 4 && op >= 128) })
+	assert !quiet || m.sessionsnativeCarrierState(1, 1) == (true, 137, 9)
+	assert memcarrierReads(pieces, m, 2, err, int(upTo%8)) == ""
+	memcarrierAwaited(int(status), m, 3) == int(status)
 }
