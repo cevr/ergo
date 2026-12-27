@@ -1984,6 +1984,17 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 	}
 }
 
+// ValueCalls is the node of each call t records as a call of a function
+// value or of a generic function its trailing block instantiates. No
+// conversion is one: its callee names a type.
+func ValueCalls(t Typer) []dense.ID[store.PNode] {
+	let mut out = slices.WithCapacity[dense.ID[store.PNode]](t.valueCalls.Len())
+	for vc in t.valueCalls {
+		out = out.Append(vc.call)
+	}
+	out
+}
+
 // calledFnSig is the signature a call of a value of type ft is checked
 // against: ft's own when it is written, that of its underlying type when
 // ft is declared as a function type (type Fn func(int) int), as stage 0's
