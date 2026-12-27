@@ -24,11 +24,15 @@ import time
 type MemoryFolder { m Memory, mark fs.FolderMark, ino uint64 } implements fs.Folder
 
 // inMemoryFolder runs the laws of fs.Folder on a fresh Memory.
-let inMemoryFolder = context fails fs.NotFound | fs.Denied | fs.Failed { fs.Folder: try NewMemory().OpenFolder(".") }
+let inMemoryFolder = context fails fs.NotFound | fs.Denied | fs.Failed { fs.Folder: try NewMemory().memfolderOpen(".") }
 
 // OpenFolder opens the folder dir of m: NotFound for nothing at dir,
 // Failed "not a directory" for a file.
-func OpenFolder(m Memory, dir string) fs.Folder fails fs.NotFound | fs.Denied | fs.Failed {
+func OpenFolder(m Memory, dir string) fs.Folder fails fs.NotFound | fs.Denied | fs.Failed { try m.memfolderOpen(dir) }
+
+// memfolderOpen is OpenFolder with the folder's own type, by which a case of
+// fs.Folder's laws takes a folder from here and draws none from its fields.
+func memfolderOpen(m Memory, dir string) MemoryFolder fails fs.NotFound | fs.Denied | fs.Failed {
 	match m.look(dir) {
 	case NoParent | Free:
 		return fs.NotFound{dir}
@@ -43,7 +47,7 @@ func OpenFolder(m Memory, dir string) fs.Folder fails fs.NotFound | fs.Denied | 
 }
 
 // memfolderAt is the folder of m with inode number ino.
-func memfolderAt(m Memory, mark fs.FolderMark, ino uint64) fs.Folder { MemoryFolder{m: m, mark: mark, ino: ino} }
+func memfolderAt(m Memory, mark fs.FolderMark, ino uint64) MemoryFolder { MemoryFolder{m: m, mark: mark, ino: ino} }
 
 // memfolderMarks is the mark of each Memory a folder was opened of, by the
 // Memory's number.
