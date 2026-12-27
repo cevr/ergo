@@ -713,37 +713,22 @@ func typesRowValueRun(src string) (int, string) {
 	}
 }
 
-// typesUnderlying runs expr.Underlying on a local copy of s without borrowing
-// pb, so newtypeIn reads pb.typeDecls.typedSlice[at] in place without copying
-// load.Typed or expr.Pkg.
-func typesUnderlying(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) (option.Option[dense.ID[store.TKey]], option.Option[store.Store]) {
-	let n = store.TypeCount(s)
-	let mut sm = s
-	let u = expr.Underlying(&sm, k, t)
-	if u != option.None && store.TypeCount(sm) != n {
-		return (u, option.Some{Value: sm})
-	}
-	(u, option.None)
-}
-
 // newtypeIn is the mir type of the newtype or refined type t (named
 // name) of package at: its underlying type's, as Go lowers a defined type
 // to its underlying representation. Finding it may intern the instance's
 // declared type in the package's store, kept as variantsIn keeps it.
 func newtypeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int, name string) int fails Refused {
 	try typesFresh(pb, at)
-	let (uo, grown) = typesUnderlying(pb.typeDecls.typedSlice[at].S, pb.typeDecls.typedSlice[at].K, t)
-	let u = match uo {
+	let mut sm = pb.typeDecls.typedSlice[at].S
+	let u = match expr.Underlying(&sm, pb.typeDecls.typedSlice[at].K, t) {
 	case option.Some as x:
 		x.Value
 	case option.None:
 		return refuse("type: named type \(name) is no record, union or newtype")
 	}
-	match grown {
-	case option.Some as sm:
-		pb.typed[at] = load.Typed{..pb.typeDecls.typedSlice[at], S: sm.Value}
-		pb.typeDecls.typedSlice[at].S = sm.Value
-	case option.None:
+	if store.TypeCount(sm) != store.TypeCount(pb.typeDecls.typedSlice[at].S) {
+		pb.typed[at] = load.Typed{..pb.typeDecls.typedSlice[at], S: sm}
+		pb.typeDecls.typedSlice[at].S = sm
 	}
 	try typeIn(pb, at, u, subst)
 }
@@ -791,20 +776,6 @@ func sliceOfArray(pb mut Pb, t int) int {
 	if arrayLen(pb.tab, t) < 0 { t } else { mir.SliceOf(&pb.tab, pb.tab.Types[t].Elem) }
 }
 
-// typesDeclaredUnder looks up the declared underlying type of decl in a local
-// copy of s without borrowing pb, so declaredUnder copies neither load.Typed
-// nor expr.Pkg.
-func typesDeclaredUnder(s store.Store, k expr.Pkg, decl dense.ID[store.Decl]) (option.Option[dense.ID[store.TKey]], option.Option[store.Store]) {
-	let n = store.TypeCount(s)
-	let mut sm = s
-	let nt = store.TNamed(&sm, decl)
-	let u = expr.Underlying(&sm, k, nt)
-	if u != option.None && store.TypeCount(sm) != n {
-		return (u, option.Some{Value: sm})
-	}
-	(u, option.None)
-}
-
 // declaredUnder is the underlying type of the newtype name declared in
 // package at, in that package's store (its parameters KParam), none when
 // name is no newtype there. A grown store is kept as newtypeIn keeps it.
@@ -816,12 +787,12 @@ func declaredUnder(pb mut Pb, at int, name string) option.Option[dense.ID[store.
 	case option.None:
 		return option.None
 	}
-	let (u, grown) = typesDeclaredUnder(pb.typeDecls.typedSlice[at].S, pb.typeDecls.typedSlice[at].K, decl)
-	match grown {
-	case option.Some as sm:
-		pb.typed[at] = load.Typed{..pb.typeDecls.typedSlice[at], S: sm.Value}
-		pb.typeDecls.typedSlice[at].S = sm.Value
-	case option.None:
+	let mut sm = pb.typeDecls.typedSlice[at].S
+	let nt = store.TNamed(&sm, decl)
+	let u = expr.Underlying(&sm, pb.typeDecls.typedSlice[at].K, nt)
+	if store.TypeCount(sm) != store.TypeCount(pb.typeDecls.typedSlice[at].S) {
+		pb.typed[at] = load.Typed{..pb.typeDecls.typedSlice[at], S: sm}
+		pb.typeDecls.typedSlice[at].S = sm
 	}
 	u
 }
@@ -1012,51 +983,19 @@ func hostType(pb mut Pb, at int, name string) bool fails Refused {
 	}
 }
 
-// typesVariantsOf runs infer.VariantsOf on a local copy of s without
-// borrowing pb, so variantsIn reads pb.typeDecls.typedSlice[at] in place
-// without copying load.Typed or infer.Unions.
-func typesVariantsOf(s store.Store, u infer.Unions, t dense.ID[store.TKey]) ([]dense.ID[store.TKey], option.Option[store.Store]) {
-	let n = store.TypeCount(s)
-	let mut sm = s
-	let vs = infer.VariantsOf(&sm, u, t)
-	if store.TypeCount(sm) != n {
-		return (vs, option.Some{Value: sm})
-	}
-	(vs, option.None)
-}
-
 // variantsIn is the variants of the union type t of the package at, none
 // when t is no union. Instantiating a generic union's variants interns
 // types in the package's store: the grown store is kept as the package's,
 // so every later read of those types finds them.
 func variantsIn(pb mut Pb, at int, t dense.ID[store.TKey]) []dense.ID[store.TKey] fails Refused {
 	try typesFresh(pb, at)
-	let (vs, grown) = typesVariantsOf(pb.typeDecls.typedSlice[at].S, pb.typeDecls.typedSlice[at].K.Unions, t)
-	match grown {
-	case option.Some as sm:
-		pb.typed[at] = load.Typed{..pb.typeDecls.typedSlice[at], S: sm.Value}
-		pb.typeDecls.typedSlice[at].S = sm.Value
-	case option.None:
+	let mut sm = pb.typeDecls.typedSlice[at].S
+	let vs = infer.VariantsOf(&sm, pb.typeDecls.typedSlice[at].K.Unions, t)
+	if store.TypeCount(sm) != store.TypeCount(pb.typeDecls.typedSlice[at].S) {
+		pb.typed[at] = load.Typed{..pb.typeDecls.typedSlice[at], S: sm}
+		pb.typeDecls.typedSlice[at].S = sm
 	}
 	vs
-}
-
-// typesOwnVariantsOf instantiates decl at n type parameters in a local copy
-// of s and reads its variants from u without borrowing pb, so ownVariants
-// copies neither load.Typed nor infer.Unions.
-func typesOwnVariantsOf(s store.Store, u infer.Unions, decl dense.ID[store.Decl], n int) ([]dense.ID[store.TKey], option.Option[store.Store]) {
-	let n0 = store.TypeCount(s)
-	let mut sm = s
-	let mut ps = []dense.ID[store.TKey]{}
-	for k in 0..n {
-		ps = ps.Append(store.TParam(&sm, k))
-	}
-	let t = store.TInstance(&sm, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(decl))}, ps)
-	let vs = infer.VariantsOf(&sm, u, t)
-	if vs.Len() > 0 && store.TypeCount(sm) != n0 {
-		return (vs, option.Some{Value: sm})
-	}
-	(vs, option.None)
 }
 
 // ownVariants is the variants of the generic union name of package at,
@@ -1073,12 +1012,16 @@ func ownVariants(pb mut Pb, at int, name string, n int) []dense.ID[store.TKey] f
 	case option.None:
 		return []dense.ID[store.TKey]{}
 	}
-	let (vs, grown) = typesOwnVariantsOf(pb.typeDecls.typedSlice[at].S, pb.typeDecls.typedSlice[at].K.Unions, decl, n)
-	match grown {
-	case option.Some as sm:
-		pb.typed[at] = load.Typed{..pb.typeDecls.typedSlice[at], S: sm.Value}
-		pb.typeDecls.typedSlice[at].S = sm.Value
-	case option.None:
+	let mut sm = pb.typeDecls.typedSlice[at].S
+	let mut ps = []dense.ID[store.TKey]{}
+	for k in 0..n {
+		ps = ps.Append(store.TParam(&sm, k))
+	}
+	let t = store.TInstance(&sm, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(decl))}, ps)
+	let vs = infer.VariantsOf(&sm, pb.typeDecls.typedSlice[at].K.Unions, t)
+	if vs.Len() > 0 && store.TypeCount(sm) != store.TypeCount(pb.typeDecls.typedSlice[at].S) {
+		pb.typed[at] = load.Typed{..pb.typeDecls.typedSlice[at], S: sm}
+		pb.typeDecls.typedSlice[at].S = sm
 	}
 	vs
 }
