@@ -666,10 +666,11 @@ var ergoRunOutputs = []string{".ergo-run/"}
 // ergoRunInputs keys a step that runs compiler/cmd/<name> with
 // bin/ergo-self: the command, the package of the same name it runs (both
 // import std besides, which bin/ergo-self holds), the module file, the
-// binary and the data paths.
+// binary, the data paths and Go, which ergo run builds the program with.
 func ergoRunInputs(name string, data ...string) *Inputs {
 	return &Inputs{
 		Paths: append([]string{"compiler/cmd/" + name + "/", "compiler/" + name + "/", "compiler/ergo.mod"}, data...),
+		Tools: []string{"go"},
 		Built: []string{"bin/ergo-self"},
 	}
 }

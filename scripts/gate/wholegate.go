@@ -335,10 +335,10 @@ func gateOutput(p string, class replay.Class) bool {
 // writes bin/ (Step.Writes), in root, and reports whether each passed. A
 // step that writes only .ergo-run/ is a check whose pass the record holds.
 // No key holds bin/ (gateOutputs), so a replay of a record may meet a
-// bin/ergo from another tree; the build makes it this tree's again. It is "build bin/ergo", a go build the build cache serves, which
-// renames its output only when the bytes differ (stagedBuild). A failed
-// build fails the gate: the record replays, the checkout's binary is not
-// the tree's.
+// bin/ergo from another tree; the build makes it this tree's again. It is
+// "build bin/ergo", a go build the build cache serves, which renames its
+// output only when the bytes differ (stagedBuild). A failed build fails the
+// gate: the record replays, the checkout's binary is not the tree's.
 func rebuildOutputs(root string, steps []*Step, out io.Writer) bool {
 	ok := true
 	for _, step := range steps {

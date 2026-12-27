@@ -2726,6 +2726,7 @@
     "TestDurationsBoundEachTest": 0,
     "TestDurationsOverBound": 0,
     "TestEnclosedRunWrapsEveryStep": 0.19,
+    "TestEveryDeclaredWriteIsAGateOutput": 0.05,
     "TestEnvironmentInputsAreInputs": 0.03,
     "TestExamplesStepKeysOnItsInputs": 0.46,
     "TestExamplesStepKeysTheRunnersClosure": 0.48,

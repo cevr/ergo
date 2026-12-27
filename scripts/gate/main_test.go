@@ -640,7 +640,7 @@ func TestWayfinderSnapshotCheckKeysOnTheSnapshotSourcesAndTheCompiler(t *testing
 	}
 	root := fixture(t)
 	write(t, root, "docs/wayfinder/snapshot.json", "{}\n")
-	write(t, root, "cmd/wayfinder/main.go", "package main\n")
+	write(t, root, "bin/ergo-self", "binary\n")
 	withoutGo := *inputs
 	withoutGo.Tools = nil
 	if keyOf(t, root, inputs) == keyOf(t, root, &withoutGo) {
