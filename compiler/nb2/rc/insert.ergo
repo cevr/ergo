@@ -361,6 +361,26 @@ law LiveSetWordsGrowLinearly() {
 	b <= 2*a+64 && c <= 2*b+64
 }
 
+// insertCloneConsumes reports whether an OSliceClone consumes its operand a
+// in place (K = 1, omitting the trailing ODrop(a)): a must be an owned
+// counted local — not lent (BorrowedArgs / BorrowedLocals), not a mut
+// parameter, not pinned by OLocalRef, and dead after the clone (except on
+// plain-MIR self-rebind where needTmp separates the destination).
+// Runs only on OSliceClone instructions; takes no mir.Func by value.
+func insertCloneConsumes(params int, mutArgs []bool, counted []bool, pinned []bool, cur []uint64, a int, d int, allowSelf bool) bool {
+	if a < 0 || a >= counted.Len() {
+		return false
+	}
+	let isMut = a < params && a < mutArgs.Len() && mutArgs[a]
+	if !counted[a] || isMut || (a < pinned.Len() && pinned[a]) {
+		return false
+	}
+	if allowSelf && a == d {
+		return true
+	}
+	!liveAt(cur, 0, a)
+}
+
 // insertFuncWork walks each block's live set back once, logging the bits
 // each instruction flips, then forward, unflipping them: the set after
 // every instruction without a copy per instruction.
@@ -665,11 +685,15 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 				sites = sites.Append(mir.UnwindSite{Block: bi, Ins: code.Len(), LiveLocals: lvSite})
 			}
 
+			let cloneConsumes = ins.Op == mir.OSliceClone && insertCloneConsumes(f.Params, f.MutArgs, counted, pinned, cur, ins.A, ins.D, true)
+			if cloneConsumes {
+				emitIns = mir.Ins{..emitIns, K: 1}
+			}
 			code = code.Append(emitIns)
 
 			let distinctBorrow = uniqueInts(borrowed, []int{})
 			for u in distinctBorrow {
-				if !(u != d && liveAt(cur, 0, u)) {
+				if !(u != d && liveAt(cur, 0, u)) && !(cloneConsumes && u == ins.A) {
 					code = code.Append(mkDrop(u))
 				}
 			}
@@ -1067,4 +1091,264 @@ law PerceusBalancesMutParams() {
 	let (rOk, _, stOk) = interp.CallChecked(rcp, 0, []interp.V{interp.IntV(0)}, 1000)
 	let (rFl, _, stFl) = interp.CallChecked(rcp, 0, []interp.V{interp.IntV(1)}, 1000)
 	rOk.Kind == interp.RValue && rOk.V.S == "updated" && stOk.LiveCells == 0 && stOk.Errors.Len() == 0 && rFl.Kind == interp.RValue && rFl.V.S == "updated:err" && stFl.LiveCells == 0 && stFl.Errors.Len() == 0
+}
+
+func insertCloneKs(f mir.Func) []int {
+	let mut ks = []int{}
+	for ins in f.Code {
+		if ins.Op == mir.OSliceClone {
+			ks = ks.Append(ins.K)
+		}
+	}
+	ks
+}
+
+func insertCloneHasTrailingDrop(f mir.Func) bool {
+	for i, ins in f.Code {
+		if ins.Op == mir.OSliceClone && ins.K == 1 && i+1 < f.Code.Len() {
+			let nxt = f.Code[i+1]
+			if nxt.Op == mir.ODrop && nxt.A == ins.A {
+				return true
+			}
+		}
+	}
+	false
+}
+
+func insertCloneVerifyInt(p mir.Program, args []interp.V, want int) bool {
+	let (r, _, st) = interp.CallChecked(p, p.Entry, args, 2000)
+	r.Kind == interp.RValue && r.V.N == want && st.LiveCells == 0 && st.Errors.Len() == 0
+}
+
+// InsertMarksOwnedDeadSliceCloneOnly: rc.Insert marks OSliceClone K = 1 and
+// omits the trailing ODrop only when its operand is an owned counted local
+// that is dead after the clone (including self-rebind in plain MIR), in both
+// plain and SSA forms. An operand live on any branch after the clone, in
+// Func.BorrowedLocals, a lent parameter (BorrowedArgs), a mut parameter
+// (including self-rebind), or pinned by OLocalRef keeps K = 0, and VerifyRC
+// holds in every case.
+law InsertMarksOwnedDeadSliceCloneOnly(branch bool) {
+	let mut t = mir.NewTable()
+	let slI = mir.SliceOf(&t, mir.TInt)
+	let recT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "CloneBox", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "Xs", T: slI, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "rc.CloneBox"})
+	let refSl = mir.RefOf(&t, slI)
+	let cInt = func(d int, k int) mir.Ins { mir.Ins{..rcIns(mir.OConst, d, -1, -1, -1), K: k} }
+
+	// 1. Owned dead local from OSub (slices.Drop shape): K = 1, no trailing ODrop.
+	let fDead = mir.Func{
+		..mir.NewFunc("dead", 1, []int{mir.TInt, mir.TInt, mir.TInt, slI, mir.TInt, mir.TInt, slI, slI, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			cInt(1, 10),
+			cInt(2, 20),
+			mir.Ins{..rcIns(mir.OSlice, 3, -1, -1, -1), Xs: []int{1, 2, 1}},
+			cInt(4, 1),
+			cInt(5, 3),
+			rcIns(mir.OSub, 6, 3, 4, 5),
+			rcIns(mir.OSliceClone, 7, 6, -1, -1),
+			rcIns(mir.OLen, 8, 7, -1, -1),
+			rcIns(mir.ORet, -1, 8, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let pDead = mir.Program{Types: t, Funcs: []mir.Func{fDead}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let rcDead = Insert(pDead)
+	let rcDeadSsa = Insert(mir.ProgramToSSA(pDead))
+	let ksDead = insertCloneKs(rcDead.Funcs[0])
+	let ksDeadSsa = insertCloneKs(rcDeadSsa.Funcs[0])
+	let okDead = ksDead.Len() == 1 && ksDead[0] == 1 && !insertCloneHasTrailingDrop(rcDead.Funcs[0]) &&
+		ksDeadSsa.Len() == 1 && ksDeadSsa[0] == 1 && !insertCloneHasTrailingDrop(rcDeadSsa.Funcs[0]) &&
+		insertCloneVerifyInt(rcDead, []interp.V{interp.IntV(0)}, 2) &&
+		insertCloneVerifyInt(rcDeadSsa, []interp.V{interp.IntV(0)}, 2)
+
+	// 2. Owned local live on ONE path after clone (branch): K = 0.
+	let fBranch = mir.Func{
+		..mir.NewFunc("br", 1, []int{mir.TInt, mir.TInt, mir.TInt, slI, mir.TInt, mir.TInt, slI, slI, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TBool}, mir.TInt, []int{}, []mir.Ins{
+			cInt(1, 10),
+			cInt(2, 20),
+			mir.Ins{..rcIns(mir.OSlice, 3, -1, -1, -1), Xs: []int{1, 2, 1}},
+			cInt(4, 1),
+			cInt(5, 3),
+			rcIns(mir.OSub, 6, 3, 4, 5),
+			rcIns(mir.OSliceClone, 7, 6, -1, -1),
+			cInt(11, 0),
+			rcIns(mir.OBin, 12, 0, 11, mir.BNe),
+			rcIns(mir.OBranch, -1, 12, 0, 1),
+			mkLabel(0),
+			rcIns(mir.OLen, 8, 6, -1, -1),
+			rcIns(mir.OLen, 9, 7, -1, -1),
+			rcIns(mir.OBin, 10, 8, 9, mir.BAdd),
+			rcIns(mir.ORet, -1, 10, -1, -1),
+			mkLabel(1),
+			rcIns(mir.OLen, 9, 7, -1, -1),
+			rcIns(mir.ORet, -1, 9, -1, -1),
+		}, 2),
+		MutArgs: []bool{false},
+	}
+	let pBranch = mir.Program{Types: t, Funcs: []mir.Func{fBranch}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let rcBr = Insert(pBranch)
+	let rcBrSsa = Insert(mir.ProgramToSSA(pBranch))
+	let ksBr = insertCloneKs(rcBr.Funcs[0])
+	let ksBrSsa = insertCloneKs(rcBrSsa.Funcs[0])
+	let brArg = if branch { 1 } else { 0 }
+	let wantBr = if branch { 4 } else { 2 }
+	let okBr = ksBr.Len() == 1 && ksBr[0] == 0 && ksBrSsa.Len() == 1 && ksBrSsa[0] == 0 &&
+		insertCloneVerifyInt(rcBr, []interp.V{interp.IntV(brArg)}, wantBr) &&
+		insertCloneVerifyInt(rcBrSsa, []interp.V{interp.IntV(brArg)}, wantBr)
+
+	// 3. Operand in Func.BorrowedLocals (projected field of owned record): K = 0.
+	let fProj = mir.Func{
+		..mir.NewFunc("proj", 1, []int{mir.TInt, mir.TInt, slI, recT, slI, slI, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			cInt(1, 5),
+			mir.Ins{..rcIns(mir.OSlice, 2, -1, -1, -1), Xs: []int{1, 1, 1}},
+			mir.Ins{..rcIns(mir.ORec, 3, -1, -1, -1), Xs: []int{2}},
+			rcIns(mir.OField, 4, 3, 0, -1),
+			rcIns(mir.OSliceClone, 5, 4, -1, -1),
+			rcIns(mir.OLen, 6, 5, -1, -1),
+			rcIns(mir.ORet, -1, 6, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let pProj = mir.Program{Types: t, Funcs: []mir.Func{fProj}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let rcProj = Insert(pProj)
+	let rcProjSsa = Insert(mir.ProgramToSSA(pProj))
+	let ksProj = insertCloneKs(rcProj.Funcs[0])
+	let ksProjSsa = insertCloneKs(rcProjSsa.Funcs[0])
+	let okProj = mir.LentLocal(rcProj.Funcs[0], 4) && mir.LentLocal(rcProjSsa.Funcs[0], 4) &&
+		ksProj.Len() == 1 && ksProj[0] == 0 && ksProjSsa.Len() == 1 && ksProjSsa[0] == 0 &&
+		insertCloneVerifyInt(rcProj, []interp.V{interp.IntV(0)}, 3) &&
+		insertCloneVerifyInt(rcProjSsa, []interp.V{interp.IntV(0)}, 3)
+
+	// 4. Lent parameter (BorrowedArgs): K = 0.
+	let fLentCallee = mir.Func{
+		..mir.NewFunc("lentCallee", 1, []int{slI, slI, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OSliceClone, 1, 0, -1, -1),
+			rcIns(mir.OLen, 2, 1, -1, -1),
+			rcIns(mir.ORet, -1, 2, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let fLentCaller = mir.Func{
+		..mir.NewFunc("lentCaller", 1, []int{mir.TInt, mir.TInt, slI, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			cInt(1, 7),
+			mir.Ins{..rcIns(mir.OSlice, 2, -1, -1, -1), Xs: []int{1, 1, 1}},
+			mir.Ins{..rcIns(mir.OCall, 3, 1, -1, -1), Xs: []int{2}},
+			rcIns(mir.ORet, -1, 3, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let pLent = mir.Program{Types: t, Funcs: []mir.Func{fLentCaller, fLentCallee}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let rcLent = Insert(pLent)
+	let rcLentSsa = Insert(mir.ProgramToSSA(pLent))
+	let ksLent = insertCloneKs(rcLent.Funcs[1])
+	let ksLentSsa = insertCloneKs(rcLentSsa.Funcs[1])
+	let okLent = mir.LentParam(rcLent.Funcs[1], 0) && mir.LentParam(rcLentSsa.Funcs[1], 0) &&
+		ksLent.Len() == 1 && ksLent[0] == 0 && ksLentSsa.Len() == 1 && ksLentSsa[0] == 0 &&
+		insertCloneVerifyInt(rcLent, []interp.V{interp.IntV(0)}, 3) &&
+		insertCloneVerifyInt(rcLentSsa, []interp.V{interp.IntV(0)}, 3)
+
+	// 5. Mut parameter (not passed own), both read and self-rebind: K = 0.
+	let fMutCallee = mir.Func{
+		..mir.NewFunc("mutCallee", 1, []int{slI, slI, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OSliceClone, 1, 0, -1, -1),
+			rcIns(mir.OLen, 2, 1, -1, -1),
+			rcIns(mir.ORet, -1, 2, -1, -1),
+		}, 0),
+		MutArgs: []bool{true},
+	}
+	let fMutCaller = mir.Func{
+		..mir.NewFunc("mutCaller", 1, []int{mir.TInt, mir.TInt, slI, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			cInt(1, 9),
+			mir.Ins{..rcIns(mir.OSlice, 2, -1, -1, -1), Xs: []int{1, 1, 1}},
+			mir.Ins{..rcIns(mir.OCall, 3, 1, -1, -1), Xs: []int{2}},
+			rcIns(mir.ORet, -1, 3, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let pMut = mir.Program{Types: t, Funcs: []mir.Func{fMutCaller, fMutCallee}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let rcMut = Insert(pMut)
+	let rcMutSsa = Insert(mir.ProgramToSSA(pMut))
+	let ksMut = insertCloneKs(rcMut.Funcs[1])
+	let ksMutSsa = insertCloneKs(rcMutSsa.Funcs[1])
+	let fMutRebind = mir.Func{
+		..mir.NewFunc("mutRebind", 1, []int{slI, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OSliceClone, 0, 0, -1, -1),
+			rcIns(mir.OLen, 1, 0, -1, -1),
+			rcIns(mir.ORet, -1, 1, -1, -1),
+		}, 0),
+		MutArgs: []bool{true},
+	}
+	let pMutRebind = mir.Program{Types: t, Funcs: []mir.Func{fMutCaller, fMutRebind}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let rcMutRebind = Insert(pMutRebind)
+	let ksMutRebind = insertCloneKs(rcMutRebind.Funcs[1])
+	let okMut = ksMut.Len() == 1 && ksMut[0] == 0 && ksMutSsa.Len() == 1 && ksMutSsa[0] == 0 &&
+		ksMutRebind.Len() == 1 && ksMutRebind[0] == 0 &&
+		insertCloneVerifyInt(rcMut, []interp.V{interp.IntV(0)}, 3) &&
+		insertCloneVerifyInt(rcMutSsa, []interp.V{interp.IntV(0)}, 3) &&
+		insertCloneVerifyInt(rcMutRebind, []interp.V{interp.IntV(0)}, 3)
+
+	// 6. Borrowed ORefLoad from a pinned local (OLocalRef + ORefStore + ORefLoad): K = 0.
+	let fPinned = mir.Func{
+		..mir.NewFunc("pinned", 1, []int{mir.TInt, slI, refSl, mir.TInt, slI, mir.TInt, mir.TInt, slI, slI, slI, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OLocalRef, 2, 1, -1, -1),
+			cInt(3, 10),
+			mir.Ins{..rcIns(mir.OSlice, 4, -1, -1, -1), Xs: []int{3, 3, 3}},
+			cInt(5, 1),
+			cInt(6, 3),
+			rcIns(mir.OSub, 7, 4, 5, 6),
+			rcIns(mir.ORefStore, -1, 2, 7, -1),
+			rcIns(mir.ORefLoad, 8, 2, -1, -1),
+			rcIns(mir.OSliceClone, 9, 8, -1, -1),
+			rcIns(mir.OLen, 10, 9, -1, -1),
+			rcIns(mir.ORet, -1, 10, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let pPinned = mir.Program{Types: t, Funcs: []mir.Func{fPinned}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let rcPin = Insert(pPinned)
+	let rcPinSsa = Insert(mir.ProgramToSSA(pPinned))
+	let ksPin = insertCloneKs(rcPin.Funcs[0])
+	let ksPinSsa = insertCloneKs(rcPinSsa.Funcs[0])
+	let okPin = mir.LentLocal(rcPin.Funcs[0], 8) &&
+		ksPin.Len() == 1 && ksPin[0] == 0 && ksPinSsa.Len() == 1 && ksPinSsa[0] == 0 &&
+		insertCloneVerifyInt(rcPin, []interp.V{interp.IntV(0)}, 2) &&
+		insertCloneVerifyInt(rcPinSsa, []interp.V{interp.IntV(0)}, 2)
+
+	// 7. Plain-MIR self-rebind of owned local: K = 1, no trailing ODrop.
+	let fSelf = mir.Func{
+		..mir.NewFunc("self", 1, []int{mir.TInt, mir.TInt, slI, mir.TInt, mir.TInt, slI, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			cInt(1, 10),
+			mir.Ins{..rcIns(mir.OSlice, 2, -1, -1, -1), Xs: []int{1, 1, 1}},
+			cInt(3, 1),
+			cInt(4, 3),
+			rcIns(mir.OSub, 5, 2, 3, 4),
+			rcIns(mir.OSliceClone, 5, 5, -1, -1),
+			rcIns(mir.OLen, 6, 5, -1, -1),
+			rcIns(mir.ORet, -1, 6, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let pSelf = mir.Program{Types: t, Funcs: []mir.Func{fSelf}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let rcSelf = Insert(pSelf)
+	let ksSelf = insertCloneKs(rcSelf.Funcs[0])
+	let okSelf = ksSelf.Len() == 1 && ksSelf[0] == 1 && !insertCloneHasTrailingDrop(rcSelf.Funcs[0]) &&
+		insertCloneVerifyInt(rcSelf, []interp.V{interp.IntV(0)}, 2)
+
+	if !okDead {
+		return false
+	}
+	if !okBr {
+		return false
+	}
+	if !okProj {
+		return false
+	}
+	if !okLent {
+		return false
+	}
+	if !okMut {
+		return false
+	}
+	if !okPin {
+		return false
+	}
+	okSelf
 }
