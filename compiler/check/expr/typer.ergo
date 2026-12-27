@@ -2942,6 +2942,65 @@ law FailArmTakesAnErrorType(kind int, named bool, n int) {
 	failArmS108(src) == want && failArmS108(generic) == []string{}
 }
 
+// FailTakesAnImportedTypeThisPackagesRowNames: fail takes a struct that an
+// error row of this package or of the package that declares it names, and no
+// other (types.md, Error types 1; stmt's fail arm). The seed draws the
+// declaring package (this one, an import or the prelude), whether a row there
+// names the type, the row of this package that does (none, the failing
+// function's, another function's, one naming a union of the type, or one
+// naming that union's variants), and the value, written at fail or bound, as
+// the union in the last two. An import's union is an error type only where its
+// own package makes each variant one (rule 4).
+law FailTakesAnImportedTypeThisPackagesRowNames(n int, who int, own int, declared bool, bound bool) {
+	let m = ((n % 7) + 7) % 7
+	let w = (who%3 + 3) % 3
+	let o = if w == 2 { (own%3 + 3) % 3 } else { (own%5 + 5) % 5 }
+	let q = if w == 1 { "lib." } else { "" }
+	let ty = "\(q)E"
+	let vt = if o == 4 || o == 3 && bound { "\(q)U" } else { ty }
+	let union = if o >= 3 { "type G { M int }\n\ntype U = E | G\n\n" } else { "" }
+	let decl = "type E { N int }\n\n\(union)" + if declared { "func mark(n int) fails \(if o >= 3 { "U" } else { "E" }) { let _ = n }\n\n" } else { "" }
+	let head = []string{decl, "import m/lib\n\n", ""}[w]
+	let other = if o == 2 { "func g(n int) fails \(ty) { let _ = n }\n\n" } else { "" }
+	let row = []string{"F", ty, "F", "\(q)U", "\(q)E | \(q)G"}[o]
+	let body = if bound || o == 4 { "\tlet v \(vt) = \(ty){N: \(m)}\n\tfail v\n" } else { "\tfail \(ty){N: \(m)}\n" }
+	let src = "\(head)type F { N int }\n\n\(other)func f() fails \(row) {\n\(body)}\n"
+	let want = if declared || o == 1 || o == 2 || o >= 3 && w == 0 {
+		[]string{}
+	} else {
+		[]string{"S108 fail takes a failure: a value of an error type, and this is \(vt) (rows.md, Error rows 4)"}
+	}
+	typerFailDepDiags([]string{"m/own", "m/lib", "prelude"}[w], decl, src) == want
+}
+
+// typerFailDepDiags is the lookup diagnostics of src, each "CODE MESSAGE",
+// checked over the one package depSrc at path: an import, or the prelude,
+// whose type E the foreign table holds as a program's does.
+func typerFailDepDiags(path string, depSrc string, src string) []string {
+	let depFiles = []bind.File{bind.File{Name: "dep.ergo", Parsed: syntax.Parse(depSrc)}}
+	let depPs = bind.BuildParents(depFiles)
+	let depCollected = bind.Collect(path, depFiles)
+	let (depBound, depU) = bind.Bind(depCollected, []store.Frozen{}, depPs, depFiles, 1)
+	let mut ds = depBound
+	let dk = Load(&ds, depFiles, depU, depPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, path == "prelude")
+	let (foreign, ifaces) = if path == "prelude" {
+		([]types.Foreign{types.Foreign{Qual: "-", Name: "E", Arity: 0, Path: path, Print: "E", Key: "E", Variants: []int{}, VarArgs: [][]int{}}}, []types.Iface{})
+	} else {
+		([]types.Foreign{}, []types.Iface{types.Interface(depCollected, []syntax.Parsed{depFiles[0].Parsed}, dk.Kinds, dk.Ext, dk.Foreign, []types.Iface{})})
+	}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let collected = bind.Collect("m/app", files)
+	let (bound, u) = bind.Bind(collected, if path == "prelude" { []store.Frozen{} } else { []store.Frozen{store.Freeze(ds)} }, ps, files, 1)
+	let mut s = bound
+	let k = WithDeps(Load(&s, files, u, ps, types.ExtOf(collected, ifaces), foreign, ifaces, false), []Dep{Dep{Path: path, S: ds, K: dk}})
+	let mut out = []string{}
+	for d in Check(&s, k).LookupDiags {
+		out = out.Append("\(d.Code) \(d.Message)")
+	}
+	out
+}
+
 // contextEntry types only the provider. A key names a capability or an
 // embedded context, not a value expression (context.go). The provider of
 // one capability converts to it as an assignment does (context.go
@@ -4162,17 +4221,18 @@ func typerUsedWithIsUsed(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 }
 
 // AWithThatEndsABodyYieldsAValue: a with block that ends a body with a
-// result, by itself, under an if, in a branch of a value if, in a law or
-// in the block a callee wants a value of, yields one: a last call that
-// returns nothing is S107 at the call, and neither a mismatch nor the
-// body's own end is told beside it. Where nothing asks for the value (a
-// statement before the last, a body with no result, though it fails) it is
-// silent (rows.md, Totality 3; call.go yieldingBlock).
+// result, by itself, under an if, in a branch of a value if, in the arm of
+// a used catch, in a law or in the block a callee wants a value of, yields
+// one: a last call that returns nothing is S107 at the call, and neither a
+// mismatch nor the body's own end is told beside it. Where nothing asks for
+// the value (a statement before the last of a body or of a catch arm, a
+// body with no result, though it fails) it is silent (rows.md, Totality 3;
+// call.go yieldingBlock).
 law AWithThatEndsABodyYieldsAValue(use int, last int) {
-	let u = (use%8 + 8) % 8
+	let u = (use%9 + 9) % 9
 	let none = last%2 == 0
 	let block = if none { "with Live { program() }" } else { "with Live { one() }" }
-	let decls = "let Live = context {}\n\nfunc program() {}\n\nfunc one() int { 1 }\n\nfunc use(f func() int) int { f() }\n\nfunc run(f func()) { f() }\n\n"
+	let decls = "let Live = context {}\n\nfunc program() {}\n\nfunc one() int { 1 }\n\nfunc use(f func() int) int { f() }\n\nfunc run(f func()) { f() }\n\ntype Oops {}\n\nfunc may() int fails Oops {\n\tif one() == 2 { fail Oops }\n\t1\n}\n\n"
 	let src = decls + if u == 0 {
 		"func c() int {\n\t\(block)\n}\n"
 	} else if u == 1 {
@@ -4186,11 +4246,13 @@ law AWithThatEndsABodyYieldsAValue(use int, last int) {
 	} else if u == 5 {
 		"func c() int {\n\tuse() { \(block) }\n}\n"
 	} else if u == 6 {
-		"func c() int {\n\twith Live { program() }\n\trun() { with Live { program() } }\n\t2\n}\n"
+		"func c() int {\n\twith Live { program() }\n\trun() { with Live { program() } }\n\tlet x = may() catch {\n\tcase Oops:\n\t\twith Live { program() }\n\t\treturn 3\n\t}\n\tx\n}\n"
+	} else if u == 8 {
+		"func c() int {\n\tlet x = may() catch {\n\tcase Oops:\n\t\t\(block)\n\t}\n\tx\n}\n"
 	} else {
-		"type Oops {}\n\nfunc c() fails Oops {\n\tif one() == 2 { fail Oops }\n\twith Live { program() }\n}\n"
+		"func c() fails Oops {\n\tif one() == 2 { fail Oops }\n\twith Live { program() }\n}\n"
 	}
-	let want = if u >= 6 || !none {
+	let want = if u == 6 || u == 7 || !none {
 		""
 	} else {
 		"\(strings.LastIndex(src, "program()")) S107 program returns nothing, and the block's value is used: use the block as a statement, without let _ = (rows.md, Totality 3)"
@@ -4213,8 +4275,8 @@ func typerUsedWithEndsBody(k Pkg, t Typer, from dense.ID[store.PNode], known boo
 			let (_, row) = bind.RowOf(k.Ps, up)
 			let x = syntax.NodeAt(tr, row)
 			let kd = syntax.KindOf(tr, x)
-			if kd == syntax.KBlockStmt || kd == syntax.KCaseClause {
-				let l = if kd == syntax.KBlockStmt { syntax.BlockStmtOf(tr, x).List } else { syntax.CaseClauseOf(tr, x).Body }
+			if kd == syntax.KBlockStmt || kd == syntax.KCaseClause || kd == syntax.KCatchArm {
+				let l = if kd == syntax.KBlockStmt { syntax.BlockStmtOf(tr, x).List } else if kd == syntax.KCatchArm { syntax.CatchArmOf(tr, x).Body } else { syntax.CaseClauseOf(tr, x).Body }
 				if syntax.Item(tr, l, syntax.Len(l)-1) != syntax.NodeAt(tr, below) {
 					return false
 				}

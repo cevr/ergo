@@ -1570,8 +1570,15 @@ func compileProgramTracked(loadProg0 load.Program, passed Map[string, ExternBody
 		prog.RootPkg = uint32(nPkgs - 1)
 	}
 	wireIndex(&prog)
-	ExtractWitnessMetadata(prog, loadProg, &prog.Witnesses, &prog.RefSpecs)
-	memberlawName(&prog, memberBound)
+	// The tables are filled beside prog and set in it afterwards, so the
+	// extraction reads prog in place. prog itself is the result: a
+	// Program{..prog} shares its parts, and every caller would clone it.
+	let mut witnesses = NewWitnessTable()
+	let mut refSpecs = NewRefinementTable()
+	ExtractWitnessMetadata(prog, loadProg, &witnesses, &refSpecs)
+	memberlawName(prog, &witnesses, memberBound)
+	prog.Witnesses = witnesses
+	prog.RefSpecs = refSpecs
 	(prog, errs, peakLiveCtxs)
 }
 

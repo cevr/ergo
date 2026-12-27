@@ -1,0 +1,8 @@
+exit 0|copy 1 2 3 4 / 0 0 0 0
+own 0 0
+table 1 2 3 4 / 0 0 0 0 / 0 0 0 0
+part 1 2 3 4 5 / 0 0
+field 1 2 3 4 / 0 0 0 0
+through 0 0 0 0
+later 0 0 / 104 105
+none 0
