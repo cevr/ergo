@@ -6,6 +6,9 @@
 // internal/linked/stamp.go (GOOS=linux GOARCH=amd64 CGO_ENABLED=1) so no
 // Go package path list is duplicated in shell prose, and the linked target
 // asks that generator for its own input list (linked.GeneratorInputs).
+// Where a closure holds a linked Go package (internal/linked/<name>), the
+// Ergo packages it is made from are inputs too, read from their import lines
+// (linkedErgoMatch): the checked-in Go may not be made again yet.
 //
 // Exit codes:
 //
@@ -131,7 +134,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "changed: %v\n", err)
 			return 2
 		}
-		matched = matchesClosure(diffFiles, files, dirs, spec.extra)
+		ergo, err := linkedErgoMatch(*dir, dirs)
+		if err != nil {
+			fmt.Fprintf(stderr, "changed: %v\n", err)
+			return 2
+		}
+		matched = matchesClosure(diffFiles, files, dirs, func(rel string) bool { return spec.extra(rel) || ergo(rel) })
 	}
 	if len(matched) == 0 {
 		return 1
@@ -257,6 +265,145 @@ func linkedMatch(dir string) (func(rel string) bool, error) {
 		}
 		return false
 	}, nil
+}
+
+// linkedErgoMatch matches the Ergo sources of the linked Go packages among
+// goDirs, a target's Go closure: for each row of linked.Packages whose folder
+// the closure holds, the sources of its exported package and of every package
+// of its module that one reaches by import, and the module's ergo.mod. The
+// packages are read from the tree at dir, so no list of them is kept here.
+func linkedErgoMatch(dir string, goDirs map[string]bool) (func(rel string) bool, error) {
+	packages := map[string]bool{}
+	mods := map[string]bool{}
+	for _, p := range linked.Packages {
+		if !goDirs[p.Dir()] {
+			continue
+		}
+		mods[path.Join(p.ModuleDir(), "ergo.mod")] = true
+		if err := addErgoClosure(dir, p, packages); err != nil {
+			return nil, fmt.Errorf("the Ergo packages of %s: %w", p.Dir(), err)
+		}
+	}
+	return func(rel string) bool {
+		return mods[rel] || (packages[path.Dir(rel)] && linkedSource(path.Base(rel)))
+	}, nil
+}
+
+// linkedSource reports whether the linked generator reads the file name of a
+// package folder: an Ergo source that is not the test build's, or a C source
+// or header the package may embed.
+func linkedSource(name string) bool {
+	switch path.Ext(name) {
+	case ".ergo":
+		return !strings.HasSuffix(name, "_test.ergo")
+	case ".c", ".h":
+		return true
+	}
+	return false
+}
+
+// addErgoClosure adds to packages the folders, from the repository root dir,
+// of p's exported package and of the packages of its module it reaches. An
+// import of std is no folder of the module and ends there (the targets take
+// std/ whole); one that names no folder of either is an error.
+func addErgoClosure(dir string, p linked.Package, packages map[string]bool) error {
+	module, err := ergoModuleName(filepath.Join(dir, filepath.FromSlash(p.ModuleDir()), "ergo.mod"))
+	if err != nil {
+		return err
+	}
+	queue := []string{path.Join(p.ModuleDir(), p.Exports)}
+	for len(queue) > 0 {
+		pkg := queue[0]
+		queue = queue[1:]
+		if packages[pkg] {
+			continue
+		}
+		packages[pkg] = true
+		entries, err := os.ReadDir(filepath.Join(dir, filepath.FromSlash(pkg)))
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if e.IsDir() || path.Ext(e.Name()) != ".ergo" || !linkedSource(e.Name()) {
+				continue
+			}
+			file := path.Join(pkg, e.Name())
+			text, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(file)))
+			if err != nil {
+				return err
+			}
+			imports, err := ergoImports(string(text))
+			if err != nil {
+				return fmt.Errorf("%s: %w", file, err)
+			}
+			for _, imp := range imports {
+				folder := path.Join("std", imp)
+				inModule := imp == module || strings.HasPrefix(imp, module+"/")
+				if inModule {
+					folder = path.Join(p.ModuleDir(), strings.TrimPrefix(imp, module))
+				}
+				if info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(folder))); err != nil || !info.IsDir() {
+					return fmt.Errorf("%s: import %s names no folder (%s)", file, imp, folder)
+				}
+				if inModule {
+					queue = append(queue, folder)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// ergoModuleName is the module an ergo.mod names.
+func ergoModuleName(file string) (string, error) {
+	text, err := os.ReadFile(file)
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.Lines(string(text)) {
+		if f := strings.Fields(line); len(f) >= 2 && f[0] == "module" {
+			return f[1], nil
+		}
+	}
+	return "", fmt.Errorf("%s names no module", file)
+}
+
+// ergoImports is the Ergo import paths of a source: its lines
+// `import [alias] path`, which come before every other declaration
+// (docs/spec/grammar.md, Declarations 1). It reads the lines and not the
+// syntax tree, because the parser this binary links may be older than the
+// source. A Go import (`import go`) names no Ergo package: the linked Go
+// imports it, so go list has it.
+func ergoImports(text string) ([]string, error) {
+	var out []string
+	for {
+		text = strings.TrimLeft(text, " \t\r\n;")
+		if strings.HasPrefix(text, "//") {
+			_, text, _ = strings.Cut(text, "\n")
+			continue
+		}
+		if strings.HasPrefix(text, "/*") {
+			_, text, _ = strings.Cut(text, "*/")
+			continue
+		}
+		end := len(text)
+		for _, stop := range []string{"\n", ";", "//", "/*"} {
+			if i := strings.Index(text[:end], stop); i >= 0 {
+				end = i
+			}
+		}
+		f := strings.Fields(text[:end])
+		text = text[end:]
+		switch {
+		case len(f) == 0 || f[0] != "import":
+			return out, nil
+		case len(f) > 2 && f[1] == "go":
+		case len(f) == 2 || len(f) == 3:
+			out = append(out, f[len(f)-1])
+		default:
+			return nil, fmt.Errorf("cannot read the import line %q", strings.Join(f, " "))
+		}
+	}
 }
 
 func matchesClosure(changed []string, files, dirs map[string]bool, extra func(string) bool) []string {
