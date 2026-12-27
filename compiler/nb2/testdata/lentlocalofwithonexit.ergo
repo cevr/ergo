@@ -1,0 +1,50 @@
+// lentlocalofwithonexit: a with that lends a Closer local owns nothing, so
+// a scope.OnExit in its block is the function's: it runs at the function's
+// end, after what follows the with and before the Close of the local
+// declared above it, last registered first (docs/spec/resources.md, R11;
+// docs/spec/runtime.md, Exit actions 2). A trace's digit pairs: 33 the exit
+// action, 6 after the with, 8 the caller, 9n the Close of One n; the last
+// pair is the function's result.
+import scope
+import sync
+
+type A { Get() int }
+
+type One { id int, log sync.Ref[int] } implements A, Closer
+
+func Get(o One) int { o.id }
+
+func Close(o One) { o.log.Update(func(v int) int { v*100 + 90 + o.id }) }
+
+func push(log sync.Ref[int], n int) { log.Update(func(v int) int { v*100 + n }) }
+
+func lent(log sync.Ref[int], n int) int {
+	let p = One{id: n, log: log}
+	let r = with context { A: p } {
+		scope.OnExit() { push(log, 33) }
+		A.Get()
+	}
+	push(log, 6)
+	r
+}
+
+func between(log sync.Ref[int], n int) int {
+	let p = One{id: n, log: log}
+	let r = with context { A: p } {
+		scope.OnExit() { push(log, 33) }
+		A.Get()
+	}
+	let q = One{id: n + 1, log: log}
+	let s = with context { A: q } { A.Get() }
+	push(log, 6)
+	r + s
+}
+
+func shown(name string, n int, body func(log sync.Ref[int], n int) int) string {
+	let log = sync.NewRef[int](0)
+	let r = body(log, n)
+	push(log, 8)
+	"\(name) \(log.Get()*100 + r)\n"
+}
+
+func Main(argc int) string { shown("lent", argc, lent) + shown("between", argc, between) }
