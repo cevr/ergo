@@ -1152,6 +1152,20 @@ func main() {
 	use(Mine)
 }
 `,
+	// std fs FolderCloner: open, as fs.Files and fs.Writes are; a test
+	// provides a fake folder cloner beside fs.Host.
+	"fs.FolderCloner": `import fs
+
+type Mine {} implements fs.FolderCloner
+
+func CloneFolder(_ Mine, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice | fs.Exists | fs.Unsupported {}
+
+func use(_ fs.FolderCloner) {}
+
+func main() {
+	use(Mine)
+}
+`,
 	// std io (std-align S1b): open, as no std extern's result names them
 	// (stdlib.md, io 6).
 	"io.Stdout": `import io
@@ -2670,6 +2684,7 @@ var openStd = map[string]bool{
 	"fs.RootWrites":         true,
 	"fs.Root":               true,
 	"fs.RootDurable":        true,
+	"fs.FolderCloner":       true,
 	"net.Network":           true,
 	"net.UnixNetwork":       true,
 	"fstest.Confined":       true,
