@@ -115,7 +115,8 @@ func Findings(s store.Store, k expr.Pkg, t expr.Typer) []diag.Diag {
 func pureargsRound(w pureargsWorld, decls []pureargsDecl, calls [](int, int)) []diag.Diag {
 	let mut out = []diag.Diag{}
 	let mut untyped = []int{}
-	for (c, d) in calls {
+	for call in calls {
+		let (c, d) = call
 		let decl = decls[d]
 		for i, pure in decl.pure {
 			if !pure {
@@ -223,7 +224,8 @@ func pureargsDeclsOf(dep int, k expr.Pkg) []pureargsDecl {
 		let mut any = false
 		let mut pure = []bool{}
 		let mut params = []string{}
-		for (fd, name) in pureargsParams(p, f.Decl) {
+		for param in pureargsParams(p, f.Decl) {
+			let (fd, name) = param
 			pure = pure.Append(fd.PurePos >= 0)
 			any = any || fd.PurePos >= 0
 			params = params.Append(match dense.Unpack(name) {
@@ -559,7 +561,8 @@ func pureargsBound(w pureargsWorld, st pureargsState, at pureargsPlace) pureargs
 func pureargsBind(w pureargsWorld, st mut pureargsState, dep int, f expr.Fn, args []pureargsPlace) int {
 	let k = w.pureargsK(dep)
 	let mut names = []dense.ID[store.PNode]{}
-	for (_, name) in pureargsParams(k.Parsed[f.File], f.Decl) {
+	for param in pureargsParams(k.Parsed[f.File], f.Decl) {
+		let (_, name) = param
 		names = names.Append(match dense.Unpack(name) {
 		case option.Some{n}:
 			bind.PNodeOf(k.Ps, f.File, n)
@@ -941,7 +944,8 @@ func pureargsName(w pureargsWorld, dep int, f expr.Fn, recv bool) string {
 	let p = k.Parsed[f.File]
 	let mut owner = ""
 	if recv {
-		for (fd, _) in pureargsParams(p, f.Decl) {
+		for param in pureargsParams(p, f.Decl) {
+			let (fd, _) = param
 			match dense.Unpack(fd.Type) {
 			case option.Some{t}:
 				let base = pureargsFun(p, t)
