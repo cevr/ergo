@@ -142,20 +142,12 @@ func fields(text string) option.Option[[]string] {
 	let mut out = []string{}
 	let mut i = 0
 	for i < text.Len() {
-		let colon = strings.Index(text[i:text.Len()], ":")
-		if colon < 1 {
+		let f = lint.FieldAt(text, i) catch {
+		case lint.BadField:
 			return option.None
 		}
-		let n = strconv.Atoi(text[i : i+colon]) catch {
-		case strconv.Malformed | strconv.OutOfRange:
-			return option.None
-		}
-		let start = i + colon + 1
-		if n < 0 || start+n > text.Len() {
-			return option.None
-		}
-		out = out.Append(text[start : start+n])
-		i = start + n
+		out = out.Append(text[f.Start:f.End])
+		i = f.End
 	}
 	option.Some[[]string]{out}
 }
