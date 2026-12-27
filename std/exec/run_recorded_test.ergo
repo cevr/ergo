@@ -546,7 +546,9 @@ type runRecordedHeld {
 
 	// SpawnAgreesWithRecordedGo: the spawn, replace, pipe and terminal
 	// bodies answer as Go did on every recorded case. On the native
-	// route the interpreter's keeper (compiler/cmd/execkeeper) performs them.
+	// route the interpreter's keeper (compiler/cmd/execkeeper) performs
+	// their calls; the law is refused there still, by the name of another
+	// call of runtime/v1/exec that the interpreter does not model.
 	law SpawnAgreesWithRecordedGo() {
 		let h = runRecordedHost()
 		let o = runRecordedSpawnBodies(h)

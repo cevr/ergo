@@ -988,10 +988,11 @@ func keeperOnFile(k mut keeperState, op string, n int, rest []string) []string n
 // a program ends, and feeds the programs meanwhile.
 func keeperBlocked(k mut keeperState, specs []string) []string needs c.Foreign {
 	let was = keeperAlive(k)
-	if was == 0 {
-		return keeperRefuses("a wait on programs that have all ended")
-	}
 	let up = keeperGave("", []int{1})
+	if was == 0 {
+		// The last program ended after the answer that said one lives.
+		return up
+	}
 	for {
 		let mut words = []int{keeperPollWord(int32(k.asks), keeperPollIn)}
 		let mut held = []int32{}
@@ -1177,6 +1178,7 @@ type keeperCase {
 	keeperLeftAtTheEnd() []bool,
 	keeperOutcome(script string, stdin string) string,
 	keeperOrphan() string,
+	keeperLate() string,
 	// ALongWriteGoesOnWhereItStopped: a write longer than its pipe holds
 	// waits, and asked again after a read goes on where it stopped: the
 	// reader gets the text once.
@@ -1203,6 +1205,10 @@ type keeperCase {
 	// AProgramDiesWithItsKeeper: a keeper that ends without a word takes its
 	// programs with it.
 	law AProgramDiesWithItsKeeper() { keeperOrphan() == "gone" },
+	// AWaitOnEndedProgramsIsOver: a wait asked for once every program has
+	// ended is over at once, and no refusal: a program may end between the
+	// answer that said one lives and the wait.
+	law AWaitOnEndedProgramsIsOver() { keeperLate() == "ok" },
 }
 
 type keeperHere {} implements keeperCase
@@ -1293,6 +1299,17 @@ func keeperOutcome(_ keeperHere, script string, stdin string) string needs c.For
 // keeperOrphan forks a keeper that starts a program and exits, and says
 // whether the program is "gone" after it or "left". The poll's deadline only
 // stops a hung case.
+func keeperLate(_ keeperHere) string needs c.Foreign {
+	let mut k = keeperNew()
+	let who = keeperStarted(&k, "exit 0", "")
+	let spec = []string{"p " + strings.Join(who, " ")}
+	let _ = keeperAnswer(&k, "block", spec)
+	for keeperAlive(&k) > 0 {
+		let _ = keeperAnswer(&k, "block", spec)
+	}
+	keeperAnswer(&k, "block", spec)[0]
+}
+
 func keeperOrphan(_ keeperHere) string needs c.Foreign {
 	let (r, w, bad) = keeperPipe()
 	if bad != 0 {
