@@ -54,8 +54,8 @@
       "origin": "wf10 NB2-A-COUNTED-BUILD r1",
       "file": "compiler/nb2/sites/table.ergo",
       "decl": "tableHeapRow",
-      "from": "b.tablePut(countIns(mir.OSetGlobal, -1, sums+i-3, sum, -1))",
-      "to": "b.tablePut(countIns(mir.OSetGlobal, -1, sums+i-3, i, -1))",
+      "from": "let sum = b.tableBinary(mir.BAdd, b.tableGlobal(sums+i-3), i, mir.TInt)",
+      "to": "let sum = b.tableBinary(mir.BSub, b.tableGlobal(sums+i-3), i, mir.TInt)",
       "rule": "Every row's numbers go into the sums the last row takes from the total, so nothing is lost silently.",
       "killers": [
         "compiler/nb2/sites:law:TheRowsAndTheRuntimesOwnSumToTheTotal"
