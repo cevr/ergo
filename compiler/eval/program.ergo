@@ -1329,54 +1329,25 @@ func RegisterPackageTypes(prog mut Program, pkgIdx uint32, pkgPath string, d loa
 // allocates none: its key names its target's entry
 // (programRegisterTypeNames).
 func registerDepTypeNames(prog mut Program, pkgIdx uint32, k expr.Pkg) {
-	programRegisterTypeNames(prog, pkgIdx, k.Parsed, k.Foreign)
+	programRegisterTypeNames(prog, pkgIdx, programNamesOf(k.Parsed), k.Foreign)
 }
 
-// programRegisterTypeNames allocates each type declaration of the files
-// parsed of package pkgIdx under its key, unless the key is taken, and
-// gives each alias the checker reads there (types.Reexports) the entry of
-// its target, the type the prelude's table (a "-" row of foreign) names,
-// under the alias's own key: one type, never a stub of the alias's own.
-// The table does not depend on the order the packages register in: a
-// target whose package has not registered its names yet registers them
-// first, from prog.FileParsed, and registration skips a taken key, so the
-// target package's own later registration changes nothing. When the
-// target's package is not in the program, no value of the target type can
-// exist in that program, so the alias's own declaration is the type's one
-// identity there and keeps its entry (std/maps' core.Seq[K](…) converts
-// to it when std/collections is not loaded). A target no "-" row names
-// (the checker refuses such an alias: types.headOf finds no head) is
-// that case too.
-func programRegisterTypeNames(prog mut Program, pkgIdx uint32, parsed []syntax.Parsed, foreign []types.Foreign) {
+// programTypeNames is what a package's files declare that its type names
+// are registered from: the aliases the checker reads there and its type
+// declarations in source order. It holds no syntax, so a package already
+// in prog registers its names while prog is written.
+type programTypeNames { Aliases []types.Reexport, Decls []programTypeDecl }
+
+// programTypeDecl is one type declaration: its name, the kind of its
+// entry (KindRecord, KindOp, KindUnion or KindDefined) and the variants
+// declared in its body.
+type programTypeDecl { Name string, Kind uint8, Variants []string }
+
+// programNamesOf reads the type names the files parsed declare.
+func programNamesOf(parsed []syntax.Parsed) programTypeNames {
 	let aliases = types.Reexports(parsed)
-	let mut aliased = Map[string, bool]{}
-	for r in aliases {
-		let key = LookupDeclKey(pkgIdx, r.Name, []uint32{})
-		for fr in foreign {
-			if fr.Qual != "-" || fr.Name != r.Target {
-				continue
-			}
-			for pi, path in prog.PkgPaths {
-				let tkey = LookupDeclKey(uint32(pi), r.Target, []uint32{})
-				if path != fr.Path || uint32(pi) == pkgIdx {
-					continue
-				}
-				aliased[r.Name] = true
-				if LookupTypeByKey(prog.Types, key) != TypeVoid {
-					continue
-				}
-				if LookupTypeByKey(prog.Types, tkey) == TypeVoid && pi < prog.FileParsed.Len() {
-					programRegisterTypeNames(prog, uint32(pi), prog.FileParsed[pi], foreign)
-				}
-				let target = LookupTypeByKey(prog.Types, tkey)
-				if target != TypeVoid {
-					prog.Types.DeclToType[key] = target
-				}
-			}
-		}
-	}
-	for f in 0..parsed.Len() {
-		let p = parsed[f]
+	let mut out = []programTypeDecl{}
+	for p in parsed {
 		if p.Failed {
 			continue
 		}
@@ -1392,47 +1363,91 @@ func programRegisterTypeNames(prog mut Program, pkgIdx uint32, parsed []syntax.P
 			}
 			let td = syntax.TypeDeclOf(p.Tree, dc)
 			let tname = syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, td.Name)))
-			let key = LookupDeclKey(pkgIdx, tname, []uint32{})
-			if aliased.Get(tname) != option.None || LookupTypeByKey(prog.Types, key) != TypeVoid {
-				continue
-			}
 			match dense.Unpack(td.Spec) {
 			case option.Some{Value: sp}:
+				let mut kind = KindDefined
+				let mut variants = []string{}
 				let spKind = syntax.KindOf(p.Tree, sp)
 				if spKind == syntax.KStructType {
-					let id = AllocNamedType(&prog.Types, KindRecord, pkgIdx, tname, uint32(0))
-					prog.Types.DeclToType[key] = id
+					kind = KindRecord
 				} else if spKind == syntax.KInterfaceType {
+					kind = KindUnion
 					let it = syntax.InterfaceTypeOf(p.Tree, sp)
-					let mut isOp = false
-					let mut varNames = []string{}
 					for j in 0..syntax.Len(it.Members) {
 						let m = syntax.Item(p.Tree, it.Members, j)
 						let mk = syntax.KindOf(p.Tree, m)
 						if mk == syntax.KField {
-							isOp = true
+							kind = KindOp
 						} else if mk == syntax.KVariantSpec {
 							let vs = syntax.VariantSpecOf(p.Tree, m)
-							let vname = syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, vs.Name)))
-							let vkey = LookupDeclKey(pkgIdx, vname, []uint32{})
-							if LookupTypeByKey(prog.Types, vkey) == TypeVoid {
-								let vid = AllocNamedType(&prog.Types, KindRecord, pkgIdx, vname, uint32(0))
-								prog.Types.DeclToType[vkey] = vid
-							}
-							varNames = varNames.Append(vname)
+							variants = variants.Append(syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, vs.Name))))
 						}
 					}
-					let kind = if isOp { KindOp } else { KindUnion }
-					let uid = AllocNamedType(&prog.Types, kind, pkgIdx, tname, uint32(0))
-					prog.Types.DeclToType[key] = uid
-					let _ = varNames
-				} else {
-					let did = AllocNamedType(&prog.Types, KindDefined, pkgIdx, tname, uint32(0))
-					prog.Types.DeclToType[key] = did
 				}
+				out = out.Append(programTypeDecl{Name: tname, Kind: kind, Variants: variants})
 			case option.None:
 			}
 		}
+	}
+	programTypeNames{Aliases: aliases, Decls: out}
+}
+
+// programRegisterTypeNames allocates each type declaration of names
+// parsed of package pkgIdx under its key, unless the key is taken, and
+// gives each alias the checker reads there (types.Reexports) the entry of
+// its target, the type the prelude's table (a "-" row of foreign) names,
+// under the alias's own key: one type, never a stub of the alias's own.
+// The table does not depend on the order the packages register in: a
+// target whose package has not registered its names yet registers them
+// first, from prog.FileParsed, and registration skips a taken key, so the
+// target package's own later registration changes nothing. When the
+// target's package is not in the program, no value of the target type can
+// exist in that program, so the alias's own declaration is the type's one
+// identity there and keeps its entry (std/maps' core.Seq[K](…) converts
+// to it when std/collections is not loaded). A target no "-" row names
+// (the checker refuses such an alias: types.headOf finds no head) is
+// that case too.
+func programRegisterTypeNames(prog mut Program, pkgIdx uint32, names programTypeNames, foreign []types.Foreign) {
+	let mut aliased = Map[string, bool]{}
+	for r in names.Aliases {
+		let key = LookupDeclKey(pkgIdx, r.Name, []uint32{})
+		for fr in foreign {
+			if fr.Qual != "-" || fr.Name != r.Target {
+				continue
+			}
+			for pi, path in prog.PkgPaths {
+				let tkey = LookupDeclKey(uint32(pi), r.Target, []uint32{})
+				if path != fr.Path || uint32(pi) == pkgIdx {
+					continue
+				}
+				aliased[r.Name] = true
+				if LookupTypeByKey(prog.Types, key) != TypeVoid {
+					continue
+				}
+				if LookupTypeByKey(prog.Types, tkey) == TypeVoid && pi < prog.FileParsed.Len() {
+					programRegisterTypeNames(prog, uint32(pi), programNamesOf(prog.FileParsed[pi]), foreign)
+				}
+				let target = LookupTypeByKey(prog.Types, tkey)
+				if target != TypeVoid {
+					prog.Types.DeclToType[key] = target
+				}
+			}
+		}
+	}
+	for d in names.Decls {
+		let key = LookupDeclKey(pkgIdx, d.Name, []uint32{})
+		if aliased.Get(d.Name) != option.None || LookupTypeByKey(prog.Types, key) != TypeVoid {
+			continue
+		}
+		for v in d.Variants {
+			let vkey = LookupDeclKey(pkgIdx, v, []uint32{})
+			if LookupTypeByKey(prog.Types, vkey) == TypeVoid {
+				let vid = AllocNamedType(&prog.Types, KindRecord, pkgIdx, v, uint32(0))
+				prog.Types.DeclToType[vkey] = vid
+			}
+		}
+		let id = AllocNamedType(&prog.Types, d.Kind, pkgIdx, d.Name, uint32(0))
+		prog.Types.DeclToType[key] = id
 	}
 }
 
@@ -1761,7 +1776,7 @@ func registerDepTypes(prog mut Program, pkgIdx uint32, pkgPath string, s store.S
 			SetRecordFields(&prog.Types, rt, fnames, ftypes)
 		}
 	}
-	derivedRegisterOps(prog, &ctx)
+	derivedRegisterOps(prog, &ctx, k)
 	for f in 0..k.Parsed.Len() {
 		let p = k.Parsed[f]
 		if p.Failed {

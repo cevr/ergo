@@ -1,0 +1,8 @@
+kind	times	allocs	frees	bytes	hits	fallbacks	mapped	definition	file	line
+alloc	3	3	0	144	-	-	-	compiler/nb2/sites/testdata/three.Main	three.ergo	16
+dup	3	0	0	0	-	-	-	compiler/nb2/sites/testdata/three.Main	three.ergo	17
+drop	3	0	3	-144	-	-	-	compiler/nb2/sites/testdata/three.Main	three.ergo	18
+drop	3	0	3	-144	-	-	-	compiler/nb2/sites/testdata/three.Main	three.ergo	18
+alloc	3	3	0	144	-	-	-	compiler/nb2/sites/testdata/three.withFirst	three.ergo	7
+total	-	6	6	0	-	-	4194304	-	-	-
+inside the runtime	-	0	0	0	-	-	-	-	-	-
