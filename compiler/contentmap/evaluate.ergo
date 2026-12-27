@@ -9,6 +9,7 @@ import option
 import slices
 import strconv
 import strings
+import sync
 
 // deriveEvalFile is the file the evaluator adds to a derive's Phase-1
 // package: the two entry points it calls on compiler/eval. Each returns
@@ -196,22 +197,27 @@ func vmProgramOf(src string) eval.Program {
 // steps its unbounded run of instructions rounds up to.
 law VmBudgetBuysSeveralInstructionsPerStep(n uint32) {
 	let k = int(uint32(4) + n%uint32(16))
-	let prog = vmProgramOf("func steps() int {\n\tlet mut i = 0\n\tlet mut s = 0\n\tfor i < \(k) {\n\t\ts = s + i\n\t\ti = i + 1\n\t}\n\ts\n}\n")
-	let wide = runEntry(prog, "steps", []eval.Val{}, eval.Budget{Steps: uint64(1000000), Depth: uint32(1024), Bytes: uint64(16777216), CaseLimit: uint32(100)})
+	let mut prog = vmProgramOf("func steps() int {\n\tlet mut i = 0\n\tlet mut s = 0\n\tfor i < \(k) {\n\t\ts = s + i\n\t\ti = i + 1\n\t}\n\ts\n}\n")
+	let wide = runEntry(&prog, "steps", []eval.Val{}, eval.Budget{Steps: uint64(1000000), Depth: uint32(1024), Bytes: uint64(16777216), CaseLimit: uint32(100)})
 	let steps = uint32((wide.Steps + vmStepsPerStep - uint64(1)) / vmStepsPerStep)
-	let narrow = runEntry(prog, "steps", []eval.Val{}, vmBudget(MapperBudget{Steps: steps, Depth: uint32(0), Bytes: uint32(0), MaxInput: uint32(0), MaxOutput: uint32(0), MaxSpans: uint32(0), MaxDiags: uint32(0)}))
+	let narrow = runEntry(&prog, "steps", []eval.Val{}, vmBudget(MapperBudget{Steps: steps, Depth: uint32(0), Bytes: uint32(0), MaxInput: uint32(0), MaxOutput: uint32(0), MaxSpans: uint32(0), MaxDiags: uint32(0)}))
 	wide.Ok && narrow.Ok && wide.Steps > uint64(steps) && narrow.Steps == wide.Steps
 }
 
 // ran is one entry point run on the VM: its text, or why it has none.
 type ran { Ok bool, Text string, Kind EvalErrorKind, Reason string, Steps uint64, Bytes uint64 }
 
-func runEntry(prog0 eval.Program, name string, args []eval.Val, budget eval.Budget) ran {
-	let mut prog = prog0
+// runEntry runs prog's function name on args. It lends prog to the VM,
+// whose lasting writes there are the arena's values and the types it
+// interns: a caller that runs prog again rewinds the arena
+// (eval.RewindValArena) to its mark from before args, so that a run is
+// charged for the same bytes whatever ran before it. An interned type is
+// a memo and costs no budget.
+func runEntry(prog mut eval.Program, name string, args []eval.Val, budget eval.Budget) ran {
 	match prog.FnByKey.Get("\(prog.RootPkg):\(name)") {
 	case option.Some{Value: fnIdx}:
-		let mut vm = eval.NewVM(prog, budget)
-		let out = eval.ExecuteFunction(&prog, &vm, fnIdx, args)
+		let mut vm = eval.NewVM(*prog, budget)
+		let out = eval.ExecuteFunction(prog, &vm, fnIdx, args)
 		if vm.Ctl != eval.CtlNone {
 			let kind = if vm.Ctl == eval.CtlIncomplete { BudgetExceeded } else if vm.Ctl == eval.CtlFail || vm.Ctl == eval.CtlEscape { MapperFailure } else { RuntimeDefect }
 			return ran{Ok: false, Text: "", Kind: kind, Reason: vm.Reason, Steps: vm.StepsUsed, Bytes: vm.BytesUsed}
@@ -262,15 +268,21 @@ func evaluatePhase1(std []load.Unit, outside []types.Iface, tab load.Tables, row
 	}
 	files = files.Append(bind.File{Name: deriveEvalFile, Parsed: syntax.Parse(deriveEvalSource)})
 	names = names.Append(deriveEvalFile)
-	let mut units = std
-	units = units.Append(load.Unit{Tab: tab, Files: files, Paths: names, Path: req.PkgPath, Dir: "."})
-	let lp = load.LoadAll(units, outside, 1)
+	let lp = load.LoadAll(std.Append(load.Unit{Tab: tab, Files: files, Paths: names, Path: req.PkgPath, Dir: "."}), outside, 1)
 	let (prog, errs) = eval.CompileProgram(load.Program{..lp, ExternRows: rows})
 	if errs.Len() > 0 {
 		return evalFailed(ContractViolation, "derive \(req.Target) does not compile for evaluation: \(errs[0].Reason)")
 	}
-	let budget = vmBudget(DefaultBudget())
-	let planRun = runEntry(prog, "__ergoDerivePlan", []eval.Val{}, budget)
+	// held owns the derive's one program: the plan's run and each run of
+	// the mapper take it over in place and put it back.
+	let held = sync.NewRef[eval.Program](prog)
+	let planRun = sync.Modify(held, func(p eval.Program) (ran, eval.Program) {
+		let mut lent = p
+		let mark = eval.MarkValArenaRef(&lent.Arena)
+		let out = runEntry(&lent, "__ergoDerivePlan", []eval.Val{}, vmBudget(DefaultBudget()))
+		eval.RewindValArena(&lent.Arena, mark)
+		(out, lent)
+	})
 	if !planRun.Ok {
 		return evalFailed(planRun.Kind, "derive \(req.Target): \(planRun.Reason)")
 	}
@@ -282,7 +294,11 @@ func evaluatePhase1(std []load.Unit, outside []types.Iface, tab load.Tables, row
 	}
 	let runner = MapperRunner{
 		Call: func(b MapperBudget, input content.ContentInput) MapperInvokeOutcome {
-			runMapper(prog, b, input)
+			sync.Modify(held, func(p eval.Program) (MapperInvokeOutcome, eval.Program) {
+				let mut lent = p
+				let out = runMapper(&lent, b, input)
+				(out, lent)
+			})
 		},
 	}
 	DerivePlanMapper{
@@ -302,8 +318,10 @@ func unusedMapper(_ content.ContentInput) content.MappedErgo {
 	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
 }
 
-func runMapper(prog0 eval.Program, b MapperBudget, input content.ContentInput) MapperInvokeOutcome {
-	let mut prog = prog0
+// runMapper runs the derive's mapper on input over prog, and leaves
+// prog's arena as it found it.
+func runMapper(prog mut eval.Program, b MapperBudget, input content.ContentInput) MapperInvokeOutcome {
+	let mark = eval.MarkValArenaRef(&prog.Arena)
 	let (pkg, file, line, col) = match input.Origin {
 	case content.InlineDerive as o:
 		(o.Package, o.File, o.Line, o.Col)
@@ -318,7 +336,35 @@ func runMapper(prog0 eval.Program, b MapperBudget, input content.ContentInput) M
 		eval.MakeIntVal(prog.Types, eval.TypeUint32, uint64(col)),
 		eval.AllocStrVal(&prog.Arena, eval.TypeString, input.MediaKind),
 	}
-	mappedOf(runEntry(prog, "__ergoDeriveRun", args, vmBudget(b)), input.Target)
+	let out = runEntry(prog, "__ergoDeriveRun", args, vmBudget(b))
+	eval.RewindValArena(&prog.Arena, mark)
+	mappedOf(out, input.Target)
+}
+
+// MapperRunLeavesItsProgramAsFound: a mapper run a second time over one
+// program answers what its first run did: the same source, steps and
+// bytes. The mapper appends its media kind to its target k times (k from
+// the seed), so each run makes strings its budget pays for.
+// Mutant: contentmap-mapper-run-not-rewound (the second run finds the
+// first one's strings interned and pays for none).
+law MapperRunLeavesItsProgramAsFound(n uint32) {
+	let k = int(uint32(1) + n%uint32(8))
+	let mut prog = vmProgramOf("func __ergoDeriveRun(target string, pkg string, file string, line uint32, col uint32, mk string) string {\n\tlet mut s = target\n\tfor _ in 0..\(k) {\n\t\ts = s + mk\n\t}\n\t\"\\(s.Len()):\\(s)0,0,0:\"\n}\n")
+	let input = content.ContentInput{
+		Target:     "T",
+		Origin:     content.InlineDerive{Package: "p", File: "p.ergo", Target: "T", Line: uint32(1), Col: uint32(1)},
+		MediaKind:  "mk",
+		Bytes:      []byte{},
+		Companions: []content.CompanionAsset{},
+	}
+	let first = runMapper(&prog, DefaultBudget(), input)
+	let second = runMapper(&prog, DefaultBudget(), input)
+	match (first, second) {
+	case (InvokeOutput as a, InvokeOutput as b):
+		a.Out.Source == "T"+strings.Repeat("mk", k) && b.Out.Source == a.Out.Source && a.BytesUsed > uint32(0) && b.BytesUsed == a.BytesUsed && b.Steps == a.Steps
+	case _:
+		false
+	}
 }
 
 // assetRunner runs the mapper fn of the package mapper, one of units
@@ -360,7 +406,7 @@ func assetRunner(units []load.Unit, outside []types.Iface, mapper string, fn str
 				comps.WriteString(strconv.Itoa(c.Path.Len()) + ":" + c.Path + strconv.Itoa(c.Bytes.Len()) + ":" + c.Bytes.Text())
 			}
 			let args = slices.Transform([]string{input.Target, pkg, path, input.MediaKind, input.Bytes.Text(), comps.String()}, func(s string) eval.Val { eval.AllocStrVal(&prog.Arena, eval.TypeString, s) })
-			mappedOf(runEntry(prog, "__ergoAssetRun", args, vmBudget(b)), input.Target)
+			mappedOf(runEntry(&prog, "__ergoAssetRun", args, vmBudget(b)), input.Target)
 		},
 	}
 }
