@@ -395,11 +395,13 @@ law NonEscapingToAFunctionValueRefused(n int) {
 // marked: a conversion gives its operand's value back at the type it names,
 // so it keeps the value as a parameter marked own does (types.md, Function
 // values 2; the Go checker's ParamNonEscaping, where a CallConversion has
-// no signature whose parameter could be non-escaping). A call of one
-// operand is a conversion when the typer (t) gives it the type it gives its
-// callee, whether the callee names a local, a generic, an imported or a
-// prelude type: a signature never is its own result, and the typer gives no
-// type to a call of a value of a named function type.
+// no signature whose parameter could be non-escaping). A conversion's callee
+// names a type, a local, a generic, an imported or a prelude one, and the
+// typer (t) records that type at the callee and at the call. A call of a
+// value whose type is a function type that returns itself (k(f), k a Self,
+// type Self func(f func()) Self) has its callee's type too and is none, so
+// the calls the typer records as a value's are left out: they keep the marks
+// own gives them.
 func escapingConversionMarks(files []bind.File, ps bind.Parents, t expr.Typer, own Map[int, []bool]) Map[int, []bool] {
 	let mut rows = 0
 	for file in files {
@@ -412,6 +414,11 @@ func escapingConversionMarks(files []bind.File, ps bind.Parents, t expr.Typer, o
 	for e in t.Entries {
 		if dense.In(ts, e.At) {
 			dense.SetOf(&ts, e.At, dense.OptOf(e.T))
+		}
+	}
+	for at in expr.ValueCalls(t) {
+		if dense.In(ts, at) {
+			dense.SetOf(&ts, at, dense.NoID[store.TKey]())
 		}
 	}
 	let mut out = own

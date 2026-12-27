@@ -44,3 +44,9 @@
 
 - **A list that stops at its limit must say so.** A root moved all its workers to a new model from a list of 100 rows, reported it done, and found seven more later. The answer should give the total beside the rows.
 - **A fix can be proven by the first event it was made for.** The marker fix was installed at 08:14Z; at 08:37Z a request with 119 letters read its whole prefix. Name that event before the install, so that someone looks for it.
+
+## Lessons of Dec 26 (mods)
+
+- **A list must name its scope.** A root listed its alarms, did not see one that another session had set, recorded that none existed and started the same work twice. The answer should say "this session's only".
+- **One definition, one place.** The code ended the rest 15 minutes after sunset and a brief said 30, so a session started by the first rule stopped by the second. A brief should call the definition, not restate it.
+- **A fix that must not change who is admitted needs that as its law from the start.** One such fix failed its verifier twice, each time by changing admission.
