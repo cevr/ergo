@@ -1,5 +1,4 @@
-// Python-compatible JSON codecs, digests and path helpers, the Ergo twin of
-// scripts/conformance/pyjson.go and shared.go's relative-path helpers. The
+// Python-compatible JSON codecs, digests and path helpers. The
 // committed conformance manifest and its sha256 identities were produced by
 // Python, so canonical and pretty encodings match Python's json.dumps byte for
 // byte, numbers keep Python's int/float distinction, and repr spells values as

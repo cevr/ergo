@@ -1,5 +1,4 @@
-// Effect conformance mapping validation, the Ergo twin of
-// scripts/conformance/mapping.go's validateMapping. The mapping is checked
+// Effect conformance mapping validation. The mapping is checked
 // against the pinned Effect commit, a closed schema, unique case ids, the
 // status/evidence rules, and tracked Go or Ergo evidence declarations read
 // through fs.Files. Valid claims are returned sorted by (evidenceKey,

@@ -1,5 +1,4 @@
-// Foldkit snapshot validation, the Ergo twin of the snapshot half of
-// scripts/conformance/foldkit.go. It validates the committed Foldkit corpus
+// Foldkit snapshot validation. It validates the committed Foldkit corpus
 // snapshot against its manifest schema, pinned commit and tree, the Git blob
 // and SHA-256 identity of every file, the promised file inventory, and the
 // relative symlink targets that must stay inside the snapshot root.

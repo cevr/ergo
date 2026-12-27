@@ -1,5 +1,4 @@
-// Package conformance, CLI half: the conformance command, the Ergo twin
-// of scripts/conformance/main.go's run, runCheck and runFoldkit. It
+// Package conformance, CLI half: the conformance command. It
 // dispatches check (validate the Effect behavior mapping over git's tracked
 // files, and with --run execute its Go and Ergo evidence tests) and
 // foldkit --self-check (verify the committed Foldkit snapshot offline),
