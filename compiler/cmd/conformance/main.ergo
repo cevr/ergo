@@ -61,6 +61,21 @@ func ReadLink(l confMainLinks, path string) string fails fs.NotFound | fs.Denied
 	return try fs.Readlink(l.base, confMainAt(l.root, path))
 }
 
+// confMainPlantedLinks are the links below a symbolic link of the test's
+// folder: the path "" is that link, and any other path is none.
+func confMainPlantedLinks() confMainLinks needs os.TestAmbient {
+	let host = fs.NewTestHost()
+	fs.Symlink(host, "target", "link") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		Unreachable("the test's folder takes a symbolic link")
+	}
+	confMainLinks{base: host, root: "link"}
+}
+
+// confMainLinksOnDisk is the context SnapshotLinks' laws run under at
+// confMainLinks, whose fs.Host only package fs builds.
+let confMainLinksOnDisk = context needs os.TestAmbient { conformance.SnapshotLinks: confMainPlantedLinks() }
+
 func confMainHasGoMod(host fs.Files, dir string) bool {
 	let path = if dir == "." { "go.mod" } else if dir == "/" { "/go.mod" } else { dir + "/go.mod" }
 	let _ = host.Stat(path) catch {
