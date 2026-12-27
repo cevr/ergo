@@ -1,5 +1,4 @@
-// Foldkit snapshot validation, the Ergo twin of the snapshot half of
-// scripts/conformance/foldkit.go. It validates the committed Foldkit corpus
+// Foldkit snapshot validation. It validates the committed Foldkit corpus
 // snapshot against its manifest schema, pinned commit and tree, the Git blob
 // and SHA-256 identity of every file, the promised file inventory, and the
 // relative symlink targets that must stay inside the snapshot root.
@@ -748,7 +747,7 @@ func foldkitFixture(seed uint64, variant int) (fstest.Memory, bool) {
 	let bodyB = "beta\n"
 	let entryA = foldkitEntryConf("a.txt", "100644", bodyA, variant == 1, variant == 2)
 	let entryB = foldkitEntryConf("b.txt", "100644", bodyB, false, false)
-	let entryC = foldkitEntryConf("c.link", "120000", "a.txt", false, false)
+	let entryC = foldkitEntryConf("c.link", "120000", if variant == 4 { "gone.txt" } else { "a.txt" }, false, false)
 	let files = ConfList{[]ConfValue{entryA, entryB, entryC}}
 	let fileIdentity = foldkitFileIdentity([]ConfValue{entryA, entryB, entryC}) catch {
 	case ConfError:
@@ -815,6 +814,19 @@ func foldkitFixture(seed uint64, variant int) (fstest.Memory, bool) {
 		return (mem, false)
 	}
 	(mem, true)
+}
+
+// foldkitRemode gives the file at path mode, and keeps its text.
+func foldkitRemode(mem fstest.Memory, path string, mode fs.Mode) bool {
+	let text = mem.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFileMode(path, text, mode) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	true
 }
 
 // foldkitMemoryLinks are links by path, beside an fstest.Memory, which has
@@ -934,15 +946,47 @@ func foldkitLawOk(seed uint64) bool {
 	}
 	let allLinks = foldkitMemoryLinks{Targets: Map[string, string]{"/snap/a.txt": "b.txt", "/snap/c.link": "a.txt"}}
 	let linked = with context { fs.Files: mem0, SnapshotLinks: allLinks } { foldkitValidateMessage("/snap") }
-	linked == "snapshot regular-file mode mismatch: a.txt"
+	if linked != "snapshot regular-file mode mismatch: a.txt" {
+		return false
+	}
+	let (mem4, ok4) = foldkitFixture(seed, 4)
+	if !ok4 {
+		return false
+	}
+	let goneLinks = foldkitMemoryLinks{Targets: Map[string, string]{"/snap/c.link": "gone.txt"}}
+	let gone = with context { fs.Files: mem4, SnapshotLinks: goneLinks } { foldkitValidateMessage("/snap") }
+	if !strings.Contains(gone, "snapshot symlink referent is absent") {
+		return false
+	}
+	if !foldkitRemode(mem0, "/snap/b.txt", fs.Private()) {
+		return false
+	}
+	let private = with context { fs.Files: mem0, SnapshotLinks: links } { foldkitValidateMessage("/snap") }
+	if private != valid {
+		return false
+	}
+	if !foldkitRemode(mem0, "/snap/b.txt", fs.PrivateDir()) {
+		return false
+	}
+	let executable = with context { fs.Files: mem0, SnapshotLinks: links } { foldkitValidateMessage("/snap") }
+	if executable != "snapshot executable mode mismatch: b.txt" {
+		return false
+	}
+	if !foldkitWrite(mem0, "/snap/manifest.json", "[]\n") {
+		return false
+	}
+	let list = with context { fs.Files: mem0, SnapshotLinks: links } { foldkitValidateMessage("/snap") }
+	list == "invalid Foldkit snapshot manifest: root must be an object"
 }
 
 // ConformanceFoldkitSnapshotLaw: a self-consistent snapshot passes every
 // check but the pinned file count, its link by the link's own text; a
 // tampered SHA-256 or Git blob field, an unrecorded file, an escaping symlink
-// target, a link entry that is no link and a file entry that is one are each
-// refused, the Git
-// blob identity matches git's own, and the exclusion categories hold.
+// target, a link to a file the manifest does not list, a link entry that is
+// no link, a file entry that is one, an owner execute bit the entry does not
+// record (and no other permission bit) and a manifest that is no object are
+// each refused, the Git blob identity matches git's own, and the exclusion
+// categories hold.
 law ConformanceFoldkitSnapshotLaw(seed uint64) {
 	foldkitLawOk(seed)
 }
