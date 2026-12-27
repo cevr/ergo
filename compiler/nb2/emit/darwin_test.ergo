@@ -289,8 +289,8 @@ func darwinTrapPrologues(obj []byte) (int, int, int) {
 // count's ergo_steps_trap ran first: bl overwrites x30 before the frame is
 // open, and a routine that saves that address returns into its own prologue
 // and runs its body again (okra's crash-std spun so on a Mac, in a bit
-// count). Main and the small f take both traps, the entry the guard's alone. It reads
-// emitted words, so it holds on any host.
+// count). Main and the small f take both traps, the entry the guard's
+// alone. It reads emitted words, so it holds on any host.
 test Arm64ARoutineKeepsItsReturnAddressAcrossATrapOfItsPrologue {
 	let p = darwinShiftProgram()
 	let objs = [][]byte{
