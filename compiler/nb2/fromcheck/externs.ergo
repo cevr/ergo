@@ -662,6 +662,28 @@ func externCStringCheck(pb mut Pb, fb mut Fb, l int) fails Refused {
 	label(fb, done)
 }
 
+// externCOwnBuffer makes the buffer of the mut []byte local l l's own before
+// C writes it: b[0] = b[0], when l holds a byte. That store is no dead code:
+// an OSetIndex copies a buffer another value shares before it writes, and
+// leaves one that is l's alone in place, so the CCall after it hands C the
+// bytes of l and of no value l was copied from.
+func externCOwnBuffer(pb mut Pb, fb mut Fb, l int) {
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, n, l, -1, -1))
+	let zero = constInt(fb, mir.TInt, 0)
+	let some = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, some, zero, n, mir.BLt))
+	let own = newLabel(fb)
+	let done = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, some, own, done))
+	label(fb, own)
+	let v = newLocal(fb, mir.Int(&pb.tab, 1, false))
+	emit(fb, ins(mir.OIndex, v, l, zero, -1))
+	emit(fb, ins(mir.OSetIndex, l, v, zero, -1))
+	jump(fb, done)
+	label(fb, done)
+}
+
 // externCFunc lowers an extern c function declaration: a direct CCall of
 // its symbol with each parameter's C ABI class, copied to a NUL when it is
 // c.CString (failing c.InteriorNul on an interior NUL), an Option of an
@@ -741,6 +763,11 @@ func externCFunc(pb mut Pb, pkg int, fn int, targs []int, target string) mir.Fun
 	} else {
 		let d0 = newLocal(&fb, result)
 		d0
+	}
+	for i in 0..n {
+		if store.KindOfType(s, ops[i]) == store.KPointer && externCByteSlice(s, store.OperandsOf(s, ops[i])[0]) {
+			externCOwnBuffer(pb, &fb, argLocals[i])
+		}
 	}
 	emit(&fb, mir.CCallIns(resultLocal, sym, classes, argLocals, resClass))
 	for i in mutOptionArgs {

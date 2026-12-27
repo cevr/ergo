@@ -126,7 +126,7 @@ exec	ptynativeGoPipe	type
 exec	ptynativeGoReattachPipe	host
 exec	ptynativeGoSpawnWithPTY	host
 exec	ptynativeGoStartWithPTY	host
-exec	Running	type
+exec	hostRunning	type
 exec	confine	provider
 exec	confineSink	provider
 exec	hostAlive	host
@@ -148,14 +148,8 @@ exec	rawStart	host
 exec	rawNext	host
 exec	rawUnread	host
 exec	rawReader	host
+exec	execHostStop	host
 exec	rawWriteStdin	host
-exec	sessionsnativeMemCarrier	provider
-exec	sessionsnativeMemCarrierComplete	provider
-exec	sessionsnativeMemCarrierDetach	host
-exec	sessionsnativeMemCarrierEmit	host
-exec	sessionsnativeMemCarrierIsDetached	host
-exec	sessionsnativeMemCarrierState	provider
-exec	sessionsnativeMemCarrierToken	host
 exec	rawCloseStdin	host
 exec	rawReplay	computation	R2 (np4f-plan §8.4): ExecHostReplay is ExecReplay (exec.replay's body) over texts and stream words, the Go twin of ergo_exec_replay
 exec	reader	type
