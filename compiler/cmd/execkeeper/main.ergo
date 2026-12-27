@@ -1232,12 +1232,29 @@ func keeperLong(_ keeperHere, text string) string needs c.Foreign {
 }
 
 func keeperUnread(_ keeperHere) []string needs c.Foreign {
+	let (r, w, bad) = keeperPipe()
+	if bad != 0 {
+		return []string{"no pipe"}
+	}
+	// A process of its own: what ends the keeper must not end the law's.
+	let child = cFork()
+	if child == int32(0) {
+		let _ = cWrite(w, strings.Join(keeperUnreadHere(), " "))
+		cExit(int32(0))
+	}
+	let _ = cClose(w)
+	let (said, _) = keeperReadSome(r, 64)
+	let _ = cClose(r)
+	let mut st = int32(0)
+	let _ = cWaitpid(child, &st, int32(0))
+	strings.Split(said, " ")
+}
+
+func keeperUnreadHere() []string needs c.Foreign {
 	let mut k = keeperNew()
 	let ends = strings.Split(keeperAnswer(&k, "pipe", []string{})[1], " ")
 	let _ = keeperAnswer(&k, "close", []string{ends[0]})
-	let got = keeperAnswer(&k, "write", []string{ends[1], "x"})
-	let _ = keeperAnswer(&k, "close", []string{ends[1]})
-	got
+	keeperAnswer(&k, "write", []string{ends[1], "x"})
 }
 
 func keeperStopped(_ keeperHere, grace string) string needs c.Foreign {
@@ -1261,7 +1278,16 @@ func keeperLeftAtTheEnd(_ keeperHere) []bool needs c.Foreign {
 func keeperOutcome(_ keeperHere, script string, stdin string) string needs c.Foreign {
 	let mut k = keeperNew()
 	let who = keeperStarted(&k, script, stdin)
-	keeperSettled(&k, "wait", who)[1]
+	// Each turn finds room in the pipe, a page or more, so far fewer than
+	// these feed any input of the laws.
+	for _ in 0..1000 {
+		if k.feeds.Len() == 0 {
+			return keeperSettled(&k, "wait", who)[1]
+		}
+		let _ = keeperPoll(&k, []int{}, -1)
+	}
+	keeperEndAll(&k)
+	"not fed"
 }
 
 // keeperOrphan forks a keeper that starts a program and exits, and says
