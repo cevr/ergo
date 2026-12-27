@@ -856,12 +856,50 @@ func sameChildren(a []DirChild, b []DirChild) bool {
 	true
 }
 
+// FolderCloner clones a folder tree in one copy-on-write call (macOS
+// clonefile(2) on APFS). Off darwin, or on a file system with no folder
+// clone call, it fails Unsupported before making anything.
+type FolderCloner {
+	// CloneFolder makes to a copy-on-write clone of the folder at from,
+	// never replacing an existing target (Exists) and refusing a non-folder
+	// (Failed "not a directory") before anything is made.
+	CloneFolder(from string, to string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported,
+
+	// SecondCloneFolderIsExists: a target that CloneFolder succeeded on is
+	// never cloned over; a second CloneFolder into the same target fails
+	// Exists.
+	law SecondCloneFolderIsExists(from string, to string) {
+		CloneFolder(from, to) catch {
+		case NotFound, Denied, Failed, CrossDevice, Exists, Unsupported:
+			return true
+		}
+		CloneFolder(from, to) catch {
+		case Exists:
+			return true
+		case NotFound, Denied, Failed, CrossDevice, Unsupported:
+			return false
+		}
+		false
+	},
+
+	// CloneFolderIntoSelfNeverSucceeds: cloning a folder onto itself cannot
+	// succeed (either it does not exist, is not a folder, is unsupported, or
+	// the target already exists).
+	law CloneFolderIntoSelfNeverSucceeds(path string) {
+		CloneFolder(path, path) catch {
+		case NotFound, Denied, Failed, CrossDevice, Exists, Unsupported:
+			return true
+		}
+		false
+	},
+}
+
 // Host is the file system of this host. Its unexported field gives this
 // package the construction authority (types.md, Zero values 6): no other
 // package writes fs.Host{}, its zero value or a record update of it. root
 // is "" for the host's own (NewHost), and the case's folder for a test's
 // (NewTestHost, confined.ergo).
-type Host { root string } implements Files, Writes, Entries, Scans, Owns, Pages, Durable
+type Host { root string } implements Files, Writes, Entries, Scans, Owns, Pages, Durable, FolderCloner
 
 // NewHost is the host's Files and Writes provider. It needs Ambient: only
 // code whose row holds the authority to choose the host makes one.
@@ -1498,6 +1536,19 @@ func CloneFile(h Host, from string, to string) fails NotFound | Denied | Failed 
 	try hostCloneFile(h, try at(h, from), try atLast(h, to))
 }
 
+// CloneFolder makes to a copy-on-write clone of the folder at from
+// (macOS's clonefile(2) on APFS; stdlib.md, Host packages 26): one host
+// call clones the whole tree at from into to, which must not exist
+// (Exists: CloneFolder never replaces). On Linux, and on any host or
+// file system without a folder clone, it is Unsupported before it makes
+// anything; two file systems are CrossDevice; neither copies instead, so
+// a caller chooses its fallback, and nothing is left at to after any
+// failure. A from that is not a folder is Failed "not a directory"
+// before anything is made.
+func CloneFolder(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
+	try hostwritesCloneFolder(h, try at(h, from), try atLast(h, to))
+}
+
 // cloneDisk is the primitives the clone laws run over: the body's
 // (cloneOps) and the reads and writes that set up and look.
 type cloneDisk {
@@ -1816,6 +1867,80 @@ type fsBodies {
 		true
 	},
 
+	// AFolderCloneOfAFileMakesNothing: CloneFolder refuses a regular file
+	// with Failed "not a directory" before calling the clone primitive and
+	// leaves nothing at to (on both the host OS and darwin); on Linux a
+	// folder clone is Unsupported before calling the primitive and leaves
+	// nothing at to; on darwin a folder clone calls the primitive once and
+	// reports Exists, CrossDevice and Unsupported without copying.
+	law AFolderCloneOfAFileMakesNothing() {
+		let base = fsFolder()
+		let _ = rawWriteFile(base+"/plain", "not a folder", 420, 1)
+		let _ = rawMkdir(base+"/dir", 493)
+		let _ = rawWriteFile(base+"/dir/a", "inside", 420, 1)
+		let _ = rawWriteFile(base+"/calls", "", 420, 1)
+		let making = cloneOps{
+			stat:  func(p string) (int, int, int, int, int) { rawStat(p) },
+			clone: func(_ string, b string) (int, int) {
+				let _ = rawWriteFile(base+"/calls", "x", 420, 2)
+				let e = rawMkdir(b, 493)
+				(e, if e == 0 { 0 } else { 1 })
+			},
+			chmod:  func(p string, perm int) int { rawChmod(p, perm) },
+			remove: func(p string) int { rawRemove(p) },
+		}
+		let fileOnDarwin = fsCloneFolderOutcome(func() fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
+			try hostwritesCloneFolderVia("darwin", base+"/plain", base+"/file-darwin", making)
+		})
+		let (_, _, _, _, fileDarwinE) = rawLstat(base + "/file-darwin")
+		let (c0, _) = rawReadFile(base + "/calls")
+		assert fileOnDarwin == "Failed \(base)/plain not a directory" && c0 == "" && fileDarwinE == 2
+
+		let hostOps = cloneOps{
+			stat:   func(p string) (int, int, int, int, int) { rawStat(p) },
+			clone:  func(a string, b string) (int, int) { rawCloneFile(a, b) },
+			chmod:  func(p string, perm int) int { rawChmod(p, perm) },
+			remove: func(p string) int { rawRemove(p) },
+		}
+		let fileOnHost = fsCloneFolderOutcome(func() fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
+			try hostwritesCloneFolderVia(os.Current().OS, base+"/plain", base+"/file-host", hostOps)
+		})
+		let (_, _, _, _, fileHostE) = rawLstat(base + "/file-host")
+		assert fileOnHost == "Failed \(base)/plain not a directory" && fileHostE == 2
+
+		let dirOnLinux = fsCloneFolderOutcome(func() fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
+			try hostwritesCloneFolderVia("linux", base+"/dir", base+"/dir-linux", making)
+		})
+		let (_, _, _, _, dirLinuxE) = rawLstat(base + "/dir-linux")
+		let (c1, _) = rawReadFile(base + "/calls")
+		assert dirOnLinux == "Unsupported \(base)/dir-linux" && c1 == "" && dirLinuxE == 2
+
+		let dirOnDarwin = fsCloneFolderOutcome(func() fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
+			try hostwritesCloneFolderVia("darwin", base+"/dir", base+"/dir-darwin", making)
+		})
+		let (_, _, _, _, dirDarwinE) = rawLstat(base + "/dir-darwin")
+		let (c2, _) = rawReadFile(base + "/calls")
+		assert dirOnDarwin == "ok" && c2 == "x" && dirDarwinE == 0
+
+		let existsOnDarwin = fsCloneFolderOutcome(func() fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
+			try hostwritesCloneFolderVia("darwin", base+"/dir", base+"/dir-darwin", making)
+		})
+		assert existsOnDarwin == "Exists \(base)/dir-darwin"
+
+		let xdevOps = cloneOps{..making, clone: func(_ string, _ string) (int, int) { (18, 1) }}
+		let xdev = fsCloneFolderOutcome(func() fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
+			try hostwritesCloneFolderVia("darwin", base+"/dir", base+"/dir-xdev", xdevOps)
+		})
+		assert xdev == "CrossDevice \(base)/dir \(base)/dir-xdev"
+
+		let unsupOps = cloneOps{..making, clone: func(_ string, _ string) (int, int) { (45, 4) }}
+		let unsup = fsCloneFolderOutcome(func() fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
+			try hostwritesCloneFolderVia("darwin", base+"/dir", base+"/dir-unsup", unsupOps)
+		})
+		assert unsup == "Unsupported \(base)/dir-unsup"
+		true
+	},
+
 	// HostBodiesAgreeWithGo: the Ergo bodies over the host primitives give
 	// what Go's bindings give, the failure included, on the paths of seed k
 	// (each primitive's own agreement with Go: internal/selfhostcheck
@@ -1853,6 +1978,28 @@ func fsCaseOf() fsCase needs TestAmbient { fsCase{folder: TestFolder()} }
 
 // fsOnCase is the context the laws of fsBodies run under.
 let fsOnCase = context needs TestAmbient { fsBodies: fsCaseOf() }
+
+// fsOnFolderCloner is the context the laws of FolderCloner run under.
+let fsOnFolderCloner = context needs TestAmbient { FolderCloner: NewTestHost() }
+
+// fsCloneFolderOutcome is f's answer as text for AFolderCloneOfAFileMakesNothing.
+func fsCloneFolderOutcome(f func() fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported) string {
+	f() catch {
+	case NotFound as n:
+		return "NotFound \(n.Path)"
+	case Denied as d:
+		return "Denied \(d.Path)"
+	case Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	case CrossDevice as c:
+		return "CrossDevice \(c.From) \(c.To)"
+	case Exists as e:
+		return "Exists \(e.Path)"
+	case Unsupported as u:
+		return "Unsupported \(u.Path)"
+	}
+	"ok"
+}
 
 func hostLawPaths(k int) []string {
 	let all = []string{"", ".", "..", "/", "/nonexistent/loop-probe-x", "/proc/self/root", "/proc/self/exe", "/proc/self/fd/0/x", "/etc/hostname", "/etc//", "a\x00b", "/proc/1/root", "/dev/null", "/proc/self/cwd/./"}
