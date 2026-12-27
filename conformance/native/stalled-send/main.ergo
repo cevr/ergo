@@ -1,0 +1,88 @@
+// stalled-send asks two servers that do not finish their answer, one that never answers and one that stops in its
+// body, by a SendInto under a deadline of one second: its body can fail in three ways.
+// It prints one line a server and exits 1 when a request ended in another way or later than two seconds.
+
+import http
+import io
+import net
+import os
+import task
+import time
+import timeout
+
+let half = "HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n{\"data\":{"
+
+// stall takes one connection of l, writes answer once, at the first part of the request, and then holds the connection:
+// a client may send a request in several parts.
+func stall(l net.Listener, answer string) {
+	let c = l.Accept() catch {
+	case net.Failed:
+		return
+	}
+	let mut left = answer
+	for {
+		let part = c.Read() catch {
+		case net.Failed:
+			return
+		}
+		if part == "" {
+			return
+		}
+		if left != "" {
+			c.Write(left) catch {
+			case net.Failed:
+				return
+			}
+			left = ""
+		}
+	}
+}
+
+// ask is how one request to origin ends.
+func ask(origin string) string needs Ambient | time.Scheduler {
+	let bound = 1h
+	let client = http.NewClient(origin, http.Limits{MaxBodyBytes: 4096, MaxHeaderBytes: 4096, IdleTimeout: bound, ReadHeaderTimeout: bound, ReadBodyTimeout: bound}, []http.Credential{}) catch {
+	case http.InvalidClient, http.InvalidLimits:
+		return "no client"
+	}
+	let request = http.Request{Method: "POST", Path: "/graphql", RawPath: "", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: "{}"}}
+	timeout.After(1s) {
+		let got = try client.SendInto(request, http.AnySuccess, func(_ string) fails http.SinkFailed {})
+		"answered \(got.Status)"
+	} catch {
+	case timeout.Expired:
+		"expired"
+	case http.RequestFailed:
+		"request failed"
+	case http.StatusRefused, http.SinkFailed:
+		"refused"
+	}
+}
+
+func main() fails os.Exit needs Ambient {
+	let out = io.NewHost()
+	let clock = time.NewHost()
+	let mut wrong = 0
+	for name in []string{"never answers", "stops in its body"} {
+		let l = net.NewHost().Listen("127.0.0.1:0") catch {
+		case net.ListenFailed, net.Denied:
+			return os.Exit{Code: 2, Message: "no listener"}
+		}
+		let origin = "http://" + l.Addr()
+		let answer = if name == "never answers" { "" } else { half }
+		let server = task.Go() { stall(l, answer) }
+		let from = clock.Now()
+		let end = with context { time.Scheduler: time.NewLiveScheduler() } { ask(origin) }
+		let took = clock.Now().Sub(from)
+		server.Stop()
+		let late = took > 2s
+		let want = "expired"
+		if late || end != want {
+			wrong += 1
+		}
+		out.Println(name + ": " + end + if late { ", late" } else { ", in time" })
+	}
+	if wrong > 0 {
+		return os.Exit{Code: 1, Message: "\(wrong) requests ended wrong"}
+	}
+}

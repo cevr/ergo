@@ -1150,6 +1150,50 @@
       "killers": [
         "command:dry-43"
       ]
+    },
+    {
+      "name": "land-changed-linked-ergo-not-asked",
+      "origin": "wf10 LAND-A-SYNTAX-EDIT-MAKES-THE-STD-SNAPSHOT-AND-THE-BODY-TABLE-AGAIN r1",
+      "file": "scripts/land/changed/main.go",
+      "from": "return spec.extra(rel) || ergo(rel) })\n",
+      "to": "return spec.extra(rel) || (false && ergo(rel)) })\n",
+      "rule": "A changed source of an Ergo package the linked parser is made from is an input of the body table and of the std snapshot, before internal/linked is made again.",
+      "killers": [
+        "command:changed-test"
+      ]
+    },
+    {
+      "name": "land-changed-linked-ergo-direct-only",
+      "origin": "wf10 LAND-A-SYNTAX-EDIT-MAKES-THE-STD-SNAPSHOT-AND-THE-BODY-TABLE-AGAIN r1",
+      "file": "scripts/land/changed/main.go",
+      "from": "\t\t\t\tif inModule {\n\t\t\t\t\tqueue = append(queue, folder)\n",
+      "to": "\t\t\t\tif inModule && pkg == path.Join(p.ModuleDir(), p.Exports) {\n\t\t\t\t\tqueue = append(queue, folder)\n",
+      "rule": "The Ergo packages of a linked Go package are its exported package's whole import closure, not its direct imports alone.",
+      "killers": [
+        "command:changed-test"
+      ]
+    },
+    {
+      "name": "land-changed-linked-ergo-whole-module",
+      "origin": "wf10 LAND-A-SYNTAX-EDIT-MAKES-THE-STD-SNAPSHOT-AND-THE-BODY-TABLE-AGAIN r1",
+      "file": "scripts/land/changed/main.go",
+      "from": "return mods[rel] || (packages[path.Dir(rel)] && linkedSource(path.Base(rel)))\n",
+      "to": "return mods[rel] || (strings.HasPrefix(rel, \"compiler/\") && linkedSource(path.Base(rel)))\n",
+      "rule": "An Ergo package the linked parser does not reach (compiler/nb2) makes neither the body table nor the std snapshot again.",
+      "killers": [
+        "command:changed-test"
+      ]
+    },
+    {
+      "name": "land-changed-linked-ergo-missing-import-ok",
+      "origin": "wf10 LAND-A-SYNTAX-EDIT-MAKES-THE-STD-SNAPSHOT-AND-THE-BODY-TABLE-AGAIN r1",
+      "file": "scripts/land/changed/main.go",
+      "from": "\t\t\t\t\treturn fmt.Errorf(\"%s: import %s names no folder (%s)\", file, imp, folder)\n",
+      "to": "\t\t\t\t\tcontinue\n",
+      "rule": "An import that names no folder is exit 2, never an unchanged target (exit 1).",
+      "killers": [
+        "command:changed-test"
+      ]
     }
   ]
 }

@@ -454,9 +454,10 @@ func refHas(paths []string, path string) bool {
 
 func refLoadNone(_ expr.Pkg, _ string) []RefinedType { []RefinedType{} }
 
-// RefinementUses checks conversions, literals, arithmetic, slices, constant
-// tails and zero values of the package's refined types refs and of its
-// imports', as imported decides them.
+// RefinementUses checks conversions, literals, arithmetic, compound
+// assignments, slices, constant tails, constant arguments and zero values of
+// the package's refined types refs and of its imports', as imported decides
+// them.
 func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType, imported mut ImportedRefinements) []Diag {
 	let mut out = []Diag{}
 	if refs.Len() == 0 && imported.Paths.Len() == 0 {
@@ -540,6 +541,9 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 						}
 					}
 				}
+				out = refineUsesArguments(s, k, &table, imported, typesAt, f, ce, out)
+			} else if kd == syntax.KAssignStmt {
+				out = refineUsesCompound(s, k, &table, imported, typesAt, f, node, out)
 			} else if kd == syntax.KFuncDecl {
 				match constTail(k, &table, imported, p, node) {
 				case option.Some{Value: (ri, x)}:
@@ -623,6 +627,92 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 		}
 	}
 	out
+}
+
+// refineUsesArguments appends to out the refusal of each argument of the
+// call ce that is a constant outside the where of its parameter's refined
+// type (types.md, Refinements 6; the Go checker's literal and unary). The
+// parameters are those of the signature the typer records at the callee,
+// without a receiver; a conversion's callee records its type, so its operand
+// is read where the conversion stands.
+func refineUsesArguments(s store.Store, k expr.Pkg, table mut refineUsesTable, imported mut ImportedRefinements, typesAt dense.Col[store.PNode, dense.Opt[store.TKey]], file int, ce syntax.CallExpr, out []Diag) []Diag {
+	let p = k.Parsed[file]
+	let written = typeAtPNode(s, k, typesAt, file, ce.Fun)
+	let callee = match written {
+	case option.Some:
+		written
+	case option.None:
+		typeAtPNode(s, k, typesAt, file, unparenRef(p.Tree, ce.Fun))
+	}
+	let sig = match callee {
+	case option.Some{Value: ty}:
+		infer.Unmarked(s, ty)
+	case option.None:
+		return out
+	}
+	if store.KindOfType(s, sig) != store.KSig {
+		return out
+	}
+	// A signature's operands are its parameters, its result and its two rows.
+	let ops = store.OperandsOf(s, sig)
+	let mut all = out
+	for i in 0..syntax.Len(ce.Args) {
+		if i >= ops.Len()-3 {
+			break
+		}
+		// A literal, signed or not, takes its parameter's type; any other
+		// constant (a constant's length) has its own.
+		let x = unparenRef(p.Tree, syntax.Item(p.Tree, ce.Args, i))
+		if syntax.KindOf(p.Tree, x) != syntax.KBasicLit && syntax.KindOf(p.Tree, x) != syntax.KUnaryExpr {
+			continue
+		}
+		let ri = refineUsesNamed(s, k, table, imported, ops[i])
+		if ri < 0 {
+			continue
+		}
+		let r = table.All[ri]
+		let shown = refineUsesOutside(s, k, typesAt, file, r, x)
+		if shown != "" {
+			let pos = syntax.NodePos(p, x)
+			all = all.Append(Diag{File: file, Offset: pos, Length: syntax.NodeEnd(p, x) - pos, Code: "S108", Message: "\(shown) is not a \(r.Name): its where is \(r.WhereText) (types.md, Refinements 6)"})
+		}
+	}
+	all
+}
+
+// refineUsesOutside is the constant x as a message shows it when it is
+// outside r's where; "" when it is inside or x is no constant r's where
+// reads.
+func refineUsesOutside(s store.Store, k expr.Pkg, typesAt dense.Col[store.PNode, dense.Opt[store.TKey]], file int, r RefinedType, x dense.ID[syntax.Node]) string {
+	let p = k.Parsed[file]
+	if r.IsLen {
+		let (isS, slen, raw) = parseConstStringVal(p, x)
+		return if isS && !refAdmitsString(r, slen, raw) { "\(raw) (length \(slen))" } else { "" }
+	}
+	let (isC, neg, mag, shown) = parseConstIntVal(s, k, typesAt, file, p, x)
+	if isC && !spansHoldInt(r.Spans, neg, mag) { shown } else { "" }
+}
+
+// refineUsesCompound appends to out the refusal of the assignment at node
+// when it is a compound one (x += a) whose target is of a refined type: it
+// is the operator on the target's value, whose result could leave the where
+// (types.md, Refinements 7; the Go checker's assignStmt).
+func refineUsesCompound(s store.Store, k expr.Pkg, table mut refineUsesTable, imported mut ImportedRefinements, typesAt dense.Col[store.PNode, dense.Opt[store.TKey]], file int, node dense.ID[syntax.Node], out []Diag) []Diag {
+	let p = k.Parsed[file]
+	let a = syntax.AssignStmtOf(p.Tree, node)
+	let tk = syntax.TokKind(p, a.Tok)
+	if tk < syntax.AddAssign || tk > syntax.AndNotAssign {
+		return out
+	}
+	let ri = refineUsesAt(s, k, table, imported, typesAt, file, a.Lhs)
+	if ri < 0 {
+		return out
+	}
+	let r = table.All[ri]
+	let written = syntax.TokText(p, a.Tok)
+	let op = written[0 : written.Len()-1]
+	let pos = syntax.NodePos(p, node)
+	out.Append(Diag{File: file, Offset: pos, Length: syntax.NodeEnd(p, node) - pos, Code: "S108", Message: "operator \(op) on \(r.Name) could leave its where; convert first: \(r.BaseText)(…) \(op) … (types.md, Refinements 7)"})
 }
 
 // refineUsesElided appends to out the refusal of each literal of a refined
@@ -776,6 +866,33 @@ law ConstantConversionRefusedExactlyOutside(n int) {
 		refineLines(decl+"\nfunc F() T {\n\tT("+c+")\n}\n", []RefinedType{ref})
 	}
 	if inside { lines.Len() == 0 } else { lines.Len() == 1 && lines[0] == refusal }
+}
+
+// RefinedPlaceHoldsItsWhere: a compound assignment to a value of a refined
+// type is refused whatever it assigns, and one to a basic value is not
+// (types.md, Refinements 7); a signed constant that ends a body and a
+// constant given as an argument are refused exactly when they are outside
+// the where, with the Go checker's text (Refinements 6). Seed n picks the
+// place, the side, the operator and the refined type.
+law RefinedPlaceHoldsItsWhere(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let good = (m/3)%2 == 1
+	let (lines, want) = match m % 3 {
+	case 0:
+		let ops = []string{"+", "-", "*", "/", "%"}
+		let op = ops[m/6%5]
+		let (ref, decl, c, _) = refCell(0, true, "T")
+		let of = if good { "int" } else { "T" }
+		(refineLines(decl+"\nfunc F(a \(of)) {\n\tlet mut x = a\n\tx \(op)= "+c+"\n}\n", []RefinedType{ref}), "operator \(op) on T could leave its where; convert first: int(…) \(op) … (types.md, Refinements 7)")
+	case 1:
+		let c = if good { "-3" } else { "-30" }
+		let ref = RefinedType{Name: "T", Key: "T", ParseName: "ParseT", BaseText: "int", WhereText: "-10 < it && it < 0", IsLen: false, ZeroOk: false, Spans: []RefinedSpan{RefinedSpan{LoKind: 0, LoNeg: true, LoMag: 9, HiKind: 0, HiNeg: true, HiMag: 1}}, Admits: refAdmitsAll}
+		(refineLines("type T int where -10 < it && it < 0\n\nfunc F() T {\n\t"+c+"\n}\n", []RefinedType{ref}), "\(c) is not a T: its where is -10 < it && it < 0 (types.md, Refinements 6)")
+	case _:
+		let (ref, decl, c, refusal) = refCell(m/6%3, good, "T")
+		(refineLines(decl+"\nfunc g(p T) {}\n\nfunc F() {\n\tg("+c+")\n}\n", []RefinedType{ref}), refusal)
+	}
+	if good { lines.Len() == 0 } else { lines.Len() == 1 && lines[0] == want }
 }
 
 // RefinedTailStringMustHoldPattern: the string constant that ends a body
@@ -989,7 +1106,8 @@ law ImportedRefinedUseIsRefusedAsOwn(n int) {
 
 // constTail is the refined result type (its place in table.All) and the
 // literal that ends the body of the function fd, when its one result is
-// written as a refined type, T or pkg.T, and its body ends in a basic literal.
+// written as a refined type, T or pkg.T, and its body ends in a basic literal
+// or in an operation of one operand, such as a signed literal.
 func constTail(k expr.Pkg, table mut refineUsesTable, imported mut ImportedRefinements, p syntax.Parsed, fd dense.ID[syntax.Node]) option.Option[(int, dense.ID[syntax.Node])] {
 	let d = syntax.FuncDeclOf(p.Tree, fd)
 	let res = match dense.Unpack(syntax.FuncTypeOf(p.Tree, d.Type).Results) {
@@ -1016,6 +1134,11 @@ func constTail(k expr.Pkg, table mut refineUsesTable, imported mut ImportedRefin
 	match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, l, n-1)) {
 	case syntax.ExprStmt as es:
 		let x = unparenRef(p.Tree, es.X)
+		if syntax.KindOf(p.Tree, x) == syntax.KUnaryExpr {
+			// A signed literal is one constant; parseConstIntVal reads it
+			// and leaves any other operation.
+			return option.Some{Value: (ri, x)}
+		}
 		if syntax.KindOf(p.Tree, x) == syntax.KBasicLit { option.Some{Value: (ri, x)} } else { option.None }
 	case _:
 		option.None

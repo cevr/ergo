@@ -1,0 +1,44 @@
+// index-any MODE N: N turns of four searches of one URL for a small ASCII set, as an escaper and a router ask them.
+// any: strings.IndexAny and strings.LastIndexAny. loop: the same answers by a caller's own loop over the bytes.
+
+import io
+import os
+import strconv
+import strings
+
+func first(s string, set string) int {
+	for i in 0..s.Len() {
+		let b = s[i]
+		for j in 0..set.Len() {
+			if set[j] == b { return i }
+		}
+	}
+	-1
+}
+
+func last(s string, set string) int {
+	let mut at = -1
+	for i in 0..s.Len() {
+		let b = s[i]
+		for j in 0..set.Len() {
+			if set[j] == b { at = i }
+		}
+	}
+	at
+}
+
+func main() needs os.Ambient {
+	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
+	let mode = if args.Len() > 0 { args[0] } else { "any" }
+	let n = strconv.Atoi(if args.Len() > 1 { args[1] } else { "1" }) catch { case _: 1 }
+	let t = "https://a.example/back?x=1"
+	let mut sum = 0
+	for _ in 0..n {
+		if mode == "any" {
+			sum = sum + strings.IndexAny(t, "&\"<>") + strings.IndexAny(t, "\t\n\r") + strings.IndexAny(t, "#?") + strings.LastIndexAny(t, "/:")
+		} else {
+			sum = sum + first(t, "&\"<>") + first(t, "\t\n\r") + first(t, "#?") + last(t, "/:")
+		}
+	}
+	with context { io.Stdout: io.NewHost() } { io.Stdout.Print("\(sum)\n") }
+}

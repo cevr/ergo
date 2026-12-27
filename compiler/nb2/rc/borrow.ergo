@@ -30,13 +30,15 @@ func Borrows(p mir.Program) []mir.Func {
 			}
 		}
 	}
-	let mut fs = []mir.Func{}
+	// heads is what a call reads of its callee (mir.LentAt, calleeMuts):
+	// the fixpoint writes it, and reads each body in p, where it lies.
+	let mut heads = []mir.Func{}
 	for i, f in p.Funcs {
 		let mut lent = []bool{}
 		for q in 0..f.Params {
 			lent = lent.Append(direct[i] && !isMutParam(f, q) && isCounted(p.Types, f, q))
 		}
-		fs = fs.Append(mir.Func{..f, BorrowedArgs: lent})
+		heads = heads.Append(mir.Func{..mir.NewFunc(f.Name, f.Params, []int{}, f.Result, []int{}, []mir.Ins{}, 0), MutArgs: f.MutArgs, BorrowedArgs: lent})
 	}
 	// callers[g] is the functions that call g directly: when g stops
 	// lending a slot, only they can take more.
@@ -54,7 +56,7 @@ func Borrows(p mir.Program) []mir.Func {
 	let mut queued = newBoolVec(n)
 	let mut work = []int{}
 	for i in 0..n {
-		if slices.Contains(fs[i].BorrowedArgs, true) {
+		if slices.Contains(heads[i].BorrowedArgs, true) {
 			queued[i] = true
 			work = work.Append(i)
 		}
@@ -64,22 +66,28 @@ func Borrows(p mir.Program) []mir.Func {
 		let i = work[at]
 		at = at + 1
 		queued[i] = false
-		let (kept, dropped) = keptBorrows(fs, fs[i])
+		let (kept, dropped) = keptBorrows(heads, p.Funcs[i], heads[i].BorrowedArgs)
 		if !dropped {
 			continue
 		}
-		fs[i] = mir.Func{..fs[i], BorrowedArgs: kept}
+		heads[i].BorrowedArgs = kept
 		for c in callers[i] {
-			if !queued[c] && slices.Contains(fs[c].BorrowedArgs, true) {
+			if !queued[c] && slices.Contains(heads[c].BorrowedArgs, true) {
 				queued[c] = true
 				work = work.Append(c)
 			}
 		}
 	}
-	let mut out = []mir.Func{}
-	for f in fs {
-		out = out.Append(unalias(fs, f))
+	// Each result shares its body with p's: no let mut holds a function,
+	// so none is copied.
+	let lentTo = heads
+	let mut order = []int{}
+	for i in 0..n {
+		order = order.Append(i)
 	}
+	let out = slices.Transform(order, func(i int) mir.Func {
+		unalias(lentTo, mir.Func{..p.Funcs[i], BorrowedArgs: lentTo[i].BorrowedArgs})
+	})
 	borrowInferProgram(p.Types, out)
 }
 
@@ -201,14 +209,15 @@ func borrowBytesTextParamRoots(f mir.Func) []int {
 	out
 }
 
-// keptBorrows is f's lent parameters less those some instruction of f
-// takes (takenAt), in the program funcs, and whether any was dropped.
-func keptBorrows(funcs []mir.Func, f mir.Func) ([]bool, bool) {
-	let mut kept = slices.Clone(f.BorrowedArgs)
+// keptBorrows is f's parameters lent now (lent, one per parameter) less
+// those some instruction of f takes (takenAt), in the program whose heads
+// are funcs, and whether any was dropped.
+func keptBorrows(funcs []mir.Func, f mir.Func, lent []bool) ([]bool, bool) {
+	let mut kept = slices.Clone(lent)
 	let mut dropped = false
 	for ps in f.LabelParams {
 		for q in ps {
-			if mir.LentParam(f, q) && kept[q] {
+			if q >= 0 && q < kept.Len() && kept[q] {
 				kept[q] = false
 				dropped = true
 			}
@@ -216,14 +225,14 @@ func keptBorrows(funcs []mir.Func, f mir.Func) ([]bool, bool) {
 	}
 	for idx, ins in f.Code {
 		for q in takenAt(funcs, f, idx, ins) {
-			if mir.LentParam(f, q) && kept[q] {
+			if q >= 0 && q < kept.Len() && kept[q] {
 				kept[q] = false
 				dropped = true
 			}
 		}
 	}
 	for q in borrowBytesTextParamRoots(f) {
-		if mir.LentParam(f, q) && kept[q] {
+		if q >= 0 && q < kept.Len() && kept[q] {
 			kept[q] = false
 			dropped = true
 		}
@@ -597,12 +606,9 @@ func borrowWrittenAt(funcs []mir.Func, f mir.Func, idx int, ins mir.Ins, candMas
 
 func borrowInferProgram(t mir.Table, funcs []mir.Func) []mir.Func {
 	let (mayPark, mayRefStore) = borrowCallSummaries(funcs)
-	let mut out = []mir.Func{}
-	for f in funcs {
-		let bl = borrowInferFunc(t, funcs, mayPark, mayRefStore, f)
-		out = out.Append(mir.Func{..f, BorrowedLocals: bl})
-	}
-	out
+	slices.Transform(funcs, func(f mir.Func) mir.Func {
+		mir.Func{..f, BorrowedLocals: borrowInferFunc(t, funcs, mayPark, mayRefStore, f)}
+	})
 }
 
 func borrowInferFunc(t mir.Table, funcs []mir.Func, mayPark []bool, mayRefStore []bool, f mir.Func) []bool {

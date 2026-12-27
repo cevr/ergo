@@ -1,3 +1,4 @@
+import compiler/check/bind
 import compiler/check/expr
 import compiler/check/facts
 import compiler/check/infer
@@ -62,21 +63,37 @@ func sigParam(pb mut Pb, at int, s store.Store, p dense.ID[store.TKey], subst []
 	try typeIn(pb, at, p, subst)
 }
 
+// typesInstanceOf resolves a foreign or generic instance type without
+// borrowing pb, so callers pass pb.typeDecls.typedSlice[at] under KEEP1.
+func typesInstanceOf(d load.Typed, pkgPath string, t dense.ID[store.TKey]) (string, string, []dense.ID[store.TKey]) {
+	let s = d.S
+	let o = store.OriginOfType(s, t)
+	if store.KindOfType(s, t) == store.KInstance && o.Import == uint32(0) {
+		return (pkgPath, store.DeclText(s, int(o.Decl)), store.OperandsOf(s, t))
+	}
+	expr.ImportedRec(s, d.K, t)
+}
+
+// typesWiredParamArg reads the parameter index of a wired[P] type from s
+// without retaining s.
+func typesWiredParamArg(s store.Store, t dense.ID[store.TKey]) int { store.ArgOf(s, store.OperandsOf(s, t)[0]) }
+
 // typeIn is the mir type of the checker's type t of the package at, whose
 // type parameters stand for subst.
 func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Refused {
-	let d = try typedAt(pb, at)
-	let s = d.S
-	let kind = store.KindOfType(s, t)
+	try typesEnsureType(pb, at, t)
+	let kind = store.KindOfType(pb.typeDecls.typedSlice[at].S, t)
 	if kind == store.KBasic {
-		return try basicType(pb, store.ArgOf(s, t))
+		let arg = store.ArgOf(pb.typeDecls.typedSlice[at].S, t)
+		return try basicType(pb, arg)
 	}
 	// A mut T is a T: the mutation is the function's MutArgs fact.
 	if kind == store.KOwn || kind == store.KEntry || kind == store.KPointer {
-		return try typeIn(pb, at, store.OperandsOf(s, t)[0], subst)
+		let inner = store.OperandsOf(pb.typeDecls.typedSlice[at].S, t)[0]
+		return try typeIn(pb, at, inner, subst)
 	}
 	if kind == store.KParam {
-		let i = store.ArgOf(s, t)
+		let i = store.ArgOf(pb.typeDecls.typedSlice[at].S, t)
 		if i < subst.Len() {
 			return subst[i]
 		}
@@ -89,35 +106,43 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		return pb.self
 	}
 	if kind == store.KTuple {
+		let ops = store.OperandsOf(pb.typeDecls.typedSlice[at].S, t)
 		let mut ts = []int{}
-		for o in store.OperandsOf(s, t) {
+		for o in ops {
 			ts = ts.Append(try typeIn(pb, at, o, subst))
 		}
 		return mir.TupleOf(&pb.tab, ts)
 	}
 	if kind == store.KArray {
-		let ops = store.OperandsOf(s, t)
-		return arrayOf(pb, store.ArrayLen(s, t), try typeIn(pb, at, ops[ops.Len()-1], subst))
+		let ops = store.OperandsOf(pb.typeDecls.typedSlice[at].S, t)
+		let alen = store.ArrayLen(pb.typeDecls.typedSlice[at].S, t)
+		return arrayOf(pb, alen, try typeIn(pb, at, ops[ops.Len()-1], subst))
 	}
 	if kind == store.KSlice {
-		return mir.SliceOf(&pb.tab, try typeIn(pb, at, store.OperandsOf(s, t)[0], subst))
+		let elem = store.OperandsOf(pb.typeDecls.typedSlice[at].S, t)[0]
+		return mir.SliceOf(&pb.tab, try typeIn(pb, at, elem, subst))
 	}
 	if kind == store.KMap {
-		let ops = store.OperandsOf(s, t)
+		let ops = store.OperandsOf(pb.typeDecls.typedSlice[at].S, t)
 		return mir.MapOf(&pb.tab, try typeIn(pb, at, ops[0], subst), try typeIn(pb, at, ops[1], subst))
 	}
 	if kind == store.KSig {
-		let ops = store.OperandsOf(s, t)
+		let ops = store.OperandsOf(pb.typeDecls.typedSlice[at].S, t)
 		let n = ops.Len() - 3
 		let mut ps = []int{}
 		for i in 0..n {
-			ps = ps.Append(try sigParam(pb, at, s, ops[i], subst))
+			let isPtr = store.KindOfType(pb.typeDecls.typedSlice[at].S, ops[i]) == store.KPointer
+			let elem = if isPtr { store.OperandsOf(pb.typeDecls.typedSlice[at].S, ops[i])[0] } else { ops[i] }
+			let pt = try typeIn(pb, at, elem, subst)
+			ps = ps.Append(if isPtr { mir.RefOf(&pb.tab, pt) } else { pt })
 		}
-		let failset = if emptyRow(s, ops[n+1]) { []int{} } else { try failsOf(pb, at, ops[n+1], subst) }
+		let empty = emptyRow(pb.typeDecls.typedSlice[at].S, ops[n+1])
+		let failset = if empty { []int{} } else { try failsOf(pb, at, ops[n+1], subst) }
 		return mir.FuncFails(&pb.tab, ps, try typeIn(pb, at, ops[n], subst), failset)
 	}
 	if kind == store.KRow {
 		// A row as a type argument (of a row variable): rowArg of its members.
+		let s = (try typedAt(pb, at)).S
 		let mut ts = []int{}
 		for o in capMembers(s, t) {
 			// A token capability is no field of the bundle (tokens.ergo).
@@ -146,7 +171,8 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 	}
 	let vs = try variantsIn(pb, at, t)
 	if kind == store.KNamed {
-		let name = store.TypeNameText(s, store.ArgOf(s, t))
+		let nameArg = store.ArgOf(pb.typeDecls.typedSlice[at].S, t)
+		let name = store.TypeNameText(pb.typeDecls.typedSlice[at].S, nameArg)
 		// A named type is no instance: the subst of the function reading
 		// it keys only a record of type parameters (its body's own name).
 		let key = pb.paths[at] + "." + name
@@ -168,7 +194,9 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		if try typeTarget(pb, at, name) == taskV1+"Defect" {
 			return defectView(pb)
 		}
-		for r in d.K.Recs {
+		let nRecs = pb.typeDecls.typedSlice[at].K.Recs.Len()
+		for ri in 0..nRecs {
+			let r = pb.typeDecls.typedSlice[at].K.Recs[ri]
 			if r.Name == name && !r.Op {
 				let sub = if r.Params.Len() > 0 { subst } else { []int{} }
 				return try recordOf(pb, at, key+argKey(pb, sub), name, r.Fields, sub)
@@ -187,7 +215,8 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		return try newtypeIn(pb, at, t, subst, name)
 	}
 	if kind == store.KForeign || kind == store.KInstance {
-		let (path, name, targs) = instanceOf(pb, at, d, t)
+		let pkgPath = pb.paths[at]
+		let (path, name, targs) = typesInstanceOf(pb.typeDecls.typedSlice[at], pkgPath, t)
 		if name == "" {
 			return refuse("type: imported type of kind \(kind)")
 		}
@@ -202,6 +231,11 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		let mut args = []int{}
 		for a in targs {
 			let ta = try typeIn(pb, at, a, subst)
+			if store.KindOfType(pb.typeDecls.typedSlice[at].S, a) != store.KRow {
+				args = args.Append(ta)
+				continue
+			}
+			let s = (try typedAt(pb, at)).S
 			if typesWiredJoined(pb, s, a, ta) {
 				return refuse(typesWiredJoinedWhy + "\(path).\(name)")
 			}
@@ -241,8 +275,10 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		if ovs.Len() > 0 {
 			return heldArgs(pb, try unionOf(pb, dep, key, name, ovs, args), args)
 		}
-		let dd = try typedAt(pb, dep)
-		for r in dd.K.Recs {
+		try typesEnsure(pb, dep)
+		let nRecs = pb.typeDecls.typedSlice[dep].K.Recs.Len()
+		for ri in 0..nRecs {
+			let r = pb.typeDecls.typedSlice[dep].K.Recs[ri]
 			if r.Name == name && !r.Op {
 				// A derived provider's instance has the fields its plan
 				// derives, not its declaration's none (caps.ergo).
@@ -274,7 +310,8 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		return try typesRowValue(pb, at, t, subst)
 	}
 	if kind == store.KWiredNeeds {
-		return refuse("type: wired[P\(store.ArgOf(s, store.OperandsOf(s, t)[0]))] as a row argument in \(pb.paths[at]), its type parameter bound by no instance")
+		let pArg = typesWiredParamArg(pb.typeDecls.typedSlice[at].S, t)
+		return refuse("type: wired[P\(pArg)] as a row argument in \(pb.paths[at]), its type parameter bound by no instance")
 	}
 	refuse("type: kind \(kind)")
 }
@@ -314,9 +351,10 @@ func typesWiredJoined(pb mut Pb, s store.Store, a dense.ID[store.TKey], ta int) 
 // type. A row value holds error types only: a capability in it is refused
 // by name.
 func typesRowValue(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Refused {
-	let s = (try typedAt(pb, at)).S
+	try typesEnsureType(pb, at, t)
+	let ops = store.OperandsOf(pb.typeDecls.typedSlice[at].S, t)
 	let mut ts = []int{}
-	for o in store.OperandsOf(s, t) {
+	for o in ops {
 		for x in rowElems(pb, try typeIn(pb, at, o, subst)) {
 			if pb.tab.Types[x].Kind == mir.KCap {
 				return refuse("type: a row value of the capability \(pb.tab.Types[x].Name)")
@@ -679,7 +717,8 @@ func typesRowValueRun(src string) (int, string) {
 // to its underlying representation. Finding it may intern the instance's
 // declared type in the package's store, kept as variantsIn keeps it.
 func newtypeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int, name string) int fails Refused {
-	let d = try typedAt(pb, at)
+	try typesFresh(pb, at)
+	let d = pb.typeDecls.typedSlice[at]
 	let mut sm = d.S
 	let u = match expr.Underlying(&sm, d.K, t) {
 	case option.Some as x:
@@ -688,7 +727,9 @@ func newtypeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int, name stri
 		return refuse("type: named type \(name) is no record, union or newtype")
 	}
 	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		pb.typed[at] = load.Typed{..d, S: sm}
+		let grown = load.Typed{..d, S: sm}
+		pb.typed[at] = grown
+		pb.typeDecls.typedSlice[at] = grown
 	}
 	try typeIn(pb, at, u, subst)
 }
@@ -740,7 +781,8 @@ func sliceOfArray(pb mut Pb, t int) int {
 // package at, in that package's store (its parameters KParam), none when
 // name is no newtype there. A grown store is kept as newtypeIn keeps it.
 func declaredUnder(pb mut Pb, at int, name string) option.Option[dense.ID[store.TKey]] fails Refused {
-	let d = try typedAt(pb, at)
+	try typesFresh(pb, at)
+	let d = pb.typeDecls.typedSlice[at]
 	let decl = match store.Lookup(d.S, name) {
 	case option.Some as x:
 		x.Value
@@ -751,7 +793,9 @@ func declaredUnder(pb mut Pb, at int, name string) option.Option[dense.ID[store.
 	let nt = store.TNamed(&sm, decl)
 	let u = expr.Underlying(&sm, d.K, nt)
 	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		pb.typed[at] = load.Typed{..d, S: sm}
+		let grown = load.Typed{..d, S: sm}
+		pb.typed[at] = grown
+		pb.typeDecls.typedSlice[at] = grown
 	}
 	u
 }
@@ -765,23 +809,37 @@ func declaredUnder(pb mut Pb, at int, name string) option.Option[dense.ID[store.
 // type, and bit 4 (16) marks any generic operation type.
 // reads counts top-level declarations visited while filling the table.
 type typesDeclTable {
-	flags   []uint8,
-	opaqueC Map[int, Map[string, bool]],
-	targets Map[int, Map[string, string]],
-	hostErr Map[int, Map[string, string]],
-	genOp   Map[int, Map[string, bool]],
-	reads   int,
+	flags       []uint8,
+	opaqueC     Map[int, Map[string, bool]],
+	targets     Map[int, Map[string, string]],
+	hostErr     Map[int, Map[string, string]],
+	genOp       Map[int, Map[string, bool]],
+	reads       int,
+	typedReady  []bool,
+	typedLent   []bool,
+	typedSlice  []load.Typed,
+	typedPs     []bind.Parents,
+	typedParsed [][]syntax.Parsed,
+	typedFiles  [][]bind.File,
+	typedCopies int,
 }
 
 // typesNewDeclTable is an empty per-package TypeDecl table.
 func typesNewDeclTable() typesDeclTable {
 	typesDeclTable{
-		flags:   []uint8{},
-		opaqueC: Map[int, Map[string, bool]]{},
-		targets: Map[int, Map[string, string]]{},
-		hostErr: Map[int, Map[string, string]]{},
-		genOp:   Map[int, Map[string, bool]]{},
-		reads:   0,
+		flags:       []uint8{},
+		opaqueC:     Map[int, Map[string, bool]]{},
+		targets:     Map[int, Map[string, string]]{},
+		hostErr:     Map[int, Map[string, string]]{},
+		genOp:       Map[int, Map[string, bool]]{},
+		reads:       0,
+		typedReady:  []bool{},
+		typedLent:   []bool{},
+		typedSlice:  []load.Typed{},
+		typedPs:     []bind.Parents{},
+		typedParsed: [][]syntax.Parsed{},
+		typedFiles:  [][]bind.File{},
+		typedCopies: 0,
 	}
 }
 
@@ -794,17 +852,17 @@ func typesPkgFlags(pb mut Pb, at int) uint8 fails Refused {
 	try typesIndexPkg(pb, at)
 }
 
-// typesIndexPkg scans package at's parsed files once and stores its
-// TypeDecl metadata in pb.typeDecls under package index at.
-func typesIndexPkg(pb mut Pb, at int) uint8 fails Refused {
-	let d = try typedAt(pb, at)
+// typesScanParsed scans one package's parsed files for TypeDecl metadata
+// without borrowing pb, so typesIndexPkg passes pb.typeDecls.typedParsed[at]
+// with zero Go clones (KEEP1) and zero native RC ops.
+func typesScanParsed(parsed []syntax.Parsed) (uint8, Map[string, bool], Map[string, string], Map[string, string], Map[string, bool], int) {
 	let mut fl = uint8(1)
 	let mut opaque = Map[string, bool]{}
 	let mut targs = Map[string, string]{}
 	let mut herr = Map[string, string]{}
 	let mut gop = Map[string, bool]{}
 	let mut reads = 0
-	for p in d.K.Parsed {
+	for p in parsed {
 		if p.Failed {
 			continue
 		}
@@ -849,6 +907,14 @@ func typesIndexPkg(pb mut Pb, at int) uint8 fails Refused {
 			}
 		}
 	}
+	(fl, opaque, targs, herr, gop, reads)
+}
+
+// typesIndexPkg scans package at's parsed files once and stores its
+// TypeDecl metadata in pb.typeDecls under package index at.
+func typesIndexPkg(pb mut Pb, at int) uint8 fails Refused {
+	try typesEnsure(pb, at)
+	let (fl, opaque, targs, herr, gop, reads) = typesScanParsed(pb.typeDecls.typedParsed[at])
 	for pb.typeDecls.flags.Len() <= at {
 		pb.typeDecls.flags = pb.typeDecls.flags.Append(uint8(0))
 	}
@@ -925,11 +991,16 @@ func hostType(pb mut Pb, at int, name string) bool fails Refused {
 // types in the package's store: the grown store is kept as the package's,
 // so every later read of those types finds them.
 func variantsIn(pb mut Pb, at int, t dense.ID[store.TKey]) []dense.ID[store.TKey] fails Refused {
-	let d = try typedAt(pb, at)
+	try typesFresh(pb, at)
+	let d = pb.typeDecls.typedSlice[at]
 	let mut sm = d.S
 	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
 	if store.TypeCount(sm) != store.TypeCount(d.S) {
 		pb.typed[at] = load.Typed{..d, S: sm}
+	}
+	if store.TypeCount(sm) != store.TypeCount(d.S) {
+		pb.typeDecls.typedLent[at] = true
+		try typesFresh(pb, at)
 	}
 	vs
 }
@@ -941,7 +1012,8 @@ func ownVariants(pb mut Pb, at int, name string, n int) []dense.ID[store.TKey] f
 	if n == 0 {
 		return []dense.ID[store.TKey]{}
 	}
-	let d = try typedAt(pb, at)
+	try typesFresh(pb, at)
+	let d = pb.typeDecls.typedSlice[at]
 	let decl = match store.Lookup(d.S, name) {
 	case option.Some as x:
 		x.Value
@@ -956,7 +1028,9 @@ func ownVariants(pb mut Pb, at int, name string, n int) []dense.ID[store.TKey] f
 	let t = store.TInstance(&sm, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(decl))}, ps)
 	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
 	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		pb.typed[at] = load.Typed{..d, S: sm}
+		let grown = load.Typed{..d, S: sm}
+		pb.typed[at] = grown
+		pb.typeDecls.typedSlice[at] = grown
 	}
 	vs
 }
@@ -1258,10 +1332,76 @@ func hasWhere(k expr.Pkg) bool {
 	false
 }
 
+// typesEnsure loads package at into pb.typed and pb.typeDecls once so
+// callers can index pb.typeDecls.typedSlice[at] and its compact immutable
+// slices in place as borrowed projections with no copy of load.Typed.
+func typesEnsure(pb mut Pb, at int) fails Refused {
+	if at >= 0 && at < pb.typeDecls.typedReady.Len() && pb.typeDecls.typedReady[at] {
+		return
+	}
+	let _ = try typedAt(pb, at)
+	pb.typeDecls.typedLent[at] = false
+}
+
+// typesFresh is typesEnsure for a function that interns types into the
+// package's store from typedSlice[at]. typedAt's callers grow the store they
+// were handed and keep it in pb.typed alone, so after one (typedLent) the
+// slice is brought up to pb.typed first: growing the shorter store would give
+// the same type keys to other types.
+func typesFresh(pb mut Pb, at int) fails Refused {
+	try typesEnsure(pb, at)
+	if pb.typeDecls.typedLent[at] {
+		let _ = try typedAt(pb, at)
+		pb.typeDecls.typedLent[at] = false
+	}
+}
+
+// typesEnsureType ensures package at is loaded and its slice store holds
+// type key t (syncing from pb.typed only when another store writer grew S).
+func typesEnsureType(pb mut Pb, at int, t dense.ID[store.TKey]) fails Refused {
+	try typesEnsure(pb, at)
+	if dense.Index(t) >= store.TypeCount(pb.typeDecls.typedSlice[at].S) {
+		let _ = try typedAt(pb, at)
+	}
+}
+
+// typesNone is the typing of a package with no files, made anew for each slot
+// typedAt adds: one value shared between slots is a deep copy for each.
+func typesNone() load.Typed {
+	let mut es = store.New("", []string{})
+	let ek = expr.Load(&es, []bind.File{}, bind.NoUses(), bind.BuildParents([]bind.File{}), []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let et = expr.Check(&es, ek)
+	load.Typed{S: es, K: ek, T: et}
+}
+
 // typedAt is the checker's typing of the loaded package at, typed once.
 func typedAt(pb mut Pb, at int) load.Typed fails Refused {
+	// The slices of pb.typeDecls grow to hold at, each new slot empty and
+	// not ready.
+	for pb.typeDecls.typedReady.Len() <= at {
+		pb.typeDecls.typedSlice = pb.typeDecls.typedSlice.Append(typesNone())
+		pb.typeDecls.typedPs = pb.typeDecls.typedPs.Append(bind.BuildParents([]bind.File{}))
+		pb.typeDecls.typedParsed = pb.typeDecls.typedParsed.Append([]syntax.Parsed{})
+		pb.typeDecls.typedFiles = pb.typeDecls.typedFiles.Append([]bind.File{})
+		pb.typeDecls.typedLent = pb.typeDecls.typedLent.Append(false)
+		pb.typeDecls.typedReady = pb.typeDecls.typedReady.Append(false)
+	}
 	match pb.typed.Get(at) {
 	case option.Some as d:
+		let loaded = pb.typeDecls.typedReady[at]
+		if loaded && store.TypeCount(pb.typeDecls.typedSlice[at].S) == store.TypeCount(d.Value.S) {
+			pb.typeDecls.typedCopies = pb.typeDecls.typedCopies + 1
+			pb.typeDecls.typedLent[at] = true
+			return d.Value
+		}
+		pb.typeDecls.typedSlice[at] = d.Value
+		if !loaded {
+			pb.typeDecls.typedPs[at] = d.Value.K.Ps
+			pb.typeDecls.typedParsed[at] = d.Value.K.Parsed
+			pb.typeDecls.typedFiles[at] = d.Value.K.Files
+			pb.typeDecls.typedReady[at] = true
+		}
+		pb.typeDecls.typedLent[at] = true
 		return d.Value
 	case option.None:
 	}
@@ -1276,6 +1416,12 @@ func typedAt(pb mut Pb, at int) load.Typed fails Refused {
 	let withs = rows.Withs(d0.S, d0.K, d0.T)
 	let d = load.Typed{S: d0.S, K: expr.WithDeps(d0.K, []expr.Dep{}), T: d0.T}
 	pb.typed[at] = d
+	pb.typeDecls.typedSlice[at] = d
+	pb.typeDecls.typedPs[at] = d.K.Ps
+	pb.typeDecls.typedParsed[at] = d.K.Parsed
+	pb.typeDecls.typedFiles[at] = d.K.Files
+	pb.typeDecls.typedReady[at] = true
+	pb.typeDecls.typedLent[at] = true
 	let mut refs = []facts.Refined{}
 	if hasWhere(d.K) {
 		let mut sm = d.S
@@ -1376,4 +1522,208 @@ law GenericOperationNamedTypeLowersAtSubst(x int) {
 		return intOk && strOk && distinct
 	}
 	false
+}
+
+// typesFactsBuild checks an in-memory two-package module for
+// AskingForAPackageCountsNothing: m imports m/other, with nRecs records
+// in m/other and an optional refined type Port beside m's refined NonEmpty.
+func typesFactsBuild(nRecs int, otherRefined bool) option.Option[Pb] {
+	let mut otherSrc = ""
+	for i in 0..nRecs {
+		otherSrc = otherSrc + "type Rec\(i) { V int }\n\n"
+	}
+	otherSrc = otherSrc + "type Alias int\n\ntype Choice[T] = Left{V T} | Right{N int}\n\n"
+	if otherRefined {
+		otherSrc = otherSrc + "type Port int where it > 0 && it < 65535\n\n"
+	} else {
+		otherSrc = otherSrc + "type Port int\n\n"
+	}
+	otherSrc = otherSrc + "func Double(x int) int { x + x }\n\nfunc Bump(x mut int) int {\n\t*x = *x + 1\n\t*x\n}\n"
+	let mainSrc = "import m/other\n\ntype LocalRec { A int, B string }\n\ntype Pos int where it > 0\n\nfunc Main(argc int) int {\n\tlet mut v = other.Double(argc)\n\tother.Bump(&v)\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m/other") catch { case fs.Denied | fs.Failed: return option.None }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/std/prelude.ergo", "type Unsatisfied { Type string, Where string }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/m/other/other.ergo", otherSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/m/m.ergo", mainSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{".", "./other"}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return option.None }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return option.None }
+		if !r.Checked {
+			return option.None
+		}
+		option.Some{Value: NewPb(p, true)}
+	}
+}
+
+// typesFactsFindFn is the index of function name in package at (reading
+// pb.typed[at] and pb.typeDecls.typedParsed[at] in place), -1 if absent.
+func typesFactsFindFn(pb mut Pb, at int, name string) int fails Refused {
+	try typesEnsure(pb, at)
+	let n = pb.typeDecls.typedSlice[at].K.Fns.Len()
+	for i in 0..n {
+		let f = pb.typeDecls.typedSlice[at].K.Fns[i]
+		if syntax.NameText(pb.typeDecls.typedParsed[at][f.File], f.Name) == name {
+			return i
+		}
+	}
+	-1
+}
+
+// typesFactsSliceMirOk lowers a small program indexing a slice of fact
+// records through a mut holder and checks that the by-place function uses
+// OIndex (no OMapGet) and balances RC under interp.CheckRC.
+func typesFactsSliceMirOk(v int) bool {
+	let src = "type Facts { tag int, name string }\n\ntype Holder { pkgs []Facts }\n\nfunc readTag(h mut Holder, at int) int {\n\tlet bonus = if h.pkgs[at].name == \"ok\" { 2 } else { 3 }\n\th.pkgs[at].tag + bonus\n}\n\nfunc Main(argc int) int {\n\tlet mut h = Holder{pkgs: []Facts{Facts{tag: argc, name: \"ok\"}, Facts{tag: argc + 7, name: \"pkg\"}}}\n\treadTag(&h, 0) + readTag(&h, 1)\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused: return false }
+		let mut sawPlace = false
+		let mut sawIndex = 0
+		let mut sawMapGet = 0
+		for f in prog.Funcs {
+			if f.Name != "m.readTag#place" {
+				continue
+			}
+			sawPlace = true
+			for insx in f.Code {
+				if insx.Op == mir.OIndex {
+					sawIndex = sawIndex + 1
+				}
+				if insx.Op == mir.OMapGet {
+					sawMapGet = sawMapGet + 1
+				}
+			}
+		}
+		if !sawPlace || sawIndex == 0 || sawMapGet != 0 {
+			return false
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(v)})
+		if res.Kind != interp.RValue || res.V.N != 2*v+12 {
+			return false
+		}
+		interp.CheckRC(recordsRcProgram(prog), []interp.V{interp.IntV(v)}, res, "") == ""
+	}
+}
+
+// AskingForAPackageCountsNothing: once a package is loaded into
+// pb.typeDecls.typedSlice (indexed by package index), repeated
+// checked-fact questions across packages (typeIn, isParseFunc,
+// refinementsAt, pnode, pnodeIx, text, kindName, parsedOf, declPos,
+// sidesOf, declaredUnder, ownVariants, ClearSelfRole) return exact
+// answers and perform zero cached typedAt value copies of load.Typed;
+// and indexing a
+// slice of fact records through a mut holder lowers to OIndex with zero
+// OMapGet and balanced RC under interp.CheckRC.
+//
+// Kills mutant 'fromcheck-typed-facts-copied-at-each-question'.
+law AskingForAPackageCountsNothing(seed uint8) {
+	let nRecs = 1 + int(seed%uint8(4))
+	let otherRefined = (seed/uint8(4))%uint8(2) == uint8(1)
+	let rounds = 2 + int((seed/uint8(8))%uint8(4))
+	let mut pb = match typesFactsBuild(nRecs, otherRefined) {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let atM = pkgIndex(&pb, "m") catch { case Refused: return false }
+	let atO = pkgIndex(&pb, "m/other") catch { case Refused: return false }
+	assert atM != atO
+	typesEnsure(&pb, atM) catch { case Refused: return false }
+	typesEnsure(&pb, atO) catch { case Refused: return false }
+	assert pb.typeDecls.typedCopies == 0
+	let mainFn = typesFactsFindFn(&pb, atM, "Main") catch { case Refused: return false }
+	let doubleFn = typesFactsFindFn(&pb, atO, "Double") catch { case Refused: return false }
+	let bumpFn = typesFactsFindFn(&pb, atO, "Bump") catch { case Refused: return false }
+	assert mainFn >= 0 && doubleFn >= 0 && bumpFn >= 0
+	let mf = pb.typeDecls.typedSlice[atM].K.Fns[mainFn]
+	let df = pb.typeDecls.typedSlice[atO].K.Fns[doubleFn]
+	let mRefs = refinementsAt(&pb, atM) catch { case Refused: return false }
+	let oRefs = refinementsAt(&pb, atO) catch { case Refused: return false }
+	assert mRefs.Len() == 1
+	assert oRefs.Len() == (if otherRefined { 1 } else { 0 })
+	let mut fb = newFb(&pb, atM, mf.File, []int{}, 1) catch { case Refused: return false }
+	assert pb.typeDecls.typedCopies == 0
+	for _ in 0..rounds {
+		let mFnParse = isParseFunc(&pb, atM, mf.File, mf.Name) catch { case Refused: return false }
+		assert !mFnParse
+		let mRefParse = isParseFunc(&pb, atM, mRefs[0].File, mRefs[0].Name) catch { case Refused: return false }
+		assert mRefParse
+		let oFnParse = isParseFunc(&pb, atO, df.File, df.Name) catch { case Refused: return false }
+		assert !oFnParse
+		if otherRefined {
+			let oRefParse = isParseFunc(&pb, atO, oRefs[0].File, oRefs[0].Name) catch { case Refused: return false }
+			assert oRefParse
+		}
+		let mSig = typeIn(&pb, atM, mf.Sig, []int{}) catch { case Refused: return false }
+		let oSig = typeIn(&pb, atO, df.Sig, []int{}) catch { case Refused: return false }
+		assert pb.tab.Types[mSig].Kind == mir.KFunc && pb.tab.Types[oSig].Kind == mir.KFunc
+		let pn = pnode(&pb, &fb, mf.Name) catch { case Refused: return false }
+		let pnx = pnodeIx(&pb, &fb, mf.Name) catch { case Refused: return false }
+		assert dense.Index(pn) == pnx && pnx >= 0
+		let nm = text(&pb, &fb, mf.Name) catch { case Refused: return false }
+		assert nm == "Main"
+		let kn = kindName(&pb, &fb, mf.Decl) catch { case Refused: return false }
+		assert kn.Len() > 0
+		let pf = parsedOf(&pb, &fb) catch { case Refused: return false }
+		assert !pf.Failed
+		let pos = declPos(&pb, atM, mf.File, mf.Decl, "m.Main") catch { case Refused: return false }
+		assert pos.File == "m.ergo" && pos.Line > 0
+		let opq = externCOpaqueTypeName(&pb, atO, "Rec0") catch { case Refused: return false }
+		assert !opq
+		let under = declaredUnder(&pb, atO, "Alias") catch { case Refused: return false }
+		assert under != option.None
+		let ovs = ownVariants(&pb, atO, "Choice", 1) catch { case Refused: return false }
+		assert ovs.Len() == 2
+		let sm = sidesOf(&pb, atM) catch { case Refused: return false }
+		let so = sidesOf(&pb, atO) catch { case Refused: return false }
+		assert sm.built && so.built
+	}
+	assert pb.typeDecls.typedCopies == 0
+	assert ClearSelfRole(&pb, atM, mainFn)
+	assert pb.typeDecls.typedSlice[atM].K.Fns[mainFn].SelfRole == dense.NoID[store.TKey]()
+	assert typesFactsSliceMirOk(int(seed))
+	true
+}
+
+// TypesGrownByTwoWritersKeepTheirKeys: a type interned through typedAt's
+// store and kept in pb.typed (internNamed) is still that type after a reader
+// of typedSlice (ownVariants) interns its own types in the same package.
+//
+// Kills mutant 'fromcheck-typed-facts-grown-from-a-stale-slice'.
+law TypesGrownByTwoWritersKeepTheirKeys(seed uint8) {
+	let n = 4 + int(seed%uint8(5))
+	let mut pb = match typesFactsBuild(1, false) {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let at = pkgIndex(&pb, "m/other") catch { case Refused: return false }
+	typesEnsure(&pb, at) catch { case Refused: return false }
+	let decl = match store.Lookup(pb.typeDecls.typedSlice[at].S, "Choice") {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return false
+	}
+	let nt = internNamed(&pb, at, decl, n) catch { case Refused: return false }
+	let vs = ownVariants(&pb, at, "Choice", 3) catch { case Refused: return false }
+	assert vs.Len() == 2
+	let d = typedAt(&pb, at) catch { case Refused: return false }
+	assert dense.Index(nt) < store.TypeCount(d.S)
+	assert store.KindOfType(d.S, nt) == store.KInstance
+	store.OperandsOf(d.S, nt).Len() == n
 }
