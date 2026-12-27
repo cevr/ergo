@@ -1,0 +1,213 @@
+// Package sites is the counted native build: a pass over mir after
+// rc.Insert that puts a counter at every step that allocates, dups, drops
+// or asks whether a block may be reused, and a table of them the program
+// writes when its main ends. One build asks for it (compiler/nb2/cmd/nb2sites);
+// no other build calls this package, so no other program changes.
+//
+//   - sites.ergo: which steps are sites, and of what kind.
+//   - count.ergo: the counters (Count).
+//   - table.ergo: the table the counted program writes.
+
+import compiler/nb2/fuzz
+import compiler/nb2/mir
+import compiler/nb2/rc
+import option
+import strings
+
+// Site is one counted step: its kind (alloc, dup, drop or reuse), its
+// function and index in the code rc.Insert gave, its source position, and
+// Heap, whether what the heap did during the step is the step's own: false
+// where the step can pass control to another task or run Ergo code whose
+// steps are sites themselves, and then its times are counted and nothing
+// else.
+type Site { Kind string, Func int, At int, Heap bool, Pos mir.Pos }
+
+// The rules of sitesRules: what an op's step can do to the heap.
+let sitesNever = "never"
+let sitesAlloc = "alloc"
+let sitesTyped = "typed"
+
+// sitesRules is each op's rule: alloc, it may allocate; dup, drop and
+// reuse, the operations rc.Insert writes; typed, sitesOfTypes decides by the
+// step's types; never, it changes no number of the allocator (a read that
+// dups what it reads is one: the reference it adds is no ODup) or is a
+// call, whose callee's steps are the sites.
+let sitesRules = Map[uint8, string]{
+	mir.ODup:         "dup", mir.ODrop: "drop", mir.OIsUnique: "reuse", mir.OShare: sitesNever,
+	mir.OSlice:       sitesAlloc, mir.OSub: sitesAlloc, mir.OAppend: sitesAlloc, mir.OSetIndex: sitesAlloc,
+	mir.OSliceRepeat: sitesAlloc, mir.OSliceClone: sitesAlloc, mir.OSliceMake: sitesAlloc, mir.OSliceTakeAt: sitesAlloc, mir.OSliceGrow: sitesAlloc,
+	mir.OMapLit:      sitesAlloc, mir.OMapPut: sitesAlloc, mir.OMapDelete: sitesAlloc,
+	mir.OStringBytes: sitesAlloc, mir.OBytesText: sitesAlloc, mir.OBytesAppendStr: sitesAlloc, mir.OBytesAppendFrom: sitesAlloc,
+	mir.OIfaceMake:   sitesAlloc, mir.OExt: sitesAlloc, mir.OCCall: sitesAlloc,
+	mir.OBin:         sitesTyped, mir.OConv: sitesTyped, mir.OClosure: sitesTyped, mir.ORec: sitesTyped, mir.OVariant: sitesTyped,
+	mir.OSetField:    sitesTyped, mir.OSetGlobal: sitesTyped, mir.ORefStore: sitesTyped,
+	mir.OConst:       sitesNever, mir.OMove: sitesNever, mir.OUn: sitesNever, mir.OZero: sitesNever, mir.OStr: sitesNever,
+	mir.OJump:        sitesNever, mir.OBranch: sitesNever, mir.OLabel: sitesNever, mir.ORet: sitesNever, mir.OFail: sitesNever, mir.ODefect: sitesNever,
+	mir.OGlobal:      sitesNever, mir.OLocalRef: sitesNever, mir.ORefField: sitesNever, mir.ORefLoad: sitesNever,
+	mir.OField:       sitesNever, mir.OTag: sitesNever, mir.OPayload: sitesNever, mir.OIsFail: sitesNever,
+	mir.OIndex:       sitesNever, mir.OLen: sitesNever, mir.OCap: sitesNever,
+	mir.OMapHas:      sitesNever, mir.OMapGet: sitesNever, mir.OMapNext: sitesNever, mir.OMapKeyAt: sitesNever, mir.OMapValAt: sitesNever,
+	mir.OFuncRef:     sitesNever, mir.OTypeDesc: sitesNever,
+	mir.OIfaceIs:     sitesNever, mir.OIfaceData: sitesNever, mir.OIfaceRef: sitesNever,
+	mir.OCall:        sitesNever, mir.OCallValue: sitesNever, mir.OCallClo: sitesNever, mir.OIfaceCall: sitesNever,
+}
+
+func sitesRuleOf(op uint8) string {
+	match sitesRules.Get(op) {
+	case option.Some as r:
+		r.Value
+	case option.None:
+		""
+	}
+}
+
+// KindOf is the kind of the site the step ins of f is, "" when it is none.
+func KindOf(t mir.Table, f mir.Func, ins mir.Ins) string {
+	let rule = sitesRuleOf(ins.Op)
+	if rule == sitesNever {
+		return ""
+	}
+	if rule == sitesTyped {
+		return sitesOfTypes(t, f, ins)
+	}
+	// An op with no rule is counted, never lost; the law names it.
+	if rule == "" { sitesAlloc } else { rule }
+}
+
+// sitesOfTypes is KindOf for an op whose types decide: text joined or made
+// of a number, a closure with captures and a value laid in a box allocate;
+// a store whose old value is counted drops that value.
+func sitesOfTypes(t mir.Table, f mir.Func, ins mir.Ins) string {
+	let op = ins.Op
+	let mut allocates = false
+	let mut drops = false
+	if op == mir.OBin || op == mir.OConv {
+		allocates = t.Types[f.Locals[ins.D]].Desc.Drop
+	} else if op == mir.OClosure {
+		allocates = ins.Xs.Len() > 0
+	} else if op == mir.ORec {
+		for j in 0..ins.Xs.Len() {
+			allocates = allocates || mir.Boxed(t, f.Locals[ins.D], j)
+		}
+	} else if op == mir.OVariant {
+		allocates = mir.VariantBoxed(t, f.Locals[ins.D], ins.B)
+	} else if op == mir.OSetField {
+		allocates = mir.Boxed(t, f.Locals[ins.D], ins.B)
+		drops = t.Types[f.Locals[ins.A]].Desc.Drop
+	} else {
+		drops = t.Types[f.Locals[ins.B]].Desc.Drop
+	}
+	if allocates {
+		return sitesAlloc
+	}
+	if drops { "drop" } else { "" }
+}
+
+// sitesOwnsHeap is Site.Heap of the step ins of f. A runtime call given a
+// function or an interface value may run Ergo code, and the leave of a
+// scope runs its exit actions. In a program that starts tasks every other
+// runtime or C call may park its task, but for the ones that make text,
+// numbers and bytes.
+func sitesOwnsHeap(t mir.Table, f mir.Func, ins mir.Ins, tasks bool) bool {
+	if ins.Op == mir.OCCall {
+		return !tasks
+	}
+	if ins.Op != mir.OExt {
+		return true
+	}
+	if ins.S == "ergo_exit_leave" {
+		return false
+	}
+	for x in ins.Xs {
+		let k = t.Types[f.Locals[x]].Kind
+		if k == mir.KFunc || k == mir.KCap {
+			return false
+		}
+	}
+	!tasks || !strings.HasPrefix(ins.S, "ergo_") || strings.HasPrefix(ins.S, "ergo_std_") && ins.S != "ergo_std_sleep"
+}
+
+// sitesStartsTasks is whether some step of p starts a task, a Set's member
+// or an actor.
+func sitesStartsTasks(p mir.Program) bool {
+	for f in p.Funcs {
+		for ins in f.Code {
+			if ins.Op == mir.OExt && (ins.S == "ergo_task_spawn" || ins.S == "ergo_task_go" || ins.S == "ergo_set_spawn" || ins.S == "ergo_set_go" || strings.HasPrefix(ins.S, "ergo_actor")) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// sitesRuleHolds is whether op's rule agrees with its class in rc's
+// contract: an rc op is its own kind, a step that consumes or overwrites a
+// counted value may make or drop a block (a move does neither), the two
+// calls out of Ergo may allocate, and a call of an Ergo function and an
+// exit are no site.
+func sitesRuleHolds(op uint8) bool {
+	let rule = sitesRuleOf(op)
+	match rc.ClassOf(op) {
+	case "rc":
+		rule == (if op == mir.ODup { "dup" } else if op == mir.ODrop { "drop" } else if op == mir.OIsUnique { "reuse" } else { sitesNever })
+	case "consume" | "overwrite":
+		op == mir.OMove && rule == sitesNever || op != mir.OMove && (rule == sitesAlloc || rule == sitesTyped)
+	case "call":
+		rule == (if op == mir.OExt || op == mir.OCCall { sitesAlloc } else { sitesNever })
+	case "exit":
+		rule == sitesNever
+	case _:
+		rule == sitesNever || rule == sitesAlloc || rule == sitesTyped
+	}
+}
+
+// EveryStepThatCanAllocateDupOrDropIsOneSite: every op mir names has a
+// rule and the rule agrees with rc's contract, so a new op without one
+// fails here; and in a generated program after rc.Insert the sites are
+// exactly the steps KindOf names, each once, in code order, at the step's
+// own source position, with every ODup and ODrop among them.
+law EveryStepThatCanAllocateDupOrDropIsOneSite(seed int, size uint8) {
+	for i in 0..256 {
+		if mir.Named(uint8(i)) {
+			assert (i, sitesRuleHolds(uint8(i))) == (i, true)
+		}
+	}
+	let p = rc.Insert(fuzz.Gen(seed, 4+int(size%7)))
+	let sites = Count(p).Sites
+	let mut n = 0
+	for fi, f in p.Funcs {
+		for at, ins in f.Code {
+			let kind = KindOf(p.Types, f, ins)
+			if ins.Op == mir.ODup || ins.Op == mir.ODrop {
+				assert kind == (if ins.Op == mir.ODup { "dup" } else { "drop" })
+			}
+			if kind == "" {
+				continue
+			}
+			assert n < sites.Len()
+			let s = sites[n]
+			assert (s.Kind, s.Func, s.At) == (kind, fi, at)
+			assert s.Pos == mir.InsPos(f, at)
+			n = n + 1
+		}
+	}
+	n == sites.Len()
+}
+
+// AStepThatRunsOtherCodeOwnsNoHeap: a runtime call given a function value,
+// and the leave of a scope, are counted by their times only, in every
+// program; a call that may park is so only in a program that starts tasks,
+// and one that makes text never is.
+law AStepThatRunsOtherCodeOwnsNoHeap(tasks bool) {
+	let mut t = mir.NewTable()
+	let fn = mir.FuncOf(&t, []int{}, mir.TUnit, false)
+	let f = mir.NewFunc("f", 0, []int{mir.TInt, fn}, mir.TUnit, []int{}, []mir.Ins{}, 0)
+	let ext = func(s string, xs []int) bool { sitesOwnsHeap(t, f, mir.Ins{..countIns(mir.OExt, -1, -1, -1, -1), Xs: xs, S: s}, tasks) }
+	assert !ext("ergo_on_exit", []int{1})
+	assert !ext("ergo_exit_leave", []int{})
+	assert ext("ergo_queue_pop", []int{0}) == !tasks
+	assert ext("ergo_std_sleep", []int{0}) == !tasks
+	assert sitesOwnsHeap(t, f, mir.CCallIns(-1, "getpid", []mir.CArgClass{}, []int{}, mir.CNone), tasks) == !tasks
+	assert ext("ergo_std_rune_text", []int{0})
+	ext("itoa", []int{0})
+}

@@ -430,7 +430,7 @@ func collectDiagKeys(s mut store.Store, k expr.Pkg, t expr.Typer, srcs []string)
 	for g in rows.Rows(*s, k, t) {
 		ds = ds.Append(g)
 	}
-	for g in providing.Check(*s, k) {
+	for g in providing.Check(s, k) {
 		ds = ds.Append(g)
 	}
 	for g in diag.Dropped(*s, k, t, footprint.Of(*s, k, t), emptyDeps) {
