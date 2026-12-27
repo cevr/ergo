@@ -1,0 +1,798 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+import option
+import slices
+import strings
+
+// ownedEntryFailUnion is the type index of an unboxed KUnion in t whose
+// variants match failset in order, or -1 if t holds none.
+func ownedEntryFailUnion(t mir.Table, failset []int) int {
+	let m = failset.Len()
+	let mut fallback = -1
+	for ti, ty in t.Types {
+		if ty.Kind != mir.KUnion || ty.Variants.Len() != m {
+			continue
+		}
+		let mut ok = true
+		for j, v in failset {
+			if ty.Variants[j] != v || mir.VariantBoxed(t, ti, j) {
+				ok = false
+				break
+			}
+		}
+		if !ok {
+			continue
+		}
+		if strings.HasPrefix(ty.Key, "fails{") {
+			return ti
+		}
+		if fallback < 0 {
+			fallback = ti
+		}
+	}
+	fallback
+}
+
+// ownedEntryPickName chooses a unique function name for fi's owned entry,
+// keeping the index-independent "<base>#owned" whenever base is unique.
+func ownedEntryPickName(counts mut Map[string, int], base string, fi int) string {
+	let baseCount = match (*counts).Get(base) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		0
+	}
+	let cand = base + "#owned"
+	let candCount = match (*counts).Get(cand) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		0
+	}
+	let mut name = if baseCount == 1 && candCount == 0 { cand } else { "\(base)#owned.\(fi)" }
+	for true {
+		let hit = match (*counts).Get(name) {
+		case option.Some as v:
+			v.Value > 0
+		case option.None:
+			false
+		}
+		if !hit {
+			*counts = (*counts).Put(name, 1)
+			return name
+		}
+		name = name + "#owned"
+	}
+	name
+}
+
+func ownedEntryEmit(ssa bool, code mut []mir.Ins, outs mut [][]int, ea mut [][]int, eb mut [][]int, ins mir.Ins, insOuts []int) {
+	*code = (*code).Append(ins)
+	if ssa {
+		*outs = (*outs).Append(insOuts)
+		*ea = (*ea).Append([]int{})
+		*eb = (*eb).Append([]int{})
+	}
+}
+
+// ownedEntryFunc builds the owned-convention entry for function fi (f):
+// it takes every counted parameter owned (BorrowedArgs all false), calls
+// fi directly with all parameters, returns fi's value (or propagates its
+// failure when f.Fails is non-empty), and preserves f's SSA form, MutArgs,
+// ByLayout and Pos. InsertFuncIn drops every slot fi lent on every exit.
+func ownedEntryFunc(f mir.Func, fi int, name string, failTy int) mir.Func {
+	let mut locals = []int{}
+	let mut args = []int{}
+	for q in 0..f.Params {
+		locals = locals.Append(f.Locals[q])
+		args = args.Append(q)
+	}
+	let mut res = -1
+	if f.Result != mir.TUnit {
+		res = locals.Len()
+		locals = locals.Append(f.Result)
+	}
+	let mut mutOuts = []int{}
+	if f.SSA {
+		for q in 0..f.Params {
+			if isMutParam(f, q) {
+				mutOuts = mutOuts.Append(locals.Len())
+				locals = locals.Append(f.Locals[q])
+			}
+		}
+	}
+	let mut code = []mir.Ins{}
+	let mut outs = [][]int{}
+	let mut ea = [][]int{}
+	let mut eb = [][]int{}
+	let mut labels = 0
+	let mut labelParams = [][]int{}
+	let retIns = mir.Ins{..rcIns(mir.ORet, -1, res, -1, -1), Xs: mutOuts}
+	if f.Fails.Len() == 0 {
+		ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mir.Ins{..rcIns(mir.OCall, res, fi, -1, -1), Xs: args}, mutOuts)
+		ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, retIns, []int{})
+	} else {
+		let errU = locals.Len()
+		locals = locals.Append(failTy)
+		let mut okLbl = 0
+		let mut failLbl = 0
+		if f.SSA {
+			okLbl = 0
+			failLbl = 1
+			labels = 2
+			labelParams = labelParams.Append([]int{}).Append([]int{})
+		} else {
+			failLbl = 0
+			labels = 1
+		}
+		ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mir.Ins{..rcIns(mir.OCall, res, fi, failLbl, errU), K: okLbl, Xs: args}, mutOuts)
+		if f.SSA {
+			ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mkLabel(okLbl), []int{})
+		}
+		ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, retIns, []int{})
+		ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mkLabel(failLbl), []int{})
+		let m = f.Fails.Len()
+		if m == 1 {
+			let pay = locals.Len()
+			locals = locals.Append(f.Fails[0])
+			ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, rcIns(mir.OPayload, pay, errU, -1, -1), []int{})
+			ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mir.Ins{..rcIns(mir.OFail, -1, pay, 0, -1), Xs: mutOuts}, []int{})
+		} else {
+			let tag = locals.Len()
+			locals = locals.Append(mir.TInt)
+			ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, rcIns(mir.OTag, tag, errU, -1, -1), []int{})
+			for j in 0..m-1 {
+				let k = locals.Len()
+				locals = locals.Append(mir.TInt)
+				let eq = locals.Len()
+				locals = locals.Append(mir.TBool)
+				let pay = locals.Len()
+				locals = locals.Append(f.Fails[j])
+				let hitLbl = labels
+				let nextLbl = labels + 1
+				labels = labels + 2
+				if f.SSA {
+					labelParams = labelParams.Append([]int{}).Append([]int{})
+				}
+				ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mir.Ins{..rcIns(mir.OConst, k, -1, -1, -1), K: j}, []int{})
+				ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, rcIns(mir.OBin, eq, tag, k, mir.BEq), []int{})
+				ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, rcIns(mir.OBranch, -1, eq, hitLbl, nextLbl), []int{})
+				ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mkLabel(hitLbl), []int{})
+				ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, rcIns(mir.OPayload, pay, errU, -1, -1), []int{})
+				ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mir.Ins{..rcIns(mir.OFail, -1, pay, j, -1), Xs: mutOuts}, []int{})
+				ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mkLabel(nextLbl), []int{})
+			}
+			let payLast = locals.Len()
+			locals = locals.Append(f.Fails[m-1])
+			ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, rcIns(mir.OPayload, payLast, errU, -1, -1), []int{})
+			ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mir.Ins{..rcIns(mir.OFail, -1, payLast, m-1, -1), Xs: mutOuts}, []int{})
+		}
+	}
+	let mut mutArgs = []bool{}
+	for q in 0..f.Params {
+		mutArgs = mutArgs.Append(isMutParam(f, q))
+	}
+	mir.Func{
+		..mir.NewFunc(name, f.Params, locals, f.Result, slices.Clone(f.Fails), code, labels),
+		MutArgs:      mutArgs,
+		SSA:          f.SSA,
+		LabelParams:  labelParams,
+		EdgeA:        ea,
+		EdgeB:        eb,
+		Outs:         outs,
+		ByLayout:     f.ByLayout,
+		BorrowedArgs: newBoolVec(f.Params),
+		Pos:          f.Pos,
+	}
+}
+
+func ownedEntryTarget(ins mir.Ins, entryIdx []int) int {
+	if (ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 && ins.A < entryIdx.Len() {
+		return entryIdx[ins.A]
+	}
+	-1
+}
+
+// ownedEntryRedirect is f with every OFuncRef and OClosure targeting a
+// function with an owned entry in entryIdx rewritten to target that entry.
+func ownedEntryRedirect(f mir.Func, entryIdx []int) mir.Func {
+	let mut dirty = false
+	for ins in f.Code {
+		if ownedEntryTarget(ins, entryIdx) >= 0 {
+			dirty = true
+			break
+		}
+	}
+	if !dirty {
+		return f
+	}
+	let mut code = slices.WithCapacity[mir.Ins](f.Code.Len())
+	for ins in f.Code {
+		let dst = ownedEntryTarget(ins, entryIdx)
+		if dst >= 0 {
+			code = code.Append(mir.Ins{..ins, A: dst})
+		} else {
+			code = code.Append(ins)
+		}
+	}
+	mir.Func{..f, Code: code}
+}
+
+// ownedEntryWrap gives each named function of funcs that lends at least
+// one parameter one owned entry (appended after funcs, preserving every
+// existing index) and points every OFuncRef and OClosure targeting it at
+// that entry.
+func ownedEntryWrap(t mir.Table, funcs []mir.Func, named []bool) []mir.Func {
+	let n = funcs.Len()
+	let mut need = false
+	for i in 0..n {
+		if named[i] && slices.Contains(funcs[i].BorrowedArgs, true) {
+			need = true
+			break
+		}
+	}
+	if !need {
+		return funcs
+	}
+	let mut nameCount = Map[string, int]{}
+	for f in funcs {
+		let cur = match nameCount.Get(f.Name) {
+		case option.Some as v:
+			v.Value
+		case option.None:
+			0
+		}
+		nameCount = nameCount.Put(f.Name, cur+1)
+	}
+	let mut entryIdx = []int{}
+	for _ in 0..n {
+		entryIdx = entryIdx.Append(-1)
+	}
+	let mut entries = []mir.Func{}
+	for i in 0..n {
+		if !named[i] || !slices.Contains(funcs[i].BorrowedArgs, true) {
+			continue
+		}
+		let f = funcs[i]
+		let failTy = if f.Fails.Len() > 0 { ownedEntryFailUnion(t, f.Fails) } else { -1 }
+		let name = ownedEntryPickName(&nameCount, f.Name, i)
+		entryIdx[i] = n + entries.Len()
+		entries = entries.Append(ownedEntryFunc(f, i, name, failTy))
+	}
+	let mut order = []int{}
+	for i in 0..n {
+		order = order.Append(i)
+	}
+	let redirected = slices.Transform(order, func(i int) mir.Func {
+		ownedEntryRedirect(funcs[i], entryIdx)
+	})
+	redirected.Concat(entries)
+}
+
+// --- Law: NamingAFunctionChangesNoLending ---
+
+// ownedEntryPos is a distinct declaration position for a drawn function.
+func ownedEntryPos(name string, line int) mir.Pos {
+	mir.Pos{Def: name, File: "owned_entry_law.ergo", Line: line, Col: 1}
+}
+
+// ownedEntryTypes bundles the interned MIR type indices shared by the
+// drawn programs of NamingAFunctionChangesNoLending.
+type ownedEntryTypes {
+	boxT      int,
+	failU     int,
+	fnStrInt  int,
+	fnMix     int,
+	fnStrStr  int,
+	fnPairClo int,
+	fnFail    int,
+	fnMeth    int,
+	fnOp      int,
+	capT      int,
+	fnUnit    int,
+	fnInit    int,
+}
+
+func ownedEntryMakeTypes(t mut mir.Table) ownedEntryTypes {
+	let boxT = mir.Intern(t, mir.Type{
+		Kind:       mir.KRecord,
+		Name:       "OeBox",
+		Size:       0,
+		Align:      1,
+		Width:      0,
+		Fields:     []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}, mir.Field{Name: "N", T: mir.TInt, Off: 0}},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "oe.OeBox",
+	})
+	let failSet = []int{mir.TInt, mir.TString}
+	let failU = mir.Intern(t, mir.Type{
+		Kind:       mir.KUnion,
+		Name:       "int | string",
+		Size:       0,
+		Align:      1,
+		Width:      0,
+		Fields:     []mir.Field{},
+		Variants:   failSet,
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "fails{int|string}",
+	})
+	let fnStrInt = mir.FuncFails(t, []int{mir.TString}, mir.TInt, []int{})
+	let fnMix = mir.FuncFails(t, []int{mir.TString, mir.TString}, mir.TString, []int{})
+	let fnStrStr = mir.FuncFails(t, []int{mir.TString}, mir.TString, []int{})
+	let fnPairClo = mir.FuncFails(t, []int{mir.TString}, mir.TInt, []int{})
+	let fnFail = mir.FuncFails(t, []int{mir.TString, mir.TInt}, mir.TInt, failSet)
+	let fnMeth = mir.FuncFails(t, []int{boxT, mir.TString}, mir.TInt, []int{})
+	let fnOp = mir.FuncFails(t, []int{mir.TString}, mir.TInt, []int{})
+	let capT = mir.Intern(t, mir.Type{
+		Kind:       mir.KCap,
+		Name:       "OeStepper",
+		Size:       0,
+		Align:      8,
+		Width:      0,
+		Fields:     []mir.Field{mir.Field{Name: "step", T: fnOp, Off: 0}},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: true, Share: true, Hash: uint64(0)},
+		Key:        "oe.OeStepper",
+	})
+	let fnUnit = mir.FuncFails(t, []int{mir.TString}, mir.TUnit, []int{})
+	let fnInit = mir.FuncFails(t, []int{}, mir.TUnit, []int{})
+	ownedEntryTypes{
+		boxT:      boxT,
+		failU:     failU,
+		fnStrInt:  fnStrInt,
+		fnMix:     fnMix,
+		fnStrStr:  fnStrStr,
+		fnPairClo: fnPairClo,
+		fnFail:    fnFail,
+		fnMeth:    fnMeth,
+		fnOp:      fnOp,
+		capT:      capT,
+		fnUnit:    fnUnit,
+		fnInit:    fnInit,
+	}
+}
+
+// ownedEntryBuildProg constructs the base drawn program (withRef == false)
+// or the same program with one (or two, when dupRef) OFuncRef or OClosure
+// reference to the drawn target added to main (withRef == true).
+// Returns (prog, targetIdx, targetLends).
+func ownedEntryBuildProg(kind int, extra int, withRef bool) (mir.Program, int, bool) {
+	let mut t = mir.NewTable()
+	let ts = ownedEntryMakeTypes(&t)
+	let mode = extra % 3
+	let dupRef = extra%2 == 1
+	let failSet = []int{mir.TInt, mir.TString}
+
+	// 1: oe.init (initializer — lends nothing)
+	let initFn = mir.Func{
+		..mir.NewFunc("oe.init", 0, []int{mir.TString, mir.TInt}, mir.TUnit, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OLen, 1, 0, -1, -1),
+			rcIns(mir.ORet, -1, -1, -1, -1),
+		}, 0),
+		MutArgs: []bool{},
+		Pos:     ownedEntryPos("oe.init", 10),
+	}
+	// 2: oe.extern (no body — lends nothing)
+	let extFn = mir.Func{
+		..mir.NewFunc("oe.extern", 1, []int{mir.TString}, mir.TInt, []int{}, []mir.Ins{}, 0),
+		MutArgs: []bool{false},
+		Pos:     ownedEntryPos("oe.extern", 20),
+	}
+	// 3: oe.read(s string) int — lends [true]
+	let readFn = mir.Func{
+		..mir.NewFunc("oe.read", 1, []int{mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OLen, 1, 0, -1, -1),
+			rcIns(mir.ORet, -1, 1, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+		Pos:     ownedEntryPos("oe.read", 30),
+	}
+	// 4: oe.callRead(s string) int — calls oe.read twice, lends [true]
+	let callReadFn = mir.Func{
+		..mir.NewFunc("oe.callRead", 1, []int{mir.TString, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			callIns(1, 3, []int{0}),
+			callIns(2, 3, []int{0}),
+			rcIns(mir.OBin, 3, 1, 2, mir.BAdd),
+			rcIns(mir.ORet, -1, 3, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+		Pos:     ownedEntryPos("oe.callRead", 40),
+	}
+	// 5: oe.mixed(a string, b string) string — lends [true, false]
+	let mixedFn = mir.Func{
+		..mir.NewFunc("oe.mixed", 2, []int{mir.TString, mir.TString, mir.TInt}, mir.TString, []int{}, []mir.Ins{
+			rcIns(mir.OLen, 2, 0, -1, -1),
+			rcIns(mir.ORet, -1, 1, -1, -1),
+		}, 0),
+		MutArgs: []bool{false, false},
+		Pos:     ownedEntryPos("oe.mixed", 50),
+	}
+	// 6: oe.take(s string) string — returns s, lends [false]
+	let takeFn = mir.Func{
+		..mir.NewFunc("oe.take", 1, []int{mir.TString}, mir.TString, []int{}, []mir.Ins{
+			rcIns(mir.ORet, -1, 0, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+		Pos:     ownedEntryPos("oe.take", 60),
+	}
+	// 7: oe.pairRead(a string, b string) int — lends [true, true]
+	let pairReadFn = mir.Func{
+		..mir.NewFunc("oe.pairRead", 2, []int{mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OLen, 2, 0, -1, -1),
+			rcIns(mir.OLen, 3, 1, -1, -1),
+			rcIns(mir.OBin, 4, 2, 3, mir.BAdd),
+			rcIns(mir.ORet, -1, 4, -1, -1),
+		}, 0),
+		MutArgs: []bool{false, false},
+		Pos:     ownedEntryPos("oe.pairRead", 70),
+	}
+	// 8: oe.fallible(s string, m int) int fails [int, string] — lends [true, false]
+	let fallibleFn = mir.Func{
+		..mir.NewFunc("oe.fallible", 2, []int{mir.TString, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TString}, mir.TInt, failSet, []mir.Ins{
+			constIns(2, 0),
+			rcIns(mir.OBin, 3, 1, 2, mir.BEq),
+			rcIns(mir.OBranch, -1, 3, 0, 1),
+			mkLabel(0),
+			rcIns(mir.OLen, 4, 0, -1, -1),
+			rcIns(mir.ORet, -1, 4, -1, -1),
+			mkLabel(1),
+			constIns(5, 1),
+			rcIns(mir.OBin, 6, 1, 5, mir.BEq),
+			rcIns(mir.OBranch, -1, 6, 2, 3),
+			mkLabel(2),
+			constIns(7, 99),
+			rcIns(mir.OFail, -1, 7, 0, -1),
+			mkLabel(3),
+			rcIns(mir.OStr, 8, 2, -1, -1),
+			rcIns(mir.OFail, -1, 8, 1, -1),
+		}, 4),
+		MutArgs: []bool{false, false},
+		Pos:     ownedEntryPos("oe.fallible", 80),
+	}
+	// 9: oe.mutMeth(self mut OeBox, s string) int — MutArgs [true, false], lends [false, true]
+	let mutMethFn = mir.Func{
+		..mir.NewFunc("oe.mutMeth", 2, []int{ts.boxT, mir.TString, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OField, 2, 0, 1, -1),
+			rcIns(mir.OLen, 3, 1, -1, -1),
+			rcIns(mir.OBin, 4, 2, 3, mir.BAdd),
+			rcIns(mir.OSetField, 0, 4, 1, -1),
+			rcIns(mir.ORet, -1, 4, -1, -1),
+		}, 0),
+		MutArgs: []bool{true, false},
+		Pos:     ownedEntryPos("oe.mutMeth", 90),
+	}
+	// 10: oe.unitRead(s string) unit — lends [true]
+	let unitReadFn = mir.Func{
+		..mir.NewFunc("oe.unitRead", 1, []int{mir.TString, mir.TInt}, mir.TUnit, []int{}, []mir.Ins{
+			rcIns(mir.OLen, 1, 0, -1, -1),
+			rcIns(mir.ORet, -1, -1, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+		Pos:     ownedEntryPos("oe.unitRead", 100),
+	}
+
+	// 0: oe.main(p0 string) int
+	// Base locals:
+	//  0: p0 string, 1: s0 string, 2: s1 string, 3: n3 int, 4: box OeBox,
+	//  5: rCallRead int, 6: rMix string, 7: rMixLen int, 8: rTake string,
+	//  9: rTakeLen int, 10: rPair int, 11: modeK int, 12: rFail int,
+	//  13: errU failU, 14: rFailTag int, 15: rP0Len int, 16: acc int, 17: extraVal int
+	let mut locals = []int{
+		mir.TString, mir.TString, mir.TString, mir.TInt, ts.boxT,
+		mir.TInt, mir.TString, mir.TInt, mir.TString,
+		mir.TInt, mir.TInt, mir.TInt, mir.TInt,
+		ts.failU, mir.TInt, mir.TInt, mir.TInt, mir.TInt,
+	}
+	let mut code = []mir.Ins{
+		rcIns(mir.OStr, 1, 0, -1, -1),
+		rcIns(mir.OStr, 2, 1, -1, -1),
+		constIns(3, 3),
+		mir.Ins{..rcIns(mir.ORec, 4, -1, -1, -1), Xs: []int{1, 3}},
+		callIns(5, 4, []int{1}),
+		callIns(6, 5, []int{1, 2}),
+		rcIns(mir.OLen, 7, 6, -1, -1),
+		callIns(8, 6, []int{2}),
+		rcIns(mir.OLen, 9, 8, -1, -1),
+		callIns(10, 7, []int{1, 2}),
+		constIns(11, mode),
+		mir.Ins{..rcIns(mir.OCall, 12, 8, 0, 13), Xs: []int{1, 11}},
+		rcIns(mir.OJump, -1, 1, -1, -1),
+		mkLabel(0),
+		rcIns(mir.OTag, 14, 13, -1, -1),
+		rcIns(mir.OMove, 12, 14, -1, -1),
+		mkLabel(1),
+		callIns(-1, 10, []int{1}),
+		rcIns(mir.OLen, 15, 0, -1, -1),
+		rcIns(mir.OBin, 16, 5, 7, mir.BAdd),
+		rcIns(mir.OBin, 16, 16, 9, mir.BAdd),
+		rcIns(mir.OBin, 16, 16, 10, mir.BAdd),
+		rcIns(mir.OBin, 16, 16, 12, mir.BAdd),
+		rcIns(mir.OBin, 16, 16, 15, mir.BAdd),
+		constIns(17, 0),
+	}
+	let mut labels = 2
+	let mut target = 3
+	let mut targetLends = true
+	if kind == 0 {
+		target = 3
+		targetLends = true
+		if withRef {
+			let f1 = locals.Len()
+			locals = locals.Append(ts.fnStrInt)
+			let r1 = locals.Len()
+			locals = locals.Append(mir.TInt)
+			code = code.Append(rcIns(mir.OFuncRef, f1, 3, -1, -1))
+			code = code.Append(mir.Ins{..rcIns(mir.OCallValue, r1, f1, -1, -1), Xs: []int{1}})
+			code = code.Append(rcIns(mir.OBin, 17, 17, r1, mir.BAdd))
+			if dupRef {
+				let f2 = locals.Len()
+				locals = locals.Append(ts.fnStrInt)
+				let r2 = locals.Len()
+				locals = locals.Append(mir.TInt)
+				code = code.Append(rcIns(mir.OFuncRef, f2, 3, -1, -1))
+				code = code.Append(mir.Ins{..rcIns(mir.OCallValue, r2, f2, -1, -1), Xs: []int{2}})
+				code = code.Append(rcIns(mir.OBin, 17, 17, r2, mir.BAdd))
+			}
+		}
+	} else if kind == 1 {
+		target = 3
+		targetLends = true
+		if withRef {
+			let c1 = locals.Len()
+			locals = locals.Append(ts.fnStrInt)
+			let r1 = locals.Len()
+			locals = locals.Append(mir.TInt)
+			code = code.Append(mir.Ins{..rcIns(mir.OClosure, c1, 3, -1, -1), Xs: []int{}})
+			code = code.Append(mir.Ins{..rcIns(mir.OCallClo, r1, c1, -1, -1), Xs: []int{1}})
+			code = code.Append(rcIns(mir.OBin, 17, 17, r1, mir.BAdd))
+		}
+	} else if kind == 2 {
+		target = 4
+		targetLends = true
+		if withRef {
+			let f1 = locals.Len()
+			locals = locals.Append(ts.fnStrInt)
+			let r1 = locals.Len()
+			locals = locals.Append(mir.TInt)
+			code = code.Append(rcIns(mir.OFuncRef, f1, 4, -1, -1))
+			code = code.Append(mir.Ins{..rcIns(mir.OCallValue, r1, f1, -1, -1), Xs: []int{1}})
+			code = code.Append(rcIns(mir.OBin, 17, 17, r1, mir.BAdd))
+		}
+	} else if kind == 3 {
+		target = 5
+		targetLends = true
+		if withRef {
+			let f1 = locals.Len()
+			locals = locals.Append(ts.fnMix)
+			let rs = locals.Len()
+			locals = locals.Append(mir.TString)
+			let rl = locals.Len()
+			locals = locals.Append(mir.TInt)
+			code = code.Append(rcIns(mir.OFuncRef, f1, 5, -1, -1))
+			code = code.Append(mir.Ins{..rcIns(mir.OCallValue, rs, f1, -1, -1), Xs: []int{1, 2}})
+			code = code.Append(rcIns(mir.OLen, rl, rs, -1, -1))
+			code = code.Append(rcIns(mir.OBin, 17, 17, rl, mir.BAdd))
+		}
+	} else if kind == 4 {
+		target = 7
+		targetLends = true
+		if withRef {
+			let c1 = locals.Len()
+			locals = locals.Append(ts.fnPairClo)
+			let r1 = locals.Len()
+			locals = locals.Append(mir.TInt)
+			code = code.Append(mir.Ins{..rcIns(mir.OClosure, c1, 7, -1, -1), Xs: []int{1}})
+			code = code.Append(mir.Ins{..rcIns(mir.OCallClo, r1, c1, -1, -1), Xs: []int{2}})
+			code = code.Append(rcIns(mir.OBin, 17, 17, r1, mir.BAdd))
+			if dupRef {
+				let c2 = locals.Len()
+				locals = locals.Append(ts.fnPairClo)
+				let r2 = locals.Len()
+				locals = locals.Append(mir.TInt)
+				code = code.Append(mir.Ins{..rcIns(mir.OClosure, c2, 7, -1, -1), Xs: []int{2}})
+				code = code.Append(mir.Ins{..rcIns(mir.OCallClo, r2, c2, -1, -1), Xs: []int{1}})
+				code = code.Append(rcIns(mir.OBin, 17, 17, r2, mir.BAdd))
+			}
+		}
+	} else if kind == 5 {
+		target = 8
+		targetLends = true
+		if withRef {
+			let f1 = locals.Len()
+			locals = locals.Append(ts.fnFail)
+			let r1 = locals.Len()
+			locals = locals.Append(mir.TInt)
+			let eu = locals.Len()
+			locals = locals.Append(ts.failU)
+			let tg = locals.Len()
+			locals = locals.Append(mir.TInt)
+			let failL = labels
+			let doneL = labels + 1
+			labels = labels + 2
+			code = code.Append(rcIns(mir.OFuncRef, f1, 8, -1, -1))
+			code = code.Append(mir.Ins{..rcIns(mir.OCallClo, r1, f1, failL, eu), Xs: []int{1, 11}})
+			code = code.Append(rcIns(mir.OJump, -1, doneL, -1, -1))
+			code = code.Append(mkLabel(failL))
+			code = code.Append(rcIns(mir.OTag, tg, eu, -1, -1))
+			code = code.Append(rcIns(mir.OMove, r1, tg, -1, -1))
+			code = code.Append(mkLabel(doneL))
+			code = code.Append(rcIns(mir.OBin, 17, 17, r1, mir.BAdd))
+		}
+	} else if kind == 6 {
+		target = 9
+		targetLends = true
+		if withRef {
+			let mRef = locals.Len()
+			locals = locals.Append(ts.fnMeth)
+			let ifc = locals.Len()
+			locals = locals.Append(ts.capT)
+			let r1 = locals.Len()
+			locals = locals.Append(mir.TInt)
+			let r2 = locals.Len()
+			locals = locals.Append(mir.TInt)
+			code = code.Append(rcIns(mir.OFuncRef, mRef, 9, -1, -1))
+			code = code.Append(mir.Ins{..rcIns(mir.OIfaceMake, ifc, 4, -1, -1), Xs: []int{mRef}})
+			code = code.Append(mir.Ins{..rcIns(mir.OIfaceCall, r1, ifc, -1, -1), Xs: []int{2}, S: "step"})
+			code = code.Append(mir.Ins{..rcIns(mir.OIfaceCall, r2, ifc, -1, -1), Xs: []int{1}, S: "step"})
+			code = code.Append(rcIns(mir.OBin, 17, 17, r1, mir.BAdd))
+			code = code.Append(rcIns(mir.OBin, 17, 17, r2, mir.BAdd))
+		}
+	} else if kind == 7 {
+		target = 10
+		targetLends = true
+		if withRef {
+			let f1 = locals.Len()
+			locals = locals.Append(ts.fnUnit)
+			code = code.Append(rcIns(mir.OFuncRef, f1, 10, -1, -1))
+			code = code.Append(mir.Ins{..rcIns(mir.OCallValue, -1, f1, -1, -1), Xs: []int{1}})
+		}
+	} else if kind == 8 {
+		target = 6
+		targetLends = false
+		if withRef {
+			let f1 = locals.Len()
+			locals = locals.Append(ts.fnStrStr)
+			let rs = locals.Len()
+			locals = locals.Append(mir.TString)
+			let rl = locals.Len()
+			locals = locals.Append(mir.TInt)
+			code = code.Append(rcIns(mir.OFuncRef, f1, 6, -1, -1))
+			code = code.Append(mir.Ins{..rcIns(mir.OCallValue, rs, f1, -1, -1), Xs: []int{2}})
+			code = code.Append(rcIns(mir.OLen, rl, rs, -1, -1))
+			code = code.Append(rcIns(mir.OBin, 17, 17, rl, mir.BAdd))
+		}
+	} else {
+		// kind == 9: entry (0), initializer (1), or bodiless (2) — stay as they are.
+		target = mode
+		targetLends = false
+		if withRef {
+			let ft = if target == 1 { ts.fnInit } else { ts.fnStrInt }
+			let f1 = locals.Len()
+			locals = locals.Append(ft)
+			code = code.Append(rcIns(mir.OFuncRef, f1, target, -1, -1))
+		}
+	}
+	code = code.Append(rcIns(mir.OBin, 16, 16, 17, mir.BAdd))
+	code = code.Append(rcIns(mir.ORet, -1, 16, -1, -1))
+	let mainFn = mir.Func{
+		..mir.NewFunc("oe.main", 1, locals, mir.TInt, []int{}, code, labels),
+		MutArgs: []bool{false},
+		Pos:     ownedEntryPos("oe.main", 1),
+	}
+	let prog = mir.Program{
+		Types:   t,
+		Funcs:   []mir.Func{mainFn, initFn, extFn, readFn, callReadFn, mixedFn, takeFn, pairReadFn, fallibleFn, mutMethFn, unitReadFn},
+		Strs:    []string{"alpha", "beta", "err"},
+		Entry:   0,
+		Globals: []int{},
+		Inits:   []int{1},
+	}
+	(prog, target, targetLends)
+}
+
+// NamingAFunctionChangesNoLending: for a drawn program and a drawn target
+// function, adding an OFuncRef or OClosure reference to the target leaves
+// every original function's BorrowedArgs unchanged; a target that lends
+// gets one owned entry made at its declaration (taking every counted
+// argument owned and dropping what the target lent), while non-lending
+// functions, the entry, initializers and bodiless functions stay as they
+// are; direct calls keep their borrows, SSA verifies, and the program's
+// value and RC balance hold in both plain and SSA forms.
+law NamingAFunctionChangesNoLending(seed uint8) {
+	let s = int(seed)
+	let kind = s % 10
+	let extra = (s / 10) % 6
+	let (base, target, targetLends) = ownedEntryBuildProg(kind, extra, false)
+	let (withRef, _, _) = ownedEntryBuildProg(kind, extra, true)
+	let before = Borrows(base)
+	let after = Borrows(withRef)
+	let n = base.Funcs.Len()
+	if before.Len() != n {
+		return false
+	}
+	for i in 0..n {
+		if !slices.Equal(before[i].BorrowedArgs, after[i].BorrowedArgs) {
+			return false
+		}
+	}
+	if kind == 5 && ownedEntryFailUnion(withRef.Types, withRef.Funcs[8].Fails) < 0 {
+		return false
+	}
+	if kind == 0 {
+		let asInit = Borrows(mir.Program{..withRef, Inits: []int{1, 3}})
+		if slices.Contains(asInit[3].BorrowedArgs, true) || asInit.Len() != n {
+			return false
+		}
+	}
+	if targetLends {
+		if !slices.Contains(before[target].BorrowedArgs, true) || !slices.Contains(after[target].BorrowedArgs, true) {
+			return false
+		}
+		if after.Len() != n+1 {
+			return false
+		}
+		let entry = after[n]
+		if slices.Contains(entry.BorrowedArgs, true) {
+			return false
+		}
+		if entry.Pos.File != base.Funcs[target].Pos.File || entry.Pos.Line != base.Funcs[target].Pos.Line || entry.Pos.Def != base.Funcs[target].Pos.Def {
+			return false
+		}
+		let mut sawRef = false
+		for ins in after[0].Code {
+			if ins.Op == mir.OFuncRef || ins.Op == mir.OClosure {
+				if ins.A != n {
+					return false
+				}
+				sawRef = true
+			}
+		}
+		if !sawRef {
+			return false
+		}
+	} else {
+		if slices.Contains(before[target].BorrowedArgs, true) || after.Len() != n {
+			return false
+		}
+	}
+	let args = []interp.V{interp.V{..interp.IntV(0), S: "arg"}}
+	let mut m = interp.New(withRef, 100000)
+	let plain = interp.Call(&m, withRef.Entry, args)
+	if plain.Kind != interp.RValue {
+		return false
+	}
+	let rcPre = Insert(withRef)
+	if interp.CheckRC(rcPre, args, plain, m.Out.String()) != "" {
+		return false
+	}
+	let rcSSA = Insert(mir.ProgramToSSA(withRef))
+	if interp.CheckRC(rcSSA, args, plain, m.Out.String()) != "" {
+		return false
+	}
+	for fi in 0..rcSSA.Funcs.Len() {
+		if mir.Verify(rcSSA, fi).Len() > 0 {
+			return false
+		}
+	}
+	if countOps(rcPre.Funcs[4], mir.ODup) != 0 {
+		return false
+	}
+	if targetLends && countOps(rcPre.Funcs[n], mir.ODrop) == 0 {
+		return false
+	}
+	true
+}
