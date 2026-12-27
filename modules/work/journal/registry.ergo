@@ -180,85 +180,449 @@ func Replay(text string) []work.Workspace fails work.Unkept {
 	records
 }
 
+// registryFold holds the linear replay state across journal lines:
+// slots in first-put order (live[i] reports whether slots[i] still
+// holds a live record), index from live workspace name to its slot
+// index, tombs in replay order, and Copies, the number of workspace
+// records written into slots or into the final list.
+type registryFold {
+	slots     []work.Workspace,
+	live      []bool,
+	liveCount int,
+	index     Map[string, int],
+	tombs     []work.Tomb,
+	Copies    int,
+}
+
+func registryNewFold(cap int) registryFold {
+	registryFold{
+		slots:     MakeSlice[work.Workspace](cap),
+		live:      MakeSlice[bool](cap),
+		liveCount: 0,
+		index:     Map[string, int]{},
+		tombs:     []work.Tomb{},
+		Copies:    0,
+	}
+}
+
+// registryFoldWriteSlot is the one write of a workspace record into
+// f's slot array; it counts the write in f.Copies.
+func registryFoldWriteSlot(f mut registryFold, idx int, w work.Workspace) {
+	if idx >= 0 {
+		f.slots[idx] = w
+		if !f.live[idx] {
+			f.live[idx] = true
+			f.liveCount = f.liveCount + 1
+		}
+	} else {
+		f.slots = f.slots.Append(w)
+		f.live = f.live.Append(true)
+		f.liveCount = f.liveCount + 1
+	}
+	f.Copies = f.Copies + 1
+}
+
+func registryFoldPut(f mut registryFold, w work.Workspace) {
+	let name = w.Name
+	match f.index.Get(name) {
+	case option.Some{idx}:
+		f.registryFoldWriteSlot(idx, w)
+	case option.None:
+		let idx = f.slots.Len()
+		f.registryFoldWriteSlot(-1, w)
+		f.index = f.index.Put(name, idx)
+	}
+}
+
+func registryFoldDrop(f mut registryFold, name string) {
+	match f.index.Get(name) {
+	case option.Some{idx}:
+		if f.live[idx] {
+			f.live[idx] = false
+			f.liveCount = f.liveCount - 1
+		}
+		f.index = f.index.Delete(name)
+	case option.None:
+	}
+}
+
+// registryFoldCollect copies the live slots into the final record list
+// in first-put order, counting each record written in f.Copies.
+func registryFoldCollect(f mut registryFold) []work.Workspace {
+	let mut out = MakeSlice[work.Workspace](f.liveCount)
+	let n = f.slots.Len()
+	for i in 0..n {
+		if f.live[i] {
+			out = out.Append(f.slots[i])
+			f.Copies = f.Copies + 1
+		}
+	}
+	out
+}
+
+func registryEqSpan(line string, start int, end int, want string) bool {
+	let n = want.Len()
+	if end-start != n {
+		return false
+	}
+	for k in 0..n {
+		if line[start+k] != want[k] {
+			return false
+		}
+	}
+	true
+}
+
+func registryIsPlainASCII(line string, lo int, hi int) bool {
+	for k in lo..hi {
+		let b = line[k]
+		if b >= byte(0x80) || b == '"' || b == '\\' || b == '\n' {
+			return false
+		}
+	}
+	true
+}
+
+func registryCacheable(s string) bool {
+	for k in 0..s.Len() {
+		let b = s[k]
+		if b >= byte(0x80) || b == '"' || b == '\\' || b == '\n' || b == '\t' {
+			return false
+		}
+	}
+	true
+}
+
+func registryFieldSpan(i int, line string, start int, end int) string fails work.Unkept {
+	let n = end - start
+	if n >= 2 && line[start] == '"' && line[end-1] == '"' {
+		if n == 2 {
+			return ""
+		}
+		if registryIsPlainASCII(line, start+1, end-1) {
+			return line.Slice(start+1, end-1)
+		}
+	}
+	try field(i, line.Slice(start, end))
+}
+
+func registryFieldCached(i int, line string, start int, end int, hint string) string fails work.Unkept {
+	let n = end - start
+	if n >= 2 && line[start] == '"' && line[end-1] == '"' {
+		if n == 2 {
+			return ""
+		}
+		let lo = start + 1
+		let hi = end - 1
+		if hi-lo == hint.Len() {
+			let mut same = true
+			for k in 0..hint.Len() {
+				let b = line[lo+k]
+				if b != hint[k] || b >= byte(0x80) || b == '"' || b == '\\' || b == '\n' {
+					same = false
+					break
+				}
+			}
+			if same {
+				return hint
+			}
+		}
+		if registryIsPlainASCII(line, lo, hi) {
+			return line.Slice(lo, hi)
+		}
+	}
+	try field(i, line.Slice(start, end))
+}
+
+func registryParseState(i int, line string, start int, end int) work.State fails work.Unkept {
+	let n = end - start
+	if n == 6 {
+		if registryEqSpan(line, start, end, "active") {
+			return work.Active
+		}
+		if registryEqSpan(line, start, end, "landed") {
+			return work.Landed
+		}
+	} else if n == 7 {
+		if registryEqSpan(line, start, end, "trashed") {
+			return work.Trashed
+		}
+		if registryEqSpan(line, start, end, "landing") {
+			return work.Landing
+		}
+	} else if n == 8 {
+		if registryEqSpan(line, start, end, "creating") {
+			return work.Creating
+		}
+	} else if n == 9 {
+		if registryEqSpan(line, start, end, "abandoned") {
+			return work.Abandoned
+		}
+	}
+	return bad(i, "no state \(line.Slice(start, end))")
+}
+
+func registryFieldPlain(line string, start int, end int) string {
+	let lo = start + 1
+	let hi = end - 1
+	if lo == hi {
+		return ""
+	}
+	line.Slice(lo, hi)
+}
+
+func registryFieldPlainCached(line string, start int, end int, hint string) string {
+	let lo = start + 1
+	let hi = end - 1
+	if lo == hi {
+		return ""
+	}
+	if registryEqSpan(line, lo, hi, hint) {
+		return hint
+	}
+	line.Slice(lo, hi)
+}
+
+func registryQuotedPair(line string, start int, end int) bool {
+	end-start >= 2 && line[start] == '"' && line[end-1] == '"'
+}
+
+func registryParseInt64(i int, line string, start int, end int) int64 fails work.Unkept {
+	let n = end - start
+	if n > 0 && n <= 18 {
+		let mut v = int64(0)
+		let mut ok = true
+		for k in start..end {
+			let c = line[k]
+			if c < '0' || c > '9' {
+				ok = false
+				break
+			}
+			v = v*int64(10) + int64(c-'0')
+		}
+		if ok {
+			return v
+		}
+	}
+	let raw = line.Slice(start, end)
+	strconv.ParseInt(raw, 10, 64) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return bad(i, "the time \(raw) is not a number")
+	}
+}
+
 // ReplayAll is the records and the tombs of a journal's text.
 func ReplayAll(text string) ([]work.Workspace, []work.Tomb) fails work.Unkept {
-	try replayRows(text, try checkFormat(text))
+	let (records, tombs, _) = try registryReplayCounted(text)
+	(records, tombs)
+}
+
+// registryReplayCounted is ReplayAll together with Copies, the number
+// of workspace records written into fold slots or into the final list.
+func registryReplayCounted(text string) ([]work.Workspace, []work.Tomb, int) fails work.Unkept {
+	try registryReplayRowsCounted(text, try checkFormat(text))
 }
 
 func replayRows(text string, versioned bool) ([]work.Workspace, []work.Tomb) fails work.Unkept {
-	let mut records = []work.Workspace{}
-	let mut tombs = []work.Tomb{}
+	let (records, tombs, _) = try registryReplayRowsCounted(text, versioned)
+	(records, tombs)
+}
+
+func registryReplayRowsCounted(text string, versioned bool) ([]work.Workspace, []work.Tomb, int) fails work.Unkept {
 	let lines = strings.Split(text, "\n")
+	let maxPuts = text.Len() / 28
+	let lineCap = if lines.Len() > 1 { lines.Len() - 1 } else { 0 }
+	let cap = if lineCap < maxPuts { lineCap } else { maxPuts }
+	let mut fold = registryNewFold(cap)
+	let mut tabs = []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+	let noBackslash = strings.Index(text, "\\") < 0
+	let mut lastParent = ""
+	let mut lastCloner = ""
+	let mut lastBase = ""
+	let mut lastState work.State = work.Active
+	let mut lastSince = int64(0)
+	let mut lastMid = ""
+	let mut lastTail = ""
+	let mut lastTailPrefix = 0
 	for i, line in lines {
 		if i == lines.Len()-1 || line == "" || (i == 0 && versioned) {
 			continue
 		}
-		let fields = strings.Split(line, "\t")
-		match fields[0] {
-		case "tomb":
-			if fields.Len() != 4 {
-				return bad(i, "a tomb has 3 fields")
+		let ln = line.Len()
+		// Fast path for repeated 8-field plain-ASCII put lines sharing
+		// Parent, Cloner, State and Since: uses C-backed strings.Count
+		// and strings.Index instead of a per-byte Ergo loop.
+		if lastMid != "" && ln >= 14 && line[0] == 'p' && line[1] == 'u' && line[2] == 't' && line[3] == '\t' && line[4] == '"' && strings.Count(line, "\t") == 7 && strings.Count(line, "\"") == 10 && (noBackslash || strings.Index(line, "\\") < 0) {
+			let tailAt = ln - lastTail.Len()
+			let branchEnd = tailAt - lastTailPrefix
+			let mid = strings.Index(line, lastMid)
+			let pathEnd = mid - 1
+			let branchStart = mid + lastMid.Len()
+			let tailLeadOK = if lastTailPrefix == 3 {
+				tailAt >= 3 && line[tailAt-3] == '"' && line[tailAt-2] == '\t' && line[tailAt-1] == '"'
+			} else {
+				tailAt >= 1 && line[tailAt-1] == '"'
 			}
-			let since = strconv.ParseInt(fields[2], 10, 64) catch {
-			case strconv.Malformed, strconv.OutOfRange:
-				return bad(i, "the time \(fields[2]) is not a number")
+			if mid >= 9 && line[pathEnd] == '"' && branchStart <= branchEnd && tailLeadOK && strings.Index(line, lastTail) == tailAt {
+				let sep = strings.Index(line, "\"\t\"")
+				if sep >= 5 && sep+3 <= pathEnd {
+					let mut acc = byte(0)
+					let mut k = 5
+					for k+16 <= pathEnd {
+						acc = acc | line[k] | line[k+1] | line[k+2] | line[k+3] | line[k+4] | line[k+5] | line[k+6] | line[k+7] | line[k+8] | line[k+9] | line[k+10] | line[k+11] | line[k+12] | line[k+13] | line[k+14] | line[k+15]
+						k = k + 16
+					}
+					for k < pathEnd {
+						acc = acc | line[k]
+						k = k + 1
+					}
+					if acc < byte(0x80) {
+						let nameLen = sep - 5
+						let branchLen = branchEnd - branchStart
+						let mut branchSame = branchLen == nameLen
+						if branchSame {
+							for j in 0..nameLen {
+								if line[5+j] != line[branchStart+j] {
+									branchSame = false
+									break
+								}
+							}
+						}
+						let mut branchASCII = true
+						if !branchSame {
+							let mut bacc = byte(0)
+							let mut bk = branchStart
+							for bk+8 <= branchEnd {
+								bacc = bacc | line[bk] | line[bk+1] | line[bk+2] | line[bk+3] | line[bk+4] | line[bk+5] | line[bk+6] | line[bk+7]
+								bk = bk + 8
+							}
+							for bk < branchEnd {
+								bacc = bacc | line[bk]
+								bk = bk + 1
+							}
+							branchASCII = bacc < byte(0x80)
+						}
+						if branchASCII {
+							let name = if nameLen == 0 { "" } else { line.Slice(5, sep) }
+							let path = if pathEnd == sep+3 { "" } else { line.Slice(sep+3, pathEnd) }
+							let branch = if branchSame { name } else if branchLen == 0 { "" } else { line.Slice(branchStart, branchEnd) }
+							let w = work.Workspace{Name: name, Path: path, Parent: lastParent, Branch: branch, Cloner: lastCloner, State: lastState, Since: lastSince, Base: "", Latest: "", Id: "", Deps: "", Token: "", Moving: "", Pinned: false, Until: 0}
+							fold.registryFoldPut(w)
+							continue
+						}
+					}
+				}
 			}
-			records = memory.Dropped(records, try field(i, fields[1]))
-			tombs = tombs.Append(work.Tomb{Id: try field(i, fields[3]), Since: since})
-		case "buried":
-			if fields.Len() != 3 {
-				return bad(i, "a buried id has 2 fields")
+		}
+		let mut nf = 1
+		let mut pos = 0
+		let mut plain = true
+		let mut quotes = 0
+		for pos < ln {
+			let b = line[pos]
+			if b == '\t' {
+				if nf < 17 {
+					tabs[nf-1] = pos
+					nf = nf + 1
+				} else {
+					nf = 18
+					break
+				}
+			} else if b == '"' {
+				quotes = quotes + 1
+			} else if b >= byte(0x80) || b == '\\' {
+				plain = false
 			}
-			let since = strconv.ParseInt(fields[2], 10, 64) catch {
-			case strconv.Malformed, strconv.OutOfRange:
-				return bad(i, "the time \(fields[2]) is not a number")
-			}
-			tombs = tombs.Append(work.Tomb{Id: try field(i, fields[1]), Since: since})
-		case "put":
-			if fields.Len() != 8 && fields.Len() != 10 && fields.Len() != 12 && fields.Len() != 14 && fields.Len() != 16 {
+			pos = pos + 1
+		}
+		let f0End = if nf > 1 { tabs[0] } else { ln }
+		if f0End == 3 && line[0] == 'p' && line[1] == 'u' && line[2] == 't' {
+			if nf != 8 && nf != 10 && nf != 12 && nf != 14 && nf != 16 {
 				return bad(i, "a put has 7, 9, 11, 13 or 15 fields")
 			}
-			let state = match work.StateNamed(fields[6]) {
-			case option.Some[work.State] as s:
-				s.Value
-			case option.None:
-				return bad(i, "no state \(fields[6])")
-			}
-			let since = strconv.ParseInt(fields[7], 10, 64) catch {
-			case strconv.Malformed, strconv.OutOfRange:
-				return bad(i, "the time \(fields[7]) is not a number")
-			}
-			let mut w = work.Workspace{Name: try field(i, fields[1]), Path: try field(i, fields[2]), Parent: try field(i, fields[3]), Branch: try field(i, fields[4]), Cloner: try field(i, fields[5]), State: state, Since: since, Base: "", Latest: "", Id: "", Deps: "", Token: "", Moving: "", Pinned: false, Until: 0}
-			if fields.Len() >= 10 {
-				w = work.Workspace{..w, Base: try field(i, fields[8]), Latest: try field(i, fields[9])}
-			}
-			if fields.Len() >= 12 {
-				w = work.Workspace{..w, Id: try field(i, fields[10]), Deps: try field(i, fields[11])}
-			}
-			if fields.Len() >= 14 {
-				w = work.Workspace{..w, Token: try field(i, fields[12]), Moving: try field(i, fields[13])}
-			}
-			if fields.Len() == 16 {
-				if fields[14] != "pinned" && fields[14] != "-" {
-					return bad(i, "the pin \(fields[14]) is not pinned or -")
+			let state = try registryParseState(i, line, tabs[5]+1, tabs[6])
+			let sinceEnd = if nf > 8 { tabs[7] } else { ln }
+			let since = try registryParseInt64(i, line, tabs[6]+1, sinceEnd)
+			let fast8 = plain && nf == 8 && quotes == 10 && registryQuotedPair(line, tabs[0]+1, tabs[1]) && registryQuotedPair(line, tabs[1]+1, tabs[2]) && registryQuotedPair(line, tabs[2]+1, tabs[3]) && registryQuotedPair(line, tabs[3]+1, tabs[4]) && registryQuotedPair(line, tabs[4]+1, tabs[5])
+			let name = if fast8 { registryFieldPlain(line, tabs[0]+1, tabs[1]) } else { try registryFieldSpan(i, line, tabs[0]+1, tabs[1]) }
+			let path = if fast8 { registryFieldPlain(line, tabs[1]+1, tabs[2]) } else { try registryFieldSpan(i, line, tabs[1]+1, tabs[2]) }
+			let parent = if fast8 { registryFieldPlainCached(line, tabs[2]+1, tabs[3], lastParent) } else { try registryFieldCached(i, line, tabs[2]+1, tabs[3], lastParent) }
+			lastParent = parent
+			let branch = if fast8 { registryFieldPlainCached(line, tabs[3]+1, tabs[4], name) } else { try registryFieldCached(i, line, tabs[3]+1, tabs[4], name) }
+			let cloner = if fast8 { registryFieldPlainCached(line, tabs[4]+1, tabs[5], lastCloner) } else { try registryFieldCached(i, line, tabs[4]+1, tabs[5], lastCloner) }
+			lastCloner = cloner
+			if nf == 8 && registryCacheable(parent) && registryCacheable(cloner) {
+				lastState = state
+				lastSince = since
+				lastMid = "\t\"" + parent + "\"\t\""
+				if cloner != "" {
+					lastTail = cloner + "\"\t" + work.StateName(state) + "\t" + line.Slice(tabs[6]+1, sinceEnd)
+					lastTailPrefix = 3
+				} else {
+					lastTail = "\t\"\"\t" + work.StateName(state) + "\t" + line.Slice(tabs[6]+1, sinceEnd)
+					lastTailPrefix = 1
 				}
-				let until = strconv.ParseInt(fields[15], 10, 64) catch {
-				case strconv.Malformed, strconv.OutOfRange:
-					return bad(i, "the time \(fields[15]) is not a number")
-				}
-				w = work.Workspace{..w, Pinned: fields[14] == "pinned", Until: until}
 			}
-			records = memory.Kept(records, w)
-		case "drop":
-			if fields.Len() != 2 {
+			let mut base = ""
+			let mut latest = ""
+			let mut id = ""
+			let mut deps = ""
+			let mut token = ""
+			let mut moving = ""
+			let mut pinned = false
+			let mut until = int64(0)
+			if nf >= 10 {
+				base = try registryFieldCached(i, line, tabs[7]+1, tabs[8], lastBase)
+				lastBase = base
+				let latestEnd = if nf > 10 { tabs[9] } else { ln }
+				latest = try registryFieldSpan(i, line, tabs[8]+1, latestEnd)
+			}
+			if nf >= 12 {
+				id = try registryFieldSpan(i, line, tabs[9]+1, tabs[10])
+				let depsEnd = if nf > 12 { tabs[11] } else { ln }
+				deps = try registryFieldSpan(i, line, tabs[10]+1, depsEnd)
+			}
+			if nf >= 14 {
+				token = try registryFieldSpan(i, line, tabs[11]+1, tabs[12])
+				let movingEnd = if nf > 14 { tabs[13] } else { ln }
+				moving = try registryFieldSpan(i, line, tabs[12]+1, movingEnd)
+			}
+			if nf == 16 {
+				let pStart = tabs[13] + 1
+				let pEnd = tabs[14]
+				if registryEqSpan(line, pStart, pEnd, "pinned") {
+					pinned = true
+				} else if !registryEqSpan(line, pStart, pEnd, "-") {
+					return bad(i, "the pin \(line.Slice(pStart, pEnd)) is not pinned or -")
+				}
+				until = try registryParseInt64(i, line, tabs[14]+1, ln)
+			}
+			let w = work.Workspace{Name: name, Path: path, Parent: parent, Branch: branch, Cloner: cloner, State: state, Since: since, Base: base, Latest: latest, Id: id, Deps: deps, Token: token, Moving: moving, Pinned: pinned, Until: until}
+			fold.registryFoldPut(w)
+		} else if f0End == 4 && line[0] == 'd' && line[1] == 'r' && line[2] == 'o' && line[3] == 'p' {
+			if nf != 2 {
 				return bad(i, "a drop has 1 field")
 			}
-			records = memory.Dropped(records, try field(i, fields[1]))
-		case _:
-			return bad(i, "unknown word \(fields[0])")
+			fold.registryFoldDrop(try registryFieldSpan(i, line, tabs[0]+1, ln))
+		} else if f0End == 4 && line[0] == 't' && line[1] == 'o' && line[2] == 'm' && line[3] == 'b' {
+			if nf != 4 {
+				return bad(i, "a tomb has 3 fields")
+			}
+			let since = try registryParseInt64(i, line, tabs[1]+1, tabs[2])
+			fold.registryFoldDrop(try registryFieldSpan(i, line, tabs[0]+1, tabs[1]))
+			fold.tombs = fold.tombs.Append(work.Tomb{Id: try registryFieldSpan(i, line, tabs[2]+1, ln), Since: since})
+		} else if f0End == 6 && registryEqSpan(line, 0, f0End, "buried") {
+			if nf != 3 {
+				return bad(i, "a buried id has 2 fields")
+			}
+			let since = try registryParseInt64(i, line, tabs[1]+1, ln)
+			fold.tombs = fold.tombs.Append(work.Tomb{Id: try registryFieldSpan(i, line, tabs[0]+1, tabs[1]), Since: since})
+		} else {
+			return bad(i, "unknown word \(line.Slice(0, f0End))")
 		}
 	}
-	(records, tombs)
+	let records = fold.registryFoldCollect()
+	(records, fold.tombs, fold.Copies)
 }
 
 func field(i int, text string) string fails work.Unkept {

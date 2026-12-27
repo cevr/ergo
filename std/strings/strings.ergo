@@ -156,6 +156,13 @@ func SplitN(s string, sep string, n int) []string {
 // folding.
 func EqualFold(s string, t string) bool { strings.EqualFold(s, t) }
 
+// ContainsFold reports whether some part of s is EqualFold to sub: an
+// empty sub is found, and matching uses simple Unicode case folding rather
+// than ToLower (the two differ for a few letters, such as the dotted
+// capital I, U+0130, and long s, U+017F). It scans s in place and
+// allocates nothing.
+func ContainsFold(s string, sub string) bool { nativeContainsFold(s, sub) }
+
 // ContainsRune reports whether the UTF-8 encoding of r is in s.
 func ContainsRune(s string, r rune) bool { strings.ContainsRune(s, r) }
 
