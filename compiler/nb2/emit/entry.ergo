@@ -437,7 +437,7 @@ func entryObject[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, with
 	let mut uwFuncs = []unwindFuncRec{}
 	for fi in 0..p.Funcs.Len() {
 		let mut a = fresh()
-		try emitFunc(&c, &a, fi)
+		try funcEmit(&c, &a, p, p.Funcs[fi], fi)
 		try place(&c, &a, c.fnSyms[fi])
 		if c.rcMode && !c.probing && p.Funcs[fi].UnwindSlots.Len() > 0 && p.Funcs[fi].UnwindSites.Len() > 0 {
 			match try unwindFinishFunc(&c, fi, c.fnSyms[fi]) {
