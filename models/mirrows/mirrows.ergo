@@ -1,0 +1,395 @@
+// The package mirrows is the design model of a MIR function's instructions
+// as rows with one spill pool (docs/specs/compile-floor/mir-rows.md),
+// checked by `ergo test models/mirrows`: the edits the passes make (append,
+// insert ahead of a row, give a row another list, copy a row, compact the
+// pool) keep every row readable, and no row owns a block of its own.
+//
+// Scope: a function of at most three instructions and Edits edits. An
+// instruction is a list of up to three operands, one constant and a
+// position. A word holds a constant below Word (it stands for 2^32), so a
+// constant of Wide takes two words. The state holds the function twice:
+//
+//	Plain  what it means: the list of instructions.
+//	the columns: Form says what the row's record holds, Cell is the
+//	       constant when nothing spills and else the record's start in
+//	       Pool, Pos is the position. A record is the constant (two words,
+//	       the high one first, when it is wide; else one), then, for a row
+//	       with a list, the list's length and its operands.
+//	       Own is the block an instruction owns; the design never makes one.
+//
+// Laws of the design:
+//   - ReadsBack: reading the rows gives the plain list: every operand,
+//     constant and position.
+//   - OneOwnerPerRange: no two rows name overlapping ranges of the pool, so
+//     a write of one row's list never changes another's.
+//   - InBounds: every range lies inside the pool.
+//   - NoHeapPerInstruction: no instruction owns a block.
+//
+// The faults, each a machine whose law Breaks holds:
+//   - GrowsAListInPlace: a longer list is written over the shorter one, and
+//     over the record behind it (OneOwnerPerRange).
+//   - ACopyKeepsTheRange: a copied row names the range of the row it came
+//     from (OneOwnerPerRange).
+//   - CutsAConstantToThirtyTwoBits: a wide constant is written as its low
+//     word (ReadsBack).
+//   - InsertForgetsThePosition: an inserted row has no position; it should
+//     carry the position of the row it was inserted for (ReadsBack).
+//   - CompactForgetsALaterRow: the compaction moves every record but the
+//     last row's, whose cell still names the old place (InBounds).
+//   - KeepsAListInItsOwnBlock: a list is a block the instruction owns, as
+//     mir.Ins holds Xs today (NoHeapPerInstruction).
+//
+// The witnesses, each a machine whose law Exists holds, so that the laws
+// are not vacuous:
+//   - AListSpills: a row's list is in the pool.
+//   - AnInsertMovesARow: a row was inserted ahead of a row with a record,
+//     and the moved row still reads its list.
+//
+// "Proved" means proved in this scope.
+
+type RowAt = First{} | Second{} | Third{}
+type Size = Empty{} | One{} | Two{} | Three{}
+type Sig = Append{N Size, Big bool} | InsertBefore{At RowAt} | SetList{At RowAt, N Size} | CopyRow{At RowAt} | Compact{}
+
+// Plain is one instruction: its operand list, its constant, its position.
+type Plain { Xs []int, K int, Pos int }
+
+// World is the function as a plain list and as columns, and the edits left.
+type World {
+	Plain []Plain,
+	Form  []int,
+	Cell  []int,
+	Pos   []int,
+	Own   [][]int,
+	Pool  []int,
+	Left  int,
+}
+
+// Rows is the most instructions a function has here, and Edits the edits.
+let Rows = 3
+let Edits = 4
+
+// Word is the first constant one word does not hold.
+let Word = 4
+
+// The constants: Narrow fits a word, Wide does not; Counted is the constant
+// of an inserted row (a dup or a drop), so a witness can tell it.
+let Narrow = 1
+let Wide = 6
+let Counted = 2
+
+// Forms: the constant in the cell; a record with a narrow constant and a
+// list; a record with a wide constant; a record with both.
+let InCell = 0
+let Listed = 1
+let Broad = 2
+let BroadListed = 3
+
+// The operands Append writes, and those SetList writes.
+let Fresh = 1
+let Later = 2
+
+// Faults.
+let NoFault = 0
+let GrowsFault = 1
+let CopyFault = 2
+let CutsFault = 3
+let ForgetsFault = 4
+let CompactFault = 5
+let OwnFault = 6
+
+func start() World { World{Plain: []Plain{}, Form: []int{}, Cell: []int{}, Pos: []int{}, Own: [][]int{}, Pool: []int{}, Left: Edits} }
+
+func rowOf(at RowAt) int {
+	match at {
+	case First:
+		0
+	case Second:
+		1
+	case Third:
+		2
+	}
+}
+
+func sizeOf(n Size) int {
+	match n {
+	case Empty:
+		0
+	case One:
+		1
+	case Two:
+		2
+	case Three:
+		3
+	}
+}
+
+func listOf(x int, n int) []int {
+	let mut xs = []int{}
+	for _ in 0..n {
+		xs = xs.Append(x)
+	}
+	xs
+}
+
+// word is the pool's word i, -1 outside the pool.
+func word(w World, i int) int { if i >= 0 && i < w.Pool.Len() { w.Pool[i] } else { -1 } }
+
+func hasList(form int) bool { form == Listed || form == BroadListed }
+
+// constWords is the words the constant takes in a record of form.
+func constWords(form int) int { if form == Broad || form == BroadListed { 2 } else { 1 } }
+
+// listAt is where the list of row i begins: its length's word.
+func listAt(w World, i int) int { w.Cell[i] + constWords(w.Form[i]) }
+
+// sizeAt is the words of row i's record, 0 when it has none.
+func sizeAt(w World, i int) int {
+	if w.Form[i] == InCell {
+		return 0
+	}
+	constWords(w.Form[i]) + (if hasList(w.Form[i]) { 1 + word(w, listAt(w, i)) } else { 0 })
+}
+
+// readAt is the instruction row i stands for.
+func readAt(w World, i int) Plain {
+	let form = w.Form[i]
+	let k = if form == InCell {
+		w.Cell[i]
+	} else if constWords(form) == 2 {
+		word(w, w.Cell[i])*Word + word(w, w.Cell[i]+1)
+	} else {
+		word(w, w.Cell[i])
+	}
+	let mut xs = w.Own[i]
+	if hasList(form) {
+		for j in 0..word(w, listAt(w, i)) {
+			xs = xs.Append(word(w, listAt(w, i)+1+j))
+		}
+	}
+	Plain{Xs: xs, K: k, Pos: w.Pos[i]}
+}
+
+// put writes x as row i: its cell, or a new record at the pool's end.
+func put(fault int, w0 World, i int, x Plain) World {
+	let mut w = w0
+	let wide = x.K >= Word && fault != CutsFault
+	let k = if wide { x.K } else { x.K % Word }
+	let own = fault == OwnFault && x.Xs.Len() > 0
+	let listed = x.Xs.Len() > 0 && !own
+	w.Own[i] = if own { x.Xs } else { []int{} }
+	w.Pos[i] = x.Pos
+	if !wide && !listed {
+		w.Form[i] = InCell
+		w.Cell[i] = k
+		return w
+	}
+	w.Form[i] = if wide && listed { BroadListed } else if wide { Broad } else { Listed }
+	w.Cell[i] = w.Pool.Len()
+	if wide {
+		w.Pool = w.Pool.Append(k / Word)
+	}
+	w.Pool = w.Pool.Append(k % Word)
+	if listed {
+		w.Pool = w.Pool.Append(x.Xs.Len()).Concat(x.Xs)
+	}
+	w
+}
+
+// opened is w with an empty row at i, the rows behind it moved up by one.
+func opened(w0 World, i int) World {
+	let mut w = w0
+	w.Plain = w0.Plain[0:i].Append(Plain{Xs: []int{}, K: 0, Pos: 0}).Concat(w0.Plain[i:])
+	w.Form = w0.Form[0:i].Append(InCell).Concat(w0.Form[i:])
+	w.Cell = w0.Cell[0:i].Append(0).Concat(w0.Cell[i:])
+	w.Pos = w0.Pos[0:i].Append(0).Concat(w0.Pos[i:])
+	w.Own = w0.Own[0:i].Append([]int{}).Concat(w0.Own[i:])
+	w
+}
+
+// placed is w with the instruction x ahead of row i, in both forms.
+func placed(fault int, w World, i int, x Plain) World {
+	let mut o = opened(w, i)
+	o.Plain[i] = x
+	put(fault, o, i, x)
+}
+
+// inserted is w with a dup or a drop ahead of row i, at row i's position.
+func inserted(fault int, w World, i int) World {
+	let mut o = placed(fault, w, i, Plain{Xs: []int{}, K: Counted, Pos: w.Plain[i].Pos})
+	if fault == ForgetsFault {
+		o.Pos[i] = 0
+	}
+	o
+}
+
+// relisted is w with the list xs in row i: in place when the row's list is
+// at least as long, else in a new record, the old one dead.
+func relisted(fault int, w0 World, i int, xs []int) World {
+	let mut w = w0
+	w.Plain[i] = Plain{..w0.Plain[i], Xs: xs}
+	if !hasList(w.Form[i]) || xs.Len() > word(w, listAt(w, i)) && fault != GrowsFault {
+		// The constant is the row's own, not the plain list's.
+		return put(fault, w, i, Plain{..readAt(w0, i), Xs: xs})
+	}
+	let at = listAt(w, i)
+	w.Pool[at] = xs.Len()
+	for j, x in xs {
+		if at+1+j < w.Pool.Len() {
+			w.Pool[at+1+j] = x
+		} else {
+			w.Pool = w.Pool.Append(x)
+		}
+	}
+	w
+}
+
+// copied is w with a copy of row i at the end, as inlining copies a body.
+func copied(fault int, w World, i int) World {
+	let n = w.Form.Len()
+	let mut o = opened(w, n)
+	o.Plain[n] = w.Plain[i]
+	if fault == CopyFault {
+		o.Form[n] = w.Form[i]
+		o.Cell[n] = w.Cell[i]
+		o.Pos[n] = w.Pos[i]
+		return o
+	}
+	put(fault, o, n, readAt(w, i))
+}
+
+// compacted is w with its records written again in row order, the words no
+// row names dropped.
+func compacted(fault int, w0 World) World {
+	let mut w = w0
+	w.Pool = []int{}
+	for i in 0..w0.Form.Len() {
+		if w0.Form[i] != InCell && !(fault == CompactFault && i == w0.Form.Len()-1) {
+			w.Cell[i] = w.Pool.Len()
+			for j in 0..sizeAt(w0, i) {
+				w.Pool = w.Pool.Append(word(w0, w0.Cell[i]+j))
+			}
+		}
+	}
+	w
+}
+
+func step(fault int, w0 World, s Sig) Decision[World, string] {
+	if w0.Left == 0 {
+		return Ignore
+	}
+	let w = World{..w0, Left: w0.Left - 1}
+	let n = w.Form.Len()
+	match s {
+	case Append as a:
+		if n == Rows {
+			return Ignore
+		}
+		return Enter{placed(fault, w, n, Plain{Xs: listOf(Fresh, sizeOf(a.N)), K: if a.Big { Wide } else { Narrow }, Pos: n + 1})}
+	case InsertBefore as b:
+		if n == Rows || rowOf(b.At) >= n {
+			return Ignore
+		}
+		return Enter{inserted(fault, w, rowOf(b.At))}
+	case SetList as l:
+		if rowOf(l.At) >= n || w.Plain[rowOf(l.At)].Xs.Len() == sizeOf(l.N) {
+			return Ignore
+		}
+		return Enter{relisted(fault, w, rowOf(l.At), listOf(Later, sizeOf(l.N)))}
+	case CopyRow as c:
+		if n == Rows || rowOf(c.At) >= n {
+			return Ignore
+		}
+		return Enter{copied(fault, w, rowOf(c.At))}
+	case Compact:
+		return Enter{compacted(fault, w)}
+	}
+}
+
+func readsBack(w World) bool {
+	for i, x in w.Plain {
+		if readAt(w, i) != x {
+			return false
+		}
+	}
+	w.Plain.Len() == w.Form.Len()
+}
+
+func oneOwner(w World) bool {
+	for i in 0..w.Form.Len() {
+		for j in 0..i {
+			if sizeAt(w, i) > 0 && sizeAt(w, j) > 0 && w.Cell[i] < w.Cell[j]+sizeAt(w, j) && w.Cell[j] < w.Cell[i]+sizeAt(w, i) {
+				return false
+			}
+		}
+	}
+	true
+}
+
+func inBounds(w World) bool {
+	for i in 0..w.Form.Len() {
+		if w.Form[i] != InCell && (w.Cell[i] < 0 || w.Cell[i]+sizeAt(w, i) > w.Pool.Len()) {
+			return false
+		}
+	}
+	true
+}
+
+func noBlocks(w World) bool {
+	for own in w.Own {
+		if own.Len() > 0 {
+			return false
+		}
+	}
+	true
+}
+
+func misread(w World) bool     { !readsBack(w) }
+func overlapping(w World) bool { !oneOwner(w) }
+func outside(w World) bool     { !inBounds(w) }
+func ownsABlock(w World) bool  { !noBlocks(w) }
+
+func spilled(w World) bool {
+	for i in 0..w.Form.Len() {
+		if hasList(w.Form[i]) && readAt(w, i).Xs.Len() > 0 {
+			return true
+		}
+	}
+	false
+}
+
+func movedByInsert(w World) bool {
+	for i in 1..w.Form.Len() {
+		if w.Plain[i-1].K == Counted && w.Plain[i].K != Counted && hasList(w.Form[i]) && readAt(w, i) == w.Plain[i] && w.Pos[i-1] == w.Pos[i] {
+			return true
+		}
+	}
+	false
+}
+
+func design(w World, s Sig) Decision[World, string]   { step(NoFault, w, s) }
+func grows(w World, s Sig) Decision[World, string]    { step(GrowsFault, w, s) }
+func shares(w World, s Sig) Decision[World, string]   { step(CopyFault, w, s) }
+func cuts(w World, s Sig) Decision[World, string]     { step(CutsFault, w, s) }
+func forgets(w World, s Sig) Decision[World, string]  { step(ForgetsFault, w, s) }
+func compacts(w World, s Sig) Decision[World, string] { step(CompactFault, w, s) }
+func owns(w World, s Sig) Decision[World, string]     { step(OwnFault, w, s) }
+
+type Design machine[World, Sig] {
+	initial: start(),
+	step:    design,
+
+	law ReadsBack always readsBack,
+	law OneOwnerPerRange always oneOwner,
+	law InBounds always inBounds,
+	law NoHeapPerInstruction always noBlocks,
+}
+
+type GrowsAListInPlace machine[World, Sig] { initial: start(), step: grows, law Breaks sometimes overlapping }
+type ACopyKeepsTheRange machine[World, Sig] { initial: start(), step: shares, law Breaks sometimes overlapping }
+type CutsAConstantToThirtyTwoBits machine[World, Sig] { initial: start(), step: cuts, law Breaks sometimes misread }
+type InsertForgetsThePosition machine[World, Sig] { initial: start(), step: forgets, law Breaks sometimes misread }
+type CompactForgetsALaterRow machine[World, Sig] { initial: start(), step: compacts, law Breaks sometimes outside }
+type KeepsAListInItsOwnBlock machine[World, Sig] { initial: start(), step: owns, law Breaks sometimes ownsABlock }
+type AListSpills machine[World, Sig] { initial: start(), step: design, law Exists sometimes spilled }
+type AnInsertMovesARow machine[World, Sig] { initial: start(), step: design, law Exists sometimes movedByInsert }
