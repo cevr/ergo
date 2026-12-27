@@ -20,7 +20,7 @@ import task
 import time
 
 // MemoryFolder is the folder of m with inode number ino. mark is the one
-// m's folders are known by. OpenFolder is its one constructor.
+// m's folders are known by. memfolderAt is its one constructor.
 type MemoryFolder { m Memory, mark fs.FolderMark, ino uint64 } implements fs.Folder
 
 // inMemoryFolder runs the laws of fs.Folder on a fresh Memory.
@@ -38,9 +38,12 @@ func OpenFolder(m Memory, dir string) fs.Folder fails fs.NotFound | fs.Denied | 
 		if !p.At.Dir {
 			return fs.Failed{Path: dir, Reason: "not a directory"}
 		}
-		return MemoryFolder{m: m, mark: m.memfolderMark(), ino: p.At.Ino}
+		return memfolderAt(m, m.memfolderMark(), p.At.Ino)
 	}
 }
+
+// memfolderAt is the folder of m with inode number ino.
+func memfolderAt(m Memory, mark fs.FolderMark, ino uint64) fs.Folder { MemoryFolder{m: m, mark: mark, ino: ino} }
 
 // memfolderMarks is the mark of each Memory a folder was opened of, by the
 // Memory's number.
@@ -281,7 +284,7 @@ func Open(f MemoryFolder, name string) fs.Folder fails fs.NotFound | fs.Denied |
 		if !h.At.Dir {
 			return fs.Failed{Path: name, Reason: "not a directory"}
 		}
-		return MemoryFolder{m: f.m, mark: f.mark, ino: h.At.Ino}
+		return memfolderAt(f.m, f.mark, h.At.Ino)
 	case _:
 		return fs.NotFound{name}
 	}
@@ -404,7 +407,7 @@ law MoveIntoAnotherMemoryIsCrossDevice(text string) {
 	let twin = try there.OpenFolder("e")
 	let volume = try here.OpenFolder("v")
 	assert (try twin.Self()).Entry.ID == (try here.ReadEntry("e")).ID
-	assert from.memfolderCrosses(twin) && from.memfolderCrosses(volume)
+	assert memfolderCrosses(from, twin) && memfolderCrosses(from, volume)
 	for dir in []string{"e", "v"} {
 		assert (try here.ReadDir(dir)) == []string{} && (try there.ReadDir(dir)) == []string{}
 	}
