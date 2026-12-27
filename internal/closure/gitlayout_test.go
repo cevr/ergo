@@ -9,7 +9,7 @@ import (
 // read-only git command (git --no-optional-locks ls-files, rev-parse) at the
 // module root, by checkout layout. Measured at batch-9 c863b89b: the
 // worktree's entry from the full tier, the clone's from the merge tier's
-// export (scripts/conformance, gate-merge.log); a clone on a branch read the
+// export (gate-merge.log); a clone on a branch read the
 // same set (b9-fix-gate round-3 findings).
 var gitLayouts = map[string][]entry{
 	"worktree": {{"open", ".git"}, {"stat", ".git"}},
@@ -30,7 +30,7 @@ var gitDeepReads = []entry{{"open", ".git/objects/ab/cdef"}, {"open", ".git/refs
 // a package whose declared entries admit git's metadata in one checkout
 // layout admits it in the other, so the sweep gives a worktree (the full
 // tier) and a clone (the merge tier's export, where .git is a directory in
-// the checkout) one verdict. At c863b89b scripts/conformance declared .git
+// the checkout) one verdict. At c863b89b a package declared .git
 // as a file: its sweep passed in a worktree and failed in the merge tier.
 // Each declared entry that admits the metadata is used in both layouts (the
 // sweep fails on an entry no recorded input uses), and a package that does
@@ -66,7 +66,7 @@ func TestGitMetadataVerdictIsTheLayoutsOwn(t *testing.T) {
 		}
 	}
 	if admitting == 0 {
-		t.Fatal("no package admits git's metadata; scripts/conformance runs git ls-files")
+		t.Fatal("no package admits git's metadata; the packages that declare the whole tree do")
 	}
 	// The check's controls: a .git file entry alone admits the worktree
 	// only, and .git with .git/* admits both but leaves .git/* unused in a
