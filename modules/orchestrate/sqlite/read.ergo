@@ -242,9 +242,25 @@ func querySessionTx(id string) option.Option[orchestrate.Session] fails orchestr
 	option.Some[orchestrate.Session]{try decodeSession(try textAt(rows[0], 0, "session_json"))}
 }
 
-func querySessionsTx() Map[string, orchestrate.Session] fails orchestrate.StoreFailed needs sql.Tx {
+// querySessionsTx is the sessions of the scope: the repo and run columns are written from the row's own JSON (writeSessionTx), so only the rows asked are decoded.
+func querySessionsTx(of orchestrate.SessionScope) Map[string, orchestrate.Session] fails orchestrate.StoreFailed needs sql.Tx {
+	let mut where = []string{}
+	let mut args = []sql.Value{}
+	match of.Repo {
+	case option.Some[string] as repo:
+		where = where.Append("repo = ?")
+		args = args.Append(sql.Text{repo.Value})
+	case option.None:
+	}
+	match of.Run {
+	case option.Some[string] as run:
+		where = where.Append("run = ?")
+		args = args.Append(sql.Text{run.Value})
+	case option.None:
+	}
+	let cond = if where.Len() == 0 { "" } else { " WHERE " + strings.Join(where, " AND ") }
 	let mut out = Map[string, orchestrate.Session]{}
-	for row in try queryTx("SELECT session_json FROM sessions ORDER BY id", []sql.Value{}) {
+	for row in try queryTx("SELECT session_json FROM sessions"+cond+" ORDER BY id", args) {
 		let s = try decodeSession(try textAt(row, 0, "session_json"))
 		out = out.Put(s.ID, s)
 	}

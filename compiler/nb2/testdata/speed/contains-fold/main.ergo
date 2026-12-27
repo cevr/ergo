@@ -1,0 +1,22 @@
+import os
+import strconv
+import strings
+
+// contains-fold asks 1,000 paths of 40 letters, a few not ASCII, for a text none holds, its argument's number of times.
+func main() fails os.Exit needs Console | Ambient {
+	with context { os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch { case _: return os.Exit{Code: 2, Message: "a number"} }
+		let mut paths = []string{}
+		for i in 0..1000 { paths = paths.Append("src/Répertoire/Été-\(1000 + i)/Fichier.txt") }
+		let mut hits = 0
+		for _ in 0..n {
+			for p in paths {
+				if strings.ContainsFold(p, "zzz") { hits += 1 }
+			}
+		}
+		for p in paths {
+			if strings.ContainsFold(p, "éTÉ-1") { hits += 1 }
+		}
+		Console.Println("\(hits)")
+	}
+}

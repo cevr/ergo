@@ -118,12 +118,11 @@ after gate-full gate-std-laws-in-place
 after gate-full gate-native-sizes
 
 task gate-no-tracked-python-bytecode sh -c `tracked=$(git --no-optional-locks ls-files '*.pyc'); if [ -n "$tracked" ]; then echo "tracked Python bytecode (git rm it; __pycache__/ is ignored):"; echo "$tracked"; exit 1; fi`
-// Go until WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO swaps it.
-task gate-wayfinder-snapshot-check go run ./cmd/wayfinder check --snapshot
-// Go until CONFORMANCE-CHECKS-RUN-IN-ERGO swaps it.
-task gate-foldkit-corpus-self-check go run ./scripts/conformance foldkit --self-check
-// Go until CONFORMANCE-CHECKS-RUN-IN-ERGO swaps it.
-task gate-effect-conformance-mapping go run ./scripts/conformance check
+task gate-wayfinder-snapshot-check ./bin/ergo-self run ./compiler/cmd/wayfinder check --snapshot
+task gate-foldkit-corpus-self-check ./bin/ergo-self run ./compiler/cmd/conformance foldkit --self-check
+// After the foldkit check: both runs write .ergo-run/conformance.bin.
+task gate-effect-conformance-mapping ./bin/ergo-self run ./compiler/cmd/conformance check
+after gate-effect-conformance-mapping gate-foldkit-corpus-self-check
 // Go until RESIDUE-TWINNED-RULES-LEAVE-THE-GO-RUNNER: the twinned rules run as
 // verify hygiene (gate-hygiene-rules).
 task gate-residue-rules go run ./scripts/residue

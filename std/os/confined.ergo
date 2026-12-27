@@ -36,3 +36,8 @@ func confinedEnv(h Host, key string) option.Option[string] {
 		option.None
 	}
 }
+
+// TestStdNamed is the std folder the environment names to a test
+// (ERGO_STD), or "" when it names none. Like TestSource, it gives out that
+// one fact, never the host's environment.
+func TestStdNamed() string needs TestAmbient { hostGetenv("ERGO_STD") }

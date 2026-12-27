@@ -1,6 +1,7 @@
 import bits
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
 import compiler/driver
@@ -84,6 +85,25 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 			return d
 		}
 	}
+	// A failure of a row variable (return e.Error in the arm of a
+	// Failed[E]) has the type rowArg gives E. An empty E has no value, so
+	// no path arrives here: a defect. An E of several is their union: the
+	// function fails with the member its tag names. Both come before the
+	// drop below, which would lose the failure of a unit function.
+	if ht.Kind == mir.KTuple && ht.Name == "row" && ht.Fields.Len() == 0 {
+		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: a failure of an empty row"), -1, -1))
+		label(fb, newLabel(fb))
+		let d = newLocal(fb, want)
+		emit(fb, ins(mir.OZero, d, -1, -1, -1))
+		return d
+	}
+	if ht.Kind == mir.KUnion && exprFailsHold(pb, fb.failset, ht.Variants) {
+		try tasksFailWith(pb, fb, l, ht.Variants, "a returned failure")
+		label(fb, newLabel(fb))
+		let d = newLocal(fb, want)
+		emit(fb, ins(mir.OZero, d, -1, -1, -1))
+		return d
+	}
 	// A value where nothing is wanted (the tail call of a unit body or
 	// arm, whose result the checker lets the statement drop): dropped.
 	if want == mir.TUnit {
@@ -107,6 +127,64 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 		fail refuse("coerce: \(ht.Key) to \(wt.Key)")
 	}
 	refuse("coerce: \(ht.Name) to \(wt.Name)")
+}
+
+// exprFailsHold reports whether the fails row failset holds each of vs,
+// as a member or in a member that is a union (as raise finds it).
+func exprFailsHold(pb mut Pb, failset []int, vs []int) bool {
+	for v in vs {
+		let mut held = false
+		for own in failset {
+			held = held || own == v || variantIndexOf(pb, own, v) >= 0
+		}
+		if !held {
+			return false
+		}
+	}
+	vs.Len() > 0
+}
+
+// AFailureOfARowVariableFailsAsItsMember: a value of a row variable E
+// (rowArg's type; the failure itself where E is of one, as typeIn gives
+// it) coerced where a function's result is wanted, an int, none or a
+// record, is that function's failure: each member of E fails as its own
+// entry of the fails row, which holds one more. An E of none has no value:
+// a defect and no failure. Drawn over an E of 0 to 3 failures.
+//
+// Kills mutant 'fromcheck-empty-row-return-is-coerced' (E of none is
+// refused, "coerce: row to int") and 'fromcheck-row-union-return-is-coerced'
+// (E of several is refused, "coerce: F0 | F1 to int").
+law AFailureOfARowVariableFailsAsItsMember(k uint8, t uint8) {
+	let mut pb = NewPb(load.EmptyProgram(), false)
+	let named = func(n string) mir.Type { mir.Type{..unitType(), Kind: mir.KRecord, Name: n, Key: "m." + n} }
+	let ks = int(k % 4)
+	let mut row = []int{}
+	for i in 0..ks {
+		row = row.Append(mir.Intern(&pb.tab, named("F\(i)")))
+	}
+	let other = mir.Intern(&pb.tab, named("A9"))
+	let want = []int{mir.TInt, mir.TUnit, mir.Intern(&pb.tab, named("R"))}[int(t%3)]
+	let at = mir.Pos{Def: "", File: "", Line: 0, Col: 0}
+	let mut fb = Fb{pkg: 0, file: 0, subst: []int{}, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: want, failset: []int{other}.Concat(row), open: false, params: 0, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: at, codePos: []mir.Pos{}, curPos: at, harnessFail: -1, rowed: false, withs: []capsWith{}}
+	let l = newLocal(&fb, if ks == 1 { row[0] } else { rowArg(&pb, row) })
+	let got = coerce(&pb, &fb, l, want) catch {
+	case Refused as rf:
+		assert rf.Why == ""
+		return false
+	}
+	assert fb.locals[got] == want
+	let mut failed = []int{}
+	let mut defects = 0
+	for i in fb.code {
+		if i.Op == mir.OFail {
+			assert fb.locals[i.A] == fb.failset[i.B]
+			failed = failed.Append(fb.locals[i.A])
+		} else if i.Op == mir.ODefect {
+			defects = defects + 1
+		}
+	}
+	assert failed == row
+	defects == (if ks == 1 { 0 } else { 1 })
 }
 
 // exprVariantPath is the chain of variant indices by which have is a

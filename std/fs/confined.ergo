@@ -142,26 +142,42 @@ let outsideTestRoot = context fails NotFound | Denied | Failed | Escapes needs T
 // Denied of the path as written, before anything is read. The folder is
 // the std at or above the source folder the test runner named: the
 // nearest folder named std whose ergo.mod names std's module, its links
-// resolved. With none it is the case's empty folder, so every read fails
-// NotFound; it is never the unconfined host. A test reads
-// std through it, as a law fixture checks a program against the real std:
+// resolved; with none above it, the std the environment names in
+// ERGO_STD (a copy of a package may lie under no std, and a compiled case
+// knows no source: it falls back only when its runner passes the variable
+// on). With neither it is the case's empty
+// folder, so every read fails NotFound; it is never the unconfined host.
+// A test reads std through it, as a law fixture checks a program against the real std:
 // `context needs TestAmbient { fs.Files: fs.NewTestStd() }`.
 func NewTestStd() Files needs TestAmbient {
-	let found = testStdAbove()
+	let found = testStdOf(os.TestSourceFolder(), os.TestStdNamed())
 	Host{root: if found == "" { TestFolder() } else { found }}
 }
 
-// testStdAbove is the nearest std at or above the source folder the test
-// runner named, links resolved, or "" when the runner named none or no
-// std is above it. The climb starts at os.TestSourceFolder, the source
+// testStdOf is the std of a test whose source folder is source, links
+// resolved: the nearest one at or above source (testStdAbove), else named
+// when that folder is std, else "". The walk comes first, so a test reads
+// the std of its own tree whatever the runner named.
+func testStdOf(source string, named string) string needs TestAmbient {
+	let above = testStdAbove(source)
+	if above != "" || named == "" || !isStdFolder(named) {
+		return above
+	}
+	let (real, e, _) = rawResolve(named)
+	if e == 0 { real } else { "" }
+}
+
+// testStdAbove is the nearest std at or above source, the source folder
+// the test runner named, links resolved, or "" when the runner named none
+// or no std is above it. The climb starts at os.TestSourceFolder, the source
 // spelled absolutely from the runner's work directory (that work
 // directory for a std package named by its import path, stdroot.Find's
 // rule when no flag, variable or installation names std): a case's
 // relative paths are its own folder's, and the source is not in it. It
 // climbs by ".." and stops at the file system's root, the folder that is
 // its own parent.
-func testStdAbove() string needs TestAmbient {
-	let mut up = os.TestSourceFolder()
+func testStdAbove(source string) string needs TestAmbient {
+	let mut up = source
 	if up == "" {
 		return ""
 	}
@@ -208,11 +224,40 @@ type testStdCheck {
 	law TestStdConfinesToStdAndRefusesEscape() {
 		testStdCheck.Confined()
 	},
+	Named() bool,
+	// TestStdIsTheNamedOneOnlyWithNoneAbove: a source under no std (or no
+	// source) reads the std the runner named, and nothing when the named
+	// folder is not std; a source below a std reads that one, whichever
+	// other std the runner named.
+	law TestStdIsTheNamedOneOnlyWithNoneAbove() {
+		testStdCheck.Named()
+	},
 }
 
-type testStdVerdict { confined bool } implements testStdCheck
+type testStdVerdict { confined bool, named bool } implements testStdCheck
 
 func Confined(v testStdVerdict) bool { v.confined }
+
+func Named(v testStdVerdict) bool { v.named }
+
+// testStdNamed is the check of testStdOf over two stds it writes in the
+// case's folder: own, above the source own/std/p, and other.
+func testStdNamed() bool fails NotFound | Denied | Failed needs TestAmbient {
+	let h = NewTestHost()
+	let top = TestFolder()
+	for d in []string{"own/std/p", "other/std", "plain"} {
+		try h.MkdirAll(d)
+	}
+	for d in []string{"own/std", "other/std"} {
+		try h.WriteFile(d+"/ergo.mod", "module github.com/cevr/ergo/std\n")
+	}
+	let (own, _, _) = rawResolve(top + "/own/std")
+	let (other, _, _) = rawResolve(top + "/other/std")
+	let gone = "/nonexistent/loop-probe-x"
+	let fell = testStdOf("", other) == other && testStdOf(gone, other) == other
+	let none = testStdOf(gone, "") == "" && testStdOf(gone, top+"/plain") == ""
+	fell && none && own != other && testStdOf(top+"/own/std/p", other) == own
+}
 
 func testStdReads(s Files) bool {
 	let text = s.ReadFile("ergo.mod") catch {
@@ -264,7 +309,11 @@ func checkTestStd() testStdVerdict needs TestAmbient {
 	for p in escapes {
 		denied = denied && testStdDenies(s, p)
 	}
-	testStdVerdict{confined: testStdReads(s) && denied}
+	let named = testStdNamed() catch {
+	case NotFound, Denied, Failed:
+		false
+	}
+	testStdVerdict{confined: testStdReads(s) && denied, named: named}
 }
 
 let onTestStd = context needs TestAmbient {
