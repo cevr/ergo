@@ -210,40 +210,111 @@ extern go github.com/cevr/ergo/runtime/v1/exec.ExecChunk type Chunk { Text strin
 // law-exempt: the lifecycle is a property against a model over a fake
 // process (runtime/v1/exec TestRunningMatchesModel); a real program's streams
 // are TestExecStreams.
-extern go github.com/cevr/ergo/runtime/v1/exec.Running type Running {
+type Running { host hostRunning, carrier option.Option[sessionsnativeRunRef] } implements core.Closer
+
+// hostRunning is the runtime's handle of a program it started, or of an
+// ended replay: a Running's host side, whose operations are Running's.
+//
+// law-exempt: its lifecycle is a property against a model over a fake
+// process (runtime/v1/exec TestRunningMatchesModel); a program is nothing a law can generate.
+extern go github.com/cevr/ergo/runtime/v1/exec.Running type hostRunning {
 	runtimeOnly(),
 	..core.Closer,
-	// Lines gives the lines of the streams whose sink is ToCaller, each
-	// without its line feed, in the order their line feeds come, until both
-	// end; a last line with no line feed comes at its stream's end. It
-	// reads the chunks Chunks gives, so a caller may mix the two. A break
-	// or a stop leaves the bytes read and not given for the next Lines or
-	// Chunks; after Wait it gives none.
-	// seq-exempt: Running is law-exempt (its lines come from a program, which a law cannot generate); TestRunningMatchesModel (runtime/v1/exec) holds Lines over chunks cut anywhere, a break and the bytes it leaves for Chunks, and the stop of a reader against its model, and lower TestExecStartRuns a break on the host (a follower).
+	// seq-exempt: its lines come from a program, which a law cannot generate; TestRunningMatchesModel (runtime/v1/exec) holds them, a break and a stop against its model.
 	Lines() core.Seq[Line],
-	// Chunks gives the bytes of the streams whose sink is ToCaller as they
-	// are read, with no wait for a line feed, each stream's in its order,
-	// then an empty Chunk at each stream's end, until both end. A full
-	// buffer of 64 chunks makes the program wait in its write, so the
-	// caller's reading paces it. A tee is the caller's loop: write each
-	// Chunk where it goes and keep it. A break leaves the rest for the next
-	// Chunks; after Wait it gives none.
-	// seq-exempt: Running is law-exempt (its bytes come from a program, which a law cannot generate); TestRunningMatchesModel (runtime/v1/exec) holds the bytes of each stream as they come and at the end, a break and the stop of a reader against its model, and lower TestExecStartRuns a tee on the host.
+	// seq-exempt: its bytes come from a program, which a law cannot generate; TestRunningMatchesModel (runtime/v1/exec) holds them, a break and a stop against its model.
 	Chunks() core.Seq[Chunk],
-	// Wait waits for the program's end and gives its status, 128 plus the
-	// signal's number for a program a signal ended. It drops the bytes not
-	// read yet. A stop of the caller ends the wait; the program then runs
-	// until the owner's scope ends it.
 	Wait() int,
-	// Stop takes ownership, ends the group by the command's Grace rule,
-	// reaps it and returns its actual status, as Wait does. Cleanup is
-	// masked even when the caller has been stopped. WaitFor waits with a
-	// deadline; Stop in its Expired catch observes the status after
-	// termination. Close is the scope-release form.
 	own Stop() int,
-	// Pid returns the started process's OS identifier, or 0 for an ended
-	// replay or already detached Running.
 	Pid() int,
+}
+
+// execHosted is the Running of the runtime's handle h.
+func execHosted(h own hostRunning) Running { Running{carrier: option.None, host: h} }
+
+// Lines gives the lines of the streams whose sink is ToCaller, each
+// without its line feed, in the order their line feeds come, until both
+// end; a last line with no line feed comes at its stream's end. It
+// reads the chunks Chunks gives, so a caller may mix the two. A break
+// or a stop leaves the bytes read and not given for the next Lines or
+// Chunks; after Wait it gives none.
+// seq-exempt: Running is law-exempt (its lines come from a program, which a law cannot generate); TestRunningMatchesModel (runtime/v1/exec) holds Lines over chunks cut anywhere, a break and the bytes it leaves for Chunks, and the stop of a reader against its model, and lower TestExecStartRuns a break on the host (a follower).
+func Lines(r Running) core.Seq[Line] {
+	match r.carrier {
+	case option.None:
+		r.host.Lines()
+	case option.Some[sessionsnativeRunRef] as hit:
+		hit.Value.cell.memcarrierLines()
+	}
+}
+
+// Chunks gives the bytes of the streams whose sink is ToCaller as they
+// are read, with no wait for a line feed, each stream's in its order,
+// then an empty Chunk at each stream's end, until both end. A full
+// buffer of 64 chunks makes the program wait in its write, so the
+// caller's reading paces it. A tee is the caller's loop: write each
+// Chunk where it goes and keep it. A break leaves the rest for the next
+// Chunks; after Wait it gives none.
+// seq-exempt: Running is law-exempt (its bytes come from a program, which a law cannot generate); TestRunningMatchesModel (runtime/v1/exec) holds the bytes of each stream as they come and at the end, a break and the stop of a reader against its model, and lower TestExecStartRuns a tee on the host.
+func Chunks(r Running) core.Seq[Chunk] {
+	match r.carrier {
+	case option.None:
+		r.host.Chunks()
+	case option.Some[sessionsnativeRunRef] as hit:
+		hit.Value.cell.memcarrierChunks()
+	}
+}
+
+// Wait waits for the program's end and gives its status, 128 plus the
+// signal's number for a program a signal ended. It drops the bytes not
+// read yet. A stop of the caller ends the wait; the program then runs
+// until the owner's scope ends it.
+func Wait(r Running) int {
+	match r.carrier {
+	case option.None:
+		r.host.Wait()
+	case option.Some[sessionsnativeRunRef] as hit:
+		hit.Value.cell.memcarrierWait()
+	}
+}
+
+// Stop takes ownership, ends the group by the command's Grace rule,
+// reaps it and returns its actual status, as Wait does. Cleanup is
+// masked even when the caller has been stopped. WaitFor waits with a
+// deadline; Stop in its Expired catch observes the status after
+// termination. Close is the scope-release form.
+func Stop(r own Running) int {
+	match r.carrier {
+	case option.None:
+		execHostStop(rawReader(r.host))
+	case option.Some[sessionsnativeRunRef] as hit:
+		hit.Value.cell.memcarrierStop()
+	}
+}
+
+// execHostStop is Stop of the hostRunning r views: a field of a Running,
+// which has a Close of its own, cannot be given up to hostRunning's Stop.
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningStop func execHostStop(r reader) int
+
+// Pid returns the started process's OS identifier, or 0 for an ended
+// replay or already detached Running.
+func Pid(r Running) int {
+	match r.carrier {
+	case option.None:
+		r.host.Pid()
+	case option.Some[sessionsnativeRunRef] as hit:
+		hit.Value.cell.memcarrierPid()
+	}
+}
+
+// Close is the release of r: a carrier's run is ended here, and the release
+// of r's host side, which ends a program that still runs, follows.
+func Close(r Running) {
+	match r.carrier {
+	case option.None:
+	case option.Some[sessionsnativeRunRef] as hit:
+		let _ = hit.Value.cell.memcarrierStop()
+	}
 }
 
 // WaitFor waits at most d for p's end and gives its status, as Wait
@@ -258,13 +329,21 @@ extern go github.com/cevr/ergo/runtime/v1/exec.Running type Running {
 //	case timeout.Expired:
 //		p.Stop()
 //	}
-func WaitFor(p Running, d duration) int fails timeout.Expired needs time.Scheduler { try waitFor(p, d) }
+func WaitFor(p Running, d duration) int fails timeout.Expired needs time.Scheduler {
+	match p.carrier {
+	case option.None:
+		try waitFor(p.host, d)
+	case option.Some[sessionsnativeRunRef] as hit:
+		try hit.Value.cell.memcarrierWaitFor(d)
+	}
+}
 
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecWaitFor func waitFor(p Running, d duration) int fails timeout.Expired needs time.Scheduler
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecWaitFor func waitFor(p hostRunning, d duration) int fails timeout.Expired needs time.Scheduler
 
 // WaitForEndedGivesStatus: a program that has ended gives the status Wait
-// gives, never Expired, whatever the deadline. A Script's Running has
-// ended when Start returns.
+// gives, never Expired, whatever the deadline, through Go's ExecWaitFor and
+// its native body waitForBody alike. A Script's Running has ended when Start
+// returns.
 law WaitForEndedGivesStatus(status int, d int64) {
 	let c = New("x", []string{})
 	let mut results = Map[string, Result]{}
@@ -278,7 +357,11 @@ law WaitForEndedGivesStatus(status int, d int64) {
 		case timeout.Expired:
 			return false
 		}
-		code == status
+		let body = waitForBody(p.host, duration(d)) catch {
+		case timeout.Expired:
+			return false
+		}
+		code == status && body == status
 	}
 }
 
@@ -764,7 +847,7 @@ func Start(s Script, c Command, st Streams) Running fails NotFound | Denied | Fa
 func Ended(r Result, s Streams) Running {
 	let mut cs = []Chunk{}
 	if toCaller(s.Stdout) && toStdout(s.Stderr) {
-		return replay(whole(cs, r.Stdout+r.Stderr, false), r.Status, true)
+		return execHosted(replay(whole(cs, r.Stdout+r.Stderr, false), r.Status, true))
 	}
 	if toCaller(s.Stdout) {
 		cs = whole(cs, r.Stdout, false)
@@ -772,7 +855,7 @@ func Ended(r Result, s Streams) Running {
 	if toCaller(s.Stderr) {
 		cs = whole(cs, r.Stderr, true)
 	}
-	replay(cs, r.Status, toCaller(s.Stdout) || toCaller(s.Stderr))
+	execHosted(replay(cs, r.Status, toCaller(s.Stdout) || toCaller(s.Stderr)))
 }
 
 // whole is cs with the stream text as one Chunk, when it is not empty, and
@@ -833,7 +916,7 @@ func toStdout(s Sink) bool {
 // toItself is the failure of a Stdout of ToStdout, as the runtime's.
 let toItself = "stdout: ToStdout is a sink of standard error, and standard output cannot go to itself"
 
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecReplay func replay(cs []Chunk, status int, caller bool) Running
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecReplay func replay(cs []Chunk, status int, caller bool) hostRunning
 
 // ScriptReplaysRecorded: a Script gives back the Result recorded for a
 // command, whatever its status, and two commands whose arguments differ
@@ -930,7 +1013,7 @@ func Start(h Host, c Command, s Streams) Running fails NotFound | Denied | Faile
 	if h.root != "" {
 		return try startConfined(h, cmd, s)
 	}
-	try hostStart(cmd.Name, cmd.Args, cmd.Env, cmd.Dir, cmd.Stdin, cmd.Grace, sinkKind(s.Stdout), sinkPath(s.Stdout), sinkAppends(s.Stdout), sinkKind(s.Stderr), sinkPath(s.Stderr), sinkAppends(s.Stderr))
+	execHosted(try hostStart(cmd.Name, cmd.Args, cmd.Env, cmd.Dir, cmd.Stdin, cmd.Grace, sinkKind(s.Stdout), sinkPath(s.Stdout), sinkAppends(s.Stdout), sinkKind(s.Stderr), sinkPath(s.Stderr), sinkAppends(s.Stderr)))
 }
 
 // sinkKind is the runtime's number of a sink (runtime/v1/exec exec_start.go).
@@ -1070,4 +1153,4 @@ extern go github.com/cevr/ergo/runtime/v1/exec.ExecAlive func hostAlive(pid int,
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecKill func hostKill(pid int, start int64, grace duration)
 
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecStart func hostStart(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) Running fails NotFound | Denied | Failed
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecStart func hostStart(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) hostRunning fails NotFound | Denied | Failed

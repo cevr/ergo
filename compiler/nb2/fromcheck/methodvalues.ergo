@@ -813,6 +813,59 @@ func methodvaluesMutWant(n int, b int) string {
 	"\(n + b);\(2 * (n + b));\(2 * (100 + b));0 7 \(n + 2) ;\(200 + b);\(n - 1) \(0 - b);\(n + b + 7) \(b + 8);\(2 * (100 + b)) \(n + b) \(n + b)"
 }
 
+// AMethodValueOfFewerNeedsInALetMutReadsItsOwn: a let mut bound to a
+// method value whose function needs the capabilities of wide holds one
+// whose function needs fewer (types.md, Assignability 1.5), and a call
+// through it hands that function its own capabilities: for every pair of
+// rows of three capabilities, written in either order, where the narrower
+// one is assigned in the let's block, in a branch, by a closure and
+// through a lent &f; the wider one, assigned back, reads all of its own.
+// Kills fromcheck-method-value-adapter-left-out.
+law AMethodValueOfFewerNeedsInALetMutReadsItsOwn(own uint8, more uint8, shape uint8, flip bool, nSeed uint8) {
+	let o = int(own) % 7
+	let extra = (int(more)%7 + 1) &^ o
+	let w = o | (if extra == 0 { 7 &^ o } else { extra })
+	let n = int(nSeed) + 1
+	assert closuresRunIn(methodvaluesRowsSrc(o, w, int(shape)%4, flip, n), "") == "\(n + 2000 + methodvaluesRowSum(w)) \(n + methodvaluesRowSum(o)) \(n + 2000 + methodvaluesRowSum(w))"
+	true
+}
+
+// methodvaluesRowSum is what the capabilities of mask give together: A 1,
+// B 10, C 100.
+func methodvaluesRowSum(mask int) int { mask%2 + (mask>>1)%2*10 + (mask>>2)%2*100 }
+
+// methodvaluesRowsSrc is that law's program: Own needs the capabilities of
+// own and Wide those of wide, on a receiver that holds n; shape is where
+// Own's method value is assigned.
+func methodvaluesRowsSrc(own int, wide int, shape int, flip bool, n int) string {
+	let o = closuresRowText(own, flip)
+	let w = closuresRowText(wide, !flip)
+	let mut ownBody = "a.N"
+	let mut wideBody = "a.N + 2000"
+	for i, name in []string{"A", "B", "C"} {
+		if (own>>i)%2 == 1 {
+			ownBody = ownBody + " + \(name).Num()"
+		}
+		if (wide>>i)%2 == 1 {
+			wideBody = wideBody + " + \(name).Num()"
+		}
+	}
+	let put = match shape {
+	case 0:
+		"f = a.Own"
+	case 1:
+		"f = if a.N > 0 { a.Own } else { a.Wide }"
+	case 2:
+		"each(func() { f = a.Own })"
+	case _:
+		"lend(&f, a)"
+	}
+	let caps = "type A {\n\tNum() int,\n}\n\ntype B {\n\tNum() int,\n}\n\ntype C {\n\tNum() int,\n}\n\ntype pa { v int } implements A\n\ntype pb { v int } implements B\n\ntype pc { v int } implements C\n\nfunc Num(p pa) int { p.v }\n\nfunc Num(p pb) int { p.v }\n\nfunc Num(p pc) int { p.v }\n\n"
+	let funcs = "type Acc { N int }\n\nfunc Own(a Acc) int\(o) { \(ownBody) }\n\nfunc Wide(a Acc) int\(w) { \(wideBody) }\n\nfunc each(run func()) { run() }\n\nfunc lend(f mut func() int\(w), a Acc) { *f = a.Own }\n\n"
+	let use = "func use(a Acc) string\(w) {\n\tlet mut f = a.Wide\n\tlet x = f()\n\t\(put)\n\tlet y = f()\n\tf = a.Wide\n\t\"\\(x) \\(y) \\(f())\"\n}\n\n"
+	caps + funcs + use + "func Main(argc int) string {\n\twith context { A: pa{v: 1}, B: pb{v: 10}, C: pc{v: 100} } { use(Acc{N: \(n)}) }\n}\n"
+}
+
 // methodvaluesRefused is a program of decls and Main's body, and the text
 // its refusal holds.
 type methodvaluesRefused {

@@ -310,6 +310,8 @@ type Codec_pureBinding = pureBinding
 
 type Codec_pureSeer = pureSeer
 
+type Codec_pureWithin = pureWithin
+
 type Codec_reachNode = reachNode
 
 type Codec_readKey = readKey
@@ -2403,6 +2405,8 @@ func CodecFieldsOf_preludeState(v *preludeState) CodecFields_preludeState {
 
 type CodecFields_pureArg struct {
 	F_arg    *syntax.Expr
+	F_call   **syntax.CallExpr
+	F_at     *int
 	F_callee *string
 	F_param  *string
 	F_fn     *bool
@@ -2411,7 +2415,7 @@ type CodecFields_pureArg struct {
 }
 
 func CodecFieldsOf_pureArg(v *pureArg) CodecFields_pureArg {
-	return CodecFields_pureArg{F_arg: &v.arg, F_callee: &v.callee, F_param: &v.param, F_fn: &v.fn, F_encl: &v.encl, F_file: &v.file}
+	return CodecFields_pureArg{F_arg: &v.arg, F_call: &v.call, F_at: &v.at, F_callee: &v.callee, F_param: &v.param, F_fn: &v.fn, F_encl: &v.encl, F_file: &v.file}
 }
 
 type CodecFields_pureBinding struct {
@@ -2431,6 +2435,15 @@ type CodecFields_pureSeer struct {
 
 func CodecFieldsOf_pureSeer(v *pureSeer) CodecFields_pureSeer {
 	return CodecFields_pureSeer{F_encl: &v.encl, F_forwarded: &v.forwarded}
+}
+
+type CodecFields_pureWithin struct {
+	F_types **typeTable
+	F_row   **Row
+}
+
+func CodecFieldsOf_pureWithin(v *pureWithin) CodecFields_pureWithin {
+	return CodecFields_pureWithin{F_types: &v.types, F_row: &v.row}
 }
 
 type CodecFields_reachNode struct {

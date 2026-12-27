@@ -4940,6 +4940,8 @@ func (e *encoder) encT181(v [2]bool) {
 func (e *encoder) encFieldspureArg(v *check.Codec_pureArg) {
 	f := check.CodecFieldsOf_pureArg(v)
 	e.encSyntax_Expr(*f.F_arg)
+	e.encPtrSyntax_CallExpr(*f.F_call)
+	e.encT1(*f.F_at)
 	e.encT2(*f.F_callee)
 	e.encT2(*f.F_param)
 	e.encT15(*f.F_fn)
@@ -5775,197 +5777,200 @@ func (e *encoder) encT185(v any) {
 	case *check.Codec_pureSeer:
 		e.uint(247)
 		e.encPtrpureSeer(x)
-	case *check.Codec_reachNode:
+	case *check.Codec_pureWithin:
 		e.uint(248)
+		e.encPtrpureWithin(x)
+	case *check.Codec_reachNode:
+		e.uint(249)
 		e.encPtrreachNode(x)
 	case *check.Codec_readKey:
-		e.uint(249)
+		e.uint(250)
 		e.encPtrreadKey(x)
 	case *check.Codec_readNode:
-		e.uint(250)
+		e.uint(251)
 		e.encPtrreadNode(x)
 	case *check.Codec_refWalker:
-		e.uint(251)
+		e.uint(252)
 		e.encPtrrefWalker(x)
 	case *check.Codec_refiner:
-		e.uint(252)
+		e.uint(253)
 		e.encPtrrefiner(x)
 	case *check.Codec_relCap:
-		e.uint(253)
+		e.uint(254)
 		e.encPtrrelCap(x)
 	case *check.Codec_relNeed:
-		e.uint(254)
+		e.uint(255)
 		e.encPtrrelNeed(x)
 	case *check.Codec_relSeed:
-		e.uint(255)
+		e.uint(256)
 		e.encPtrrelSeed(x)
 	case *check.Codec_resWalk:
-		e.uint(256)
+		e.uint(257)
 		e.encPtrresWalk(x)
 	case *check.Codec_resolved:
-		e.uint(257)
+		e.uint(258)
 		e.encPtrresolved(x)
 	case *check.Codec_resourceLoan:
-		e.uint(258)
+		e.uint(259)
 		e.encPtrresourceLoan(x)
 	case *check.Codec_resourceSite:
-		e.uint(259)
+		e.uint(260)
 		e.encPtrresourceSite(x)
 	case *check.Codec_rowNode:
-		e.uint(260)
+		e.uint(261)
 		e.encPtrrowNode(x)
 	case *check.Codec_rowRef:
-		e.uint(261)
+		e.uint(262)
 		e.encPtrrowRef(x)
 	case *check.Codec_rowSet:
-		e.uint(262)
+		e.uint(263)
 		e.encPtrrowSet(x)
 	case *check.Codec_rowTreeEntry:
-		e.uint(263)
+		e.uint(264)
 		e.encPtrrowTreeEntry(x)
 	case *check.Codec_scopeNode:
-		e.uint(264)
+		e.uint(265)
 		e.encPtrscopeNode(x)
 	case *check.Codec_sink:
-		e.uint(265)
+		e.uint(266)
 		e.encPtrsink(x)
 	case *check.Codec_speller:
-		e.uint(266)
+		e.uint(267)
 		e.encPtrspeller(x)
 	case *check.Codec_stdBase:
-		e.uint(267)
+		e.uint(268)
 		e.encPtrstdBase(x)
 	case *check.Codec_stdEntry:
-		e.uint(268)
+		e.uint(269)
 		e.encPtrstdEntry(x)
 	case *check.Codec_stdImporter:
-		e.uint(269)
+		e.uint(270)
 		e.encPtrstdImporter(x)
 	case *check.Codec_switchGroup:
-		e.uint(270)
+		e.uint(271)
 		e.encPtrswitchGroup(x)
 	case *check.Codec_switchUnion:
-		e.uint(271)
+		e.uint(272)
 		e.encPtrswitchUnion(x)
 	case *check.Codec_target:
-		e.uint(272)
+		e.uint(273)
 		e.encPtrtarget(x)
 	case *check.Codec_taskNode:
-		e.uint(273)
+		e.uint(274)
 		e.encPtrtaskNode(x)
 	case *check.Codec_testState:
-		e.uint(274)
+		e.uint(275)
 		e.encPtrtestState(x)
 	case *check.Codec_trimmedNode:
-		e.uint(275)
+		e.uint(276)
 		e.encPtrtrimmedNode(x)
 	case *check.Codec_tryCover:
-		e.uint(276)
+		e.uint(277)
 		e.encPtrtryCover(x)
 	case *check.Codec_typeCtx:
-		e.uint(277)
+		e.uint(278)
 		e.encPtrtypeCtx(x)
 	case *check.Codec_typeEnv:
-		e.uint(278)
+		e.uint(279)
 		e.encPtrtypeEnv(x)
 	case *check.Codec_typeTable:
-		e.uint(279)
+		e.uint(280)
 		e.encPtrtypeTable(x)
 	case *check.Codec_typeWalker:
-		e.uint(280)
+		e.uint(281)
 		e.encPtrtypeWalker(x)
 	case *check.Codec_unassignedLocal:
-		e.uint(281)
+		e.uint(282)
 		e.encPtrunassignedLocal(x)
 	case *check.Codec_unfedBinding:
-		e.uint(282)
+		e.uint(283)
 		e.encPtrunfedBinding(x)
 	case *check.Codec_universeState:
-		e.uint(283)
+		e.uint(284)
 		e.encPtruniverseState(x)
 	case *check.Codec_useAt:
-		e.uint(284)
+		e.uint(285)
 		e.encPtruseAt(x)
 	case *check.Codec_useSite:
-		e.uint(285)
+		e.uint(286)
 		e.encPtruseSite(x)
 	case *check.Codec_valueFrame:
-		e.uint(286)
+		e.uint(287)
 		e.encPtrvalueFrame(x)
 	case *check.Codec_variantIndex:
-		e.uint(287)
+		e.uint(288)
 		e.encPtrvariantIndex(x)
 	case *check.Codec_vcand:
-		e.uint(288)
+		e.uint(289)
 		e.encPtrvcand(x)
 	case *check.Codec_vnode:
-		e.uint(289)
+		e.uint(290)
 		e.encPtrvnode(x)
 	case *check.Codec_vouch:
-		e.uint(290)
+		e.uint(291)
 		e.encPtrvouch(x)
 	case *check.Codec_vrow:
-		e.uint(291)
+		e.uint(292)
 		e.encPtrvrow(x)
 	case *check.Codec_vsym:
-		e.uint(292)
+		e.uint(293)
 		e.encPtrvsym(x)
 	case *check.Codec_vterms:
-		e.uint(293)
+		e.uint(294)
 		e.encPtrvterms(x)
 	case *check.Codec_wireFault:
-		e.uint(294)
+		e.uint(295)
 		e.encPtrwireFault(x)
 	case *check.Codec_wireNeed:
-		e.uint(295)
+		e.uint(296)
 		e.encPtrwireNeed(x)
 	case *check.Codec_withFrame:
-		e.uint(296)
+		e.uint(297)
 		e.encPtrwithFrame(x)
 	case *check.Codec_withLend:
-		e.uint(297)
+		e.uint(298)
 		e.encPtrwithLend(x)
 	case *check.Codec_withNeedKey:
-		e.uint(298)
+		e.uint(299)
 		e.encPtrwithNeedKey(x)
 	case *check.Codec_withOperand:
-		e.uint(299)
+		e.uint(300)
 		e.encPtrwithOperand(x)
 	case *check.Codec_withRefusal:
-		e.uint(300)
+		e.uint(301)
 		e.encPtrwithRefusal(x)
 	case *check.Codec_withScope:
-		e.uint(301)
+		e.uint(302)
 		e.encPtrwithScope(x)
 	case *check.Codec_withSite:
-		e.uint(302)
+		e.uint(303)
 		e.encPtrwithSite(x)
 	case *check.Codec_worklist:
-		e.uint(303)
+		e.uint(304)
 		e.encPtrworklist(x)
 	case bool:
-		e.uint(304)
+		e.uint(305)
 		e.encT15(x)
 	case int:
-		e.uint(305)
+		e.uint(306)
 		e.encT1(x)
 	case int32:
-		e.uint(306)
+		e.uint(307)
 		e.encT184(x)
 	case int64:
-		e.uint(307)
+		e.uint(308)
 		e.encT204(x)
 	case string:
-		e.uint(308)
+		e.uint(309)
 		e.encT2(x)
 	default:
 		if syntax.IsObject(x) {
-			e.uint(309)
+			e.uint(310)
 			e.node(x)
 			return
 		}
 		if i, ok := e.external(x); ok {
-			e.uint(310)
+			e.uint(311)
 			e.uint(i)
 			return
 		}
@@ -9746,6 +9751,21 @@ func (e *encoder) encPtrpureSeer(v *check.Codec_pureSeer) {
 		return
 	}
 	e.encFieldspureSeer(v)
+}
+
+func (e *encoder) encFieldspureWithin(v *check.Codec_pureWithin) {
+	f := check.CodecFieldsOf_pureWithin(v)
+	e.encPtrtypeTable(*f.F_types)
+	e.encPtrRow(*f.F_row)
+}
+
+func (e *encoder) encpureWithin(v check.Codec_pureWithin) { e.encFieldspureWithin(&v) }
+
+func (e *encoder) encPtrpureWithin(v *check.Codec_pureWithin) {
+	if e.ref(v, v == nil) {
+		return
+	}
+	e.encFieldspureWithin(v)
 }
 
 func (e *encoder) encFieldsreadKey(v *check.Codec_readKey) {
@@ -17323,6 +17343,8 @@ func (d *decoder) decT181() (v [2]bool) {
 func (d *decoder) decFieldspureArg(v *check.Codec_pureArg) {
 	f := check.CodecFieldsOf_pureArg(v)
 	*f.F_arg = d.decSyntax_Expr()
+	*f.F_call = d.decPtrSyntax_CallExpr()
+	*f.F_at = d.decT1()
 	*f.F_callee = d.decT2()
 	*f.F_param = d.decT2()
 	*f.F_fn = d.decT15()
@@ -17913,130 +17935,132 @@ func (d *decoder) decT185() any {
 	case 247:
 		return d.decPtrpureSeer()
 	case 248:
-		return d.decPtrreachNode()
+		return d.decPtrpureWithin()
 	case 249:
-		return d.decPtrreadKey()
+		return d.decPtrreachNode()
 	case 250:
-		return d.decPtrreadNode()
+		return d.decPtrreadKey()
 	case 251:
-		return d.decPtrrefWalker()
+		return d.decPtrreadNode()
 	case 252:
-		return d.decPtrrefiner()
+		return d.decPtrrefWalker()
 	case 253:
-		return d.decPtrrelCap()
+		return d.decPtrrefiner()
 	case 254:
-		return d.decPtrrelNeed()
+		return d.decPtrrelCap()
 	case 255:
-		return d.decPtrrelSeed()
+		return d.decPtrrelNeed()
 	case 256:
-		return d.decPtrresWalk()
+		return d.decPtrrelSeed()
 	case 257:
-		return d.decPtrresolved()
+		return d.decPtrresWalk()
 	case 258:
-		return d.decPtrresourceLoan()
+		return d.decPtrresolved()
 	case 259:
-		return d.decPtrresourceSite()
+		return d.decPtrresourceLoan()
 	case 260:
-		return d.decPtrrowNode()
+		return d.decPtrresourceSite()
 	case 261:
-		return d.decPtrrowRef()
+		return d.decPtrrowNode()
 	case 262:
-		return d.decPtrrowSet()
+		return d.decPtrrowRef()
 	case 263:
-		return d.decPtrrowTreeEntry()
+		return d.decPtrrowSet()
 	case 264:
-		return d.decPtrscopeNode()
+		return d.decPtrrowTreeEntry()
 	case 265:
-		return d.decPtrsink()
+		return d.decPtrscopeNode()
 	case 266:
-		return d.decPtrspeller()
+		return d.decPtrsink()
 	case 267:
-		return d.decPtrstdBase()
+		return d.decPtrspeller()
 	case 268:
-		return d.decPtrstdEntry()
+		return d.decPtrstdBase()
 	case 269:
-		return d.decPtrstdImporter()
+		return d.decPtrstdEntry()
 	case 270:
-		return d.decPtrswitchGroup()
+		return d.decPtrstdImporter()
 	case 271:
-		return d.decPtrswitchUnion()
+		return d.decPtrswitchGroup()
 	case 272:
-		return d.decPtrtarget()
+		return d.decPtrswitchUnion()
 	case 273:
-		return d.decPtrtaskNode()
+		return d.decPtrtarget()
 	case 274:
-		return d.decPtrtestState()
+		return d.decPtrtaskNode()
 	case 275:
-		return d.decPtrtrimmedNode()
+		return d.decPtrtestState()
 	case 276:
-		return d.decPtrtryCover()
+		return d.decPtrtrimmedNode()
 	case 277:
-		return d.decPtrtypeCtx()
+		return d.decPtrtryCover()
 	case 278:
-		return d.decPtrtypeEnv()
+		return d.decPtrtypeCtx()
 	case 279:
-		return d.decPtrtypeTable()
+		return d.decPtrtypeEnv()
 	case 280:
-		return d.decPtrtypeWalker()
+		return d.decPtrtypeTable()
 	case 281:
-		return d.decPtrunassignedLocal()
+		return d.decPtrtypeWalker()
 	case 282:
-		return d.decPtrunfedBinding()
+		return d.decPtrunassignedLocal()
 	case 283:
-		return d.decPtruniverseState()
+		return d.decPtrunfedBinding()
 	case 284:
-		return d.decPtruseAt()
+		return d.decPtruniverseState()
 	case 285:
-		return d.decPtruseSite()
+		return d.decPtruseAt()
 	case 286:
-		return d.decPtrvalueFrame()
+		return d.decPtruseSite()
 	case 287:
-		return d.decPtrvariantIndex()
+		return d.decPtrvalueFrame()
 	case 288:
-		return d.decPtrvcand()
+		return d.decPtrvariantIndex()
 	case 289:
-		return d.decPtrvnode()
+		return d.decPtrvcand()
 	case 290:
-		return d.decPtrvouch()
+		return d.decPtrvnode()
 	case 291:
-		return d.decPtrvrow()
+		return d.decPtrvouch()
 	case 292:
-		return d.decPtrvsym()
+		return d.decPtrvrow()
 	case 293:
-		return d.decPtrvterms()
+		return d.decPtrvsym()
 	case 294:
-		return d.decPtrwireFault()
+		return d.decPtrvterms()
 	case 295:
-		return d.decPtrwireNeed()
+		return d.decPtrwireFault()
 	case 296:
-		return d.decPtrwithFrame()
+		return d.decPtrwireNeed()
 	case 297:
-		return d.decPtrwithLend()
+		return d.decPtrwithFrame()
 	case 298:
-		return d.decPtrwithNeedKey()
+		return d.decPtrwithLend()
 	case 299:
-		return d.decPtrwithOperand()
+		return d.decPtrwithNeedKey()
 	case 300:
-		return d.decPtrwithRefusal()
+		return d.decPtrwithOperand()
 	case 301:
-		return d.decPtrwithScope()
+		return d.decPtrwithRefusal()
 	case 302:
-		return d.decPtrwithSite()
+		return d.decPtrwithScope()
 	case 303:
-		return d.decPtrworklist()
+		return d.decPtrwithSite()
 	case 304:
-		return d.decT15()
+		return d.decPtrworklist()
 	case 305:
-		return d.decT1()
+		return d.decT15()
 	case 306:
-		return d.decT184()
+		return d.decT1()
 	case 307:
-		return d.decT204()
+		return d.decT184()
 	case 308:
-		return d.decT2()
+		return d.decT204()
 	case 309:
-		return d.node().(any)
+		return d.decT2()
 	case 310:
+		return d.node().(any)
+	case 311:
 		return d.external().(any)
 	}
 	d.failf("bad tag in any")
@@ -23568,6 +23592,31 @@ func (d *decoder) decPtrpureSeer() *check.Codec_pureSeer {
 	v := new(check.Codec_pureSeer)
 	d.add(v)
 	d.decFieldspureSeer(v)
+	return v
+}
+
+func (d *decoder) decFieldspureWithin(v *check.Codec_pureWithin) {
+	f := check.CodecFieldsOf_pureWithin(v)
+	*f.F_types = d.decPtrtypeTable()
+	*f.F_row = d.decPtrRow()
+}
+
+func (d *decoder) decpureWithin() (v check.Codec_pureWithin) {
+	d.decFieldspureWithin(&v)
+	return v
+}
+
+func (d *decoder) decPtrpureWithin() *check.Codec_pureWithin {
+	x, fresh := d.ref()
+	if !fresh {
+		if x == nil {
+			return nil
+		}
+		return x.(*check.Codec_pureWithin)
+	}
+	v := new(check.Codec_pureWithin)
+	d.add(v)
+	d.decFieldspureWithin(v)
 	return v
 }
 
