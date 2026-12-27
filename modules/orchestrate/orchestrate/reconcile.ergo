@@ -223,7 +223,7 @@ func Reconcile(s Service, req ReconcileInput) ReconcileReport fails NotFound | A
 		let _ = try execute(s, Envelope{ID: CommandID("reconcile:\(req.Repo)/\(req.Run):due:\(at)"), Actor: req.Actor, At: at, Command: MeetDueEdges{Repo: req.Repo, Run: req.Run}})
 	}
 	let mut lanes = []string{}
-	for _, l in (try s.store.Snapshot()).Lanes {
+	for _, l in try s.store.Lanes() {
 		if l.Repo != req.Repo || l.OnMain != option.None {
 			continue
 		}
