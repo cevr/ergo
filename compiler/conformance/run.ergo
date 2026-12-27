@@ -605,7 +605,7 @@ func runCheck(args []string, env []string) int needs exec.Runner | fs.Files | io
 	0
 }
 
-func runFoldkit(args []string, env []string) int needs fs.Files | io.Stdout | io.Stderr {
+func runFoldkit(args []string, env []string) int needs fs.Files | SnapshotLinks | io.Stdout | io.Stderr {
 	let mut capture = false
 	let mut checkMode = false
 	let mut selfCheck = false
@@ -730,7 +730,7 @@ func runFoldkit(args []string, env []string) int needs fs.Files | io.Stdout | io
 // PWD, the real checkout the scripted runner works in. It dispatches check
 // (the default when no command is named) and foldkit, returning 0 on
 // success, 1 on a check or snapshot failure and 2 on a bad command or flag.
-func Run(args []string, env []string) int needs exec.Runner | fs.Files | io.Stdout | io.Stderr {
+func Run(args []string, env []string) int needs exec.Runner | fs.Files | SnapshotLinks | io.Stdout | io.Stderr {
 	if args.Len() > 0 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help" || args[0] == "help") {
 		io.Stdout.Print(runMainUsage)
 		return 0
@@ -776,6 +776,7 @@ func runScriptResult(status int, stdout string, stderr string) exec.Result {
 // command, unknown flag, missing flag value or bad foldkit mode exits 2.
 law ConformanceCliDispatchLaw(seed uint64) {
 	let mem = fstest.NewMemory()
+	let links = foldkitMemoryLinks{Targets: Map[string, string]{}}
 	let pendingMapping = "{\"schemaVersion\":1,\"sourceCommit\":\"460272d30457f4697d8b8c52cad41caccbcace08\",\"cases\":[{\"id\":\"effect.pending\",\"status\":\"pending\",\"upstream\":{\"file\":\"packages/effect/test/x.test.ts\",\"line\":10,\"label\":\"label\"},\"behavior\":\"b\",\"limits\":\"l\",\"evidence\":[]}]}"
 	let coveredMapping = "{\"schemaVersion\":1,\"sourceCommit\":\"460272d30457f4697d8b8c52cad41caccbcace08\",\"cases\":[{\"id\":\"effect.alpha\",\"status\":\"covered\",\"upstream\":{\"file\":\"packages/effect/test/x.test.ts\",\"line\":10,\"label\":\"label\"},\"behavior\":\"b\",\"limits\":\"l\",\"evidence\":[{\"file\":\"alpha/one_test.go\",\"test\":\"TestOne\",\"targets\":[\"go\"]}]},{\"id\":\"effect.beta\",\"status\":\"covered\",\"upstream\":{\"file\":\"packages/effect/test/y.test.ts\",\"line\":20,\"label\":\"label\"},\"behavior\":\"b\",\"limits\":\"l\",\"evidence\":[{\"file\":\"pkg/thing.ergo\",\"test\":\"Thing.ThingCheck\",\"targets\":[\"ergo\"]}]}]}"
 	let badMapping = "{\"schemaVersion\":1,\"sourceCommit\":\"0000000000000000000000000000000000000000\",\"cases\":[{\"id\":\"effect.pending\",\"status\":\"pending\",\"upstream\":{\"file\":\"packages/effect/test/x.test.ts\",\"line\":10,\"label\":\"label\"},\"behavior\":\"b\",\"limits\":\"l\",\"evidence\":[]}]}"
@@ -806,10 +807,11 @@ law ConformanceCliDispatchLaw(seed uint64) {
 	for _ in 0..reps {
 		let rec = io.NewRecorder()
 		let passCode = with context {
-			exec.Runner: script,
-			fs.Files:    mem,
-			io.Stdout:   rec,
-			io.Stderr:   rec,
+			exec.Runner:   script,
+			fs.Files:      mem,
+			SnapshotLinks: links,
+			io.Stdout:     rec,
+			io.Stderr:     rec,
 		} {
 			Run([]string{"check", "--root", "/"}, []string{})
 		}
@@ -818,10 +820,11 @@ law ConformanceCliDispatchLaw(seed uint64) {
 		}
 		let recDefault = io.NewRecorder()
 		let defaultCode = with context {
-			exec.Runner: script,
-			fs.Files:    mem,
-			io.Stdout:   recDefault,
-			io.Stderr:   recDefault,
+			exec.Runner:   script,
+			fs.Files:      mem,
+			SnapshotLinks: links,
+			io.Stdout:     recDefault,
+			io.Stderr:     recDefault,
 		} {
 			Run([]string{}, []string{})
 		}
@@ -830,10 +833,11 @@ law ConformanceCliDispatchLaw(seed uint64) {
 		}
 		let recRun = io.NewRecorder()
 		let runCode = with context {
-			exec.Runner: script,
-			fs.Files:    mem,
-			io.Stdout:   recRun,
-			io.Stderr:   recRun,
+			exec.Runner:   script,
+			fs.Files:      mem,
+			SnapshotLinks: links,
+			io.Stdout:     recRun,
+			io.Stderr:     recRun,
 		} {
 			Run([]string{"check", "--root", "/", "--run", "--mapping", "/covered.json"}, []string{})
 		}
@@ -842,10 +846,11 @@ law ConformanceCliDispatchLaw(seed uint64) {
 		}
 		let recBad = io.NewRecorder()
 		let badCode = with context {
-			exec.Runner: script,
-			fs.Files:    mem,
-			io.Stdout:   recBad,
-			io.Stderr:   recBad,
+			exec.Runner:   script,
+			fs.Files:      mem,
+			SnapshotLinks: links,
+			io.Stdout:     recBad,
+			io.Stderr:     recBad,
 		} {
 			Run([]string{"check", "--root", "/", "--mapping", "/bad.json"}, []string{})
 		}
@@ -854,10 +859,11 @@ law ConformanceCliDispatchLaw(seed uint64) {
 		}
 		let recFold = io.NewRecorder()
 		let foldCode = with context {
-			exec.Runner: script,
-			fs.Files:    mem,
-			io.Stdout:   recFold,
-			io.Stderr:   recFold,
+			exec.Runner:   script,
+			fs.Files:      mem,
+			SnapshotLinks: links,
+			io.Stdout:     recFold,
+			io.Stderr:     recFold,
 		} {
 			Run([]string{"foldkit", "--self-check", "--root", "/"}, []string{})
 		}
@@ -866,10 +872,11 @@ law ConformanceCliDispatchLaw(seed uint64) {
 		}
 		let recUnknownFlag = io.NewRecorder()
 		let unknownFlagCode = with context {
-			exec.Runner: script,
-			fs.Files:    mem,
-			io.Stdout:   recUnknownFlag,
-			io.Stderr:   recUnknownFlag,
+			exec.Runner:   script,
+			fs.Files:      mem,
+			SnapshotLinks: links,
+			io.Stdout:     recUnknownFlag,
+			io.Stderr:     recUnknownFlag,
 		} {
 			Run([]string{"check", "--bogus"}, []string{})
 		}
@@ -878,10 +885,11 @@ law ConformanceCliDispatchLaw(seed uint64) {
 		}
 		let recUnknownCommand = io.NewRecorder()
 		let unknownCommandCode = with context {
-			exec.Runner: script,
-			fs.Files:    mem,
-			io.Stdout:   recUnknownCommand,
-			io.Stderr:   recUnknownCommand,
+			exec.Runner:   script,
+			fs.Files:      mem,
+			SnapshotLinks: links,
+			io.Stdout:     recUnknownCommand,
+			io.Stderr:     recUnknownCommand,
 		} {
 			Run([]string{"bogus"}, []string{})
 		}
@@ -890,10 +898,11 @@ law ConformanceCliDispatchLaw(seed uint64) {
 		}
 		let recFoldFlag = io.NewRecorder()
 		let foldFlagCode = with context {
-			exec.Runner: script,
-			fs.Files:    mem,
-			io.Stdout:   recFoldFlag,
-			io.Stderr:   recFoldFlag,
+			exec.Runner:   script,
+			fs.Files:      mem,
+			SnapshotLinks: links,
+			io.Stdout:     recFoldFlag,
+			io.Stderr:     recFoldFlag,
 		} {
 			Run([]string{"foldkit", "--bogus"}, []string{})
 		}
@@ -902,10 +911,11 @@ law ConformanceCliDispatchLaw(seed uint64) {
 		}
 		let recFoldMode = io.NewRecorder()
 		let foldModeCode = with context {
-			exec.Runner: script,
-			fs.Files:    mem,
-			io.Stdout:   recFoldMode,
-			io.Stderr:   recFoldMode,
+			exec.Runner:   script,
+			fs.Files:      mem,
+			SnapshotLinks: links,
+			io.Stdout:     recFoldMode,
+			io.Stderr:     recFoldMode,
 		} {
 			Run([]string{"foldkit"}, []string{})
 		}
