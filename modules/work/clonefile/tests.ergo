@@ -1,12 +1,13 @@
 // The work.Cloner laws on the host, in a folder of each case's own
 // (TestAmbient). The laws draw their paths, so on most of them a clone is
 // Missing or Unsupported and they hold by their failure cases. Off APFS
-// the clone is Unsupported and never runs cp
+// the clone is Unsupported and starts neither the folder clone nor cp
 // (ClonefileRequiresAPFSAndPassesCloneFlag).
 
 import exec
-import os
+import fs
 import github.com/cevr/ergo/modules/work/system
 import github.com/cevr/ergo/modules/work/work
+import os
 
-let onHost = context needs os.TestAmbient { work.Cloner: New(system.TestTrees()), exec.Runner: system.TestRunner() }
+let onHost = context needs os.TestAmbient { work.Cloner: New(system.TestTrees(), fs.NewTestHost()), exec.Runner: system.TestRunner() }

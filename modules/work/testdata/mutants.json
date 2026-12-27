@@ -4107,6 +4107,8 @@
       "killers": [
         "modules/work/system:law:UnsupportedSaysOneLine"
       ]
-    }
+    },
+    {"name":"work-clonefile-clones-each-file","origin":"wf10 WORK-ON-APFS-NEW-CLONES-THE-FOLDER-IN-ONE-CALL-WHERE-CP-CLONES-EACH-FILE-NEON r1","file":"modules/work/clonefile/clonefile.ergo","decl":"Clone","from":"\tif !fallBack {\n","to":"\tif !fallBack && false {\n","rule":"On APFS a folder clone succeeds in one CloneFolder call and never runs cp to clone each file.","killers":["modules/work/clonefile:law:ACloneOfAFolderIsOneCall"]},
+    {"name":"work-clonefile-copies-over-a-part","origin":"wf10 WORK-ON-APFS-NEW-CLONES-THE-FOLDER-IN-ONE-CALL-WHERE-CP-CLONES-EACH-FILE-NEON r1","file":"modules/work/clonefile/clonefile.ergo","decl":"Clone","from":"\tsystem.Leave(c.trees, to)\n\tlet r = try system.Invoke(c.trees, \"clonefile\", \"cp\", []string{\"-c\", \"-pPR\", from, to}, system.Between(from, to))\n","to":"\tlet r = try system.Invoke(c.trees, \"clonefile\", \"cp\", []string{\"-c\", \"-pPR\", from, to}, system.Between(from, to))\n","rule":"When a folder clone answers Unsupported on APFS, Clone deletes any partial staging folder at to before running cp -c -pPR.","killers":["modules/work/clonefile:law:AFolderCloneThatIsRefusedLeavesNothingAndCopies"]}
   ]
 }
