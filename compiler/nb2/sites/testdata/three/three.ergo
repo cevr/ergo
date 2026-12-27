@@ -1,0 +1,21 @@
+// three is the program the counted build's table is held to
+// (sites.want): each turn of its loop makes a slice, holds it twice, writes
+// one of the two, which copies it, and lets both go.
+
+func withFirst(xs []int, n int) []int {
+	let mut ys = xs
+	ys[0] = n
+	ys
+}
+
+// Main sums, over three turns, the first element of the copy and the
+// second of the slice it was made of.
+func Main(argc int) int {
+	let mut total = 0
+	for i in 0..3 {
+		let xs = []int{i, i + argc, 7}
+		let ys = withFirst(xs, 10*i)
+		total = total + ys[0] + xs[1]
+	}
+	total
+}

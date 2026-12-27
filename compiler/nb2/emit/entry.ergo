@@ -675,7 +675,8 @@ func mainOnStack[E objfmt.Emitter](c mut Ctx, e mut E, body uint32) {
 
 // mainOnFiber is mainOnStack for a program that spawns:
 // ergo_main_on_fiber(body, argc) maps Main's stack and runs body on it
-// as the root fiber of a one-worker scheduler, so a task starts after
+// as the root fiber of a scheduler of its own (one worker, or as many as
+// ERGO_WORKERS names), so a task starts after
 // its starter goes on (ergo_task_fiber.c); main stays on the kernel's
 // stack, where the worker's loop runs, and answers body's status.
 func mainOnFiber[E objfmt.Emitter](c mut Ctx, e mut E, body uint32) {
@@ -839,6 +840,7 @@ func entryMainWith[E objfmt.Emitter](c mut Ctx, e mut E, flush bool, checkLeak b
 	e.Enter(frame)
 	try unwindEmitRegister(c, e, flush)
 	try callInits(c, e)
+	try entryShareGlobals(c, e)
 	if bufBytes(s) > 0 {
 		e.ArithImm(objfmt.ArithSub, stackOf(*e), bufBytes(s))
 	}
@@ -1046,6 +1048,72 @@ func callInits[E objfmt.Emitter](c mut Ctx, e mut E) fails NotEmitted {
 		e.Call(c.fnSyms[fi])
 	}
 	e.Load(c.regs.args[0], c.regs.frame, -8, 8, false)
+}
+
+// entryShareGlobals marks every counted global shared (ergo_desc_share)
+// after the Inits built them, in a counted program whose tasks may read
+// them on another worker: from here on their counts are atomic.
+func entryShareGlobals[E objfmt.Emitter](c mut Ctx, e mut E) fails NotEmitted {
+	if !c.rcMode || !entryTasksCross(c.P) {
+		return
+	}
+	for gi, gTy in c.P.Globals {
+		if gi < c.GlobalSyms.Len() && c.P.Types.Types[gTy].Desc.Drop {
+			let desc = try TypeDescSym(c, gTy)
+			e.AddrSym(c.regs.args[0], desc, uint64(0))
+			e.AddrSym(c.regs.args[1], c.GlobalSyms[gi], uint64(0))
+			e.Call(rtSym(c, "ergo_desc_share"))
+		}
+	}
+}
+
+// entryTasksCross is whether some function of p may run code on another
+// worker: it spawns, or it calls Transform, which starts a scheduler of
+// its own where none runs.
+func entryTasksCross(p mir.Program) bool {
+	for f in p.Funcs {
+		for x in f.Code {
+			if x.Op == mir.OExt && x.S == "ergo_tasks_transform_spawn" {
+				return true
+			}
+		}
+	}
+	spawns(p)
+}
+
+// entryGlobalProgram is a Main with one global of type string (counted)
+// or int that calls ext, when it names one.
+func entryGlobalProgram(ext string, counted bool) mir.Program {
+	let t = mir.NewTable()
+	let g = if counted { mir.TString } else { mir.TInt }
+	let blank = mir.Ins{Op: mir.OExt, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, S: ext, Xs: []int{}}
+	let ret = mir.Ins{..blank, Op: mir.ORet, A: 0, S: ""}
+	let code = if ext == "" { []mir.Ins{ret} } else { []mir.Ins{blank, ret} }
+	let mainF = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt}, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{mainF}, Strs: []string{}, Entry: 0, Globals: []int{g}, Inits: []int{}}
+}
+
+// APackageLetIsSharedWhereATaskMayReadIt: the entry shares a global
+// exactly when it is counted and the program starts a task, a Set's
+// member or a Transform's call, each on whichever worker is free.
+// Mutant: emit-package-let-crosses-unshared.
+law APackageLetIsSharedWhereATaskMayReadIt(kind uint, counted bool) {
+	let exts = []string{"", "ergo_task_drain", "ergo_task_spawn", "ergo_set_spawn", "ergo_tasks_transform_spawn"}
+	let at = int(kind % uint(5))
+	let mut c = newCtx(entryGlobalProgram(exts[at], counted))
+	c.rcMode = true
+	let mut e = objfmt.NewAmd64Asm()
+	entryShareGlobals(&c, &e) catch {
+	case NotEmitted:
+		return false
+	}
+	let shares = match c.rtSyms.Get("ergo_desc_share") {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	shares == (counted && at >= 2)
 }
 
 // writeInt writes the integer in RetReg(0), signed or not, in decimal

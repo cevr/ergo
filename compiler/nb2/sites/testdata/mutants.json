@@ -1,0 +1,89 @@
+{
+  "about": "compiler/nb2/sites: the counted native build, its counters and its table.",
+  "mutants": [
+    {
+      "name": "nb2-sites-append-has-no-counter",
+      "origin": "wf10 NB2-A-COUNTED-BUILD r1",
+      "file": "compiler/nb2/sites/sites.ergo",
+      "decl": "sitesRules",
+      "from": "mir.OAppend: sitesAlloc,",
+      "to": "mir.OAppend: sitesNever,",
+      "rule": "A step that consumes a counted value may make a block, so it is a site.",
+      "killers": [
+        "compiler/nb2/sites:law:EveryStepThatCanAllocateDupOrDropIsOneSite"
+      ]
+    },
+    {
+      "name": "nb2-sites-scope-leave-owns-its-heap",
+      "origin": "wf10 NB2-A-COUNTED-BUILD r1",
+      "file": "compiler/nb2/sites/sites.ergo",
+      "decl": "sitesOwnsHeap",
+      "from": "if ins.S == \"ergo_exit_leave\" {",
+      "to": "if ins.S == \"ergo_exit_leave_\" {",
+      "rule": "The leave of a scope runs Ergo code whose steps are sites themselves; adding its reading counts those blocks twice.",
+      "killers": [
+        "compiler/nb2/sites:law:AStepThatRunsOtherCodeOwnsNoHeap"
+      ]
+    },
+    {
+      "name": "nb2-sites-unwind-site-stays",
+      "origin": "wf10 NB2-A-COUNTED-BUILD r1",
+      "file": "compiler/nb2/sites/count.ergo",
+      "decl": "countFunc",
+      "from": "Ins: to[u.Ins]}",
+      "to": "Ins: u.Ins}",
+      "rule": "An unwind site names its instruction by index and moves with it when counters go in ahead.",
+      "killers": [
+        "compiler/nb2/sites:law:TakingTheCountersOutGivesTheProgramBack"
+      ]
+    },
+    {
+      "name": "nb2-sites-allocs-and-frees-swapped",
+      "origin": "wf10 NB2-A-COUNTED-BUILD r1",
+      "file": "compiler/nb2/sites/count.ergo",
+      "decl": "countHeapFields",
+      "from": "let countHeapFields = []int{2, 3, 1}",
+      "to": "let countHeapFields = []int{3, 2, 1}",
+      "rule": "The columns are allocs, frees, bytes; the runtime's reading holds them as fields 2, 3 and 1.",
+      "killers": [
+        "compiler/nb2/sites:law:TheRowsAndTheRuntimesOwnSumToTheTotal"
+      ]
+    },
+    {
+      "name": "nb2-sites-a-rows-numbers-miss-the-sum",
+      "origin": "wf10 NB2-A-COUNTED-BUILD r1",
+      "file": "compiler/nb2/sites/table.ergo",
+      "decl": "tableHeapRow",
+      "from": "let sum = b.tableBinary(mir.BAdd, b.tableGlobal(sums+i-3), i, mir.TInt)",
+      "to": "let sum = b.tableBinary(mir.BSub, b.tableGlobal(sums+i-3), i, mir.TInt)",
+      "rule": "Every row's numbers go into the sums the last row takes from the total, so nothing is lost silently.",
+      "killers": [
+        "compiler/nb2/sites:law:TheRowsAndTheRuntimesOwnSumToTheTotal"
+      ]
+    },
+    {
+      "name": "nb2-sites-a-fallback-is-every-question",
+      "origin": "wf10 NB2-A-COUNTED-BUILD r1",
+      "file": "compiler/nb2/sites/table.ergo",
+      "decl": "tableReuseRow",
+      "from": "let misses = b.tableBinary(mir.BSub, 2, 3, mir.TInt)",
+      "to": "let misses = b.tableBinary(mir.BAdd, 2, 3, mir.TInt)",
+      "rule": "A reuse question that did not hit is a fallback.",
+      "killers": [
+        "compiler/nb2/sites:law:AReuseRowIsItsHitsAndFallbacks"
+      ]
+    },
+    {
+      "name": "nb2-sites-the-entry-fails-as-its-first-failure",
+      "origin": "wf10 NB2-A-COUNTED-BUILD r1",
+      "file": "compiler/nb2/sites/table.ergo",
+      "decl": "tableEntry",
+      "from": "\t\t\tb.tablePut(countIns(mir.OPayload, v, failed, i, -1))\n\t\t\tb.tablePut(countIns(mir.OFail, -1, v, i, -1))\n\t\t}\n",
+      "to": "\t\t\tb.tablePut(countIns(mir.OPayload, v, failed, i, -1))\n\t\t\tb.tablePut(countIns(mir.OFail, -1, v, 0, -1))\n\t\t}\n",
+      "rule": "The entry ends by the failure the program's main ended by, so the exit code is the same.",
+      "killers": [
+        "compiler/nb2/sites:law:AMainThatFailsWritesTheTableAndFailsAlike"
+      ]
+    }
+  ]
+}
