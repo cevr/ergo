@@ -1937,11 +1937,11 @@ type strings__Halves struct {
 }
 
 func strings__Cut(s string, sep string) option__Option[strings__Halves] {
-	/*line std/strings/strings.ergo:181:1*/ i := strings__Index(s, sep)
-	/*line std/strings/strings.ergo:182:1*/ if i < 0 {
-		/*line std/strings/strings.ergo:183:2*/ return option__Option[strings__Halves]{}.of1(option__None{})
+	/*line std/strings/strings.ergo:188:1*/ i := strings__Index(s, sep)
+	/*line std/strings/strings.ergo:189:1*/ if i < 0 {
+		/*line std/strings/strings.ergo:190:2*/ return option__Option[strings__Halves]{}.of1(option__None{})
 	} else {
-		/*line std/strings/strings.ergo:185:2*/ return option__Option[strings__Halves]{}.of0(option__Some[strings__Halves]{Value: strings__Halves{Before: strings__Slice_2(s, 0, i), After: strings__Slice_2(s, i+len(sep), len(s))}})
+		/*line std/strings/strings.ergo:192:2*/ return option__Option[strings__Halves]{}.of0(option__Some[strings__Halves]{Value: strings__Halves{Before: strings__Slice_2(s, 0, i), After: strings__Slice_2(s, i+len(sep), len(s))}})
 	}
 }
 
@@ -5263,7 +5263,7 @@ func strconv__FormatInt(n int64, base strconv__Base) string {
 type strconv__Base int
 
 func strings__ContainsRune(s string, r int32) bool {
-	/*line std/strings/strings.ergo:160:43*/ return go__strings.ContainsRune(s, r)
+	/*line std/strings/strings.ergo:167:43*/ return go__strings.ContainsRune(s, r)
 }
 
 //line compiler.go:2774
