@@ -459,7 +459,7 @@ func runRecordedTerminal(h Host, line string, spawn bool) string {
 		p.Close()
 		return echoed + " wait " + runRecordedWait(h, d.Pid, d.Start)
 	}
-	let r = ptynativeStartWithPTY("cat", []string{}, env, "", "", 0s, p, func(fd int, path string, g duration, req string) (Running, int, int) { hostStartWithPTY(fd, path, g, req) }) catch {
+	let r = ptynativeStartWithPTY("cat", []string{}, env, "", "", 0s, p, func(fd int, path string, g duration, req string) (hostRunning, int, int) { hostStartWithPTY(fd, path, g, req) }) catch {
 	case NotFound, Denied, Failed, Unsupported:
 		p.Close()
 		return "not started"
@@ -486,7 +486,7 @@ func runRecordedBodies(_ Host) runRecordedOps {
 			try runInVia(root, c.name, c.args, c.env, c.dir, c.stdin, func(r string, req string) (int, string, string, int, int) { rawRunIn(r, req) })
 		},
 		start: func(root string, interactive bool, c runRecordedCommand, s runRecordedSinks) Running fails NotFound | Denied | Failed {
-			try startVia(root, interactive, c.name, c.args, c.env, c.dir, c.stdin, 0s, s.outKind, s.out, s.outAppend, s.errKind, s.err, s.errAppend, func(rt string, ia bool, g duration, req string) (Running, int, int, int, string) { rawStart(rt, ia, g, req) })
+			execHosted(try startVia(root, interactive, c.name, c.args, c.env, c.dir, c.stdin, 0s, s.outKind, s.out, s.outAppend, s.errKind, s.err, s.errAppend, func(rt string, ia bool, g duration, req string) (hostRunning, int, int, int, string) { rawStart(rt, ia, g, req) }))
 		},
 		resolve: func(root string, dir string, args []string) string fails Denied {
 			try confineVia(root, dir, args, func(r string, p string) (string, bool) { rawConfine(r, p) })
@@ -497,10 +497,10 @@ func runRecordedBodies(_ Host) runRecordedOps {
 		startGiven: func(c runRecordedCommand, s runRecordedSinks, k runRecordedKind) Running fails NotFound | Denied | Failed {
 			// The primitive's answer holds a Running that has ended.
 			let ended = sinkRequest(1, "", false, 1, "", false) + try hostRequest("sh", []string{"-c", "exit 0"}, runRecordedPath(), "", "")
-			try startVia("", false, c.name, c.args, c.env, c.dir, c.stdin, 0s, s.outKind, s.out, s.outAppend, s.errKind, s.err, s.errAppend, func(rt string, ia bool, g duration, _ string) (Running, int, int, int, string) {
+			execHosted(try startVia("", false, c.name, c.args, c.env, c.dir, c.stdin, 0s, s.outKind, s.out, s.outAppend, s.errKind, s.err, s.errAppend, func(rt string, ia bool, g duration, _ string) (hostRunning, int, int, int, string) {
 				let (r, _, _, _, _) = rawStart(rt, ia, g, ended)
 				(r, k.kind, k.errno, k.which, "")
-			})
+			}))
 		},
 		stdinGiven: func(write bool) fails Failed {
 			try stdinFailed(1, 0, "cat", "", if write { "process has no writable stdin pipe" } else { "process has no open stdin pipe" })
