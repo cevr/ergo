@@ -1,0 +1,18 @@
+// fold-table: one strings.EqualFold. Its cost at N = 0 is what std's fold table costs at start: a map filled by an initialiser. The first argument is N.
+
+import io
+import os
+import strconv
+import strings
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "N"}
+		}
+		let mut same = 0
+		for _ in 0..n { if strings.EqualFold("Content-Type", "content-type") { same = same + 1 } }
+		io.Stdout.Print("\(same)\n")
+	}
+}

@@ -81,10 +81,10 @@ func Entry(k []syntax.Parsed) []Diag {
 }
 
 // EntryNeeds is S109 at main's name for each capability its needs row
-// lists that the host does not provide: the host provides the prelude's
+// lists that the host does not provide, their types made in s: the host provides the prelude's
 // Console and Ambient, and the build go.Foreign and c.Foreign (the Go checker's
 // checkEntry; rows.md, Capability rows 4).
-func EntryNeeds(s store.Store, k expr.Pkg) []Diag {
+func EntryNeeds(s mut store.Store, k expr.Pkg) []Diag {
 	let mut out = []Diag{}
 	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 	for f, p in k.Parsed {
@@ -114,14 +114,13 @@ func EntryNeeds(s store.Store, k expr.Pkg) []Diag {
 			if syntax.KindOf(p.Tree, n) != syntax.KNeedsClause {
 				continue
 			}
-			let env = types.NewEnv(s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
-			let mut st = s
+			let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
 			let caps = syntax.NeedsClauseOf(p.Tree, n).Names
 			for i in 0..syntax.Len(caps) {
-				let t = types.Resolve(&st, env, syntax.Item(p.Tree, caps, i))
-				if !hostProvides(st, k, t) {
+				let t = types.Resolve(s, env, syntax.Item(p.Tree, caps, i))
+				if !hostProvides(*s, k, t) {
 					let at = syntax.NodePos(p, fd.Name)
-					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, fd.Name) - at, Code: "S109", Message: "main needs \(types.Text(st, names, t)), and the host provides only Console and Ambient; bind it with a with block inside main"})
+					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, fd.Name) - at, Code: "S109", Message: "main needs \(types.Text(*s, names, t)), and the host provides only Console and Ambient; bind it with a with block inside main"})
 				}
 			}
 		}
@@ -277,7 +276,60 @@ law MainNeedsOnlyTheHostsCapabilities(n int) {
 	let files = []bind.File{
 		bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)},
 	}
-	let t = diag9Typed(files)
+	let mut t = diag9Typed(files)
 	let want = []Diag{diag9Span(src, "main", "S109", "main needs "+"A"+", and the host provides only Console and Ambient; bind it with a with block inside main")}
-	EntryNeeds(t.S, t.K) == want
+	EntryNeeds(&t.S, t.K) == want
+}
+
+// entryLoaded is the one-file package src loaded, its store as Load left
+// it: the typer's result is made in a copy.
+func entryLoaded(src string) load.Typed {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut typing = s
+	load.Typed{S: s, K: k, T: expr.Check(&typing, k)}
+}
+
+// entryPassCase is a package for the pass numbered pass, with a store that
+// lacks a type the pass makes: for EntryNeeds, the store of the same
+// package with another capability in main's row; for Cells, a union's
+// variants, which its walk of a type argument makes; for authorityDiags,
+// a local's type, which Load does not read.
+func entryPassCase(pass uint8) load.Typed {
+	match int(pass) % 3 {
+	case 0:
+		let decl = "type A[T] { Run() T }\n\nfunc main() needs "
+		load.Typed{..entryLoaded(decl + "A[[]bool] {}\n"), S: entryLoaded(decl + "A[bool] {}\n").S}
+	case 1:
+		diag9Typed([]bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse("type Full[T] { x T }\n\ntype Empty {}\n\ntype Opt[T] = Full[T] | Empty\n\nfunc id[T](x T) T { x }\n\nfunc f(o Opt[int]) Opt[int] { id(o) }\n")}})
+	case _:
+		entryLoaded("func f() int {\n\tlet x [][]bool = [][]bool{}\n\tx.Len()\n}\n")
+	}
+}
+
+// PassesMakeTypesInTheStoreTheyAreGiven: EntryNeeds, Cells and
+// authorityDiags make their types in the caller's store, not in a clone
+// of it: a pass over a store that lacks a type leaves it there, and the
+// same pass again finds the same and makes none.
+law PassesMakeTypesInTheStoreTheyAreGiven(pass uint8) {
+	let mut t = entryPassCase(pass)
+	let before = store.TypeCount(t.S)
+	let found = entryPassFindings(&t, pass)
+	let made = store.TypeCount(t.S)
+	made > before && entryPassFindings(&t, pass) == found && store.TypeCount(t.S) == made
+}
+
+// entryPassFindings is what the pass numbered pass finds in t.
+func entryPassFindings(t mut load.Typed, pass uint8) []Diag {
+	match int(pass) % 3 {
+	case 0:
+		EntryNeeds(&t.S, t.K)
+	case 1:
+		Cells(&t.S, t.K, t.T)
+	case _:
+		authorityDiags(&t.S, t.K)
+	}
 }
