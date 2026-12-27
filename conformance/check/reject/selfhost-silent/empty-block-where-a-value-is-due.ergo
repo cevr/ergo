@@ -1,0 +1,4 @@
+func run(body own func() int) int { body() }
+func a(r func(body own func() int) int) int { r() { } } // want S107 "this path can reach the end of the block without a value, and the bloc"
+func b() int { run() { } } // want S107 "this path can reach the end of the block without a value, and the bloc"
+func main() { _ = b(); _ = a(func(body own func() int) int { body() }) }

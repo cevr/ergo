@@ -979,8 +979,8 @@
       "name": "wg1-journal-tomb-unread",
       "origin": "wf10/semws WG1",
       "file": "modules/work/journal/registry.ergo",
-      "from": "\t\t\ttombs = tombs.Append(work.Tomb{Id: try field(i, fields[3]), Since: since})",
-      "to": "\t\t\ttombs = tombs.Append(work.Tomb{Id: \"\", Since: since})",
+      "from": "\t\t\tfold.tombs = fold.tombs.Append(work.Tomb{Id: try registryFieldSpan(i, line, tabs[2]+1, ln), Since: since})",
+      "to": "\t\t\tfold.tombs = fold.tombs.Append(work.Tomb{Id: \"\", Since: since})",
       "rule": "The journal reads a tomb line's id back: Registry.BuryKeepsTheId on journal.Registry, ReplayIsTheMemoryRegistry.",
       "killers": [
         "modules/work/journal:law:ReplayIsTheMemoryRegistry"
@@ -1001,8 +1001,8 @@
       "name": "wg1-journal-buried-unread",
       "origin": "wf10/semws WG1",
       "file": "modules/work/journal/registry.ergo",
-      "from": "\t\t\ttombs = tombs.Append(work.Tomb{Id: try field(i, fields[1]), Since: since})",
-      "to": "\t\t\ttombs = tombs.Append(work.Tomb{Id: \"\", Since: since})",
+      "from": "\t\t\tfold.tombs = fold.tombs.Append(work.Tomb{Id: try registryFieldSpan(i, line, tabs[0]+1, tabs[1]), Since: since})",
+      "to": "\t\t\tfold.tombs = fold.tombs.Append(work.Tomb{Id: \"\", Since: since})",
       "rule": "The journal reads back the tombs a compaction wrote: Registry.CompactKeepsTheRecords on journal.Registry.",
       "killers": [
         "modules/work/journal:law:CompactKeepsRecentTombsAndReadsBuriedBack"
@@ -4106,6 +4106,38 @@
       },
       "killers": [
         "modules/work/system:law:UnsupportedSaysOneLine"
+      ]
+    },
+    {
+      "name": "work-replay-reput-keeps-the-dead-slot",
+      "origin": "WORK-THE-REGISTRY-REPLAY-FINDS-A-RECORD-BY-ITS-NAME-WHERE-EACH-LINE-COPIES-EVERY-RECORD-NEON",
+      "file": "modules/work/journal/registry.ergo",
+      "from": "\t\tf.index = f.index.Delete(name)\n",
+      "to": "\t\tlet _ = name\n",
+      "rule": "ReplayIsTheOldFoldOverEveryLine requires a drop or tomb to forget the name's dead slot so a later put of that name goes last, as memory.Dropped then memory.Kept gives.",
+      "anchor": {
+        "tests": [
+          "modules/work/journal:law:ReplayIsTheOldFoldOverEveryLine"
+        ]
+      },
+      "killers": [
+        "modules/work/journal:law:ReplayIsTheOldFoldOverEveryLine"
+      ]
+    },
+    {
+      "name": "work-replay-copies-every-record-a-line",
+      "origin": "WORK-THE-REGISTRY-REPLAY-FINDS-A-RECORD-BY-ITS-NAME-WHERE-EACH-LINE-COPIES-EVERY-RECORD-NEON",
+      "file": "modules/work/journal/registry.ergo",
+      "from": "func registryFoldPut(f mut registryFold, w work.Workspace) {\n\tlet name = w.Name\n\tmatch f.index.Get(name) {\n\tcase option.Some{idx}:\n\t\tf.registryFoldWriteSlot(idx, w)\n\tcase option.None:\n\t\tlet idx = f.slots.Len()\n\t\tf.registryFoldWriteSlot(-1, w)\n\t\tf.index = f.index.Put(name, idx)\n\t}\n}",
+      "to": "func registryFoldPut(f mut registryFold, w work.Workspace) {\n\tlet mut next = MakeSlice[work.Workspace](f.slots.Len() + 1)\n\tlet mut live = MakeSlice[bool](f.slots.Len() + 1)\n\tlet mut index = Map[string, int]{}\n\tlet mut placed = false\n\tfor i in 0..f.slots.Len() {\n\t\tif !f.live[i] {\n\t\t\tcontinue\n\t\t}\n\t\tlet rec = if f.slots[i].Name == w.Name {\n\t\t\tplaced = true\n\t\t\tw\n\t\t} else {\n\t\t\tf.slots[i]\n\t\t}\n\t\tindex = index.Put(rec.Name, next.Len())\n\t\tnext = next.Append(rec)\n\t\tlive = live.Append(true)\n\t\tf.Copies = f.Copies + 1\n\t}\n\tif !placed {\n\t\tindex = index.Put(w.Name, next.Len())\n\t\tnext = next.Append(w)\n\t\tlive = live.Append(true)\n\t\tf.Copies = f.Copies + 1\n\t}\n\tf.slots = next\n\tf.live = live\n\tf.liveCount = next.Len()\n\tf.index = index\n}",
+      "rule": "ReplayCopiesEachRecordAtMostTwice requires a replay of N lines to write at most 2N records, never copying every live record on each put.",
+      "anchor": {
+        "tests": [
+          "modules/work/journal:law:ReplayCopiesEachRecordAtMostTwice"
+        ]
+      },
+      "killers": [
+        "modules/work/journal:law:ReplayCopiesEachRecordAtMostTwice"
       ]
     },
     {"name":"work-clonefile-clones-each-file","origin":"wf10 WORK-ON-APFS-NEW-CLONES-THE-FOLDER-IN-ONE-CALL-WHERE-CP-CLONES-EACH-FILE-NEON r1","file":"modules/work/clonefile/clonefile.ergo","decl":"Clone","from":"\tif !fallBack {\n","to":"\tif !fallBack && false {\n","rule":"On APFS a folder clone succeeds in one CloneFolder call and never runs cp to clone each file.","killers":["modules/work/clonefile:law:ACloneOfAFolderIsOneCall"]},

@@ -251,7 +251,8 @@ func UnitTransfer(s Service, req UnitTransferInput) Unit fails NotFound | Alread
 
 // LandingBegin executes BeginLanding and returns the caller's lease.
 func LandingBegin(s Service, req LandingBeginInput) LandingLease fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
-	let done = try execute(s, envelope(s, req.CommandID, req.Actor, BeginLanding{Repo: req.Repo, Run: req.Run, ExpectedHead: req.ExpectedHead, LifetimeSeconds: req.LifetimeSeconds, Heads: req.Heads, LandingNumber: req.LandingNumber}))
+	let env = envelope(s, req.CommandID, req.Actor, BeginLanding{Repo: req.Repo, Run: req.Run, ExpectedHead: req.ExpectedHead, LifetimeSeconds: req.LifetimeSeconds, Heads: req.Heads, LandingNumber: req.LandingNumber})
+	let done = try execute(s, env)
 	for ev in done.Events {
 		match ev {
 		case LandingLeaseTaken as e:
@@ -259,7 +260,7 @@ func LandingBegin(s Service, req LandingBeginInput) LandingLease fails NotFound 
 		case _:
 		}
 	}
-	match LeaseOf(try s.store.Snapshot(), req.Repo, req.Run) {
+	match LeaseOf(try s.store.CommandRows(env), req.Repo, req.Run) {
 	case option.Some[LandingLease] as l:
 		l.Value
 	case option.None:
@@ -369,15 +370,10 @@ func LandingRecord(s Service, req LandingRecordInput) Landing fails NotFound | A
 		}
 	}
 	if number == option.None {
-		let mut matched = false
-		for stored in try s.store.Events(0) {
-			match stored.Event {
-			case CommandAccepted as e:
-				matched = e.ID == req.CommandID
+		for ev in try s.store.CommandEvents(req.CommandID) {
+			match ev {
 			case LandingRecorded as e:
-				if matched {
-					number = option.Some[int]{e.Landing.LandingNumber}
-				}
+				number = option.Some[int]{e.Landing.LandingNumber}
 			case _:
 			}
 		}
@@ -425,18 +421,11 @@ func EventRecord(s Service, req EventRecordInput) LedgerEvent fails NotFound | A
 		case _:
 		}
 	}
-	let mut matched = false
-	for stored in try s.store.Events(0) {
-		match stored.Event {
-		case CommandAccepted as e:
-			matched = e.ID == req.CommandID
+	for ev in try s.store.CommandEvents(req.CommandID) {
+		match ev {
 		case LedgerEventAppended as e:
-			if matched {
-				return e.Event
-			}
-			matched = false
+			return e.Event
 		case _:
-			matched = false
 		}
 	}
 	StoreFailed{"ledger event missing after execute"}
@@ -462,51 +451,8 @@ func ImportPlan(s Service, req ImportPlanInput) ImportReport fails NotFound | Al
 	let env = envelope(s, req.CommandID, req.Actor, IngestPlan{Repo: req.Repo, Run: req.Run, Text: req.Text})
 	let done = try execute(s, env)
 	let parsed = ParsePlanLines(req.Repo, req.Run, req.Actor, env.At, req.Text)
-	if !done.Duplicate {
-		return reportFromEvents(req.Repo, req.Run, parsed, done.Events)
-	}
-	let mut decisions = 0
-	let mut landings = 0
-	let mut added = 0
-	let mut head option.Option[string] = option.None
-	let mut matched = false
-	for stored in try s.store.Events(0) {
-		match stored.Event {
-		case CommandAccepted as e:
-			if matched {
-				break
-			}
-			matched = e.ID == req.CommandID
-		case DecisionRecorded:
-			if matched {
-				decisions = decisions + 1
-			}
-		case LandingRecorded:
-			if matched {
-				landings = landings + 1
-			}
-		case LedgerEventAppended:
-			if matched {
-				added = added + 1
-			}
-		case RunHeadUpdated as h:
-			if matched {
-				head = option.Some[string]{h.Head}
-			}
-		case UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved | PlanningOpened | ResultRecorded | UnitSpecSet | VerificationRecorded | HandBackRecorded | HandBackWasRouted | StartRecorded | ReviewWasSet | ThingWasClosed | LaneReported | LaneWasLanded | ProjectWasSet | ProjectRowsPlaced | DocumentWasPut | QueuedHeadWasSet:
-		}
-	}
-	let skipped = if parsed.Events.Len() >= added { parsed.Events.Len() - added } else { 0 }
-	ImportReport{
-		Repo:              req.Repo,
-		Run:               req.Run,
-		LinesScanned:      parsed.LinesScanned,
-		DecisionsUpserted: decisions,
-		LandingsUpserted:  landings,
-		EventsAdded:       added,
-		EventsSkipped:     skipped,
-		MainHead:          head,
-	}
+	let evs = if done.Duplicate { try s.store.CommandEvents(req.CommandID) } else { done.Events }
+	reportFromEvents(req.Repo, req.Run, parsed, evs)
 }
 
 func reportFromEvents(repo string, run string, parsed ParsedPlan, evs []Event) ImportReport {
