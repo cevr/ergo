@@ -8,7 +8,10 @@
 // unless the handler started one through exchangeBody.
 
 import net
+import nettest
 import os
+import queue
+import scope
 import strconv
 import strings
 import sync
@@ -235,46 +238,168 @@ func hasChunked(fields []Field) bool {
 	false
 }
 
-// serveConnection reads one request from c within limits, runs handle
-// and sends its answer. The connection's owner releases c.
-func serveConnection[R](c net.Conn, limits Limits, handle func(exchangeBody, string, string, string, []Field, []Field, string, bool, string) Response needs R) needs R {
-	let mut pending = ""
-	let mut ended = false
-	let readSome = func() string {
-		if ended {
-			return ""
-		}
+// serveNativePump gives parts each part c reads, one ahead of its reader.
+// However it ends, by the end of the input of c, a failed read or the
+// alarm of a phase, parts ends with it. It opens ready once a stop cannot
+// leave parts open.
+func serveNativePump(c net.Conn, parts queue.Queue[string], ready sync.Latch) {
+	scope.OnExit() { parts.End() }
+	ready.Open()
+	for {
 		let part = c.Read() catch {
 		case net.Failed:
-			ended = true
-			return ""
+			""
 		}
 		if part == "" {
-			ended = true
+			return
 		}
-		part
-	}
-	let nextLine = func() string {
-		for {
-			let cut = strings.IndexByte(pending, byte('\n'))
-			if cut >= 0 {
-				let line = pending.Slice(0, cut+1)
-				pending = pending.Slice(cut+1, pending.Len())
-				return line
-			}
-			if ended {
-				if pending == "" {
-					return ""
-				}
-				let line = pending
-				pending = ""
-				return line
-			}
-			pending = pending + readSome()
+		parts.Push(part) catch {
+		case queue.Closed:
+			return
 		}
 	}
-	let head = readRequestHead(nextLine, limits.MaxHeaderBytes) catch {
+}
+
+// serveNativeBodyLate is the read failure of a body whose phase outlived
+// its limit, in the words of the Go route's (runtime/v1/http httpTimeout).
+let serveNativeBodyLate = "http: the connection passed its ReadBodyTimeout"
+
+// serveNativeReads is the read side of one connection, one record: the
+// parts its pump read, the bytes read and not yet used, whether parts
+// ended, and whether the last phase's alarm fired.
+type serveNativeReads { parts queue.Queue[string], pending string, ended bool, late bool }
+
+// serveNativeNext is the next part of the input, or "" once it ended or
+// the phase's limit passed.
+func serveNativeNext(r mut serveNativeReads) string {
+	if r.ended {
+		return ""
+	}
+	r.parts.Pop() catch {
+	case queue.Closed:
+		r.ended = true
+		""
+	}
+}
+
+// serveNativeLine is the next line of the input with its newline, or what
+// is left of it once it ended.
+func serveNativeLine(r mut serveNativeReads) string {
+	for {
+		let cut = strings.IndexByte(r.pending, byte('\n'))
+		if cut >= 0 {
+			let line = r.pending.Slice(0, cut+1)
+			r.pending = r.pending.Slice(cut+1, r.pending.Len())
+			return line
+		}
+		if r.ended {
+			let line = r.pending
+			r.pending = ""
+			return line
+		}
+		r.pending = r.pending + r.serveNativeNext()
+	}
+}
+
+// serveNativeHead is the header phase: the request's head, whole within
+// bound of the call. Its alarm on pump ends with the phase.
+func serveNativeHead(r mut serveNativeReads, pump task.Task[bool, serveTaskEnds], max int, bound duration) Head fails HeadTooLarge | Malformed needs time.Scheduler {
+	let alarm task.Alarm = task.StopAfter(pump, bound)
+	let head = readRequestHead(func() string { r.serveNativeLine() }, max) catch {
+	case HeadTooLarge as f:
+		r.late = !alarm.Cancel()
+		return f
+	case Malformed as f:
+		r.late = !alarm.Cancel()
+		return f
+	}
+	r.late = !alarm.Cancel()
+	head
+}
+
+// serveNativeBodyRead reads the body that length and chunked declare.
+func serveNativeBodyRead(r mut serveNativeReads, length int, chunked bool, max int) Body {
+	readBody(func() string {
+		if r.pending != "" {
+			let part = r.pending
+			r.pending = ""
+			return part
+		}
+		r.serveNativeNext()
+	}, length, chunked, max)
+}
+
+// serveNativeBody is the body phase: the declared body, whole within bound
+// of the call, or a failed read. It arms an alarm only when a byte is
+// still to come, and the alarm ends with the phase.
+func serveNativeBody(r mut serveNativeReads, pump task.Task[bool, serveTaskEnds], length int, chunked bool, max int, bound duration) Body needs time.Scheduler {
+	if !chunked && (length <= r.pending.Len() || length > max) {
+		return r.serveNativeBodyRead(length, chunked, max)
+	}
+	let alarm task.Alarm = task.StopAfter(pump, bound)
+	let body = r.serveNativeBodyRead(length, chunked, max)
+	r.late = !alarm.Cancel()
+	match body {
+	case BodyReadFailed as f:
+		BodyReadFailed{Reason: if r.late { serveNativeBodyLate } else { f.Reason }}
+	case Buffered, BodyTooLarge:
+		body
+	}
+}
+
+// serveNativeDiscard reads and drops the next left bytes of the input, for
+// at most bound.
+func serveNativeDiscard(r mut serveNativeReads, pump task.Task[bool, serveTaskEnds], left int, bound duration) needs time.Scheduler {
+	let mut n = left - r.pending.Len()
+	r.pending = ""
+	if n <= 0 {
+		return
+	}
+	let alarm task.Alarm = task.StopAfter(pump, bound)
+	for n > 0 {
+		let part = r.serveNativeNext()
+		if part == "" {
+			break
+		}
+		n = n - part.Len()
+	}
+	r.late = !alarm.Cancel()
+}
+
+// serveConnection reads one request from c within limits, runs handle
+// and sends its answer. The connection's owner releases c.
+//
+// The read phases have the bounds of the Go route (httpConn.enter):
+// ReadHeaderTimeout runs from the accept to the whole head, and a client
+// that passes it, one that sent no byte too, sees the connection close with
+// no answer. ReadBodyTimeout runs from the head to the whole body, and a
+// body that passes it reaches handle as a failed read, whose answer is the
+// connection's last. The rest of a refused body has that bound too.
+//
+// A connection has one task that reads c into parts, the pump, and at most
+// one alarm, on the pump: each phase arms it once, whatever the parts its
+// bytes come in, and disarms it. None is armed while handle runs, or for a
+// body that came whole with its head. The pump ends before handle runs, or,
+// for a refused body whose rest is still to come, after that rest.
+func serveConnection[R](c net.Conn, limits Limits, handle func(exchangeBody, string, string, string, []Field, []Field, string, bool, string) Response needs R) needs R | time.Scheduler {
+	let parts = queue.New[string](0)
+	let ready = sync.NewLatch()
+	let mut reads = serveNativeReads{parts: parts, pending: "", ended: false, late: false}
+	let pump = task.Go(func() bool fails serveTaskEnds {
+		serveNativePump(c, parts, ready)
+		true
+	})
+	sync.Await(ready)
+	// IdleTimeout has no phase here: this route serves one request a
+	// connection, and its first byte belongs to the header phase. A loop
+	// that keeps the connection alive bounds here, by limits.IdleTimeout,
+	// its wait for each later request's first byte.
+	let head = reads.serveNativeHead(pump, limits.MaxHeaderBytes, limits.ReadHeaderTimeout) catch {
 	case HeadTooLarge, Malformed:
+		pump.Stop()
+		return
+	}
+	if reads.late {
 		return
 	}
 	let target = head.Target
@@ -289,14 +414,7 @@ func serveConnection[R](c net.Conn, limits Limits, handle func(exchangeBody, str
 	let chunked = hasChunked(head.Fields)
 	let contentLength = declaredLengthOf(head.Fields)
 	let header = requestHeader(head.Fields, chunked)
-	let body = readBody(func() string {
-		if pending != "" {
-			let part = pending
-			pending = ""
-			return part
-		}
-		readSome()
-	}, contentLength, chunked, limits.MaxBodyBytes)
+	let body = reads.serveNativeBody(pump, contentLength, chunked, limits.MaxBodyBytes, limits.ReadBodyTimeout)
 	let mut text = ""
 	let mut tooLarge = false
 	let mut readError = ""
@@ -307,6 +425,10 @@ func serveConnection[R](c net.Conn, limits Limits, handle func(exchangeBody, str
 		tooLarge = true
 	case BodyReadFailed as f:
 		readError = f.Reason
+	}
+	let refused = tooLarge && !chunked
+	if !refused {
+		pump.Stop()
 	}
 	let ex = exchangeBody{state: sync.NewRef[int](0), wire: func(wireText string) fails WriteFailed {
 		c.Write(wireText) catch {
@@ -323,26 +445,11 @@ func serveConnection[R](c net.Conn, limits Limits, handle func(exchangeBody, str
 	} else if state == 1 {
 		ex.End()
 	}
-	if tooLarge && !chunked && contentLength > 0 {
-		let mut left = contentLength
-		if pending.Len() >= left {
-			pending = ""
-			left = 0
-		} else {
-			left = left - pending.Len()
-			pending = ""
-		}
-		for left > 0 {
-			let part = readSome()
-			if part == "" {
-				break
-			}
-			if part.Len() >= left {
-				left = 0
-			} else {
-				left = left - part.Len()
-			}
-		}
+	if refused {
+		// The refused body is still coming: a close on it would reset the
+		// peer before it reads the answer.
+		reads.serveNativeDiscard(pump, contentLength, limits.ReadBodyTimeout)
+		pump.Stop()
 	}
 }
 
@@ -368,10 +475,194 @@ func serveBody[R](l own net.Listener, limits Limits, handle own func(exchangeBod
 	}
 }
 
+// serveNativeArms is a Manual that counts the alarms armed on it: each
+// arming takes the Scheduler's AlarmClock once.
+type serveNativeArms { base time.Manual, armed sync.Ref[int] } implements time.Scheduler
+
+func Sleep(a serveNativeArms, d duration) { a.base.Sleep(d) }
+
+func Alarms(a serveNativeArms) time.AlarmClock {
+	a.armed.Update(func(n int) int { n + 1 })
+	a.base.Alarms()
+}
+
+// serveNativePair is a client connection and the task that serves its
+// other end.
+type serveNativePair { client net.Conn, server task.Task[bool, serveTaskEnds] }
+
+// serveNativeDialed is a client on pipe whose peer end spawnConnection
+// serves within limits: the answer is 200 with the body, or 400 with the
+// reason of its failed read.
+func serveNativeDialed(pipe nettest.Pipe, limits Limits) serveNativePair fails net.ListenFailed | net.DialFailed | net.Failed needs time.Scheduler {
+	let l = try nettest.Listen(pipe, "127.0.0.1:0")
+	let client = try nettest.Dial(pipe, l.Addr())
+	let peer = try l.Accept()
+	serveNativePair{client: client, server: spawnConnection(peer, limits, func(_ exchangeBody, _ string, _ string, _ string, _ []Field, _ []Field, text string, tooLarge bool, readError string) Response {
+		if tooLarge {
+			return Response{Status: 413, Header: []Field{}, Body: "large"}
+		}
+		if readError != "" {
+			return Response{Status: 400, Header: []Field{}, Body: readError}
+		}
+		Response{Status: 200, Header: []Field{}, Body: text}
+	})}
+}
+
+// serveNativeSeen is every byte c's peer sent until its end closed.
+func serveNativeSeen(c net.Conn) string {
+	let mut out = ""
+	for {
+		let part = c.Read() catch {
+		case net.Failed:
+			return out
+		}
+		if part == "" {
+			return out
+		}
+		out = out + part
+	}
+}
+
+// serveNativeLimits are limits of 16 body bytes with the three times.
+func serveNativeLimits(idle duration, head duration, body duration) Limits {
+	Limits{MaxBodyBytes: 16, MaxHeaderBytes: 4096, IdleTimeout: idle, ReadHeaderTimeout: head, ReadBodyTimeout: body}
+}
+
+// serveNativeArmed waits until n alarms were armed on a and one is
+// pending for each of live connections, and reports whether no more are.
+// An Advance by 0 fires nothing here and lets the other tasks run, which a
+// read of a count does not.
+func serveNativeArmed(a serveNativeArms, n int, live int) bool {
+	for a.armed.Get() < n || a.base.Sleepers() < live {
+		a.base.Advance(0ns)
+	}
+	a.armed.Get() == n && a.base.Sleepers() == live
+}
+
+// ASlowHeadEndsAtItsLimit: a client that sends a head in parts, one a
+// millisecond, and never ends it, is still held one nanosecond before
+// ReadHeaderTimeout from the accept and is ended at it, with no answer: a
+// part does not move the deadline.
+law ASlowHeadEndsAtItsLimit(parts uint8, more uint8) {
+	let k = int(parts % 5)
+	let limit = time.Times(1ms, k+1+int(more))
+	let m = time.NewManual(0)
+	let arms = serveNativeArms{base: m, armed: sync.NewRef[int](0)}
+	with context { time.Scheduler: arms } {
+		let p = try serveNativeDialed(nettest.NewPipe(), serveNativeLimits(1h, limit, 1h))
+		let mut held = serveNativeArmed(arms, 1, 1)
+		try p.client.Write("GET / HTTP/1.1\r\n")
+		for i in 0..k {
+			m.Advance(1ms)
+			try p.client.Write("X-Part: " + strconv.Itoa(i) + "\r\n")
+		}
+		m.Advance(limit - time.Times(1ms, k) - 1ns)
+		held = held && m.Sleepers() == 1
+		m.Advance(1ns)
+		held && m.Sleepers() == 0 && serveNativeSeen(p.client) == ""
+	}
+}
+
+// AShortIdleLimitLeavesTheFirstByteToTheHeadLimit: a client that sends no
+// byte is not ended at an IdleTimeout shorter than ReadHeaderTimeout, but
+// at ReadHeaderTimeout: the idle phase is the wait between two requests.
+law AShortIdleLimitLeavesTheFirstByteToTheHeadLimit(idle uint8, more uint8) {
+	let short = time.Times(1ms, 1+int(idle))
+	let rest = time.Times(1ms, 1+int(more))
+	let m = time.NewManual(0)
+	let arms = serveNativeArms{base: m, armed: sync.NewRef[int](0)}
+	with context { time.Scheduler: arms } {
+		let p = try serveNativeDialed(nettest.NewPipe(), serveNativeLimits(short, short+rest, 1h))
+		let armed = serveNativeArmed(arms, 1, 1)
+		m.Advance(short)
+		let held = m.Sleepers() == 1
+		m.Advance(rest)
+		armed && held && m.Sleepers() == 0 && serveNativeSeen(p.client) == ""
+	}
+}
+
+// ASlowBodyIsAnsweredAtItsLimit: a body that is not whole ReadBodyTimeout
+// after its head reaches the handler as a failed read that names the
+// limit, and the client reads that answer and then the close. A declared
+// body past MaxBodyBytes is answered at once, and a client that never
+// sends the rest of it is let go at the same limit.
+law ASlowBodyIsAnsweredAtItsLimit(sent uint8, limit uint8, large bool, chunked bool) {
+	sometimes large
+	sometimes chunked && !large
+	let part = "0123456789abcdef".Slice(0, int(sent%8))
+	let bound = time.Times(1ms, 1+int(limit))
+	let declared = if large {
+		"Content-Length: 17"
+	} else if chunked {
+		"Transfer-Encoding: chunked"
+	} else {
+		"Content-Length: 8"
+	}
+	let first = if chunked && !large { "8\r\n" + part } else { part }
+	let m = time.NewManual(0)
+	let arms = serveNativeArms{base: m, armed: sync.NewRef[int](0)}
+	with context { time.Scheduler: arms } {
+		let p = try serveNativeDialed(nettest.NewPipe(), serveNativeLimits(1h, 1h, bound))
+		try p.client.Write("POST / HTTP/1.1\r\n" + declared + "\r\n\r\n" + first)
+		let armed = serveNativeArmed(arms, 2, 1)
+		m.Advance(bound - 1ns)
+		let held = m.Sleepers() == 1
+		m.Advance(1ns)
+		if !armed || !held || m.Sleepers() != 0 {
+			return false
+		}
+		let seen = serveNativeSeen(p.client)
+		if large {
+			strings.HasPrefix(seen, "HTTP/1.1 413 ") && strings.HasSuffix(seen, "\r\n\r\nlarge")
+		} else {
+			strings.HasPrefix(seen, "HTTP/1.1 400 ") && strings.HasSuffix(seen, "\r\n\r\n"+serveNativeBodyLate)
+		}
+	}
+}
+
+// AConnectionArmsOneTimer: of n live connections each has one armed timer
+// while it waits for its head and one while it waits for its body, in
+// however many parts they come, so a request arms two in all, or one when
+// its body came with its head; and an answered connection has none.
+law AConnectionArmsOneTimer(conns uint8, parts uint8, together bool) {
+	sometimes together
+	sometimes !together
+	let n = 1 + int(conns%3)
+	let k = int(parts % 4)
+	let phases = if together { 1 } else { 2 }
+	let m = time.NewManual(0)
+	let arms = serveNativeArms{base: m, armed: sync.NewRef[int](0)}
+	with context { time.Scheduler: arms } {
+		let pipe = nettest.NewPipe()
+		let mut pairs = []serveNativePair{}
+		for _ in 0..n {
+			pairs = pairs.Append(try serveNativeDialed(pipe, serveNativeLimits(1h, 1h, 1h)))
+		}
+		let mut one = serveNativeArmed(arms, n, n)
+		for i in 0..n {
+			try pairs[i].client.Write("POST / HTTP/1.1\r\n")
+			for _ in 0..k {
+				try pairs[i].client.Write("X-Part: 1\r\n")
+			}
+			let end = "Content-Length: 8\r\n\r\n"
+			if together {
+				try pairs[i].client.Write(end + "01234567")
+			} else {
+				try pairs[i].client.Write(end)
+				one = one && serveNativeArmed(arms, n+i+1, n-i)
+				try pairs[i].client.Write("0123")
+				try pairs[i].client.Write("4567")
+			}
+			one = one && strings.HasSuffix(serveNativeSeen(pairs[i].client), "\r\n\r\n01234567") && m.Sleepers() == n-i-1
+		}
+		one && arms.armed.Get() == n*phases
+	}
+}
+
 // spawnConnection moves c into a child task that serves it, and returns
 // the task to serveBody's list.
-func spawnConnection[R](c own net.Conn, limits Limits, handle own func(exchangeBody, string, string, string, []Field, []Field, string, bool, string) Response needs R) task.Task[bool, serveTaskEnds] needs R {
-	task.Go(func() bool fails serveTaskEnds needs R {
+func spawnConnection[R](c own net.Conn, limits Limits, handle own func(exchangeBody, string, string, string, []Field, []Field, string, bool, string) Response needs R) task.Task[bool, serveTaskEnds] needs R | time.Scheduler {
+	task.Go(func() bool fails serveTaskEnds needs R | time.Scheduler {
 		serveConnection(c, limits, handle)
 		true
 	})

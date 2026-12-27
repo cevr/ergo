@@ -65,3 +65,9 @@ Atlas documents: `docs/specs/atlas/kernel/spec.md` and `docs/specs/atlas/machine
   4. *Bulk hydration after a restart*: one list call, never one check per handle.
   5. *Tolerant input schemas* for wait calls (`ms` as a number or an object). A rejected wait sends an agent straight back to sleeping.
 - **Do not copy:** `TURN_ENDS` as text in a tool result plus a metadata flag the fork reads. That exists only because a plugin cannot end a turn. In Atlas the runner parks the turn directly.
+
+## Added Dec 26: a quiet time that some wakes passed through
+
+- **What we measured:** over a 24-hour rest, monitors were held and released together at its end. Two alarms and two job ends were not: each started a turn in an idle root session, 315k tokens written.
+- **What failed:** the rule holds a wake when the session is idle. The likely reason (inferred, not proved) is that an alarm or a job end is claimed by a row that runs in the session itself, which makes it look busy.
+- **For Atlas:** decide a hold from the clock and the kind of input, before anything runs in the session. Only a person's message passes.
