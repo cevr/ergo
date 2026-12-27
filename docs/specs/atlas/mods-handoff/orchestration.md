@@ -81,3 +81,10 @@ The opener for held starts was rebuilt to stay on time under stalls: one queue e
 - **What happened** (the orchestrator's record, Dec 16; no log of each case was found): three times on Dec 16 a worker ended its turn "to wait" with no hand-back and nothing of its own running. Nothing would wake it, so the unit stalled until the orchestrator noticed.
 - **Rule:** a turn ends to wait only on work the worker itself started (a background command, a subagent, a wake). Unit briefs now say "never end a turn to wait unless a command of yours is running".
 - **For Atlas** (proposed): the harness checks it. A worker's turn that ends with no hand-back, no question and nothing of its own in flight is refused (the worker is told to hand back or start the work) or flagged to the orchestrator at once.
+
+## Added Dec 27: what late rounds cost
+
+- **What we measured:** two units went to rounds 4 and 5 and used 188.5M tokens, 55% of one host's day; neither had landed. One worker's rounds grew from 129 to 321 to 733 requests; the last, 91.3M tokens, was reverted two minutes after its commit for a smaller fix.
+- **What held:** the verifier's findings on the riskier unit were real each time (a person's words could be lost), so the gate itself paid.
+- **What failed:** "after two failed rounds, split or drop" is prose in a prompt. Nothing showed the count or the cost when round 3 began.
+- **For Atlas:** the start of a third round takes a ruling (narrowed, split, or the person's word) and shows what the unit has used. A long round tells its orchestrator once and runs on.
