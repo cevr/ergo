@@ -1984,6 +1984,17 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 	}
 }
 
+// ValueCalls is the node of each call t records as a call of a function
+// value or of a generic function its trailing block instantiates. No
+// conversion is one: its callee names a type.
+func ValueCalls(t Typer) []dense.ID[store.PNode] {
+	let mut out = slices.WithCapacity[dense.ID[store.PNode]](t.valueCalls.Len())
+	for vc in t.valueCalls {
+		out = out.Append(vc.call)
+	}
+	out
+}
+
 // calledFnSig is the signature a call of a value of type ft is checked
 // against: ft's own when it is written, that of its underlying type when
 // ft is declared as a function type (type Fn func(int) int), as stage 0's
@@ -2564,12 +2575,17 @@ func writtenSlot(f Fn, i int) (bool, bool) {
 // type is reported here, since a call types its written arguments as no
 // expression. The refused call's arguments are typed on their own, and a
 // function literal or block among them adds no finding (callArgsRefusedLit).
+// DrawCall[S] of a call derive names the instance the derive wrote for S, so
+// its type argument is read already (callArgsNameInstance).
 func callArgsRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], f Fn) bool {
 	let p = k.Parsed[t.file]
 	let at = unparen(p.Tree, c.Fun)
 	let ie = syntax.IndexExprOf(p.Tree, at)
 	let n = syntax.Len(ie.Indices)
 	let mark = t.LookupDiags.Len()
+	if callArgsNameInstance(k, *t, fun) {
+		return false
+	}
 	if f.Params.Len() == 0 {
 		let sig = typePrint(*s, k, *t, f.Sig)
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: at, Code: "S108", Message: "cannot index \(sig)"})
@@ -2600,6 +2616,53 @@ func callArgsRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 	markBadNode(k, t, x, uint8(1))
 	callArgsRefusedAll(s, k, t, c)
 	true
+}
+
+// callArgsNameInstance is whether the callee fun, written with type
+// arguments, names an instance a call derive declares (DrawCall[Store] is
+// DrawCall__Store; patterns.md, Call derives 8): the binder resolves the name
+// by the derive's site table (bind.CallsSites), so its declaration has
+// another name than the one written.
+func callArgsNameInstance(k Pkg, t Typer, fun dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(tree(k, t.file), fun) != syntax.KIdent {
+		return false
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, fun)) {
+	case bind.Declared as d:
+		let (file, row) = bind.RowOf(k.Ps, d.At)
+		let q = k.Parsed[file]
+		strings.HasPrefix(syntax.SourceOf(q), bind.CallsHeader) && types.NameText(q, syntax.NodeAt(q.Tree, row)) != types.NameText(k.Parsed[t.file], fun)
+	case _:
+		false
+	}
+}
+
+// ADerivedCallTakesItsInstance: DrawCall[S]() of a call derive is a call of
+// the function the derive declares for S, in a function, a function literal
+// and a law, whatever the derive's name; with no site of the derive at the
+// name, the same brackets on the same function are refused as an index.
+law ADerivedCallTakesItsInstance(place int, renamed bool, derived bool) {
+	let d = types.CallsCompanion(if renamed { "Ops" } else { "Calls" }, "DrawCall")
+	let inst = types.CallsInstanceName(d, "S")
+	let call = if derived { "\(d)[S]()" } else { "\(inst)[S]()" }
+	let src = "type S {}\n\n" + match (place%3 + 3) % 3 {
+	case 0:
+		"func one() int { \(call) }\n"
+	case 1:
+		"func one() func() int { func() int { \(call) } }\n"
+	case _:
+		"law One() { \(call) == 0 }\n"
+	}
+	let at = strings.Index(src, call)
+	let gen = "\(bind.CallsHeader)\n" + (if derived { "\(bind.CallsSiteLine)0 \(at) \(inst)\n" } else { "" }) + "\nfunc \(inst)() int { 0 }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}, bind.File{Name: "calls_derived.ergo", Parsed: syntax.Parse(gen)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let got = slices.Transform(t.LookupDiags, func(l LookupDiag) string { "\(l.Code) \(l.Message)" })
+	got == if derived { []string{} } else { []string{"S108 cannot index func() int"} }
 }
 
 // callWrapperListRefused is whether the call x writes a list of type

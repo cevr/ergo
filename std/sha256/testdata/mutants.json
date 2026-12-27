@@ -80,7 +80,7 @@
       "decl": "Sum",
       "from": "\tlet mut h = newHasher()\n\th.write(s)\n\tlet d = h.nativeDigestBytes()",
       "to": "\tlet d = sum256(strings.Bytes(s))",
-      "rule": "sha256.Sum streams blocks directly from its input string without allocating a []byte copy via strings.Bytes; converting s to []byte copies n bytes and raises Sum's allocation count above 1.",
+      "rule": "sha256.Sum streams blocks directly from its input string without allocating a []byte copy via strings.Bytes; converting s to []byte copies n bytes and raises Sum's allocation count above that of hashing one block to a digest text on the same route.",
       "killers": [
         "std/sha256:law:nativeAllocs.SumAllocatesNoCopyOfItsInput"
       ]
@@ -92,7 +92,7 @@
       "decl": "sum256",
       "from": "\tlet n = b.Len()\n\tlet mut st = newHasher()\n\tst.len = uint64(n)",
       "to": "\tlet mut copyBuf = MakeSlice[byte](b.Len() + 72)\n\tfor x in b {\n\t\tcopyBuf = copyBuf.Append(x)\n\t}\n\tlet n = copyBuf.Len()\n\tlet mut st = newHasher()\n\tst.len = uint64(n)",
-      "rule": "sum256 streams 64-byte blocks directly from b with 0 heap allocations; allocating a copy buffer raises sum256's allocation count above 0.",
+      "rule": "sum256 streams 64-byte blocks directly from b and allocates only what hashing one block does on the same route; allocating a copy buffer raises sum256's allocation count above that.",
       "killers": [
         "std/sha256:law:nativeAllocs.SumAllocatesNoCopyOfItsInput"
       ]

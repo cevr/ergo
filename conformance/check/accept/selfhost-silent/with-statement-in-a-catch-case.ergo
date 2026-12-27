@@ -1,0 +1,26 @@
+// A with before the last statement of a catch arm drops its value, so its
+// block may end in a call that returns nothing (rows.md, Totality 3).
+type Er {}
+let L = context {}
+
+func f(n int) int fails Er {
+	if n > 0 { fail Er }
+	n
+}
+
+func nothing() {}
+
+func g() int {
+	let x = f(1) catch {
+	case Er:
+		with L {
+			nothing()
+		}
+		return 2
+	}
+	x
+}
+
+func main() {
+	let _ = g()
+}
