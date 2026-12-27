@@ -1,0 +1,7 @@
+type Port int where it > 0
+func add(a Port) Port {
+	let mut x = Port(1)
+	x += a // want S108 "operator + on Port could leave its where; convert first: int(…) + … (t"
+	x
+}
+func main() { let _ = add(Port(2)) }
