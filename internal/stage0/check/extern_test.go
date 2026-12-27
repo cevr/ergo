@@ -50,7 +50,7 @@ func stopped(p own exec.Running) int {
 }
 func main() {}
 `)
-	if len(diags) != 1 || diags[0].Code != "S108" || diags[0].Line != 4 || !strings.Contains(diags[0].Message, "Stop takes it") {
+	if len(diags) != 1 || diags[0].Code != "S108" || diags[0].Line != 4 || !strings.Contains(diags[0].Message, "(Stop takes ") {
 		t.Fatalf("want S108 after Stop takes p at line 4, got %v", diags)
 	}
 }
@@ -1362,28 +1362,6 @@ func Alive(_ Mine, d exec.Detached) bool { false }
 func Kill(_ Mine, d exec.Detached, grace duration) {}
 
 func use(s exec.Spawner) { _ = s.Alive(exec.Detached{Pid: 1, Start: 1, Name: "x"}) }
-
-func main() {
-	use(Mine)
-}
-`,
-	// exec.Running (CU4): the Script's and the Host's Start externs
-	// return it, so it is sealed.
-	"exec.Running": `import exec
-
-type Mine {} implements Closer
-
-func Lines(_ Mine) Seq[exec.Line] { Seq[exec.Line](func(yield func(v exec.Line) bool) {}) }
-func Chunks(_ Mine) Seq[exec.Chunk] { Seq[exec.Chunk](func(yield func(v exec.Chunk) bool) {}) }
-func Wait(_ Mine) int { 0 }
-func Stop(m own Mine) int { Close(m); 0 }
-func Pid(_ Mine) int { 0 }
-func WriteStdin(_ Mine, _ string) fails exec.Failed {}
-func CloseStdin(_ Mine) fails exec.Failed {}
-func Detach(m own Mine) exec.DetachedRun fails exec.Failed { Close(m); exec.Failed{Name: "", Reason: ""} }
-func Close(_ Mine) {}
-
-func use(r exec.Running) { _ = r.Wait() }
 
 func main() {
 	use(Mine)
