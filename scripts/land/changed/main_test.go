@@ -145,8 +145,7 @@ func TestASyntaxEditIsAnInputOfBothGenerators(t *testing.T) {
 	dir := t.TempDir()
 	git := func(args ...string) string {
 		t.Helper()
-		args = append([]string{"--no-optional-locks", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)
-		out, err := exec.Command("git", args...).CombinedOutput()
+		out, err := exec.Command("git", append([]string{"--no-optional-locks", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
