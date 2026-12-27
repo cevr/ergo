@@ -17,6 +17,7 @@
    Linux words and records this file reads. */
 
 #include "ergo_rt.h"
+#include "ergo_os.h"
 #include "ergo_sysno.h"
 
 enum {
@@ -2325,6 +2326,9 @@ enum {
 
 static LockEntry *held_locks;
 static int64_t lock_numbers;
+/* Guards both, on every worker: tasks lock and unlock files at once. Never
+   held across a sleep or a wait for a file's lock. */
+static ErgoLock locks_mu = ERGO_LOCK_INIT;
 
 typedef struct HTimespec {
     int64_t sec;
@@ -2348,12 +2352,13 @@ static void sleep_for(int64_t ns) {
 }
 
 static bool turn_held(const uint8_t *p, int64_t n) {
-    for (LockEntry *l = held_locks; l != NULL; l = l->next) {
-        if (l->len == n && (n == 0 || __builtin_memcmp(l->path, p, (size_t)n) == 0)) {
-            return true;
-        }
+    bool held = false;
+    ergo_lock(&locks_mu);
+    for (LockEntry *l = held_locks; l != NULL && !held; l = l->next) {
+        held = l->len == n && (n == 0 || __builtin_memcmp(l->path, p, (size_t)n) == 0);
     }
-    return false;
+    ergo_unlock(&locks_mu);
+    return held;
 }
 
 /* Go's openLockFile: a descriptor or a negated errno. */
@@ -2408,11 +2413,15 @@ ErgoHostLock ergo_fs_lock(const uint8_t *p, int64_t n, int64_t wait) {
     r.gate = false;
     r.reason = no_text();
     int64_t deadline = mono_now() + wait;
-    if (turn_held(p, n)) {
-        if (wait > 0) {
-            sleep_for(wait);
+    /* A task on another worker may give the path back while this waits, as
+       Go's turn does. */
+    for (int64_t pause = 1000000; turn_held(p, n);) {
+        int64_t left = deadline - mono_now();
+        if (left <= 0) {
+            return r;
         }
-        return r;
+        sleep_for(pause < left ? pause : left);
+        pause = pause * 2 < 32000000 ? pause * 2 : 32000000;
     }
     char c[HOST_PATH_MAX];
     int64_t e = ergo_host_cpath(p, n, c);
@@ -2479,6 +2488,9 @@ ErgoHostLock ergo_fs_lock(const uint8_t *p, int64_t n, int64_t wait) {
     }
 take:;
     int64_t size = (int64_t)sizeof(LockEntry) + n;
+    /* Mapped and unmapped under the lock: the kernel may give this worker
+       the page another has just given back, and the lock orders the two. */
+    ergo_lock(&locks_mu);
     LockEntry *l = (LockEntry *)ergo_sys_map_anon((size_t)size);
     if (l == NULL) {
         host_oom();
@@ -2486,26 +2498,31 @@ take:;
     l->size = size;
     l->len = n;
     l->fd = fd;
-    l->n = ++lock_numbers;
     __builtin_memcpy(l->path, p, (size_t)n);
+    l->n = ++lock_numbers;
+    r.n = l->n;
     l->next = held_locks;
     held_locks = l;
-    r.n = l->n;
+    ergo_unlock(&locks_mu);
     return r;
 }
 
 /* runtime/v1 FSUnlockFile: close lock n's descriptor, which releases it,
    and free its path's turn; an unknown n does nothing. */
 void ergo_fs_unlock(int64_t n) {
-    for (LockEntry **at = &held_locks; *at != NULL; at = &(*at)->next) {
-        LockEntry *l = *at;
-        if (l->n == n) {
-            *at = l->next;
-            (void)ergo_sys_close((int32_t)l->fd);
-            (void)ergo_sys_unmap(l, (size_t)l->size);
-            return;
-        }
+    ergo_lock(&locks_mu);
+    LockEntry **at = &held_locks;
+    while (*at != NULL && (*at)->n != n) {
+        at = &(*at)->next;
     }
+    LockEntry *l = *at;
+    if (l != NULL) {
+        *at = l->next;
+        /* Under the lock: a path the list no longer holds is free. */
+        (void)ergo_sys_close((int32_t)l->fd);
+        (void)ergo_sys_unmap(l, (size_t)l->size);
+    }
+    ergo_unlock(&locks_mu);
 }
 
 
