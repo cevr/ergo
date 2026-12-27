@@ -471,7 +471,7 @@ func commandRoutes() []CommandRoute {
 			},
 		},
 		CommandRoute{
-			Meta: CommandRouteMeta{Name: "inspect", Help: "inspect [api|machine|deps|facts|copies|forms|rewrites|graph] ..."},
+			Meta: CommandRouteMeta{Name: "inspect", Help: "inspect [api|machine|deps|facts|keeps|copies|forms|rewrites|graph] ..."},
 			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
 				RunInspect(args, workDir, environ, tooling)
 			},

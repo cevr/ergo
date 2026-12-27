@@ -1,0 +1,949 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/infer
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// KeptParam is a parameter its function keeps past the call: parameter
+// Param of the function Fn of the package (expr.Pkg's Fns), its name node
+// in the file File and its type's text. Generic is a parameter typed by a
+// bare type parameter, listed and not counted, and Marked one whose
+// header says that the function keeps it. How is what keeps it and At the
+// offset in File where that happens, the first of them in the text.
+type KeptParam {
+	Fn      int,
+	Param   int,
+	File    int,
+	Name    dense.ID[syntax.Node],
+	Type    string,
+	Generic bool,
+	Marked  bool,
+	How     string,
+	At      int,
+}
+
+// keptSink is one place a value may be kept at: unconditionally when
+// callee is negative, else when parameter slot of the package's function
+// callee is kept.
+type keptSink { how string, at int, callee int, slot int }
+
+// keptWalk is what the walk of one file reads: the file and its uses by
+// declaration (cf), the calls the typer resolved by their node, the
+// package's functions by their name's node, and each expression's type
+// (types), none for a call of a function value (values).
+type keptWalk { cf capFile, calls Map[int, expr.CallTo], fns Map[int, int], types Map[int, dense.ID[store.TKey]], values Map[int, bool] }
+
+// keptStep is where one expression's value goes: the places that may keep
+// it, and the names it is only renamed to.
+type keptStep { sinks []keptSink, names []dense.ID[syntax.Node] }
+
+// KeptParams is each parameter that its function keeps or returns, where
+// the parameter is counted plain data (it holds a string, a slice, a Map
+// or a recursive value) or a handle that is no resource, in the package's
+// order, with the place that keeps it. A parameter is kept where it, or a
+// local that is only a rename of it, is
+//   - returned, by the function or by a function literal in it;
+//   - placed in a record, a variant, a slice, a Map or a tuple, or the
+//     base of a record update;
+//   - assigned to a place, a let mut local's first value included;
+//   - captured by a function literal that is itself kept;
+//   - passed at a slot the callee keeps, append's among them.
+//
+// A field or an element read out of it is another value; a slice of it
+// shares its storage and is the same one. A callee of the package keeps
+// what its header marks and what its body keeps, exported or not: the
+// least fixpoint over the calls. Every other callee (an import's, an
+// operation, a function value) keeps what its written marks say, so the
+// answer reads no body outside the package. A mut parameter names its
+// caller's place and a function type's parameter has S108's own rule
+// (EscapingParams): neither is listed, nor is a resource, whose types
+// deps gives by package path (Resources).
+//
+// Each body is walked once: the walk leaves the calls its answer waits
+// for (keptSink), and the fixpoint runs over those alone.
+//
+// Prior art: Lean 4's borrow inference (compiler/nb2/rc's Borrows, over
+// MIR) asks the same of a whole program; stage 0's takes.go of resources.
+func KeptParams(s mut store.Store, k expr.Pkg, t expr.Typer, deps Map[string, Map[string, bool]]) []KeptParam {
+	let sinks = keptSinks(*s, k, t)
+	let kept = keptFixpoint(sinks)
+	let (infos, names) = typeInfos(k)
+	let res = resourcesWith(*s, k, infos, names, deps, true)
+	let mut memo = Map[string, int]{}
+	let mut out = []KeptParam{}
+	for f, params in sinks {
+		if params.Len() == 0 {
+			continue
+		}
+		let fn = k.Fns[f]
+		let ops = store.OperandsOf(*s, fn.Sig)
+		let text = types.Names{Params: fn.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+		for i, places in params {
+			if !kept[f][i] {
+				continue
+			}
+			let ty = infer.Unmarked(*s, ops[i])
+			let generic = store.KindOfType(*s, ty) == store.KParam
+			if !generic && (store.KindOfType(*s, ty) == store.KSig || holdsAcross(*s, k, res, deps, ty) || !keptCounted(s, k, ty, "", false, &memo)) {
+				continue
+			}
+			let at = keptFirst(places, kept)
+			match dense.Unpack(fn.Names[i]) {
+			case option.Some{Value: name}:
+				out = out.Append(KeptParam{Fn: f, Param: i, File: fn.File, Name: name, Type: types.Text(*s, text, ty), Generic: generic, Marked: keptMarkedOf(*s, fn, i), How: places[at].how, At: places[at].at})
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+// keptSinks is, for each function of the package with a body, the places
+// that may keep each of its parameters; none for any other declaration.
+func keptSinks(s store.Store, k expr.Pkg, t expr.Typer) [][][]keptSink {
+	let mut calls = Map[int, expr.CallTo]{}
+	for c in t.Calls {
+		calls[dense.Index(c.Call)] = c
+	}
+	let mut fns = Map[int, int]{}
+	let mut ofFile = [][]int{}
+	for _ in 0..k.Parsed.Len() {
+		ofFile = ofFile.Append([]int{})
+	}
+	for i, fn in k.Fns {
+		if expr.IsOwn(fn) && fn.File >= 0 && fn.File < k.Parsed.Len() {
+			fns[dense.Index(bind.PNodeOf(k.Ps, fn.File, fn.Name))] = i
+			ofFile[fn.File] = ofFile[fn.File].Append(i)
+		}
+	}
+	let mut typed = Map[int, dense.ID[store.TKey]]{}
+	for e in t.Entries {
+		typed[dense.Index(e.At)] = e.T
+	}
+	let mut values = Map[int, bool]{}
+	for at in expr.ValueCalls(t) {
+		values[dense.Index(at)] = true
+	}
+	let mut out = [][][]keptSink{}
+	for _ in 0..k.Fns.Len() {
+		out = out.Append([][]keptSink{})
+	}
+	for f, p in k.Parsed {
+		if p.Failed || ofFile[f].Len() == 0 {
+			continue
+		}
+		let c = overlapCtx{p: p, f: f, u: k.U, ps: k.Ps, files: k.Files}
+		let w = keptWalk{cf: capFile{c: c, uses: usesMap(c)}, calls: calls, fns: fns, types: typed, values: values}
+		for i in ofFile[f] {
+			out[i] = w.keptOfFn(s, k, k.Fns[i])
+		}
+	}
+	out
+}
+
+// keptOfFn is the places that may keep each parameter of fn: none for one
+// with no name and for a mut one, which names its caller's place.
+func keptOfFn(w keptWalk, s store.Store, k expr.Pkg, fn expr.Fn) [][]keptSink {
+	let mut out = [][]keptSink{}
+	if syntax.KindOf(w.cf.c.p.Tree, fn.Decl) != syntax.KFuncDecl || !has(fn.Body) {
+		return out
+	}
+	let ops = store.OperandsOf(s, fn.Sig)
+	for i, name in fn.Names {
+		let mut places = []keptSink{}
+		if i < ops.Len()-3 && store.KindOfType(s, infer.Unmarked(s, ops[i])) != store.KPointer {
+			match dense.Unpack(name) {
+			case option.Some{Value: n}:
+				places = w.keptOfName(s, k, n)
+			case option.None:
+			}
+		}
+		out = out.Append(places)
+	}
+	out
+}
+
+// keptFixpoint is whether each parameter is kept, given the places that
+// may keep it: the least fixpoint, each parameter promoted at most once,
+// and each promotion read only by the parameters passed there.
+func keptFixpoint(sinks [][][]keptSink) [][]bool {
+	let mut kept = [][]bool{}
+	let mut base = []int{}
+	let mut n = 0
+	for params in sinks {
+		kept = kept.Append(slices.Repeat([]bool{false}, params.Len()))
+		base = base.Append(n)
+		n = n + params.Len()
+	}
+	let mut waits = [][](int, int){}
+	for _ in 0..n {
+		waits = waits.Append([](int, int){})
+	}
+	let mut work = [](int, int){}
+	for f, params in sinks {
+		for i, places in params {
+			for p in places {
+				if p.callee < 0 {
+					if !kept[f][i] {
+						kept[f][i] = true
+						work = work.Append((f, i))
+					}
+				} else if p.slot < sinks[p.callee].Len() {
+					let at = base[p.callee] + p.slot
+					waits[at] = waits[at].Append((f, i))
+				}
+			}
+		}
+	}
+	let mut at = 0
+	for at < work.Len() {
+		let (g, slot) = work[at]
+		at = at + 1
+		for (f, i) in waits[base[g]+slot] {
+			if !kept[f][i] {
+				kept[f][i] = true
+				work = work.Append((f, i))
+			}
+		}
+	}
+	kept
+}
+
+// keptFirst is the index in places of the first in the text that keeps.
+func keptFirst(places []keptSink, kept [][]bool) int {
+	let mut best = -1
+	for i, p in places {
+		let holds = p.callee < 0 || (p.slot < kept[p.callee].Len() && kept[p.callee][p.slot])
+		if holds && (best < 0 || p.at < places[best].at) {
+			best = i
+		}
+	}
+	best
+}
+
+// keptOfName is the places that may keep the value of the local that name
+// declares: where a use of it, of a rename of it, or of a function literal
+// that captures one of them goes.
+func keptOfName(w keptWalk, s store.Store, k expr.Pkg, name dense.ID[syntax.Node]) []keptSink {
+	let p = w.cf.c.p
+	let mut out = []keptSink{}
+	let mut names = []dense.ID[syntax.Node]{name}
+	// caught[i] is whether names[i] is a literal that captures the value.
+	let mut caught = []bool{false}
+	let mut frames = Map[int, bool]{}
+	let mut at = 0
+	for at < names.Len() {
+		let n = names[at]
+		let inside = caught[at]
+		at = at + 1
+		for x in usesOf(w.cf, n) {
+			if x == n {
+				continue
+			}
+			let step = w.keptGoes(s, k, x)
+			out = out.Concat(keptCaught(step.sinks, inside))
+			for to in step.names {
+				if !slices.Contains(names, to) {
+					names = names.Append(to)
+					caught = caught.Append(inside)
+				}
+			}
+			// Every literal between the use and the name captures it.
+			let mut cur = x
+			for {
+				match upNode(w.cf.c, cur) {
+				case option.Some{up}:
+					cur = up
+				case option.None:
+					break
+				}
+				if syntax.NodePos(p, cur) <= syntax.NodePos(p, n) && syntax.NodePos(p, n) < syntax.NodeEnd(p, cur) {
+					break
+				}
+				if !w.keptLiteral(cur) || isSome(frames.Get(dense.Index(cur))) {
+					continue
+				}
+				frames[dense.Index(cur)] = true
+				let lit = w.keptGoes(s, k, cur)
+				out = out.Concat(keptCaught(lit.sinks, true))
+				for to in lit.names {
+					if !slices.Contains(names, to) {
+						names = names.Append(to)
+						caught = caught.Append(true)
+					}
+				}
+			}
+		}
+	}
+	out
+}
+
+// keptCaught is sinks, those of a function literal that captures the value
+// when caught.
+func keptCaught(sinks []keptSink, caught bool) []keptSink {
+	if !caught {
+		return sinks
+	}
+	slices.Transform(sinks, func(l keptSink) keptSink { keptSink{..l, how: "captured by a function literal that is " + l.how} })
+}
+
+// keptLiteral is whether x is a function literal: written with func, or a
+// call's trailing block. The block of a with runs where it stands.
+func keptLiteral(w keptWalk, x dense.ID[syntax.Node]) bool {
+	let t = w.cf.c.p.Tree
+	let kind = syntax.KindOf(t, x)
+	if kind == syntax.KFuncLit {
+		return true
+	}
+	if kind != syntax.KBlockStmt {
+		return false
+	}
+	match upNode(w.cf.c, x) {
+	case option.Some{up}:
+		syntax.KindOf(t, up) == syntax.KCallExpr && !keptWith(syntax.CallExprOf(t, up))
+	case option.None:
+		false
+	}
+}
+
+// keptWith is whether the call ce is a with: it has no parentheses.
+func keptWith(ce syntax.CallExpr) bool { ce.Lparen < 0 }
+
+// keptGoes is where the value of the expression x goes.
+func keptGoes(w keptWalk, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) keptStep {
+	let c = w.cf.c
+	let t = c.p.Tree
+	let mut child = x
+	for {
+		let up = match upNode(c, child) {
+		case option.Some{Value: u}:
+			u
+		case option.None:
+			return keptNowhere()
+		}
+		match syntax.ViewOf(t, up) {
+		case syntax.ParenExpr | syntax.TryExpr | syntax.CatchExpr | syntax.ExprStmt | syntax.ContextBody | syntax.ContextLit:
+		case syntax.SliceExpr as se:
+			if se.X != child {
+				return keptNowhere()
+			}
+		case syntax.ContextEntry as ce:
+			if !optIs(ce.Value, child) {
+				return keptNowhere()
+			}
+		case syntax.BlockStmt as b:
+			if !keptEnds(t, b.List, child) {
+				return keptNowhere()
+			}
+			if w.keptLiteral(up) {
+				return w.keptAt(x, "returned")
+			}
+		case syntax.CaseClause as cc:
+			if !keptEnds(t, cc.Body, child) {
+				return keptNowhere()
+			}
+		case syntax.CatchArm as ca:
+			if !keptEnds(t, ca.Body, child) {
+				return keptNowhere()
+			}
+		case syntax.IfStmt as is:
+			if is.Cond == child {
+				return keptNowhere()
+			}
+		case syntax.SwitchStmt as sw:
+			if sw.Tag == child {
+				return keptNowhere()
+			}
+		case syntax.TypeSwitchStmt as ts:
+			if ts.Subject == child {
+				return keptStep{sinks: []keptSink{}, names: w.keptArmNames(ts, -1)}
+			}
+		case syntax.TupleExpr as te:
+			// A tuple the cases match is taken apart where it stands.
+			match upNode(c, up) {
+			case option.Some{over}:
+				match syntax.ViewOf(t, over) {
+				case syntax.TypeSwitchStmt as ts:
+					if ts.Subject == up {
+						return keptStep{sinks: []keptSink{}, names: w.keptArmNames(ts, keptIndex(t, te.Elts, child))}
+					}
+				case _:
+				}
+			case option.None:
+			}
+			return w.keptAt(x, "placed in a tuple")
+		case syntax.FuncLit:
+			return w.keptAt(x, "returned")
+		case syntax.FuncDecl as fd:
+			return if has(syntax.FuncTypeOf(t, fd.Type).Results) { w.keptAt(x, "returned") } else { keptNowhere() }
+		case syntax.ReturnStmt:
+			return w.keptAt(x, "returned")
+		case syntax.CompositeLit as cl:
+			if optIs(cl.Base, child) {
+				return w.keptAt(x, "the base of a record update")
+			}
+			return if keptIndex(t, cl.Elts, child) >= 0 { w.keptAt(x, "placed in " + keptBuilt(t, cl)) } else { keptNowhere() }
+		case syntax.KeyValueExpr as kv:
+			match upNode(c, up) {
+			case option.Some{over}:
+				if syntax.KindOf(t, over) == syntax.KCompositeLit {
+					let built = keptBuilt(t, syntax.CompositeLitOf(t, over))
+					if kv.Value == child || built == "a Map" {
+						return w.keptAt(x, "placed in " + built)
+					}
+				}
+			case option.None:
+			}
+			return keptNowhere()
+		case syntax.VarSpec as vs:
+			return w.keptLet(x, up, vs)
+		case syntax.AssignStmt as asg:
+			let whole = asg.Rhs == child && syntax.TokText(c.p, asg.Tok) == "=" && syntax.NodeText(c.p, asg.Lhs) != "_"
+			return if whole { w.keptAt(x, "assigned to a place") } else { keptNowhere() }
+		case syntax.IndexExpr as ix:
+			return if ix.X != child && w.keptWritten(up) { w.keptAt(x, "placed in a Map") } else { keptNowhere() }
+		case syntax.SelectorExpr as se:
+			return w.keptReceiver(s, k, x, up, se)
+		case syntax.CallExpr as ce:
+			if keptWith(ce) {
+				if !optIs(ce.Trailing, child) {
+					return keptNowhere()
+				}
+			} else if ce.Fun == child || !w.keptConverts(s, k, up, ce) {
+				let at = if optIs(ce.Trailing, child) { syntax.Len(ce.Args) } else { keptIndex(t, ce.Args, child) }
+				return if at < 0 { keptNowhere() } else { w.keptPassed(s, x, up, ce, at) }
+			}
+		case _:
+			return keptNowhere()
+		}
+		child = up
+	}
+}
+
+func keptNowhere() keptStep { keptStep{sinks: []keptSink{}, names: []dense.ID[syntax.Node]{}} }
+
+func keptAt(w keptWalk, x dense.ID[syntax.Node], how string) keptStep { keptStep{sinks: []keptSink{keptSink{how: how, at: syntax.NodePos(w.cf.c.p, x), callee: -1, slot: 0}}, names: []dense.ID[syntax.Node]{}} }
+
+// keptIndex is the index of x in l, -1 when it is not there.
+func keptIndex(t syntax.Tree, l syntax.List, x dense.ID[syntax.Node]) int {
+	for i in 0..syntax.Len(l) {
+		if syntax.Item(t, l, i) == x {
+			return i
+		}
+	}
+	-1
+}
+
+// keptEnds is whether x is the last statement of l, whose value l has.
+func keptEnds(t syntax.Tree, l syntax.List, x dense.ID[syntax.Node]) bool { syntax.Len(l) > 0 && syntax.Item(t, l, syntax.Len(l)-1) == x }
+
+// keptBuilt names what the literal cl builds.
+func keptBuilt(t syntax.Tree, cl syntax.CompositeLit) string {
+	match dense.Unpack(cl.Type) {
+	case option.Some{Value: ty}:
+		let kind = syntax.KindOf(t, ty)
+		if kind == syntax.KArrayType { "a slice" } else if kind == syntax.KMapType { "a Map" } else { "a record" }
+	case option.None:
+		"a record"
+	}
+}
+
+// keptArmNames is the names the cases of ts give their whole subject, or
+// its element elt when the subject is a tuple: case P as name.
+func keptArmNames(w keptWalk, ts syntax.TypeSwitchStmt, elt int) []dense.ID[syntax.Node] {
+	let t = w.cf.c.p.Tree
+	let mut out = []dense.ID[syntax.Node]{}
+	for i in 0..syntax.Len(ts.Clauses) {
+		let list = syntax.CaseClauseOf(t, syntax.Item(t, ts.Clauses, i)).List
+		for j in 0..syntax.Len(list) {
+			let mut pat = syntax.Item(t, list, j)
+			if elt >= 0 {
+				match syntax.ViewOf(t, pat) {
+				case syntax.TupleExpr as te:
+					if elt >= syntax.Len(te.Elts) {
+						continue
+					}
+					pat = syntax.Item(t, te.Elts, elt)
+				case _:
+					continue
+				}
+			}
+			match syntax.ViewOf(t, pat) {
+			case syntax.AsPattern as ap:
+				out = out.Append(ap.Name)
+			case syntax.Name:
+				// A bare name binds the subject; a type's name has no
+				// use that resolves here.
+				out = out.Append(pat)
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// keptLet is where the first value of the let vs, at spec, goes: into its
+// name, a rename of it, unless the let is mut, whose name is a place, or
+// takes the value apart.
+func keptLet(w keptWalk, x dense.ID[syntax.Node], spec dense.ID[syntax.Node], vs syntax.VarSpec) keptStep {
+	let c = w.cf.c
+	if has(vs.Pattern) || syntax.Len(vs.Names) != 1 {
+		return keptNowhere()
+	}
+	let name = syntax.Item(c.p.Tree, vs.Names, 0)
+	if syntax.NodeText(c.p, name) == "_" {
+		return keptNowhere()
+	}
+	match upNode(c, spec) {
+	case option.Some{up}:
+		match syntax.ViewOf(c.p.Tree, up) {
+		case syntax.VarDecl as vd:
+			if vd.Mut >= 0 {
+				return w.keptAt(x, "assigned to a place")
+			}
+		case _:
+		}
+	case option.None:
+	}
+	keptStep{sinks: []keptSink{}, names: []dense.ID[syntax.Node]{name}}
+}
+
+// keptWritten is whether the element ix names is assigned, or a part of
+// it: the write puts its key in the Map.
+func keptWritten(w keptWalk, ix dense.ID[syntax.Node]) bool {
+	let t = w.cf.c.p.Tree
+	let mut child = ix
+	for {
+		let up = match upNode(w.cf.c, child) {
+		case option.Some{Value: u}:
+			u
+		case option.None:
+			return false
+		}
+		match syntax.ViewOf(t, up) {
+		case syntax.AssignStmt as asg:
+			return asg.Lhs == child
+		case syntax.IndexExpr as over:
+			if over.X != child {
+				return false
+			}
+		case syntax.SelectorExpr:
+		case _:
+			return false
+		}
+		child = up
+	}
+}
+
+// keptReceiver is where the value x goes as the receiver of the selector
+// sel: into the callee's first slot when the call of sel passes it there
+// (x.f(…)); a field read out of it is another value.
+func keptReceiver(w keptWalk, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], sel dense.ID[syntax.Node], se syntax.SelectorExpr) keptStep {
+	let c = w.cf.c
+	let mut fun = sel
+	for {
+		let up = match upNode(c, fun) {
+		case option.Some{Value: u}:
+			u
+		case option.None:
+			return keptNowhere()
+		}
+		match syntax.ViewOf(c.p.Tree, up) {
+		case syntax.ParenExpr:
+		case syntax.IndexExpr as ix:
+			if ix.X != fun {
+				return keptNowhere()
+			}
+		case syntax.CallExpr as ce:
+			if ce.Fun != fun {
+				return keptNowhere()
+			}
+			match w.calls.Get(dense.Index(bind.PNodeOf(c.ps, c.f, up))) {
+			case option.Some{Value: to}:
+				return if to.Recv { w.keptSlot(s, x, to, 0) } else { keptNowhere() }
+			case option.None:
+				return keptNowhere()
+			}
+		case _:
+			return keptNowhere()
+		}
+		fun = up
+	}
+}
+
+// keptPassed is where the value x goes as the operand at of the call ce
+// at call: into the slot of its callee, or, for a call of a function value
+// or an operation, wherever the callee's type marks that slot.
+func keptPassed(w keptWalk, s store.Store, x dense.ID[syntax.Node], call dense.ID[syntax.Node], ce syntax.CallExpr, at int) keptStep {
+	let c = w.cf.c
+	match w.calls.Get(dense.Index(bind.PNodeOf(c.ps, c.f, call))) {
+	case option.Some{Value: to}:
+		return w.keptSlot(s, x, to, if to.Recv { at + 1 } else { at })
+	case option.None:
+	}
+	match w.types.Get(dense.Index(bind.PNodeOf(c.ps, c.f, ce.Fun))) {
+	case option.Some{Value: sig}:
+		if keptMarked(s, sig, at) { w.keptAt(x, "passed at a marked slot") } else { keptNowhere() }
+	case option.None:
+		keptNowhere()
+	}
+}
+
+// keptSlot is x passed at slot of the callee of to: kept there when the
+// slot is marked, and, for a function of the package, when its body keeps
+// that parameter.
+func keptSlot(w keptWalk, s store.Store, x dense.ID[syntax.Node], to expr.CallTo, slot int) keptStep {
+	let c = w.cf.c
+	if keptMarkedOf(s, to.Callee, slot) {
+		return w.keptAt(x, "passed at a marked slot")
+	}
+	if !expr.IsOwn(to.Callee) {
+		return keptNowhere()
+	}
+	match w.fns.Get(dense.Index(bind.PNodeOf(c.ps, to.Callee.File, to.Callee.Name))) {
+	case option.Some{Value: g}:
+		let name = syntax.NodeText(c.files[to.Callee.File].Parsed, to.Callee.Name)
+		keptStep{sinks: []keptSink{keptSink{how: "passed to " + name + ", which keeps it", at: syntax.NodePos(c.p, x), callee: g, slot: slot}}, names: []dense.ID[syntax.Node]{}}
+	case option.None:
+		keptNowhere()
+	}
+}
+
+// keptMarkedOf is whether the header of fn marks its parameter slot kept:
+// the marks it writes are read as Load recorded them (expr.Fn's Takes).
+func keptMarkedOf(s store.Store, fn expr.Fn, slot int) bool { (slot < fn.Takes.Len() && fn.Takes[slot]) || keptMarked(s, fn.Sig, slot) }
+
+// keptMarked is whether the signature sig marks its parameter slot kept.
+func keptMarked(s store.Store, sig dense.ID[store.TKey], slot int) bool {
+	if store.KindOfType(s, sig) != store.KSig {
+		return false
+	}
+	let ops = store.OperandsOf(s, sig)
+	slot < ops.Len()-3 && store.KindOfType(s, ops[slot]) == store.KOwn
+}
+
+// keptConverts is whether the call ce at call is a conversion that gives
+// its operand's own value back at another type: its callee is the type it
+// has (escapingConversionMarks). One between a string and a slice copies.
+func keptConverts(w keptWalk, s store.Store, k expr.Pkg, call dense.ID[syntax.Node], ce syntax.CallExpr) bool {
+	let c = w.cf.c
+	let at = dense.Index(bind.PNodeOf(c.ps, c.f, call))
+	if syntax.Len(ce.Args) != 1 || isSome(w.values.Get(at)) || isSome(w.calls.Get(at)) {
+		return false
+	}
+	let (from, to, named) = match (w.types.Get(dense.Index(bind.PNodeOf(c.ps, c.f, syntax.Item(c.p.Tree, ce.Args, 0)))), w.types.Get(at), w.types.Get(dense.Index(bind.PNodeOf(c.ps, c.f, ce.Fun)))) {
+	case (option.Some{Value: a}, option.Some{Value: b}, option.Some{Value: d}):
+		(a, b, d)
+	case _:
+		return false
+	}
+	if to != named {
+		return false
+	}
+	let mut own = s
+	keptText(&own, k, from) == keptText(&own, k, to)
+}
+
+// keptText is whether the type t is a string or stands for one.
+func keptText(s mut store.Store, k expr.Pkg, t dense.ID[store.TKey]) bool {
+	let u = match expr.Underlying(s, k, t) {
+	case option.Some{Value: under}:
+		under
+	case option.None:
+		infer.Unmarked(*s, t)
+	}
+	store.KindOfType(*s, u) == store.KBasic && types.BasicName(store.ArgOf(*s, u)) == "string"
+}
+
+let keptReading = 1
+let keptPlain = 2
+let keptHeld = 3
+
+// keptCounted is whether a value of the type t, read in the package k at
+// path ("" for the walk's own), is counted: it is or holds a string, a
+// slice, a Map, a function, a handle, a value of a type parameter or a
+// recursive one, or a type no package of the run declares. field is
+// whether t is a declaration's own, whose type parameters its instance
+// gives and reads apart. memo is the answer for each declaration.
+func keptCounted(s mut store.Store, k expr.Pkg, t dense.ID[store.TKey], path string, field bool, memo mut Map[string, int]) bool {
+	let u = infer.Unmarked(*s, t)
+	let kind = store.KindOfType(*s, u)
+	if kind == store.KBasic {
+		return types.BasicName(store.ArgOf(*s, u)) == "string"
+	}
+	if kind == store.KParam {
+		return !field
+	}
+	if kind == store.KTuple || kind == store.KArray || kind == store.KRowValue {
+		return keptAnyCounted(s, k, store.OperandsOf(*s, u), path, field, memo)
+	}
+	if kind != store.KNamed && kind != store.KInstance && kind != store.KForeign {
+		return true
+	}
+	let (from, name, args) = expr.ImportedRec(*s, k, u)
+	if name != "" {
+		return keptAnyCounted(s, k, args, path, field, memo) || keptImported(k, from, name, memo)
+	}
+	let o = store.OriginOfType(*s, u)
+	if kind == store.KInstance && (int(o.Import) != 0 || keptAnyCounted(s, k, store.OperandsOf(*s, u), path, field, memo)) {
+		return true
+	}
+	let decl = if kind == store.KNamed { store.TypeNameText(*s, store.ArgOf(*s, u)) } else { store.DeclText(*s, int(o.Decl)) }
+	let key = path + "." + decl
+	match (*memo).Get(key) {
+	case option.Some{Value: v}:
+		// A declaration met inside itself is a recursive value.
+		return v != keptPlain
+	case option.None:
+	}
+	(*memo)[key] = keptReading
+	let counted = keptDeclCounted(s, k, u, decl, path, memo)
+	(*memo)[key] = if counted { keptHeld } else { keptPlain }
+	counted
+}
+
+func keptAnyCounted(s mut store.Store, k expr.Pkg, ts []dense.ID[store.TKey], path string, field bool, memo mut Map[string, int]) bool {
+	for t in ts {
+		if keptCounted(s, k, t, path, field, memo) {
+			return true
+		}
+	}
+	false
+}
+
+// keptDeclCounted is keptCounted of the declaration decl of the package
+// k, u its type: a record by its fields, a union by its variants, another
+// type by the type it stands for, and an operation type or a host's own
+// type always.
+func keptDeclCounted(s mut store.Store, k expr.Pkg, u dense.ID[store.TKey], decl string, path string, memo mut Map[string, int]) bool {
+	for r in k.Recs {
+		if r.Name == decl {
+			return r.Op || slices.Any(r.Fields, func(f expr.Field) bool { keptCounted(s, k, f.T, path, true, memo) })
+		}
+	}
+	let variants = infer.VariantsOf(s, k.Unions, u)
+	if variants.Len() > 0 {
+		return keptAnyCounted(s, k, variants, path, true, memo)
+	}
+	match expr.Underlying(s, k, u) {
+	case option.Some{Value: under}:
+		keptCounted(s, k, under, path, true, memo)
+	case option.None:
+		true
+	}
+}
+
+// keptImported is keptCounted of the type name of the import path, read in
+// its own package (k.Deps; an import's K holds none of its own).
+func keptImported(k expr.Pkg, path string, name string, memo mut Map[string, int]) bool {
+	match (*memo).Get(path + "." + name) {
+	case option.Some{Value: v}:
+		return v != keptPlain
+	case option.None:
+	}
+	for d in k.Deps {
+		if d.Path == path {
+			let mut ds = d.S
+			return match store.Lookup(ds, name) {
+			case option.Some{Value: decl}:
+				keptCounted(&ds, expr.WithReachDeps(d.K, k.Deps), store.TNamed(&ds, decl), path, true, memo)
+			case option.None:
+				true
+			}
+		}
+	}
+	true
+}
+
+// keptDrawn is one function of KeptParamsAgreeWithAReferenceWalk's
+// package, f<i>(a []int, b []int) []int: its body's form, whether that
+// form takes a or b, and, for a call, the callee and whether it passes a
+// and b in turn or that one twice.
+type keptDrawn { form int, second bool, callee int, both bool }
+
+// keptDraw is the functions seed n draws, one to six.
+func keptDraw(n int) []keptDrawn {
+	let mut x = (n%1000003 + 1000003) % 1000003
+	let mut draws = []int{}
+	for _ in 0..25 {
+		x = (x*1103515245 + 12345) % 2147483648
+		draws = draws.Append(x / 65536)
+	}
+	let count = draws[0]%6 + 1
+	let mut out = []keptDrawn{}
+	for i in 0..count {
+		out = out.Append(keptDrawn{form: draws[4*i+1] % 8, second: draws[4*i+2]%2 == 1, callee: draws[4*i+3] % count, both: draws[4*i+4]%2 == 1})
+	}
+	out
+}
+
+// keptDrawnSource is the package of fs.
+func keptDrawnSource(fs []keptDrawn) string {
+	let mut out = "type Box { V []int }\n"
+	for i, f in fs {
+		let v = if f.second { "b" } else { "a" }
+		let args = if f.both { "a, b" } else { v + ", " + v }
+		let body = []string{
+			v,
+			"[]int{" + v + ".Len()}",
+			"let kept = Box{V: " + v + "}\n\tkept.V",
+			"let r = " + v + "\n\tr",
+			"let r = " + v + "\n\t[]int{r.Len()}",
+			"f\(f.callee)(" + args + ")",
+			"let r = " + v + "\n\tlet q = f\(f.callee)(" + (if f.both { "r, b" } else { "r, r" }) + ")\n\tq",
+			"if " + v + ".Len() > 1 {\n\t\treturn f\(f.callee)(" + args + ")\n\t}\n\t[]int{0}",
+		}[f.form]
+		out = out + "\nfunc f\(i)(a []int, b []int) []int {\n\t" + body + "\n}\n"
+	}
+	out
+}
+
+// keptReference is whether a and whether b of function i of fs is in its
+// result: its calls written out in place, depth of them deep.
+func keptReference(fs []keptDrawn, i int, depth int) (bool, bool) {
+	let f = fs[i]
+	if f.form == 1 || f.form == 4 || depth == 0 {
+		return (false, false)
+	}
+	if f.form < 5 {
+		return (!f.second, f.second)
+	}
+	let (first, last) = keptReference(fs, f.callee, depth-1)
+	if f.both {
+		let renamed = f.form == 6 && f.second
+		return (first && !renamed, last || (first && renamed))
+	}
+	((first || last) && !f.second, (first || last) && f.second)
+}
+
+// KeptParamsAgreeWithAReferenceWalk: on a drawn package of up to six
+// functions that return, store, rename, pass on or only read their
+// parameters, calling each other in any cycle, KeptParams lists exactly
+// the parameters a reference finds in the function's result, which writes
+// each call out in place and looks for the value there.
+law KeptParamsAgreeWithAReferenceWalk(n int) {
+	let fs = keptDraw(n)
+	let mut want = []string{}
+	for i in 0..fs.Len() {
+		// A value that reaches a result does so within one call of each
+		// slot of each function.
+		let (a, b) = keptReference(fs, i, 2*fs.Len()+1)
+		if a {
+			want = want.Append("f\(i) a")
+		}
+		if b {
+			want = want.Append("f\(i) b")
+		}
+	}
+	let mut got = []string{}
+	for line in keptLinesOf("", keptDrawnSource(fs)) {
+		let parts = strings.Fields(line)
+		got = got.Append(parts[0] + " " + parts[1])
+	}
+	got == want
+}
+
+// keptLinesOf is KeptParams on the one-file package src, which imports the
+// package lib (libSrc) unless that is empty: "FUNCTION PARAMETER TYPE" and
+// "generic" and "marked" where they hold, then ": HOW @ TEXT", TEXT the
+// source from the keeping place to the end of its line.
+func keptLinesOf(libSrc string, src string) []string {
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse(libSrc)}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut sLib = libBound
+	let kLib = expr.Load(&sLib, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let iface = types.Interface(sLib, kLib.Parsed, kLib.Kinds, kLib.Ext, kLib.Foreign, []types.Iface{})
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse((if libSrc == "" { "" } else { "import lib\n\n" }) + src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("main", files), []store.Frozen{store.Freeze(sLib)}, ps, files, 1)
+	let mut s = bound
+	let k0 = expr.Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{iface}), []types.Foreign{}, []types.Iface{iface}, false)
+	let k = expr.WithDeps(k0, []expr.Dep{expr.Dep{Path: "lib", S: sLib, K: kLib}})
+	let t = expr.Check(&s, k)
+	let deps = Map[string, Map[string, bool]]{"lib": Resources(sLib, kLib, Map[string, Map[string, bool]]{})}
+	let p = files[0].Parsed
+	let text = syntax.SourceOf(p)
+	let mut out = []string{}
+	for q in KeptParams(&s, k, t, deps) {
+		let rest = text[q.At:text.Len()]
+		out = out.Append(syntax.NodeText(p, k.Fns[q.Fn].Name) + " " + syntax.NodeText(p, q.Name) + " " + q.Type + (if q.Generic { " generic" } else { "" }) + (if q.Marked { " marked" } else { "" }) + ": " + q.How + " @ " + strings.TrimSpace(rest[0:strings.Index(rest, "\n")]))
+	}
+	out
+}
+
+// keptForm is one function on the parameter p, f(p TYPE) RESULT, and how
+// KeptParams says p is kept ("" when it is not).
+type keptForm { params string, result string, body string, want string }
+
+let keptForms = []keptForm{
+	keptForm{params: "p Rec", result: "string", body: "p.Name", want: ""},
+	keptForm{params: "p []string", result: "string", body: "p[0]", want: ""},
+	keptForm{params: "p []string", result: "[]string", body: "p[0:1]", want: "returned @ p[0:1]"},
+	keptForm{params: "p Rec", result: "Rec", body: "Rec{..p, N: 1}", want: "the base of a record update @ p, N: 1}"},
+	keptForm{params: "Name string", result: "Rec", body: "Rec{Name: \"\", N: Name.Len()}", want: ""},
+	keptForm{params: "p string", result: "[]string", body: "[]string{p}", want: "placed in a slice @ p}"},
+	keptForm{params: "p string", result: "Map[string, int]", body: "Map[string, int]{p: 1}", want: "placed in a Map @ p: 1}"},
+	keptForm{params: "p string", result: "Map[string, int]", body: "let mut m = Map[string, int]{}\n\tm[p] = 1\n\tm", want: "placed in a Map @ p] = 1"},
+	keptForm{params: "p string, m Map[string, int]", result: "bool", body: "m[p] == 1", want: ""},
+	keptForm{params: "p string", result: "(string, int)", body: "(p, 1)", want: "placed in a tuple @ p, 1)"},
+	keptForm{params: "p string, r mut Rec", result: "", body: "r.Name = p", want: "assigned to a place @ p"},
+	keptForm{params: "p string", result: "string", body: "let mut q = \"\"\n\tq += p\n\tq", want: ""},
+	keptForm{params: "p []string", result: "int", body: "let mut q = p\n\tq[0] = \"\"\n\tq.Len()", want: "assigned to a place @ p"},
+	keptForm{params: "p string, c bool", result: "string", body: "let q = if c { p } else { \"\" }\n\tq", want: "returned @ q"},
+	keptForm{params: "p string, c bool", result: "int", body: "let q = if c { p } else { \"\" }\n\tq.Len()", want: ""},
+	keptForm{params: "p Either", result: "Either", body: "match p {\n\tcase Left as l:\n\t\tl\n\tcase Right:\n\t\tRight{}\n\t}", want: "returned @ l"},
+	keptForm{params: "p Either", result: "string", body: "match p {\n\tcase Left as l:\n\t\tl.S\n\tcase Right:\n\t\t\"\"\n\t}", want: ""},
+	keptForm{params: "p Either, r Either", result: "Either", body: "match (r, p) {\n\tcase (Left, Left as l):\n\t\tl\n\tcase _:\n\t\tRight{}\n\t}", want: "returned @ l"},
+	keptForm{params: "p string", result: "int", body: "let g = func() int { p.Len() }\n\tg()", want: ""},
+	keptForm{params: "p string", result: "func() int", body: "let g = func() int { p.Len() }\n\tg", want: "captured by a function literal that is returned @ g"},
+	keptForm{params: "p string", result: "int", body: "run(func() int { p.Len() })", want: ""},
+	keptForm{params: "p string", result: "int", body: "run() { p.Len() }", want: ""},
+	keptForm{params: "p string", result: "int", body: "hold(func() int { p.Len() })", want: "captured by a function literal that is passed at a marked slot @ func() int { p.Len() })"},
+	keptForm{params: "p string", result: "Id", body: "Id(p)", want: "returned @ p)"},
+	keptForm{params: "p string", result: "[]byte", body: "[]byte(p)", want: ""},
+	keptForm{params: "p string", result: "string", body: "id(p)", want: "passed to id, which keeps it @ p)"},
+	keptForm{params: "p Rec", result: "Rec", body: "p.same()", want: "passed to same, which keeps it @ p.same()"},
+	keptForm{params: "p string", result: "string", body: "lib.Id(p)", want: ""},
+	keptForm{params: "p string", result: "string", body: "lib.Own(p)", want: "passed at a marked slot @ p)"},
+	keptForm{params: "p string, r mut Rec", result: "string", body: "r.Name = p\n\tp", want: "assigned to a place @ p"},
+	keptForm{params: "p Ops", result: "Ops", body: "p", want: "returned @ p"},
+	keptForm{params: "p Point", result: "Point", body: "p", want: ""},
+	keptForm{params: "p lib.Point", result: "lib.Point", body: "p", want: ""},
+	keptForm{params: "p lib.Named", result: "lib.Named", body: "p", want: "returned @ p"},
+	keptForm{params: "p own Res", result: "Res", body: "p", want: ""},
+	keptForm{params: "p own lib.Res", result: "lib.Res", body: "p", want: ""},
+	keptForm{params: "p own func() int", result: "func() int", body: "p", want: ""},
+}
+
+let keptFormsLib = "type Point { X int }\n\ntype Named { P Point, S string }\n\ntype Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc Id(s string) string { s }\n\nfunc Own[T own](x own T) T { x }\n"
+
+let keptFormsHead = "type Rec { Name string, N int }\n\ntype Id string\n\ntype Point { X int }\n\ntype Either = Left{S string} | Right{}\n\ntype Ops {\n\tGet() int,\n}\n\ntype Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc id(s string) string { s }\n\nfunc same(r Rec) Rec { r }\n\nfunc run(f func() int) int { f() }\n\nfunc hold(f own func() int) int { f() }\n\n"
+
+// KeptParamsReadEachForm: each way a body uses its parameter p is kept, at
+// the place that keeps it, or not (keptForms), and a parameter that is a
+// resource, a function or holds nothing counted is never listed.
+law KeptParamsReadEachForm(n int) {
+	let form = keptForms[(n%keptForms.Len()+keptForms.Len())%keptForms.Len()]
+	let src = keptFormsHead + "func f(" + form.params + ") " + form.result + " {\n\t" + form.body + "\n}\n"
+	let mut got = ""
+	for line in keptLinesOf(keptFormsLib, src) {
+		if strings.HasPrefix(line, "f p ") || strings.HasPrefix(line, "f Name ") {
+			got = line[strings.Index(line, ": ")+2 : line.Len()]
+		}
+	}
+	got == form.want
+}
+
+// KeptParamsSayGenericAndMarked: a parameter typed by a bare type
+// parameter is listed as generic, one its header marks as marked, and a
+// slice of a type parameter is neither.
+test KeptParamsSayGenericAndMarked {
+	let got = keptLinesOf("", "func f[T](a T) T { a }\n\nfunc g[T own](a own T) T { a }\n\nfunc h[T](a []T) []T { a }\n")
+	assert got == []string{"f a T generic: returned @ a }", "g a T generic marked: returned @ a }", "h a []T: returned @ a }"}
+}
