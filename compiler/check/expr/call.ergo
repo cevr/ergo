@@ -1805,8 +1805,8 @@ func buildRow(s mut store.Store, k Pkg, t mut Typer, tried dense.ID[syntax.Node]
 					}
 				}
 				if errs.Len() > 0 {
-					t.Builds = t.Builds.Append(DecodeRow{Call: pnode(k, t.file, tried), Errs: errs})
 					callBuildRaised(t, errs)
+					t.Builds = t.Builds.Append(DecodeRow{Call: pnode(k, t.file, tried), Errs: errs})
 				}
 				return
 			case _:
