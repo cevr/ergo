@@ -708,8 +708,6 @@ func stashF(s []int, h mut Hold) needs Console {
 // hold keeps s in the function it returns.
 func hold(s []int) func() int { func() int { ds(s) } }
 
-// crossS stores a slice of one place into another place and into another
-// binding: neither is a reslice (V7), so the write after reaches neither.
 // A Map a pure call makes from a part of its argument holds its own value: a
 // write to the argument after the call, or through a binding it was moved to,
 // is not seen through the Map's entries.
@@ -742,6 +740,8 @@ func gridOf(m Map[int, []int]) int {
 	}
 }
 
+// crossS stores a slice of one place into another place and into another
+// binding: neither is a reslice (V7), so the write after reaches neither.
 type Two { A []int, B []int }
 
 func crossS(p mut Two) int {

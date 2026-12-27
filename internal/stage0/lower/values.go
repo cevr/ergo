@@ -100,8 +100,8 @@ import (
 //     (slices.Slice(r.stack, i, j)) is the result, which is copied instead
 //     of the argument, for a pure std body as for an Ergo one (alias.go),
 //     when the copy of the result covers every part a write can reach
-//     (copyCovers) and no write through the argument reaches an entry of a
-//     Map in it (entriesShare). The copy costs the window, not the field;
+//     (hidesParts, copyCovers) and no write through the argument reaches
+//     an entry of a Map in it (entriesShare). The copy costs the window, not the field;
 //   - a call's result used only by a read that runs at once (len, an index
 //     read, a comparison) copies nothing (readonly.go);
 //   - Append, Delete and Put on the result of another such call
@@ -1040,7 +1040,7 @@ func (w *valueWalk) decide() {
 						}
 						break
 					}
-					if o.result && !w.inFlight(vv, o) && w.l.copyCovers(w.typeOf(o.call)) {
+					if o.result && !w.inFlight(vv, o) {
 						// A pure call's result, not its argument, is
 						// copied (alias.go).
 						w.copyAt(o.call, whyResult)
