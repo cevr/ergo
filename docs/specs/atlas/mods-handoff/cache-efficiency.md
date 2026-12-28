@@ -164,3 +164,8 @@ Atlas document: `modules/atlas/cache/RULES.md` (with `docs/specs/atlas/spec.md` 
 - **Lifetime by role:** 1 hour is now the cheapest for the root on all three hosts. Implementors above 200k and verifiers: 5 minutes with keep-warm. Workers below 200k that wait for hours: plain 5 minutes on one host; another host's 100k to 200k band prefers 1 hour, so that band is not settled.
 - **Still open:** a root's cold resume from its checkpoint is built and held. Its verifier found that a fold can use an older background checkpoint and lose the person's messages.
 - **For Atlas:** report efficiency twice, over everything and over avoidable writes only. The first cannot reach 99.99% while requests carry new text.
+
+## Measured Dec 28
+
+- **What we measured:** three hosts, 67.9M tokens written: 78% new text, 9% expired caches, 12% folds and compactions, 1% account and model moves. No broken prefix. Total efficiency 95.22%, 97.41% and 96.54%; counting only expired writes, 99.74%, 99.77% and 99.72%.
+- **Largest avoidable cause:** an install's restart notices, 2.18M written in 84 sessions that had been idle for over an hour.
