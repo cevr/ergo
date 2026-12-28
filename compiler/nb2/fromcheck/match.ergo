@@ -178,6 +178,14 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 	if name == "_" {
 		return s
 	}
+	// A name the checker made a binder is asked before the variants' names:
+	// case other on a union binds the subject, whatever the variants bear.
+	if try isBinder(pb, fb, p) {
+		let b = newLocal(fb, st)
+		emit(fb, ins(mir.OMove, b, s, -1, -1))
+		fb.vars = fb.vars.Put(try pnodeIx(pb, fb, p), b)
+		return s
+	}
 	if tt.Kind == mir.KUnion {
 		if name == "" {
 			return refuse("match: pattern kind \(syntax.KindOf(tr, p)) on a \(tt.Name)")
@@ -202,12 +210,6 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 	case syntax.BasicLit:
 	case syntax.UnaryExpr:
 	case syntax.Name:
-		if try isBinder(pb, fb, p) {
-			let b = newLocal(fb, st)
-			emit(fb, ins(mir.OMove, b, s, -1, -1))
-			fb.vars = fb.vars.Put(try pnodeIx(pb, fb, p), b)
-			return s
-		}
 		if name != "true" && name != "false" {
 			return try matchOwnType(pb, fb, p, s, name)
 		}
@@ -223,6 +225,45 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 	emit(fb, ins(mir.OBranch, -1, c, hit, no))
 	label(fb, hit)
 	s
+}
+
+// matchRestSrc is the law's program: three matches on a union of three,
+// each taking another variant first and naming the rest, which is matched
+// where it is bound or passed on as the union.
+let matchRestSrc = "type Shape = Dot{} | Line{N int} | Box{W int}\n\nfunc kind(s Shape) int {\n\tmatch s {\n\tcase Dot:\n\t\t1\n\tcase Line as l:\n\t\tl.N + 100\n\tcase Box as b:\n\t\tb.W + 1000\n\t}\n}\n\nfunc afterDot(s Shape) int {\n\tmatch s {\n\tcase Dot:\n\t\t-1\n\tcase other:\n\t\tmatch other {\n\t\tcase Dot:\n\t\t\t1\n\t\tcase Line as l:\n\t\t\tl.N + 100\n\t\tcase Box as b:\n\t\t\tb.W + 1000\n\t\t}\n\t}\n}\n\nfunc afterLine(s Shape) int {\n\tmatch s {\n\tcase Line:\n\t\t-1\n\tcase other:\n\t\tkind(other)\n\t}\n}\n\nfunc afterBox(s Shape) int {\n\tmatch s {\n\tcase Box:\n\t\t-1\n\tcase other:\n\t\tkind(other)\n\t}\n}\n\nfunc Main(first int, v int, k int) int {\n\tlet s Shape = if v == 0 { Dot } else if v == 1 { Line{k} } else { Box{k} }\n\tif first == 0 {\n\t\treturn afterDot(s)\n\t}\n\tif first == 1 {\n\t\treturn afterLine(s)\n\t}\n\tafterBox(s)\n}\n"
+
+// ANamedRestOfAMatchHoldsTheVariantsLeft: 2026-12-25, a last case that is
+// a name (case other) on a union was refused (match: other is no variant
+// of Shape): the name was looked for among the variants, then as a type.
+// It binds the subject at its own type (docs/spec/rows.md, Totality 1):
+// drawn over the variant the first case takes, the variant and its
+// payload, a match on the bound name sees the variant the subject holds,
+// on the interpreter's plain and counted routes.
+law ANamedRestOfAMatchHoldsTheVariantsLeft(first uint8, v uint8, n int) {
+	let fi = int(first) % 3
+	let vi = int(v) % 3
+	let k = (if n < 0 { -n } else { n }) % 50
+	let want = if vi == fi { -1 } else if vi == 0 { 1 } else if vi == 1 { k + 100 } else { k + 1000 }
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", matchRestSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		assert r.Checked
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return false
+		}
+		let args = []interp.V{interp.IntV(fi), interp.IntV(vi), interp.IntV(k)}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Call(&m, prog.Entry, args)
+		assert res.Kind == interp.RValue && res.V.N == want
+		let (rcRes, _, stats) = interp.CallChecked(prog, prog.Entry, args, 1000000)
+		rcRes.Kind == interp.RValue && rcRes.V.N == want && stats.Errors.Len() == 0 && stats.LiveCells == 0
+	}
 }
 
 // matchOrTest is the test of an or-pattern (A | B{N: n}) on the subject

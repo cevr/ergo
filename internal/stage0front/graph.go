@@ -81,24 +81,26 @@ func (a Analysis) packagesOrRoot() []CheckedPackage {
 // workspace root, those of every member (DiscoverWorkspace, the one
 // admission rule), each module with one shared load (CheckPackages) or,
 // when a module refuses one, a package at a time through one CheckCache.
-// ws is the workspace at a workspace root, else nil.
-func CheckTree(dir string) (as []Analysis, ws *Workspace, err error) {
+// It is a walk: it checks the packages NativeOnlyWalk keeps, and left is
+// each one it does not check, with why, for the caller to say. ws is the
+// workspace at a workspace root, else nil.
+func CheckTree(dir string) (as []Analysis, left []NativeOnlyPackage, ws *Workspace, err error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if abs, err = filepath.EvalSymlinks(abs); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	atRoot, err := IsWorkspaceRoot(nil, abs)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	roots := []string{abs}
 	if atRoot {
 		found, err := DiscoverWorkspace(nil, abs)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		ws, roots = &found, nil
 		for _, i := range found.Order() {
@@ -114,10 +116,15 @@ func CheckTree(dir string) (as []Analysis, ws *Workspace, err error) {
 			if !found {
 				continue // a module with no package of its own, or one that does not read
 			}
-			return nil, nil, err
+			return nil, nil, nil, err
+		}
+		kept, native := NativeOnlyWalk(nil, targets)
+		left = append(left, native...)
+		if len(kept) == 0 {
+			continue // every package of the module is native only
 		}
 		var dirs []string
-		for _, t := range targets {
+		for _, t := range kept {
 			dirs = append(dirs, t.Dir)
 		}
 		as, err := checkPackagesFS(hostFS{}, dirs, gobind.Platform{}, true)
@@ -126,17 +133,17 @@ func CheckTree(dir string) (as []Analysis, ws *Workspace, err error) {
 			for _, d := range dirs {
 				a, err := cache.CheckDir(d)
 				if err != nil {
-					return nil, nil, err
+					return nil, nil, nil, err
 				}
 				as = append(as, a)
 			}
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		out = append(out, as...)
 	}
-	return out, ws, nil
+	return out, left, ws, nil
 }
 
 // GraphOfWorkspace is GraphOf with the workspace's module rows: a module
