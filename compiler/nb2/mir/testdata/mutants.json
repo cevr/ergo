@@ -301,6 +301,42 @@
       "killers": [
         "compiler/nb2/mir:law:AnOpTableMethodTakesTheTablesWords"
       ]
+    },
+    {
+      "name": "flat-cuts-a-wide-constant",
+      "origin": "wf10 NB2-MIR-FLAT-ROWS-READ-BACK-EVERY-OP-WHERE-FLAT-AND-THICK-ARE-STUBS r1",
+      "file": "compiler/nb2/mir/flat.ergo",
+      "decl": "flatPutRecord",
+      "from": "\t\tr.flatPut(flatLow(x.K >> 32))\n",
+      "to": "\t\tr.flatPut(0)\n",
+      "rule": "A constant past one word lies in a row's record as two words, so it reads back whole.",
+      "killers": [
+        "compiler/nb2/mir:law:AFunctionReadsBackFromItsRows"
+      ]
+    },
+    {
+      "name": "flat-keeps-the-code-in-facts",
+      "origin": "wf10 NB2-MIR-FLAT-ROWS-READ-BACK-EVERY-OP-WHERE-FLAT-AND-THICK-ARE-STUBS r1",
+      "file": "compiler/nb2/mir/flat.ergo",
+      "decl": "Flat",
+      "from": "Func{..f, Code: []Ins{}, CodePos: []Pos{},",
+      "to": "Func{..f, CodePos: []Pos{},",
+      "rule": "The rows alone hold a function's instructions: its facts keep no list of them.",
+      "killers": [
+        "compiler/nb2/mir:law:AFunctionReadsBackFromItsRows"
+      ]
+    },
+    {
+      "name": "flat-drops-the-mut-results",
+      "origin": "wf10 NB2-MIR-FLAT-ROWS-READ-BACK-EVERY-OP-WHERE-FLAT-AND-THICK-ARE-STUBS r1",
+      "file": "compiler/nb2/mir/flat.ergo",
+      "decl": "flatPutRecord",
+      "from": "\t\tr.flatPutList(flatListAt(f.Outs, at))\n",
+      "to": "\t\tr.flatPutList([]int{})\n",
+      "rule": "A call's mut results lie in its row's record beside its edge arguments, and read back.",
+      "killers": [
+        "compiler/nb2/mir:law:AFunctionReadsBackFromItsRows"
+      ]
     }
   ]
 }
