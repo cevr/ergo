@@ -24,7 +24,7 @@ enum { T_AF_UNIX = 1, T_AF_INET = 2, T_SOCK_STREAM_CLOEXEC = 1 | 02000000, T_EAG
 enum { T_SOL_SOCKET = 1, T_SO_SNDBUF = 7, T_IPPROTO_TCP = 6, T_TCP_INFO = 11, T_MSG_DONTWAIT = 0x40 };
 
 /* TCP_INFO's first byte: the socket's state in the kernel. */
-enum { T_TCP_SYN_SENT = 2, T_TCP_CLOSE = 7 };
+enum { T_TCP_SYN_SENT = 2 };
 
 static int g_failures = 0;
 
@@ -233,17 +233,19 @@ static void stopped_accept(int early) {
 }
 
 /* A connect whose SYN is not answered: one connection fills a listener's
-   queue of backlog 0. The kernel's state of the socket shows the wait. */
+   queue of backlog 0. The ring submits what is queued only when no fiber
+   is ready, so a yield does not send the connect: this fiber parks in a
+   close of its own, queued after it. The kernel's state of the socket
+   then shows the wait. */
 static void stopped_connect(int early) {
     NetStop w = {.wait = STOP_CONNECT, .early = early};
     int64_t l = stop_listener(0, &w.sa);
     int64_t first = raw_dial(w.sa);
     w.fd = ergo_net_socket(T_AF_INET, T_SOCK_STREAM_CLOEXEC).fd;
+    int64_t spare = ergo_net_socket(T_AF_INET, T_SOCK_STREAM_CLOEXEC).fd;
     uint64_t before = live();
     void *t = stop_start(&w);
-    while (early == 0 && w.after == 0 && tcp_state(w.fd) == T_TCP_CLOSE) {
-        ergo_yield();
-    }
+    stop_law(&w, ergo_net_close(spare) == 0, "TheSpareSocketCloses");
     stop_law(&w, early != 0 || (w.after == 0 && tcp_state(w.fd) == T_TCP_SYN_SENT), "TheConnectWaits");
     stop_end(&w, t);
     stop_verdict(&w, before);
