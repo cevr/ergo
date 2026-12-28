@@ -214,6 +214,11 @@
       "sh",
       "{root}/scripts/land/dry.sh",
       "44"
+    ],
+    "dry-45": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "45"
     ]
   },
   "mutants": [
@@ -520,8 +525,8 @@
       "name": "land-input-gate-bodies-never",
       "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
       "file": "scripts/land/land.sh",
-      "from": "  prebuilt_make\n  bodies_make\n",
-      "to": "  prebuilt_make\n",
+      "from": "  bodies_make\n  stdsnap_make\n",
+      "to": "  stdsnap_make\n",
       "rule": "When bodies' closure changed, do_landing runs bodies_make.",
       "killers": [
         "command:dry-18"
@@ -1209,6 +1214,39 @@
       "rule": "An import that names no folder is exit 2, never an unchanged target (exit 1).",
       "killers": [
         "command:changed-test"
+      ]
+    },
+    {
+      "name": "land-cli-built-before-the-snapshot-too",
+      "origin": "wf10 LAND-NOTHING-IS-BUILT-BEFORE-THE-CANDIDATE-AND-THE-CLI-ONCE-IN-IT-WHERE-A-LANDING-BUILDS-IT-THREE-TIMES r1",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ \"$MODE\" = bump ]; then\n    linked_make\n  fi\n  bodies_make\n",
+      "to": "  if [ \"$MODE\" = bump ]; then\n    linked_make\n    tool sh scripts/build-ergo.sh\n  fi\n  bodies_make\n",
+      "rule": "A bump landing runs scripts/build-ergo.sh once, after the std snapshot, never before it too.",
+      "killers": [
+        "command:dry-45"
+      ]
+    },
+    {
+      "name": "land-reach-off-still-regenerates",
+      "origin": "wf10 LAND-NOTHING-IS-BUILT-BEFORE-THE-CANDIDATE-AND-THE-CLI-ONCE-IN-IT-WHERE-A-LANDING-BUILDS-IT-THREE-TIMES r1",
+      "file": "scripts/land/land.sh",
+      "from": "  if reach_off; then\n    echo \"-- reach: skipped (off)\"\n    return 0\n  fi\n",
+      "to": "",
+      "rule": "With reach off (LAND_REACH_CHECKS=off/after or LAND_REACH=true), reach_checks skips the trial checkout, regeneration, checker build and law ledger pre-check.",
+      "killers": [
+        "command:dry-45"
+      ]
+    },
+    {
+      "name": "land-linked-after-the-bodies",
+      "origin": "wf10 LAND-NOTHING-IS-BUILT-BEFORE-THE-CANDIDATE-AND-THE-CLI-ONCE-IN-IT-WHERE-A-LANDING-BUILDS-IT-THREE-TIMES r1",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ \"$MODE\" = bump ]; then\n    linked_make\n  fi\n  bodies_make\n",
+      "to": "  bodies_make\n  if [ \"$MODE\" = bump ]; then\n    linked_make\n  fi\n",
+      "rule": "In bump mode, run 1 of scripts/linked runs before bodies_make so the body table reads the fresh linked parser.",
+      "killers": [
+        "command:dry-45"
       ]
     }
   ]
