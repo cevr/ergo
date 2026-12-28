@@ -133,6 +133,23 @@
       "gap": "not-run-crunch"
     },
     {"name":"objfmt-debug-rows-scanned-by-function","origin":"OBJFMT-DEBUG-LINES-ARE-SPLIT-BY-FUNCTION-IN-ONE-WALK-WHERE-EACH-FUNCTION-READS-THEM-ALL r1","file":"compiler/objfmt/debug/line.ergo","decl":"lineSplitRows","from":"\t\tif fn.start < prevEnd {\n","to":"\t\tif true || fn.start < prevEnd {\n","rule":"Disjoint functions advance one row cursor across the sorted LinePc array so each row is read at most once instead of rescanning from zero for every function.","killers":["compiler/objfmt/debug:law:LineRowsAreReadOnce"]},
+    {
+      "name": "debug-section-flags",
+      "origin": "BENCH-THE-HOST-METER-COUNTS-A-FRESH-CHILDS-TREE-ON-LINUX-WHERE-ERGO-BENCH-REFUSES-FOR-WANT-OF-A-METER",
+      "file": "compiler/objfmt/debug/image.ergo",
+      "decl": "sectionHeaders",
+      "from": "Flags: flags",
+      "to": "Flags: flags & uint64(6)",
+      "rule": "A section's flags are the header's own sh_flags, so a reader that classes sections by them is right.",
+      "anchor": {
+        "tests": [
+          "compiler/objfmt/debug:law:TheSectionTableAloneGivesTheSections"
+        ]
+      },
+      "killers": [
+        "compiler/objfmt/debug:law:TheSectionTableAloneGivesTheSections"
+      ]
+    },
     {"name":"debug-info-scans-the-definitions-for-each-function","origin":"OBJFMT-DEBUG-A-DEFINITION-IS-FOUND-BY-AN-INDEX-WHERE-DEFOF-SCANS-THE-DEFINITIONS-FOR-EACH-FUNCTION-EMITTED r1","file":"compiler/objfmt/debug/line.ergo","decl":"lineInfoTable","from":"\t\tlet (d, ok, step) = defs.obsLookup(sym)\n","to":"\t\tlet (d, ok, step) = obs.obsDefOfCount(sym)\n","rule":"infoTable builds a definition index once and looks up each function in it instead of scanning Obs definitions for every function.","killers":["compiler/objfmt/debug:law:ADefinitionIsFoundWithoutAScan"]}
   ]
 }

@@ -173,7 +173,7 @@ func DeriveFiles(files []SourceFile, inputs CheckInputs) []DerivedMutant {
 		return []DerivedMutant{}
 	}
 	let baseChecked = checkFiles(files, inputs)
-	let facts = baseChecked.deriveZeroFactsOf()
+	let facts = baseChecked.deriveZeroFactsOf(inputs.Frozen)
 	let mut baseNorms = slices.WithCapacity[string](files.Len())
 	for sf in files {
 		baseNorms = baseNorms.Append(CheckText(sf.Src))
@@ -1707,36 +1707,38 @@ func deriveBasicZero(ord int) option.Option[string] {
 // types: the zero expression of every type an expression or a function result
 // has (and of its first operand, an Option's element), and the variants of
 // every function result. A walk that interned would write a store its own
-// context reads, and each read of the package would copy it.
-func deriveZeroFactsOf(cp checkedPkg) deriveZeroFacts {
+// context reads, and each read of the package would copy it. deps are the
+// imports' frozen stores: an expression's type may be an import's instance,
+// whose origin only they name.
+func deriveZeroFactsOf(cp checkedPkg, deps []store.Frozen) deriveZeroFacts {
 	let mut s = cp.s
 	let mut facts = deriveZeroFacts{
 		zeros:    dense.NewSide[store.TKey, deriveZeroForm](deriveZeroForm{known: false, option: false, text: ""}),
 		variants: dense.NewSide[store.TKey, []dense.ID[store.TKey]]([]dense.ID[store.TKey]{}),
 	}
 	for e in cp.t.Entries {
-		(&facts).deriveNoteZero(&s, cp.k, e.T)
+		(&facts).deriveNoteZero(&s, deps, cp.k, e.T)
 		let ops = store.OperandsOf(cp.s, e.T)
 		if ops.Len() >= 1 {
-			(&facts).deriveNoteZero(&s, cp.k, ops[0])
+			(&facts).deriveNoteZero(&s, deps, cp.k, ops[0])
 		}
 	}
 	for fn in cp.k.Fns {
 		let ops = store.OperandsOf(cp.s, fn.Sig)
 		if ops.Len() >= 3 {
 			let rt = ops[ops.Len()-3]
-			(&facts).deriveNoteZero(&s, cp.k, rt)
+			(&facts).deriveNoteZero(&s, deps, cp.k, rt)
 			dense.SideSet(&facts.variants, rt, infer.VariantsOf(&s, cp.k.Unions, rt))
 		}
 	}
 	facts
 }
 
-func deriveNoteZero(facts mut deriveZeroFacts, s mut store.Store, k expr.Pkg, t dense.ID[store.TKey]) {
+func deriveNoteZero(facts mut deriveZeroFacts, s mut store.Store, deps []store.Frozen, k expr.Pkg, t dense.ID[store.TKey]) {
 	if dense.SideOf(facts.zeros, t).known {
 		return
 	}
-	let isOption = store.KindOfType(*s, t) == store.KInstance && strings.HasPrefix(store.Canon(*s, []store.Frozen{}, t), "option.Option[")
+	let isOption = store.KindOfType(*s, t) == store.KInstance && strings.HasPrefix(store.Canon(*s, deps, t), "option.Option[")
 	let text = match zeroExprForType(s, k, t) {
 	case option.Some{Value: z}:
 		z
