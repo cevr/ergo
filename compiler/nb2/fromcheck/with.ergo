@@ -1,6 +1,7 @@
 import compiler/check/bind
 import compiler/check/modcheck
 import compiler/check/rows
+import compiler/check/store
 import compiler/nativert
 import compiler/nb2/interp
 import compiler/nb2/mir
@@ -165,9 +166,16 @@ func installContext(pb mut Pb, fb mut Fb, v int, t int, block dense.ID[syntax.No
 // those they use (resources.md, Context ownership as built 1). None is a
 // record that names no list: the checker says why (rows.Acquired), and the
 // with then builds every entry of its context; so does one whose block b
-// builds a context of the package (withNamesContext).
-func withBuilds(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b dense.ID[syntax.Node]) option.Option[[]rows.Acquisition] fails Refused {
+// builds a context of the package (withNamesContext), and one whose block
+// or context body (of file at) makes a call the checker charges less than
+// its lowering needs (withUncharged).
+func withBuilds(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b dense.ID[syntax.Node], at int, body dense.ID[syntax.Node]) option.Option[[]rows.Acquisition] fails Refused {
 	if try withNamesContext(pb, fb, b) {
+		return option.None
+	}
+	let mut seen = Map[string, bool]{}
+	let hides = (try withUncharged(pb, fb, fb.file, b, &seen)) || (try withUncharged(pb, fb, at, body, &seen))
+	if hides {
 		return option.None
 	}
 	for f in (try sidesFb(pb, fb)).withs {
@@ -222,6 +230,96 @@ func withNamesContext(pb mut Pb, fb mut Fb, b dense.ID[syntax.Node]) bool fails 
 			}
 		}
 		stack = syntax.Children(tr, x, stack)
+	}
+	false
+}
+
+// withUncharged is whether the node n of file at, or a context it names,
+// makes a call whose lowering reads a capability the checker charges to no
+// one, so that rows.WithFact does not list its provider: an operation of an
+// extern whose Ergo body needs it (types.md, Capabilities 4), or a derived
+// provider's construction (testing.Faulty reads testing.Tape). seen is the
+// contexts read already.
+func withUncharged(pb mut Pb, fb mut Fb, at int, n dense.ID[syntax.Node], seen mut Map[string, bool]) bool fails Refused {
+	let mut sfb = Fb{..*fb, file: at}
+	let tr = (try parsedOf(pb, &sfb)).Tree
+	let mut stack = []uint32{uint32(dense.Index(n))}
+	for stack.Len() > 0 {
+		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		match syntax.ViewOf(tr, x) {
+		case syntax.Name:
+			match try localContextLit(pb, &sfb, x) {
+			case option.Some as lit:
+				let key = "\(at):\(dense.Index(lit.Value))"
+				if (*seen).Get(key) == option.None {
+					*seen = (*seen).Put(key, true)
+					stack = stack.Append(uint32(dense.Index(lit.Value)))
+				}
+			case option.None:
+				let name = try text(pb, &sfb, x)
+				if (*seen).Get(name) == option.None {
+					*seen = (*seen).Put(name, true)
+					match try namedContextOption(pb, &sfb, name) {
+					case option.Some as nc:
+						let (file, cd) = nc.Value
+						if try withUncharged(pb, fb, file, cd.Body, seen) {
+							return true
+						}
+					case option.None:
+					}
+				}
+			}
+		case syntax.CallExpr:
+			let t = try optType(pb, &sfb, x)
+			if t >= 0 && (try derivedProviderRec(pb, t)) != option.None {
+				return true
+			}
+		case syntax.SelectorExpr as se:
+			if try withExternNeeds(pb, &sfb, se) {
+				return true
+			}
+		case _:
+		}
+		stack = syntax.Children(tr, x, stack)
+	}
+	false
+}
+
+// withExternNeeds is whether se names an operation of an extern whose Ergo
+// body needs a capability a program can call (externRowCapArgs passes a
+// token no caller binds as a zero).
+func withExternNeeds(pb mut Pb, fb mut Fb, se syntax.SelectorExpr) bool fails Refused {
+	let t = try optType(pb, fb, se.X)
+	if t < 0 || pb.tab.Types[t].Kind != mir.KHandle {
+		return false
+	}
+	let hd = match pb.handles.Get(pb.tab.Types[t].Name) {
+	case option.Some as h:
+		h.Value
+	case option.None:
+		return false
+	}
+	if hd.ergoAt < 0 {
+		return false
+	}
+	// An operation the type has no body for is refused where it is lowered.
+	let (at, _, fi, _) = ergoMethodOf(pb, hd, try text(pb, fb, se.Sel)) catch {
+	case Refused:
+		return false
+	}
+	let d = try typedAt(pb, at)
+	let ops = store.OperandsOf(d.S, d.K.Fns[fi].Sig)
+	let row = ops[ops.Len()-1]
+	if emptyRow(d.S, row) {
+		return false
+	}
+	for m in rowMembers(pb, at, d.S, row) {
+		for op in try capOps(pb, try capOf(pb, at, m)) {
+			if op.Name != "" && op.Name[0] >= byte('A') && op.Name[0] <= byte('Z') {
+				return true
+			}
+		}
 	}
 	false
 }
