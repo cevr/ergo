@@ -172,6 +172,108 @@ static void law_map_model(void) {
     }
 }
 
+/* The random source of the seed laws: known bytes, the same at each read. */
+static uint64_t g_seed_bytes;
+
+static int64_t seed_source(void *buf, size_t n) {
+    if (n != sizeof g_seed_bytes) {
+        return -1;
+    }
+    __builtin_memcpy(buf, &g_seed_bytes, n);
+    return (int64_t)n;
+}
+
+static ErgoMap *map_of_strings(uint64_t n) {
+    ErgoMap *map = NULL;
+    for (uint64_t k = 0; k < n; k++) {
+        ErgoStr key = str_of(k, 'k');
+        ErgoStr val = str_of(k * 3u, 'v');
+        map = ergo_map_put(map, &ergo_desc_string, &ergo_desc_string, &key, &val);
+    }
+    for (uint64_t k = 0; k < n; k += 3u) {
+        ErgoStr key = str_of(k, 'k');
+        map = ergo_map_delete(map, &key);
+        ergo_rc_drop((void *)(uintptr_t)key.ptr, NULL);
+    }
+    for (uint64_t k = 0; k < n; k += 6u) {
+        ErgoStr key = str_of(k, 'k');
+        ErgoStr val = str_of(k * 5u, 'v');
+        map = ergo_map_put(map, &ergo_desc_string, &ergo_desc_string, &key, &val);
+    }
+    return map;
+}
+
+/* MapSeedIsDrawnAtStart: the seed is the bytes the random source gave,
+   not a constant of the source; the source is read once, by the first map
+   made, however many follow; and the system's own source gives another
+   seed at each draw. It is the first law to run: no map is made before it. */
+static void law_map_seed_drawn(void) {
+    uint32_t reads = 9u;
+    LAW("MapSeedIsDrawnAtStart", 0, ergo_map_seed_read(&reads) == 0u && reads == 0u);
+    g_seed_bytes = 0x0123456789abcdefull;
+    ergo_map_seed_from(seed_source);
+    for (uint32_t i = 0; i < 20u; i++) {
+        ErgoMap *map = map_of_strings(i);
+        ergo_map_drop(map);
+        ergo_map_drop(ergo_map_make(&ergo_desc_int64, &ergo_desc_int64, (int64_t)i));
+        uint64_t seed = ergo_map_seed_read(&reads);
+        LAW("MapSeedIsDrawnAtStart", 1, seed == g_seed_bytes);
+        LAW("MapSeedIsDrawnAtStart", 2, seed != 0x2d358dccaa6c78a5ull);
+        LAW("MapSeedIsDrawnAtStart", 3, reads == 1u);
+    }
+    uint64_t drawn[2];
+    for (int i = 0; i < 2; i++) {
+        ergo_map_seed_from(NULL);
+        ergo_map_drop(map_of_strings(1u));
+        drawn[i] = ergo_map_seed_read(&reads);
+        LAW("MapSeedIsDrawnAtStart", 4, reads == 1u);
+    }
+    LAW("MapSeedIsDrawnAtStart", 5, drawn[0] != drawn[1]);
+    OUT_LIT("map seed drawn at start: yes\n");
+}
+
+/* MapsUnderTwoSeedsAgree: maps given the same keys in the same order under
+   two seeds iterate in the same order, over the same values, and answer
+   every lookup alike, present or absent. */
+static void law_map_two_seeds(void) {
+    enum { N = 60, ASKED = 90 };
+    static const uint64_t seeds[2] = {0x0123456789abcdefull, 0xfedcba9876543210ull};
+    ErgoMap *maps[2];
+    ErgoStr *found[2][ASKED];
+    for (int s = 0; s < 2; s++) {
+        g_seed_bytes = seeds[s];
+        ergo_map_seed_from(seed_source);
+        maps[s] = map_of_strings(N);
+        LAW("MapsUnderTwoSeedsAgree", s, ergo_map_seed_read(NULL) == seeds[s]);
+        for (uint64_t k = 0; k < ASKED; k++) {
+            ErgoStr key = str_of(k, 'k');
+            found[s][k] = ergo_map_find(maps[s], &key);
+            ergo_rc_drop((void *)(uintptr_t)key.ptr, NULL);
+        }
+    }
+    ergo_map_seed_from(NULL);
+    LAW("MapsUnderTwoSeedsAgree", 2, ergo_map_len(maps[0]) == ergo_map_len(maps[1]));
+    for (uint64_t k = 0; k < ASKED; k++) {
+        ErgoStr *a = found[0][k];
+        ErgoStr *b = found[1][k];
+        LAW("MapsUnderTwoSeedsAgree", 3, (a == NULL) == (b == NULL));
+        LAW("MapsUnderTwoSeedsAgree", 4, (a != NULL) == (k < N && (k % 3u != 0u || k % 6u == 0u)));
+        LAW("MapsUnderTwoSeedsAgree", 5, a == NULL || str_eq(*a, *b));
+    }
+    int64_t i = ergo_map_next(maps[0], 0);
+    int64_t j = ergo_map_next(maps[1], 0);
+    while (i >= 0 && j >= 0) {
+        LAW("MapsUnderTwoSeedsAgree", 6, str_eq(*(ErgoStr *)ergo_map_key_at(maps[0], i), *(ErgoStr *)ergo_map_key_at(maps[1], j)));
+        LAW("MapsUnderTwoSeedsAgree", 7, str_eq(*(ErgoStr *)ergo_map_val_at(maps[0], i), *(ErgoStr *)ergo_map_val_at(maps[1], j)));
+        i = ergo_map_next(maps[0], i + 1);
+        j = ergo_map_next(maps[1], j + 1);
+    }
+    LAW("MapsUnderTwoSeedsAgree", 8, i < 0 && j < 0);
+    ergo_map_drop(maps[0]);
+    ergo_map_drop(maps[1]);
+    OUT_LIT("iteration order under two seeds: same\n");
+}
+
 /* MapsOfNumbersHashByBytes: a map of int64 keys (no hash function: the
    bytes) to int64 values agrees with the model across growth. */
 static void law_map_numbers(void) {
@@ -545,6 +647,8 @@ static void law_desc_nested_closure(void) {
 }
 
 int main(void) {
+    law_map_seed_drawn();
+    law_map_two_seeds();
     law_map_bounds();
     law_slice_append_shared_keeps_cap();
     law_sub_block_room();
