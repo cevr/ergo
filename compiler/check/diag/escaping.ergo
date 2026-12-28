@@ -1,12 +1,15 @@
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/load
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import os
 import slices
 import strings
+import testing
 
 // EscapingParams is S108 at a use of a function's or a law's non-escaping parameter
 // (a function type written without own) that keeps it past the call: a
@@ -23,6 +26,9 @@ import strings
 // does not decide.
 func EscapingParams(files []bind.File, u bind.Uses, ps bind.Parents, s store.Store, t expr.Typer) []Diag {
 	let own = capturesValueOperands(files, ps, s, t)
+	// The marks are the whole package's, so they are read once, not in each
+	// file of the loop.
+	let marks = escapingConversionMarks(files, ps, t, own)
 	let mut out = []Diag{}
 	for f, file in files {
 		let p = file.Parsed
@@ -30,7 +36,7 @@ func EscapingParams(files []bind.File, u bind.Uses, ps bind.Parents, s store.Sto
 			continue
 		}
 		// capturesOwnOperand reads only the file's context and the marks.
-		let w = capturesWalk{cf: capFile{c: overlapCtx{p: p, f: f, u: u, ps: ps, files: files}, uses: Map[int, []dense.ID[syntax.Node]]{}}, own: escapingConversionMarks(files, ps, t, own)}
+		let w = capturesWalk{cf: capFile{c: overlapCtx{p: p, f: f, u: u, ps: ps, files: files}, uses: Map[int, []dense.ID[syntax.Node]]{}}, own: marks}
 		for d in syntax.TopDecls(p) {
 			// A law's parameters are drawn for each run as a function's
 			// are passed (laws.md); its body's value is its verdict, never
@@ -80,6 +86,75 @@ func EscapingParams(files []bind.File, u bind.Uses, ps bind.Parents, s store.Sto
 		}
 	}
 	out
+}
+
+// escapingSample is a typed package of one file of conversions functions,
+// each of which converts its non-escaping parameter to a function type,
+// and of files more files that hold no conversion.
+func escapingSample(conversions int, files int) load.Typed {
+	let mut src = "type Hook func()\n"
+	for i in 0..conversions {
+		src = src + "\nfunc use\(i)(f func()) {\n\tlet _ = Hook(f)\n}\n"
+	}
+	let mut all = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	for i in 0..files {
+		all = all.Append(bind.File{Name: "e\(i).ergo", Parsed: syntax.Parse("type Empty\(i) {}\n")})
+	}
+	diag9Typed(all)
+}
+
+// escapingAllocs is the heap allocation counter read by
+// EscapingReadsItsMarksOncePerPackage, provided under os.TestAmbient.
+type escapingAllocs {
+	escapingPerRun(runs int, f func()) int,
+
+	// EscapingReadsItsMarksOncePerPackage: EscapingParams reads the
+	// package's conversion marks once, not once for each file. The
+	// allocations that 16 more files with no conversion add (1 -> 17) do
+	// not grow with the conversions another file holds (2 and 32), and
+	// each conversion is refused.
+	law EscapingReadsItsMarksOncePerPackage() {
+		let _ = escapingPerRun(1, func() {})
+		let mut ok = true
+		let mut added = []int{}
+		for conversions in []int{2, 32} {
+			let few = escapingSample(conversions, 1)
+			let many = escapingSample(conversions, 17)
+			let mut least = 1000000
+			for _ in 0..3 {
+				let a = escapingPerRun(3, func() {
+					if EscapingParams(few.K.Files, few.K.U, few.K.Ps, few.S, few.T).Len() != conversions {
+						ok = false
+					}
+				})
+				let b = escapingPerRun(3, func() {
+					if EscapingParams(many.K.Files, many.K.U, many.K.Ps, many.S, many.T).Len() != conversions {
+						ok = false
+					}
+				})
+				if b-a < least {
+					least = b - a
+				}
+			}
+			added = added.Append(least)
+		}
+		assert ok
+		added[1] <= added[0]+16
+	},
+}
+
+type escapingAllocHost { allocs testing.Allocs } implements escapingAllocs
+
+func escapingPerRun(h escapingAllocHost, runs int, f func()) int {
+	h.allocs.PerRun(runs, f)
+}
+
+func escapingNewAllocHost() escapingAllocHost needs os.TestAmbient {
+	escapingAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+let escapingOnAllocs = context needs os.TestAmbient {
+	escapingAllocs: escapingNewAllocHost(),
 }
 
 // escDiagsOf is the EscapingParams lines of the one-file package src, typed.
