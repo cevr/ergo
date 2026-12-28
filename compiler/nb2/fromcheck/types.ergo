@@ -195,17 +195,18 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		}
 		let nRecs = pb.typeDecls.typedSlice[at].K.Recs.Len()
 		for ri in 0..nRecs {
+			if pb.typeDecls.typedSlice[at].K.Recs[ri].Name != name {
+				continue
+			}
 			let r = pb.typeDecls.typedSlice[at].K.Recs[ri]
-			if r.Name == name && !r.Op {
+			if !r.Op {
 				let sub = if r.Params.Len() > 0 { subst } else { []int{} }
 				return try recordOf(pb, at, key+argKey(pb, sub), name, r.Fields, sub)
 			}
-			if r.Name == name && r.Op {
-				if isNone(mir.Find(pb.tab, "cap:"+pb.paths[at]+"."+name)) {
-					let _ = try hostType(pb, at, name)
-				}
-				return try capType(pb, capRef{key: pb.paths[at] + "." + name, at: at, name: name, args: []int{}})
+			if isNone(mir.Find(pb.tab, "cap:"+pb.paths[at]+"."+name)) {
+				let _ = try hostType(pb, at, name)
 			}
+			return try capType(pb, capRef{key: pb.paths[at] + "." + name, at: at, name: name, args: []int{}})
 		}
 		if try hostType(pb, at, name) {
 			// A generic operation type named with no arguments.
@@ -277,8 +278,11 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		try typesEnsure(pb, dep)
 		let nRecs = pb.typeDecls.typedSlice[dep].K.Recs.Len()
 		for ri in 0..nRecs {
+			if pb.typeDecls.typedSlice[dep].K.Recs[ri].Name != name {
+				continue
+			}
 			let r = pb.typeDecls.typedSlice[dep].K.Recs[ri]
-			if r.Name == name && !r.Op {
+			if !r.Op {
 				// A derived provider's instance has the fields its plan
 				// derives, not its declaration's none (caps.ergo).
 				if r.Provider {
@@ -286,12 +290,10 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 				}
 				return try recordOf(pb, dep, key, name, r.Fields, args)
 			}
-			if r.Name == name && r.Op {
-				if isNone(mir.Find(pb.tab, "cap:"+path+"."+name)) {
-					let _ = try hostType(pb, dep, name)
-				}
-				return try capType(pb, capRef{key: path + "." + name, at: dep, name: name, args: []int{}})
+			if isNone(mir.Find(pb.tab, "cap:"+path+"."+name)) {
+				let _ = try hostType(pb, dep, name)
 			}
+			return try capType(pb, capRef{key: path + "." + name, at: dep, name: name, args: []int{}})
 		}
 		if try hostType(pb, dep, name) {
 			return try capType(pb, capRef{key: key, at: dep, name: name, args: args})
@@ -717,18 +719,16 @@ func typesRowValueRun(src string) (int, string) {
 // declared type in the package's store, kept as variantsIn keeps it.
 func newtypeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int, name string) int fails Refused {
 	try typesFresh(pb, at)
-	let d = pb.typeDecls.typedSlice[at]
-	let mut sm = d.S
-	let u = match expr.Underlying(&sm, d.K, t) {
+	let mut sm = pb.typeDecls.typedSlice[at].S
+	let u = match expr.Underlying(&sm, pb.typeDecls.typedSlice[at].K, t) {
 	case option.Some as x:
 		x.Value
 	case option.None:
 		return refuse("type: named type \(name) is no record, union or newtype")
 	}
-	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		let grown = load.Typed{..d, S: sm}
-		pb.typed[at] = grown
-		pb.typeDecls.typedSlice[at] = grown
+	if store.TypeCount(sm) != store.TypeCount(pb.typeDecls.typedSlice[at].S) {
+		pb.typed[at] = load.Typed{..pb.typeDecls.typedSlice[at], S: sm}
+		pb.typeDecls.typedSlice[at].S = sm
 	}
 	try typeIn(pb, at, u, subst)
 }
@@ -781,20 +781,18 @@ func sliceOfArray(pb mut Pb, t int) int {
 // name is no newtype there. A grown store is kept as newtypeIn keeps it.
 func declaredUnder(pb mut Pb, at int, name string) option.Option[dense.ID[store.TKey]] fails Refused {
 	try typesFresh(pb, at)
-	let d = pb.typeDecls.typedSlice[at]
-	let decl = match store.Lookup(d.S, name) {
+	let decl = match store.Lookup(pb.typeDecls.typedSlice[at].S, name) {
 	case option.Some as x:
 		x.Value
 	case option.None:
 		return option.None
 	}
-	let mut sm = d.S
+	let mut sm = pb.typeDecls.typedSlice[at].S
 	let nt = store.TNamed(&sm, decl)
-	let u = expr.Underlying(&sm, d.K, nt)
-	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		let grown = load.Typed{..d, S: sm}
-		pb.typed[at] = grown
-		pb.typeDecls.typedSlice[at] = grown
+	let u = expr.Underlying(&sm, pb.typeDecls.typedSlice[at].K, nt)
+	if store.TypeCount(sm) != store.TypeCount(pb.typeDecls.typedSlice[at].S) {
+		pb.typed[at] = load.Typed{..pb.typeDecls.typedSlice[at], S: sm}
+		pb.typeDecls.typedSlice[at].S = sm
 	}
 	u
 }
@@ -991,15 +989,11 @@ func hostType(pb mut Pb, at int, name string) bool fails Refused {
 // so every later read of those types finds them.
 func variantsIn(pb mut Pb, at int, t dense.ID[store.TKey]) []dense.ID[store.TKey] fails Refused {
 	try typesFresh(pb, at)
-	let d = pb.typeDecls.typedSlice[at]
-	let mut sm = d.S
-	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
-	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		pb.typed[at] = load.Typed{..d, S: sm}
-	}
-	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		pb.typeDecls.typedLent[at] = true
-		try typesFresh(pb, at)
+	let mut sm = pb.typeDecls.typedSlice[at].S
+	let vs = infer.VariantsOf(&sm, pb.typeDecls.typedSlice[at].K.Unions, t)
+	if store.TypeCount(sm) != store.TypeCount(pb.typeDecls.typedSlice[at].S) {
+		pb.typed[at] = load.Typed{..pb.typeDecls.typedSlice[at], S: sm}
+		pb.typeDecls.typedSlice[at].S = sm
 	}
 	vs
 }
@@ -1012,24 +1006,22 @@ func ownVariants(pb mut Pb, at int, name string, n int) []dense.ID[store.TKey] f
 		return []dense.ID[store.TKey]{}
 	}
 	try typesFresh(pb, at)
-	let d = pb.typeDecls.typedSlice[at]
-	let decl = match store.Lookup(d.S, name) {
+	let decl = match store.Lookup(pb.typeDecls.typedSlice[at].S, name) {
 	case option.Some as x:
 		x.Value
 	case option.None:
 		return []dense.ID[store.TKey]{}
 	}
-	let mut sm = d.S
+	let mut sm = pb.typeDecls.typedSlice[at].S
 	let mut ps = []dense.ID[store.TKey]{}
 	for k in 0..n {
 		ps = ps.Append(store.TParam(&sm, k))
 	}
 	let t = store.TInstance(&sm, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(decl))}, ps)
-	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
-	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		let grown = load.Typed{..d, S: sm}
-		pb.typed[at] = grown
-		pb.typeDecls.typedSlice[at] = grown
+	let vs = infer.VariantsOf(&sm, pb.typeDecls.typedSlice[at].K.Unions, t)
+	if vs.Len() > 0 && store.TypeCount(sm) != store.TypeCount(pb.typeDecls.typedSlice[at].S) {
+		pb.typed[at] = load.Typed{..pb.typeDecls.typedSlice[at], S: sm}
+		pb.typeDecls.typedSlice[at].S = sm
 	}
 	vs
 }
@@ -1393,8 +1385,10 @@ func typedAt(pb mut Pb, at int) load.Typed fails Refused {
 			pb.typeDecls.typedLent[at] = true
 			return d.Value
 		}
-		pb.typeDecls.typedSlice[at] = d.Value
-		if !loaded {
+		if loaded {
+			pb.typeDecls.typedSlice[at].S = d.Value.S
+		} else {
+			pb.typeDecls.typedSlice[at] = d.Value
 			pb.typeDecls.typedPs[at] = d.Value.K.Ps
 			pb.typeDecls.typedParsed[at] = d.Value.K.Parsed
 			pb.typeDecls.typedFiles[at] = d.Value.K.Files
