@@ -118,7 +118,8 @@ func StartRecord(s Service, req StartRecordInput) Start fails NotFound | Already
 		return InvalidInput{Field: "outcome", Why: "must be started, held, denied or lowered"}
 	}
 	let cmd = RecordStart{CallID: req.CallID, Session: req.Session, Child: json.OptionOf(req.Child), Agent: req.Agent, Asked: json.OptionOf(req.Asked), Model: json.OptionOf(req.Model), Outcome: outcome, Why: json.OptionOf(req.Why), Until: json.OptionOf(req.Until)}
-	let done = try execute(s, envelope(s, req.CommandID, req.Actor, cmd))
+	let env = envelope(s, req.CommandID, req.Actor, cmd)
+	let done = try execute(s, env)
 	for ev in done.Events {
 		match ev {
 		case StartRecorded as e:
@@ -126,7 +127,7 @@ func StartRecord(s Service, req StartRecordInput) Start fails NotFound | Already
 		case _:
 		}
 	}
-	match (try s.store.Snapshot()).Starts.Get(req.CallID) {
+	match (try s.store.CommandRows(env)).Starts.Get(req.CallID) {
 	case option.Some[Start] as found:
 		found.Value
 	case option.None:

@@ -628,11 +628,11 @@ func TestVetKeysGoSourcesAndEveryName(t *testing.T) {
 	}
 }
 
-func TestWayfinderSnapshotCheckKeysOnTheSnapshotSourcesAndGo(t *testing.T) {
+func TestWayfinderSnapshotCheckKeysOnTheSnapshotSourcesAndTheCompiler(t *testing.T) {
 	inputs := wayfinderSnapshotInputs()
 	for name, want := range map[string]bool{
-		"docs/wayfinder/snapshot.json": true, "cmd/wayfinder/model.go": true, "go.mod": true,
-		"cmd/wayfinder/main_test.go": false,
+		"docs/wayfinder/snapshot.json": true, "compiler/cmd/wayfinder/main.ergo": true,
+		"compiler/wayfinder/check.ergo": true, "compiler/ergo.mod": true, "go.mod": false,
 	} {
 		if selected(name, inputs) != want {
 			t.Errorf("selected(%s) = %t, want %t", name, !want, want)
@@ -640,7 +640,7 @@ func TestWayfinderSnapshotCheckKeysOnTheSnapshotSourcesAndGo(t *testing.T) {
 	}
 	root := fixture(t)
 	write(t, root, "docs/wayfinder/snapshot.json", "{}\n")
-	write(t, root, "cmd/wayfinder/main.go", "package main\n")
+	write(t, root, "bin/ergo-self", "binary\n")
 	withoutGo := *inputs
 	withoutGo.Tools = nil
 	if keyOf(t, root, inputs) == keyOf(t, root, &withoutGo) {

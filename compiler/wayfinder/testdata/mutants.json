@@ -120,6 +120,7 @@
       "killers": [
         "compiler/wayfinder:law:WayfinderCliSnapshotAndHelpLaw"
       ]
-    }
+    },
+    {"name":"wayfinder-list-includes-map","origin":"wf10 GATE-WAYFINDER-AND-CONFORMANCE-STEPS-RUN-THE-ERGO-COMMANDS r3","file":"compiler/wayfinder/cli.ergo","decl":"cliRunEmit","from":"if issue.Number != doc.Map {","to":"if true {","rule":"The list and tree commands leave the map issue itself out.","killers":["compiler/wayfinder:law:WayfinderCliSnapshotAndHelpLaw"]}
   ]
 }
