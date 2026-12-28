@@ -17,6 +17,10 @@
 #   bin/landreach  compiler/cmd/landreach, the lander's reach check, built
 #                  by the fresh bin/ergo:
 #                  (cd compiler && ../bin/ergo build -o OUT ./cmd/landreach)
+#   bin/execkeeper compiler/cmd/execkeeper, the keeper of the programs a law
+#                  the interpreter runs starts, on Linux only, built by the
+#                  fresh bin/ergo-self (stage 0 refuses its extern c):
+#                  (cd compiler && ../bin/ergo-self build -o OUT ./cmd/execkeeper)
 #
 # Each build goes to bin/.ergo.tmp.$$ (resp. bin/.ergo-self.tmp.$$,
 # bin/.unitjudge.tmp.$$ and bin/.landreach.tmp.$$) and is moved onto its destination only when the
@@ -91,6 +95,12 @@ build_both() {
 	install_staged "$tmp2" "$broot/bin/unitjudge"
 	(cd "$broot/compiler" && ../bin/ergo build -o "$tmp3" ./cmd/landreach)
 	install_staged "$tmp3" "$broot/bin/landreach"
+	if [ "$(uname -s)" = Linux ]; then
+		tmp4="$broot/bin/.execkeeper.tmp.$$"
+		cleanup="$cleanup $tmp4"
+		(cd "$broot/compiler" && ../bin/ergo-self build -o "$tmp4" ./cmd/execkeeper)
+		install_staged "$tmp4" "$broot/bin/execkeeper"
+	fi
 }
 
 seed_fail() {
@@ -248,6 +258,25 @@ self_test_fail() {
 	exit 1
 }
 
+# self_stub TEXT: a stub bin/ergo-self that holds TEXT; its "build -o OUT PKG"
+# writes itself to OUT (bin/execkeeper is built by the fresh bin/ergo-self).
+self_stub() {
+	printf '#!/bin/sh\n# %s\n' "$1"
+	printf 'out=\nprev=\nfor a in "$@"; do if [ "$prev" = -o ]; then out=$a; fi; prev=$a; done\n'
+	printf '[ -n "$out" ] || exit 2\n'
+	printf 'cp "$0" "$out"\n'
+}
+
+# keeper_is FILE WHAT: bin/execkeeper is FILE's bytes; a host that is no
+# Linux builds none.
+keeper_is() {
+	if [ "$(uname -s)" = Linux ]; then
+		cmp -s "$fake/bin/execkeeper" "$1" || self_test_fail "$2"
+	else
+		[ ! -e "$fake/bin/execkeeper" ] || self_test_fail 'bin/execkeeper was built on a host that is no Linux'
+	fi
+}
+
 self_test() {
 	t=$(mktemp -d "${TMPDIR:-/tmp}/build-ergo-self.XXXXXX")
 	[ -n "$t" ] && [ -d "$t" ] || self_test_fail 'no scratch directory'
@@ -278,7 +307,7 @@ self_test() {
 		printf 'cp "%s/self-bytes" "$out" && chmod +x "$out"\n' "$stubdir"
 	} >"$stubdir/ergo-stub"
 	chmod +x "$stubdir/go" "$stubdir/ergo-stub"
-	printf 'self-bytes-v1\n' >"$stubdir/self-bytes"
+	self_stub self-bytes-v1 >"$stubdir/self-bytes"
 
 	run() {
 		BUILD_ERGO_ROOT="$fake" BUILD_ERGO_GO="$stubdir/go" sh "$self" "$@" >"$t/run.log" 2>&1
@@ -301,11 +330,13 @@ self_test() {
 	cmp -s "$fake/bin/ergo-self" "$stubdir/self-bytes" || self_test_fail 'bin/ergo-self is not the self-hosted output'
 	cmp -s "$fake/bin/unitjudge" "$stubdir/self-bytes" || self_test_fail 'bin/unitjudge is not the unit-judge output'
 	cmp -s "$fake/bin/landreach" "$stubdir/self-bytes" || self_test_fail 'bin/landreach is not the reach-check output'
+	keeper_is "$stubdir/self-bytes" 'bin/execkeeper is not what bin/ergo-self built'
 
 	# Unchanged rebuild: bytes are the same, so mtimes are preserved.
 	# Stamp all destinations in 2000, make a newer reference file,
 	# rebuild, and require all still older than the reference.
 	touch -t 200001010000.00 "$fake/bin/ergo" "$fake/bin/ergo-self" "$fake/bin/unitjudge" "$fake/bin/landreach"
+	[ ! -e "$fake/bin/execkeeper" ] || touch -t 200001010000.00 "$fake/bin/execkeeper"
 	: >"$t/ref"
 	set +e; run; expect_ok 'unchanged rebuild failed'
 	set -e
@@ -313,14 +344,16 @@ self_test() {
 	[ "$fake/bin/ergo-self" -ot "$t/ref" ] || self_test_fail 'unchanged rebuild replaced bin/ergo-self (mtime moved)'
 	[ "$fake/bin/unitjudge" -ot "$t/ref" ] || self_test_fail 'unchanged rebuild replaced bin/unitjudge (mtime moved)'
 	[ "$fake/bin/landreach" -ot "$t/ref" ] || self_test_fail 'unchanged rebuild replaced bin/landreach (mtime moved)'
+	[ ! -e "$fake/bin/execkeeper" ] || [ "$fake/bin/execkeeper" -ot "$t/ref" ] || self_test_fail 'unchanged rebuild replaced bin/execkeeper (mtime moved)'
 
 	# Changed self bytes: bin/ergo-self, bin/unitjudge and bin/landreach are replaced with the new bytes.
-	printf 'self-bytes-v2\n' >"$stubdir/self-bytes"
+	self_stub self-bytes-v2 >"$stubdir/self-bytes"
 	set +e; run; expect_ok 'changed rebuild failed'
 	set -e
 	cmp -s "$fake/bin/ergo-self" "$stubdir/self-bytes" || self_test_fail 'changed rebuild did not replace bin/ergo-self'
 	cmp -s "$fake/bin/unitjudge" "$stubdir/self-bytes" || self_test_fail 'changed rebuild did not replace bin/unitjudge'
 	cmp -s "$fake/bin/landreach" "$stubdir/self-bytes" || self_test_fail 'changed rebuild did not replace bin/landreach'
+	keeper_is "$stubdir/self-bytes" 'changed rebuild did not replace bin/execkeeper'
 
 	# Failed stage-0 build: the old binaries stay intact.
 	: >"$stubdir/go-fail"
@@ -329,27 +362,30 @@ self_test() {
 	cmp -s "$fake/bin/ergo-self" "$stubdir/self-bytes" || self_test_fail 'failed stage-0 build changed bin/ergo-self'
 	cmp -s "$fake/bin/unitjudge" "$stubdir/self-bytes" || self_test_fail 'failed stage-0 build changed bin/unitjudge'
 	cmp -s "$fake/bin/landreach" "$stubdir/self-bytes" || self_test_fail 'failed stage-0 build changed bin/landreach'
+	keeper_is "$stubdir/self-bytes" 'failed stage-0 build changed bin/execkeeper'
 	rm -f "$stubdir/go-fail"
 
 	# Failed self-hosted build: bin/ergo-self, bin/unitjudge and bin/landreach stay intact.
-	printf 'self-bytes-v3\n' >"$stubdir/self-bytes"
+	self_stub self-bytes-v3 >"$stubdir/self-bytes"
 	: >"$stubdir/ergo-fail"
 	set +e; run; expect_fail 'failing stub ergo was accepted'
 	set -e
-	printf 'self-bytes-v2\n' >"$t/want"
+	self_stub self-bytes-v2 >"$t/want"
 	cmp -s "$fake/bin/ergo-self" "$t/want" || self_test_fail 'failed self-hosted build changed bin/ergo-self'
 	cmp -s "$fake/bin/unitjudge" "$t/want" || self_test_fail 'failed self-hosted build changed bin/unitjudge'
 	cmp -s "$fake/bin/landreach" "$t/want" || self_test_fail 'failed self-hosted build changed bin/landreach'
+	keeper_is "$t/want" 'failed self-hosted build changed bin/execkeeper'
 	rm -f "$stubdir/ergo-fail"
 
 	# --only-stage0 builds bin/ergo and does not touch bin/ergo-self,
 	# bin/unitjudge or bin/landreach.
-	printf 'self-bytes-v9\n' >"$stubdir/self-bytes"
+	self_stub self-bytes-v9 >"$stubdir/self-bytes"
 	set +e; run --only-stage0; expect_ok '--only-stage0 build failed'
 	set -e
 	cmp -s "$fake/bin/ergo-self" "$t/want" || self_test_fail '--only-stage0 touched bin/ergo-self'
 	cmp -s "$fake/bin/unitjudge" "$t/want" || self_test_fail '--only-stage0 touched bin/unitjudge'
 	cmp -s "$fake/bin/landreach" "$t/want" || self_test_fail '--only-stage0 touched bin/landreach'
+	keeper_is "$t/want" '--only-stage0 touched bin/execkeeper'
 
 	# A plain build reads no seed: it runs over a lock that is no lock, and
 	# makes no seed cache.

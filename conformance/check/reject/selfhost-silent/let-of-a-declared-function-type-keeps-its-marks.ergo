@@ -1,0 +1,10 @@
+type Res { N int } implements Closer
+func Close(r own Res) {}
+type R func(r own Res)
+func lend(r Res) {}
+func a() {
+	let g R = lend // want S108 "cannot use func(Res) as R in let g: its takes clause (takes nothing) i"
+	g(Res{1})
+}
+func b() { let g = R(lend); g(Res{1}) } // want S108 "cannot convert func(Res) to R: a conversion is between numeric types,"
+func main() { a(); b() }

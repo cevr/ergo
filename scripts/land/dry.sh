@@ -150,10 +150,11 @@
 #      Unreachable( only in a comment and in strings (plain, raw,
 #      interpolated) adds no call and passes the pre-check
 #  42  std-law-ledger-gates-a-runners-only-merge: a head that edits only
-#      internal/lawledger/testdata/runners.txt runs TestStdLawLedger in the
-#      pre-check (also under LAND_REACH=true) and in the pre-flight (also
-#      under LAND_STD_CHECKS=after); a red check refuses the landing and
-#      moves nothing; a docs-only head skips it
+#      internal/lawledger/testdata/runners.txt skips the law ledger pre-check
+#      when reach is off (LAND_REACH=true), since the trial is not regenerated
+#      and the candidate judges the same ledger; reach on names TestStdLawLedger;
+#      pre-flight and run judge it under LAND_STD_CHECKS=after; a red check
+#      refuses the landing and moves nothing; a docs-only head skips it
 #  43  light-verify-runs-in-boxes: for seeded draws of caller lines (green; red
 #      with an exit) the landing with LAND_VERIFY_BOXES=3, against a stand-in
 #      instabox (testdata/instabox.sh) that fails creates, fetches and jobs as
@@ -162,6 +163,17 @@
 #      every line ran to an exit once; each box failure is one BOX-RETRY line,
 #      never a verdict; nb2fixpoint's box is made large; no box and no scratch
 #      ref are left (DRY_BOX_SEEDS picks the seeds: 1 to 6)
+#  44  native-only-packages-are-checked-in-the-verify: a head that touches an
+#      extern c package: with the tools on, no reach line names it to bin/ergo;
+#      the Light verify's one line checks it and its importers, and that line
+#      red lands nothing; a head that touches none has no such line
+#  45  reach-off-and-single-cli-build: with reach off (LAND_REACH=true or
+#      LAND_REACH_CHECKS=off), a bump head editing compiler/syntax generates
+#      and builds nothing before the candidate, runs scripts/linked before
+#      bodies_make and again after stdsnap_make, runs scripts/build-ergo.sh
+#      once after stdsnap_make, falls back to scripts/linked -bootstrap when
+#      asked, and lands stale internal/linked fresh via the candidate's
+#      regenerate commit; with reach on, the trial regeneration still runs
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -177,7 +189,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -1676,25 +1688,24 @@ case42() {
     { report 42 fail 'mkhead'; return; }
   n() { wc -c <"$count" 2>/dev/null || echo 0; }
 
-  # (a) the pre-check: with reach replaced (LAND_REACH=true) the lander's own
-  # check still sees the runners file after LAND_STD_CHECKS=after.
+  # (a) the pre-check: with reach off (LAND_REACH=true) the trial is not
+  # regenerated, so reach and its law ledger pre-check are skipped; the
+  # candidate judges the same ledger.
   out=$(LAND_REACH=true LAND_STD_CHECKS=after LAND_STD_LAW_LEDGER="sh $seam" \
     sh "$LAND" precheck --head "dry-42=$h" 2>&1)
   [ $? = 0 ] || { report 42 fail "the pre-check refused a runners-only head: $out"; return; }
-  printf '%s
-' "$out" | grep -q -- '-- std law ledger: inputs changed (internal/lawledger/testdata/runners.txt' ||
-    { report 42 fail "the pre-check does not see the runners file: $out"; return; }
-  [ "$(n | tr -d ' ')" = 1 ] ||
-    { report 42 fail "the pre-check did not run the std law ledger check once: $out"; return; }
+  printf '%s\n' "$out" | grep -qF -- '-- reach: skipped (off)' ||
+    { report 42 fail "the pre-check did not skip reach when off: $out"; return; }
+  [ "$(n | tr -d ' ')" = 0 ] ||
+    { report 42 fail "the pre-check ran the std law ledger check with reach off: $out"; return; }
 
   # The reach rows name the same command when reach runs.
   out=$(LAND_REACH="$ROOT/bin/landreach" LAND_ERGO=/bin/true \
     sh "$LAND" precheck --head "dry-42=$h" 2>&1)
   [ $? = 0 ] || { report 42 fail "the reach pre-check failed: $out"; return; }
-  printf '%s
-' "$out" | grep -q "TestStdLawLedger" ||
+  printf '%s\n' "$out" | grep -q "TestStdLawLedger" ||
     { report 42 fail "reach does not name TestStdLawLedger for the runners file: $out"; return; }
-  [ "$(n | tr -d ' ')" = 1 ] ||
+  [ "$(n | tr -d ' ')" = 0 ] ||
     { report 42 fail 'a reach run that named TestStdLawLedger also ran the lander check'; return; }
 
   # (a) a pre-flight of the same head runs it under LAND_STD_CHECKS=after.
@@ -1702,22 +1713,19 @@ case42() {
     sh "$LAND" preflight --group g42 --mode ordinary --head "dry-42=$h" 2>&1)
   r=$?
   [ "$r" = 0 ] || { report 42 fail "preflight exit $r: $out"; return; }
-  printf '%s
-' "$out" | grep -q '^-- std law ledger: inputs changed (internal/lawledger/testdata/runners.txt' ||
+  printf '%s\n' "$out" | grep -q '^-- std law ledger: inputs changed (internal/lawledger/testdata/runners.txt' ||
     { report 42 fail "the pre-flight does not see the runners file: $out"; return; }
-  printf '%s
-' "$out" | grep -qF -- "== sh $seam" ||
+  printf '%s\n' "$out" | grep -qF -- "== sh $seam" ||
     { report 42 fail "the pre-flight did not run the std law ledger check: $out"; return; }
-  printf '%s
-' "$out" | grep -qF -- '-- the std checks (skipped: LAND_STD_CHECKS=after)' ||
+  printf '%s\n' "$out" | grep -qF -- '-- the std checks (skipped: LAND_STD_CHECKS=after)' ||
     { report 42 fail "LAND_STD_CHECKS=after still ran the std line: $out"; return; }
-  [ "$(n | tr -d ' ')" = 2 ] ||
-    { report 42 fail "the pre-flight did not run the std law ledger check once more: $out"; return; }
+  [ "$(n | tr -d ' ')" = 1 ] ||
+    { report 42 fail "the pre-flight did not run the std law ledger check once: $out"; return; }
 
-  # (b) a red check refuses the candidate cleanly and moves nothing.
+  # (b) a red check refuses the candidate cleanly and moves nothing (also with reach off).
   hb=$(mkhead_edit dry-42b "$(main_of)" internal/lawledger/testdata/runners.txt) ||
     { report 42 fail 'mkhead red'; return; }
-  out=$(LAND_STD_CHECKS=after LAND_STD_LAW_LEDGER="sh $red" \
+  out=$(LAND_REACH=true LAND_STD_CHECKS=after LAND_STD_LAW_LEDGER="sh $red" \
     sh "$LAND" run --group d42 --mode ordinary --head "dry-42b=$hb" 2>&1)
   r=$?
   [ "$r" != 0 ] || { report 42 fail "a red std law ledger landed: $out"; return; }
@@ -1736,13 +1744,12 @@ case42() {
     sh "$LAND" preflight --group g42c --mode ordinary --head "dry-42-docs=$hd" 2>&1)
   r=$?
   [ "$r" = 0 ] || { report 42 fail "docs preflight exit $r: $out"; return; }
-  printf '%s
-' "$out" | grep -q '^-- std law ledger: no input changed' ||
+  printf '%s\n' "$out" | grep -q '^-- std law ledger: no input changed' ||
     { report 42 fail "a docs-only head did not say the ledger check skipped: $out"; return; }
-  [ "$(n | tr -d ' ')" = 2 ] ||
+  [ "$(n | tr -d ' ')" = 1 ] ||
     { report 42 fail 'a docs-only head ran the std law ledger check'; return; }
   [ "$(three)" = "$before" ] || { report 42 fail "the hashes moved: $before -> $(three)"; return; }
-  report 42 ok "std-law-ledger-gates-a-runners-only-merge: a head that edits only internal/lawledger/testdata/runners.txt runs the std law ledger check in the pre-check (also under LAND_REACH=true) and in the pre-flight (also under LAND_STD_CHECKS=after); a red one refuses the landing and moves nothing; a docs-only head skips it"
+  report 42 ok "std-law-ledger-gates-a-runners-only-merge: with reach off (LAND_REACH=true) the pre-check skips the law ledger check; reach on names TestStdLawLedger; the candidate judges it under LAND_STD_CHECKS=after; a red one refuses the landing and moves nothing; a docs-only head skips it"
 }
 
 # c43_verdict LOG prints a landing log's verdict lines: VERIFY OK, or VERIFY
@@ -1835,9 +1842,175 @@ case43() {
   report 43 ok "light-verify-runs-in-boxes: with LAND_VERIFY_BOXES=3, seeds ${DRY_BOX_SEEDS:-1 2 3 4 5 6} of green and red caller lines against stand-in boxes that fail creates, fetches and jobs (lost, killed, killed by memory, red by a failed toolchain download) print the verdict and DONE lines of the sequential landing, each line ran to an exit once, each box failure is one BOX-RETRY line, nb2fixpoint's box is large, and no box or scratch ref is left"
 }
 
+case44() {
+  before=$(three)
+  db=modules/sqlite/csqlite
+  h=$(mkhead dry-44 "$(main_of)" "$db/dry44.ergo" 'func dry44() {}' modules/sqlite/dry44/dry44.ergo 'func dry44() {}') ||
+    { report 44 fail 'mkhead'; return; }
+  # The stand-in landreach prints the lines bin/landreach prints for these heads,
+  # so the case needs no built bin/; DRY44_REACH=$PWD/bin/landreach runs the real one.
+  printf '%s\n' 'cd "$REACH_ROOT" || exit 2' 'echo "env CI=1 $REACH_ERGO check modules/sqlite/dry44"' \
+    "git diff --name-only \"\$REACH_DIFF\" | grep -q '^$db/' || exit 0" \
+    "echo 'native only: $db (extern c at $db/csqlite.ergo:1)'" \
+    "echo 'native only: modules/sqlite/native/sqlite (imports $db)'" >"$T/reach-44.sh" ||
+    { report 44 fail 'writing the stand-in landreach'; return; }
+  reach=${DRY44_REACH:-sh $T/reach-44.sh}
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH="$reach" LAND_ERGO= \
+    LAND_ERGO_BUILD='mkdir -p bin && printf "#!/bin/sh\n" >bin/ergo && chmod +x bin/ergo' \
+    sh "$LAND" precheck --head "dry-44=$h" 2>&1)
+  [ $? = 0 ] || { report 44 fail "the pre-check failed: $out"; return; }
+  printf '%s\n' "$out" | grep -q 'bin/ergo check modules/sqlite/dry44$' ||
+    { report 44 fail "the plain package has no reach line: $out"; return; }
+  printf '%s\n' "$out" | grep ' check ' | grep -qF "$db" &&
+    { report 44 fail "a reach line names the native-only package: $out"; return; }
+  printf '%s\n' "$out" | grep -qF -- "-- reach: native only: $db (extern c at $db/" ||
+    { report 44 fail "the pre-check does not name the native-only package: $out"; return; }
+  # The stand-in checker keeps the packages it is given and is red.
+  printf '%s\n' 'printf "%s\n" "$@" >"$LAND_DRY_ROOT/native-44"' 'exit 1' >"$T/native-44.sh" ||
+    { report 44 fail 'writing the red checker'; return; }
+  out=$(LAND_REACH="$reach" LAND_NATIVE_ONLY="sh $T/native-44.sh" \
+    sh "$LAND" run --group d44 --mode ordinary --head "dry-44=$h" 2>&1)
+  [ $? != 0 ] || { report 44 fail "a red native-only package landed: $out"; return; }
+  [ "$(three)" = "$before" ] || { report 44 fail "the hashes moved: $before -> $(three)"; return; }
+  [ -e "$T/native-44" ] || { report 44 fail "the verify never ran the checker: $out"; return; }
+  grep -qx "$db" "$T/native-44" && grep -qx 'modules/sqlite/native/sqlite' "$T/native-44" && ! grep -q 'dry44' "$T/native-44" ||
+    { report 44 fail "the verify line checks $(tr '\n' ' ' <"$T/native-44"), not the package and its importers alone"; return; }
+  grep -q "^  exit 1: the native-only packages' Ergo check: .*$db" "$T/logs/gd44.log" ||
+    { report 44 fail "the red line is not named: $(tail -n 20 "$T/logs/gd44.log")"; return; }
+  rm -f "$T/native-44"
+  h=$(mkhead dry-44-plain "$(main_of)" modules/sqlite/dry44/dry44.ergo 'func dry44() {}') || { report 44 fail 'mkhead plain'; return; }
+  out=$(LAND_REACH="$reach" LAND_NATIVE_ONLY="sh $T/native-44.sh" \
+    sh "$LAND" run --group d44p --mode ordinary --head "dry-44-plain=$h" 2>&1)
+  [ $? = 0 ] || { report 44 fail "the plain head did not land: $out"; return; }
+  [ ! -e "$T/native-44" ] && ! grep -q 'native-only packages' "$T/logs/gd44p.log" ||
+    { report 44 fail 'a landing with no native-only package has the line'; return; }
+  report 44 ok "native-only-packages-are-checked-in-the-verify: no reach line names an extern c package to bin/ergo; the Light verify checks it and its importers on one line, red there lands nothing, and a landing that reaches none has no such line"
+}
+
+case45() {
+  before=$(main_of)
+  h=$(mkhead dry-45 "$before" compiler/syntax/dry45.ergo 'func dry45() {}') ||
+    { report 45 fail 'mkhead 45'; return; }
+
+  # 45a: with reach off (both LAND_REACH=true and LAND_REACH_CHECKS=off) and
+  # tools on, precheck skips the trial's regeneration and checker build.
+  printf '%s\n' 'printf x >"$LAND_DRY_ROOT/regen-45-off"' >"$T/regen-45-off.sh" ||
+    { report 45 fail 'writing regen-45-off'; return; }
+  printf '%s\n' 'printf x >"$LAND_DRY_ROOT/build-45-off"' >"$T/build-45-off.sh" ||
+    { report 45 fail 'writing build-45-off'; return; }
+  out=$(LAND_TOOLS=run LAND_REACH=true LAND_DERIVED_REGEN="sh $T/regen-45-off.sh" \
+    LAND_ERGO= LAND_ERGO_BUILD="sh $T/build-45-off.sh" \
+    sh "$LAND" precheck --head "dry-45=$h" 2>&1)
+  [ $? = 0 ] || { report 45 fail "45a (LAND_REACH=true) precheck failed: $out"; return; }
+  printf '%s\n' "$out" | grep -qF -- '-- reach: skipped (off)' ||
+    { report 45 fail "45a: LAND_REACH=true did not skip reach: $out"; return; }
+  ! printf '%s\n' "$out" | grep -q 'regenerate the derived files in the trial' ||
+    { report 45 fail "45a: LAND_REACH=true regenerated the trial: $out"; return; }
+  [ ! -e "$T/regen-45-off" ] && [ ! -e "$T/build-45-off" ] ||
+    { report 45 fail '45a: LAND_REACH=true ran trial regen or checker build'; return; }
+
+  out=$(LAND_TOOLS=run LAND_REACH_CHECKS=off LAND_DERIVED_REGEN="sh $T/regen-45-off.sh" \
+    LAND_ERGO= LAND_ERGO_BUILD="sh $T/build-45-off.sh" \
+    sh "$LAND" precheck --head "dry-45=$h" 2>&1)
+  [ $? = 0 ] || { report 45 fail "45a (LAND_REACH_CHECKS=off) precheck failed: $out"; return; }
+  printf '%s\n' "$out" | grep -qF -- '-- reach: skipped (off)' ||
+    { report 45 fail "45a: LAND_REACH_CHECKS=off did not skip reach: $out"; return; }
+  [ ! -e "$T/regen-45-off" ] && [ ! -e "$T/build-45-off" ] ||
+    { report 45 fail '45a: LAND_REACH_CHECKS=off ran trial regen or checker build'; return; }
+
+  # 45b: with reach on, precheck still regenerates in the trial tree.
+  printf '%s\n' 'printf "%s\n" "$PWD" >"$LAND_DRY_ROOT/regen-45-on"' ': >regen-45-made' >"$T/regen-45-on.sh" ||
+    { report 45 fail 'writing regen-45-on'; return; }
+  printf '%s\n' '#!/bin/sh' 'test -f regen-45-made || exit 1' \
+    'mkdir -p bin && printf "#!/bin/sh\nexit 0\n" >bin/ergo && chmod +x bin/ergo' >"$T/build-45-on.sh" ||
+    { report 45 fail 'writing build-45-on'; return; }
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN="sh $T/regen-45-on.sh" \
+    LAND_REACH='printf "true\n"' LAND_ERGO= LAND_ERGO_BUILD="sh $T/build-45-on.sh" \
+    sh "$LAND" precheck --head "dry-45=$h" 2>&1)
+  [ $? = 0 ] || { report 45 fail "45b (reach on) precheck failed: $out"; return; }
+  got_r=$(cat "$T/regen-45-on" 2>/dev/null)
+  case $got_r in */tree) ;; *) report 45 fail "45b: reach-on regen did not run in the trial tree: $out"; return ;; esac
+  printf '%s\n' "$out" | grep -q '^== regenerate the derived files in the trial' ||
+    { report 45 fail "45b: reach-on precheck has no trial regeneration line: $out"; return; }
+
+  # 45c: bump landing editing compiler/syntax, reach off, LAND_TOOLS=skip:
+  # 0 trial regen, 0 build/generator lines before the candidate starts,
+  # linked #1 before bodies, both bodies and stdsnap run, linked #2 after
+  # stdsnap, and 1 build-ergo.sh after stdsnap.
+  out=$(LAND_REACH=true \
+    LAND_BODIES='touch "$LAND_DRY_ROOT/ran-45-bodies"' \
+    LAND_STDSNAP='touch "$LAND_DRY_ROOT/ran-45-stdsnap"' \
+    sh "$LAND" run --group d45 --head "dry-45=$h" 2>&1)
+  [ $? = 0 ] || { report 45 fail "45c: land exit nonzero: $out"; return; }
+  got=$(landed_once "$before") || { report 45 fail "45c: $got"; return; }
+  log=$T/logs/gd45.log
+  grep -q '^# landing gd45 MODE bump' "$log" ||
+    { report 45 fail '45c: syntax edit did not derive bump mode'; return; }
+  [ "$(grep -c 'regenerate the derived files in the trial' "$log")" = 0 ] ||
+    { report 45 fail '45c: log has trial regeneration with reach off'; return; }
+  merge_line=$(grep -n '^== merge_tip ' "$log" | head -n 1 | cut -d: -f1)
+  [ -n "$merge_line" ] || { report 45 fail '45c: no merge_tip line in log'; return; }
+  [ "$(head -n "$merge_line" "$log" | grep -Ec '^== (go run \./scripts/linked|sh scripts/build-ergo\.sh|regenerate the derived|build the trial)')" = 0 ] ||
+    { report 45 fail '45c: build or generator line appeared before the candidate started'; return; }
+  [ -f "$T/ran-45-bodies" ] && [ -f "$T/ran-45-stdsnap" ] ||
+    { report 45 fail '45c: syntax edit did not run both bodies and stdsnap'; return; }
+  [ "$(grep -cx '== sh scripts/build-ergo.sh' "$log")" = 1 ] ||
+    { report 45 fail "45c: expected 1 build-ergo.sh line, got $(grep -cx '== sh scripts/build-ergo.sh' "$log")"; return; }
+  [ "$(grep -cx '== go run ./scripts/linked' "$log")" = 2 ] ||
+    { report 45 fail "45c: expected 2 scripts/linked lines, got $(grep -cx '== go run ./scripts/linked' "$log")"; return; }
+  l1=$(grep -nx '== go run ./scripts/linked' "$log" | sed -n '1p' | cut -d: -f1)
+  l2=$(grep -nx '== go run ./scripts/linked' "$log" | sed -n '2p' | cut -d: -f1)
+  b=$(grep -n '^-- bodies: inputs changed' "$log" | head -n 1 | cut -d: -f1)
+  s=$(grep -n '^-- stdsnap: inputs changed' "$log" | head -n 1 | cut -d: -f1)
+  be=$(grep -nx '== sh scripts/build-ergo.sh' "$log" | head -n 1 | cut -d: -f1)
+  [ -n "$l1" ] && [ -n "$b" ] && [ -n "$s" ] && [ -n "$l2" ] && [ -n "$be" ] &&
+    [ "$l1" -lt "$b" ] && [ "$b" -lt "$s" ] && [ "$s" -lt "$l2" ] && [ "$l2" -lt "$be" ] ||
+    { report 45 fail "45c: wrong order (l1=$l1 bodies=$b stdsnap=$s l2=$l2 build=$be)"; return; }
+
+  # 45d: a bump head whose internal/linked is stale and whose plain run asks
+  # for -bootstrap falls back to -bootstrap, feeds fresh internal/linked to
+  # bodies_make, and lands with internal/linked fresh in the regenerate commit.
+  h2=$(mkhead dry-45b "$got" compiler/syntax/dry45b.ergo 'func dry45b() {}' internal/linked/dry45.txt 'stale-linked-45b') ||
+    { report 45 fail 'mkhead 45b'; return; }
+  printf '%s\n' \
+    '#!/bin/sh' \
+    'if [ "${1:-}" != -bootstrap ]; then' \
+    '  if [ ! -f "$LAND_DRY_ROOT/linked-45-bootstrapped" ]; then' \
+    '    echo "linked: node layout 1 behind layout 2: regenerate in two stages: go run ./scripts/linked -bootstrap" >&2' \
+    '    exit 1' \
+    '  fi' \
+    '  printf "fresh-linked-run2\n" >internal/linked/dry45.txt' \
+    '  exit 0' \
+    'fi' \
+    ': >"$LAND_DRY_ROOT/linked-45-bootstrapped"' \
+    'printf "fresh-linked-bootstrapped\n" >internal/linked/dry45.txt' >"$T/linked-45.sh" ||
+    { report 45 fail 'writing linked-45.sh'; return; }
+  out=$(LAND_REACH_CHECKS=off \
+    LAND_LINKED="sh $T/linked-45.sh" \
+    LAND_BODIES='grep -qx fresh-linked-bootstrapped internal/linked/dry45.txt && touch "$LAND_DRY_ROOT/ran-45b-bodies"' \
+    LAND_STDSNAP='touch "$LAND_DRY_ROOT/ran-45b-stdsnap"' \
+    sh "$LAND" run --group d45b --head "dry-45b=$h2" 2>&1)
+  [ $? = 0 ] || { report 45 fail "45d: bootstrap/stale-linked landing failed: $out"; return; }
+  got2=$(landed_once "$got") || { report 45 fail "45d: $got2"; return; }
+  [ -f "$T/linked-45-bootstrapped" ] ||
+    { report 45 fail '45d: scripts/linked did not fall back to -bootstrap'; return; }
+  [ -f "$T/ran-45b-bodies" ] && [ -f "$T/ran-45b-stdsnap" ] ||
+    { report 45 fail '45d: bodies did not see fresh internal/linked from run 1 or stdsnap did not run'; return; }
+  got_linked=$(git -C "$T/hub" show "$got2:internal/linked/dry45.txt" 2>/dev/null)
+  [ "$got_linked" = fresh-linked-run2 ] ||
+    { report 45 fail "45d: landed internal/linked is not fresh ($got_linked)"; return; }
+  got_subj=$(git -C "$T/hub" log -1 --format=%s "$got2")
+  [ "$got_subj" = "chore: regenerate after landing gd45b" ] ||
+    { report 45 fail "45d: regenerate commit missing ($got_subj)"; return; }
+  [ "$(grep -cx '== sh scripts/build-ergo.sh' "$T/logs/gd45b.log")" = 1 ] ||
+    { report 45 fail '45d: expected 1 build-ergo.sh line'; return; }
+
+  report 45 ok "reach-off-and-single-cli-build: reach off builds/regenerates nothing before the candidate, bump runs linked before bodies and after stdsnap with 1 build-ergo.sh after stdsnap, -bootstrap fallback works and stale internal/linked lands fresh; reach on still regenerates the trial"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

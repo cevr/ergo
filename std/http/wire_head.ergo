@@ -14,6 +14,8 @@
 
 import strconv
 import strings
+import sync
+import testing/allocs
 
 // Head is one HTTP/1.1 message head. A request head fills Method and
 // Target and leaves Status 0; a response head fills Status and leaves
@@ -76,7 +78,9 @@ func readResponseHead(read func() string, limit int) Head fails HeadTooLarge | M
 // write a second line, so callers keep values to one line, as HTTP
 // requires.
 func writeRequestHead(write func(string), head Head) {
-	write(head.Method + " " + head.Target + " HTTP/1.1\r\n" + headFieldsText(head.Fields) + "\r\n")
+	let mut b = head.wireHeadAppend(true, false, false, 0)
+	b = b.AppendString("\r\n")
+	write(b.Text())
 }
 
 // writeResponseHead writes head as a response head in one text through
@@ -84,8 +88,259 @@ func writeRequestHead(write func(string), head Head) {
 // the standard reason text for its status (empty for a status Go does
 // not name), then the fields and the blank line.
 func writeResponseHead(write func(string), head Head) {
-	write("HTTP/1.1 " + strconv.Itoa(head.Status) + " " + statusText(head.Status) + "\r\n" + headFieldsText(head.Fields) + "\r\n")
+	let mut b = head.wireHeadAppend(false, false, false, 0)
+	b = b.AppendString("\r\n")
+	write(b.Text())
 }
+
+// wireHeadFieldsCap is the wire byte length of fields as "Name: Value\r\n"
+// lines, exact because canonicalizing a name preserves its byte length.
+func wireHeadFieldsCap(fields []Field) int {
+	let mut n = 0
+	for f in fields {
+		n = n + f.Name.Len() + f.Value.Len() + 4
+	}
+	n
+}
+
+// wireHeadAppend writes head's start line and fields into one byte
+// buffer, leaving the closing blank line to the caller so Begin and
+// Send can append a framing field into the same buffer without making a
+// second field list. request chooses the request start line; dropLength
+// passes over Content-Length fields and dropType passes over
+// Content-Type fields. extra reserves room for any framing field the
+// caller appends before the closing blank line.
+func wireHeadAppend(head Head, request bool, dropLength bool, dropType bool, extra int) []byte {
+	let reason = if request { "" } else { statusText(head.Status) }
+	let mut cap = extra + 2 + wireHeadFieldsCap(head.Fields)
+	if request {
+		cap = cap + head.Method.Len() + head.Target.Len() + 12
+	} else {
+		cap = cap + 32 + reason.Len()
+	}
+	let mut b = MakeSlice[byte](cap)
+	if request {
+		b = b.AppendString(head.Method)
+		b = b.Append(byte(' '))
+		b = b.AppendString(head.Target)
+		b = b.AppendString(" HTTP/1.1\r\n")
+	} else {
+		b = b.AppendString("HTTP/1.1 ")
+		b = strconv.AppendInt(b, int64(head.Status), 10)
+		b = b.Append(byte(' '))
+		b = b.AppendString(reason)
+		b = b.AppendString("\r\n")
+	}
+	for f in head.Fields {
+		if dropLength && strings.EqualFold(f.Name, "Content-Length") {
+			continue
+		}
+		if dropType && strings.EqualFold(f.Name, "Content-Type") {
+			continue
+		}
+		b = b.AppendString(canonicalHeadName(f.Name))
+		b = b.AppendString(": ")
+		b = b.AppendString(f.Value)
+		b = b.AppendString("\r\n")
+	}
+	b
+}
+
+// wireHeadDrawnFields builds n canonical fields drawn from drawnField.
+func wireHeadDrawnFields(n int, namePick int, valuePick int) []Field {
+	let mut out = MakeSlice[Field](n)
+	for i in 0..n {
+		out = out.Append(drawnField(i, namePick, valuePick))
+	}
+	out
+}
+
+// wireHeadSpellName spells a canonical header name in one of five ways:
+// canonical, lowercase, uppercase, alternating case, or a non-token name.
+func wireHeadSpellName(name string, mode int) string {
+	if mode == 0 {
+		return name
+	}
+	if mode == 1 {
+		return strings.ToLower(name)
+	}
+	if mode == 2 {
+		return strings.ToUpper(name)
+	}
+	if mode == 4 {
+		return "x bad"
+	}
+	let mut b = MakeSlice[byte](name.Len())
+	for i in 0..name.Len() {
+		let c = name[i]
+		let mut out = c
+		if i%2 == 0 {
+			if c >= byte('A') && c <= byte('Z') {
+				out = c + (byte('a') - byte('A'))
+			}
+		} else if c >= byte('a') && c <= byte('z') {
+			out = c - (byte('a') - byte('A'))
+		}
+		b = b.Append(out)
+	}
+	b.Text()
+}
+
+// wireHeadRefCanonical is an independent reference canonicalizer for
+// AHeadIsWrittenInOneBuffer: splits on "-", uppercases each part's
+// first byte and lowercases the rest, returning non-token names as-is.
+func wireHeadRefCanonical(name string) string {
+	if name == "" || !validToken(name) {
+		return name
+	}
+	let parts = strings.Split(name, "-")
+	let mut out = MakeSlice[string](parts.Len())
+	for p in parts {
+		if p == "" {
+			out = out.Append("")
+		} else {
+			out = out.Append(strings.ToUpper(p[0:1]) + strings.ToLower(p[1:]))
+		}
+	}
+	strings.Join(out, "-")
+}
+
+// wireHeadRefJoin builds the expected wire head by joining start and
+// each "Name: Value" line with CRLF and a trailing blank line.
+func wireHeadRefJoin(start string, fields []Field) string {
+	let mut lines = MakeSlice[string](fields.Len() + 3)
+	lines = lines.Append(start)
+	for f in fields {
+		lines = lines.Append(wireHeadRefCanonical(f.Name) + ": " + f.Value)
+	}
+	lines = lines.Append("")
+	lines = lines.Append("")
+	strings.Join(lines, "\r\n")
+}
+
+// wireHeadAllocs counts heap allocations of head writes through std
+// testing/allocs under TestAmbient.
+type wireHeadAllocs {
+	wireHeadPerRun(runs int, f func()) int,
+
+	// AHeadIsWrittenInOneBuffer: for n = 4 and 16 canonical fields, a
+	// head of 2n fields allocates at most two blocks more than a head of
+	// n (the buffer's growth), for response heads, request heads and
+	// Send; and for drawn names in any case, the wire text equals the
+	// join of "Name: Value" lines the law makes itself.
+	// Mutant: http-head-makes-each-name-again.
+	law AHeadIsWrittenInOneBuffer(statusPick int, namePick int, valuePick int, casePick int) {
+		let statuses = []int{200, 201, 204, 304, 404, 500, 299}
+		let status = statuses[wireHeadMod(statusPick, statuses.Len())]
+		let emptyBody = []byte{}
+		let someBody = "hello".Bytes()
+		for n in []int{4, 16} {
+			let small = wireHeadDrawnFields(n, namePick, valuePick)
+			let big = wireHeadDrawnFields(2*n, namePick, valuePick)
+			let respSmall = Head{Method: "", Target: "", Status: status, Fields: small}
+			let respBig = Head{Method: "", Target: "", Status: status, Fields: big}
+			let mut respSmallLen = 0
+			let mut respBigLen = 0
+			let respSinkSmall = func(s string) { respSmallLen = s.Len() }
+			let respSinkBig = func(s string) { respBigLen = s.Len() }
+			let aRespSmall = wireHeadPerRun(5, func() { writeResponseHead(respSinkSmall, respSmall) })
+			let aRespBig = wireHeadPerRun(5, func() { writeResponseHead(respSinkBig, respBig) })
+			if aRespBig > aRespSmall+2 || respBigLen <= respSmallLen {
+				return false
+			}
+			let reqSmall = Head{Method: "GET", Target: "/items", Status: 0, Fields: small}
+			let reqBig = Head{Method: "GET", Target: "/items", Status: 0, Fields: big}
+			let mut reqSmallLen = 0
+			let mut reqBigLen = 0
+			let reqSinkSmall = func(s string) { reqSmallLen = s.Len() }
+			let reqSinkBig = func(s string) { reqBigLen = s.Len() }
+			let aReqSmall = wireHeadPerRun(5, func() { writeRequestHead(reqSinkSmall, reqSmall) })
+			let aReqBig = wireHeadPerRun(5, func() { writeRequestHead(reqSinkBig, reqBig) })
+			if aReqBig > aReqSmall+2 || reqBigLen <= reqSmallLen {
+				return false
+			}
+			let sendSmallLen = sync.NewRef[int](0)
+			let sendBigLen = sync.NewRef[int](0)
+			let xSmall = exchangeBody{state: sync.NewRef[int](0), wire: func(s string) fails WriteFailed { sendSmallLen.Set(s.Len()) }}
+			let xBig = exchangeBody{state: sync.NewRef[int](0), wire: func(s string) fails WriteFailed { sendBigLen.Set(s.Len()) }}
+			let aSendSmall = wireHeadPerRun(5, func() {
+				xSmall.state.Set(0)
+				xSmall.Send(status, small, emptyBody) catch { case Started: }
+			})
+			let aSendBig = wireHeadPerRun(5, func() {
+				xBig.state.Set(0)
+				xBig.Send(status, big, emptyBody) catch { case Started: }
+			})
+			if aSendBig > aSendSmall+2 || sendBigLen.Get() <= sendSmallLen.Get() {
+				return false
+			}
+		}
+		let mut mixed = []Field{}
+		for i in 0..6 {
+			let f = drawnField(i, namePick, valuePick)
+			let mode = wireHeadMod(casePick+i, 5)
+			mixed = mixed.Append(Field{Name: wireHeadSpellName(f.Name, mode), Value: f.Value})
+		}
+		let respStart = "HTTP/1.1 " + strconv.Itoa(status) + " " + statusText(status)
+		let wantResp = wireHeadRefJoin(respStart, mixed)
+		let mut gotResp = ""
+		writeResponseHead(func(s string) { gotResp = s }, Head{Method: "", Target: "", Status: status, Fields: mixed})
+		if gotResp != wantResp || responseHeadText(status, mixed) != wantResp {
+			return false
+		}
+		let reqStart = "POST /submit HTTP/1.1"
+		let wantReq = wireHeadRefJoin(reqStart, mixed)
+		let mut gotReq = ""
+		writeRequestHead(func(s string) { gotReq = s }, Head{Method: "POST", Target: "/submit", Status: 0, Fields: mixed})
+		if gotReq != wantReq {
+			return false
+		}
+		let mut sendFieldsEmpty = []Field{}
+		let mut sendFieldsBody = []Field{}
+		for f in mixed {
+			if strings.EqualFold(f.Name, "Content-Length") {
+				continue
+			}
+			sendFieldsBody = sendFieldsBody.Append(f)
+			if !strings.EqualFold(f.Name, "Content-Type") {
+				sendFieldsEmpty = sendFieldsEmpty.Append(f)
+			}
+		}
+		sendFieldsEmpty = sendFieldsEmpty.Append(Field{Name: "Content-Length", Value: "0"})
+		sendFieldsBody = sendFieldsBody.Append(Field{Name: "Content-Length", Value: strconv.Itoa(someBody.Len())})
+		let gotSendEmpty = sync.NewRef[string]("")
+		let xEmpty = exchangeBody{state: sync.NewRef[int](0), wire: func(s string) fails WriteFailed { gotSendEmpty.Update(func(prev string) string { prev + s }) }}
+		xEmpty.Send(status, mixed, emptyBody) catch { case Started: return false }
+		if gotSendEmpty.Get() != wireHeadRefJoin(respStart, sendFieldsEmpty) {
+			return false
+		}
+		let gotSendBody = sync.NewRef[string]("")
+		let xBody = exchangeBody{state: sync.NewRef[int](0), wire: func(s string) fails WriteFailed { gotSendBody.Update(func(prev string) string { prev + s }) }}
+		xBody.Send(status, mixed, someBody) catch { case Started: return false }
+		if gotSendBody.Get() != wireHeadRefJoin(respStart, sendFieldsBody)+"hello" {
+			return false
+		}
+		let gotBegin = sync.NewRef[string]("")
+		let xBegin = exchangeBody{state: sync.NewRef[int](0), wire: func(s string) fails WriteFailed { gotBegin.Update(func(prev string) string { prev + s }) }}
+		xBegin.Begin(status, mixed) catch { case Started: return false }
+		let mut beginFields = mixed
+		beginFields = beginFields.Append(Field{Name: "Transfer-Encoding", Value: "chunked"})
+		if gotBegin.Get() != wireHeadRefJoin(respStart, beginFields) {
+			return false
+		}
+		let withTE = mixed.Append(Field{Name: "transfer-encoding", Value: "chunked"})
+		let gotBeginTE = sync.NewRef[string]("")
+		let xBeginTE = exchangeBody{state: sync.NewRef[int](0), wire: func(s string) fails WriteFailed { gotBeginTE.Update(func(prev string) string { prev + s }) }}
+		xBeginTE.Begin(status, withTE) catch { case Started: return false }
+		gotBeginTE.Get() == wireHeadRefJoin(respStart, withTE)
+	},
+}
+
+type wireHeadAllocHost { c allocs.Counter } implements wireHeadAllocs
+
+func wireHeadPerRun(h wireHeadAllocHost, runs int, f func()) int { allocs.PerRun(h.c, runs, f) }
+
+let wireHeadCounts = context needs TestAmbient { wireHeadAllocs: wireHeadAllocHost{allocs.New()} }
 
 // readHeadLines reads lines through read until the blank line that
 // ends a head, giving them without their endings. The running total
@@ -133,15 +388,6 @@ func parseHeadFields(lines []string) []Field fails Malformed {
 		fields = fields.Append(Field{Name: canonicalHeadName(rawName), Value: value})
 	}
 	fields
-}
-
-// headFieldsText is fields as wire lines, each name canonicalized.
-func headFieldsText(fields []Field) string {
-	let mut b = strings.NewBuilder()
-	for f in fields {
-		b.WriteString(canonicalHeadName(f.Name) + ": " + f.Value + "\r\n")
-	}
-	b.String()
 }
 
 // trimLineEnding is one line without its ending: a trailing "\n" and
@@ -197,12 +443,31 @@ func isTokenByte(c byte) bool {
 	(c >= byte('0') && c <= byte('9')) || (c >= byte('a') && c <= byte('z')) || (c >= byte('A') && c <= byte('Z')) || strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0
 }
 
+// wireHeadIsCanonical says whether canonicalHeadName gives name back
+// unchanged: no lowercase letter at the start or after "-", and no
+// uppercase letter anywhere else.
+func wireHeadIsCanonical(name string) bool {
+	let mut upper = true
+	for i in 0..name.Len() {
+		let c = name[i]
+		if (upper && c >= byte('a') && c <= byte('z')) || (!upper && c >= byte('A') && c <= byte('Z')) {
+			return false
+		}
+		upper = c == byte('-')
+	}
+	true
+}
+
 // canonicalHeadName is name in canonical MIME header form, Go's
 // textproto.CanonicalMIMEHeaderKey: first letter and each letter
 // after a "-" upper case, the rest of the letters lower case. A name
 // holding a byte that is not a tchar is not a token, and goes as it
-// came, as Go's does.
+// came, as Go's does. A name already in canonical form is returned as
+// it came without building a new text.
 func canonicalHeadName(name string) string {
+	if wireHeadIsCanonical(name) {
+		return name
+	}
 	let mut b = strings.NewBuilder()
 	let mut upper = true
 	for i in 0..name.Len() {

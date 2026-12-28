@@ -1,0 +1,33 @@
+// Package embedding holds the law of an operation type that embeds another,
+// run under a context that binds it: at one embed (Wide holds Near) and at
+// two (Wider holds Wide). Neither declares an operation of its own.
+
+type Near {
+	Get() int,
+
+	law Holds() { Get() == Get() },
+}
+
+type Wide {
+	..Near,
+
+	law AtDepthOne() { Get() > 6 },
+}
+
+type Wider {
+	..Wide,
+
+	law AtDepthTwo() { Get() == 8 },
+}
+
+type One {} implements Wide
+
+func Get(p One) int { 7 }
+
+type Two {} implements Wider
+
+func Get(p Two) int { 8 }
+
+let onOne = context { Wide: One }
+
+let onTwo = context { Wider: Two }

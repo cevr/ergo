@@ -798,9 +798,9 @@ func StartWithPTY(h Host, c Command, p PTY) Running fails NotFound | Denied | Fa
 		return Denied{Name: c.Name}
 	}
 	let cmd = c.WithEnvFrom(h.base)
-	try ptynativeStartWithPTY(cmd.Name, cmd.Args, cmd.Env, cmd.Dir, cmd.Stdin, cmd.Grace, p.body, func(fd int, path string, g duration, req string) (Running, int, int) {
+	execHosted(try ptynativeStartWithPTY(cmd.Name, cmd.Args, cmd.Env, cmd.Dir, cmd.Stdin, cmd.Grace, p.body, func(fd int, path string, g duration, req string) (hostRunning, int, int) {
 		hostStartWithPTY(fd, path, g, req)
-	})
+	}))
 }
 
 // SpawnWithPTY starts detached c attached to p's slave terminal on host h,
@@ -822,9 +822,9 @@ func StartInteractive(h Host, c Command, s Streams) Running fails NotFound | Den
 		let dir = try confine(h.root, cmd.Dir, cmd.Args)
 		let out = try confineSink(h.root, sinkPath(s.Stdout))
 		let errs = try confineSink(h.root, sinkPath(s.Stderr))
-		return try hostStartInteractiveIn(h.root, cmd.Name, cmd.Args, testEnv(h.root, cmd.Env), dir, cmd.Stdin, cmd.Grace, sinkKind(s.Stdout), out, sinkAppends(s.Stdout), sinkKind(s.Stderr), errs, sinkAppends(s.Stderr))
+		return execHosted(try hostStartInteractiveIn(h.root, cmd.Name, cmd.Args, testEnv(h.root, cmd.Env), dir, cmd.Stdin, cmd.Grace, sinkKind(s.Stdout), out, sinkAppends(s.Stdout), sinkKind(s.Stderr), errs, sinkAppends(s.Stderr)))
 	}
-	try hostStartInteractive(cmd.Name, cmd.Args, cmd.Env, cmd.Dir, cmd.Stdin, cmd.Grace, sinkKind(s.Stdout), sinkPath(s.Stdout), sinkAppends(s.Stdout), sinkKind(s.Stderr), sinkPath(s.Stderr), sinkAppends(s.Stderr))
+	execHosted(try hostStartInteractive(cmd.Name, cmd.Args, cmd.Env, cmd.Dir, cmd.Stdin, cmd.Grace, sinkKind(s.Stdout), sinkPath(s.Stdout), sinkAppends(s.Stdout), sinkKind(s.Stderr), sinkPath(s.Stderr), sinkAppends(s.Stderr)))
 }
 
 // OpenPipe allocates an OS pipe pair (read end, write end) on host h.
@@ -882,9 +882,9 @@ func decodeOutcome(kind int, status int, sig int, notChild bool, reason string) 
 	StatusUnavailable{Reason: reason, NotChild: notChild}
 }
 
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractive func hostStartInteractive(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) Running fails NotFound | Denied | Failed
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractive func hostStartInteractive(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) hostRunning fails NotFound | Denied | Failed
 
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractiveIn func hostStartInteractiveIn(root string, name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) Running fails NotFound | Denied | Failed
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractiveIn func hostStartInteractiveIn(root string, name string, args []string, env Map[string, string], dir string, stdin string, grace duration, outKind int, outPath string, outAppend bool, errKind int, errPath string, errAppend bool) hostRunning fails NotFound | Denied | Failed
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecPollDetached func hostPollDetached(pid int, start int64) (int, int, int, bool, string) fails Unsupported
 
