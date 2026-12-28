@@ -21,13 +21,15 @@
 // Refused by name, never guessed: a replace that would succeed (it would
 // end the interpreter), a program on the interpreter's own standard output
 // (exec.Inherit), a descriptor another model holds, and every call of a run
-// with no test folder, no Host, no user namespace or no keeper.
+// with no test folder, no Host, no user namespace or no keeper beside the
+// tool.
 //
 // Nothing outlives the run: the keeper ends every program it started when
 // its input closes (testsandboxEnd, or the interpreter's own death), and
 // the kernel ends them if the keeper itself is killed.
 
 import exec
+import filepath
 import fs
 import fstest
 import io
@@ -56,237 +58,35 @@ func execspawnStateOf(kind int) execspawnState {
 	execspawnState{kind: kind, pid: 0, start: 0, grace: 0, name: "", over: false, status: 0, live: 0, waiting: Map[int, string]{}, spec: "", round: []int{}, specs: []string{}, base: -1}
 }
 
-// execspawnPath is where the keeper's program is looked for.
+// execspawnPath is where the laws' programs are looked for.
 let execspawnPath = "/usr/bin:/bin"
 
-// execspawnScript is the keeper: it reads a request (one length-framed
-// text of length-framed fields: the operation and its arguments), performs
-// it and writes its answer in the same form: ok, wait or refused, how many
-// programs are alive, the answer's ints and its text. It is a bridge until
-// the keeper is a natively built Ergo program that calls ergo_exec.c.
-let execspawnScript = `use strict;
-use Fcntl;
-use POSIX ();
-$SIG{PIPE} = 'IGNORE';
-my %calls = ('Linux x86_64' => [59, 157, 434], 'Linux aarch64' => [221, 167, 434]);
-my $machine = join ' ', (POSIX::uname())[0, 4];
-my ($execve, $prctl, $pidfd) = @{$calls{$machine} || []};
-my (%h, %pts, %p, %writer, %foreign, %part);
-my $in = '';
+// execspawnKeeperName is the keeper's program (compiler/cmd/execkeeper): it
+// reads a request (one length-framed text of length-framed fields: the
+// operation and its arguments), performs it and writes its answer in the
+// same form: ok, wait or refused, how many programs are alive, the answer's
+// ints and its text.
+let execspawnKeeperName = "execkeeper"
 
-sub put { my ($s) = @_; my $at = 0; while ($at < length $s) { my $n = syswrite(STDOUT, $s, length($s) - $at, $at); defined $n ? ($at += $n) : $! == 4 || quit(); } }
-sub frame { join '', map { length($_) . ':' . $_ } @_ }
-sub fill { my $n = sysread(STDIN, $in, 65536, length $in); defined $n ? $n || quit() : $! == 4 || quit(); }
-sub fields { my ($s) = @_; my ($at, @f) = (0); while ($at < length $s) { my $c = index($s, ':', $at); return if $c < 0; my $n = substr($s, $at, $c - $at); return if $n !~ /^[0-9]+$/ || $c + 1 + $n > length $s; push @f, substr($s, $c + 1, $n); $at = $c + 1 + $n; } \@f }
-sub asked { for (;;) { if ($in =~ /^([0-9]+):/ && length($in) >= $+[0] + $1) { my $s = substr($in, $+[0], $1); $in = substr($in, $+[0] + $1); return $s; } fill(); } }
-sub gave { my ($s, @n) = @_; ('ok', "@n", $s) }
-sub refuse { ('refused', '', $_[0]) }
-
-sub proc { open(my $f, '<', "/proc/$_[0]/stat") or return ('', 0); my $s = do { local $/; <$f> }; defined $s or return ('', 0); my @f = split ' ', substr($s, rindex($s, ')') + 1); ($f[0], $f[19]) }
-sub running { my ($s, $t) = proc($_[0]); $s ne '' && $s ne 'Z' && $s ne 'X' && $t == $_[1] }
-sub ended { my ($c, $st) = @_; my $g = $st & 127; @$c{qw(done sig status)} = (1, $g, $g ? 128 + $g : ($st >> 8) & 255); delete $c->{fd}; }
-sub sweep { for my $c (values %p) { ended($c, $?) if !$c->{done} && waitpid($c->{pid}, POSIX::WNOHANG()) > 0; $c->{group} = 0 if $c->{done} && $c->{group} && !kill(0, -$c->{pid}); } for (keys %writer) { delete $writer{$_} if waitpid($_, POSIX::WNOHANG()) != 0; } }
-sub now { (POSIX::times())[0] / POSIX::sysconf(POSIX::_SC_CLK_TCK()) }
-sub alive { scalar grep { !$_->{done} || $_->{group} } values %p }
-sub reap { my ($c) = @_; while (!$c->{done}) { my $r = waitpid($c->{pid}, 0); $r > 0 ? ended($c, $?) : $! == 4 || ended($c, 0); } }
-sub finish { my ($c) = @_; kill 'KILL', -$c->{pid} if !$c->{done} || $c->{group}; reap($c); while (kill(0, -$c->{pid})) { select(undef, undef, undef, 0.002); } $c->{group} = 0; }
-sub quit { finish($_) for values %p; for (keys %writer) { kill 'KILL', $_; waitpid($_, 0); } POSIX::_exit(0); }
-
-sub keep { my ($f, $mode) = @_; my $n = fileno($f) + 256; my $fl = fcntl($f, F_GETFL, 0); fcntl($f, F_SETFL, $fl | O_NONBLOCK); $h{$n} = [$f, $mode]; $n }
-sub twin { my ($fd) = @_; my $o = $h{$fd} or return (-1, 9); open(my $f, "$o->[1]&", $o->[0]) or return (-1, $! + 0); (keep($f, $o->[1]), 0) }
-sub text { my ($path) = @_; $path =~ /\0/ ? 22 : length($path) >= 4096 ? 36 : 0 }
-sub opened { my ($path, $flags) = @_; my $e = text($path); return (undef, $e) if $e; sysopen(my $f, $path, $flags, 0644) or return (undef, $! + 0); ($f, 0) }
-
-sub decode {
-  my ($f) = @_;
-  return (4, 22) if !$f || @$f < 5;
-  my ($name, $dir, $input, $path, $argc, @rest) = @$f;
-  if (length $dir) { my $e = text($dir); return (3, $e) if $e; my @s = stat $dir; return (3, $! + 0) if !@s; return (3, 0) if !POSIX::S_ISDIR($s[2]); }
-  my $prog;
-  if ($name =~ m{/}) { my $e = text($name); return (4, $e) if $e; $prog = $name; }
-  else {
-    my $denied = 1;
-    for my $d (split /:/, $path, -1) { next if $d !~ m{^/}; my $file = "$d/$name"; my @s = stat $file; next if !@s || !POSIX::S_ISREG($s[2]); if (POSIX::access($file, POSIX::X_OK())) { $prog = $file; last; } $denied = 2; }
-    return ($denied, 0) if !defined $prog;
-  }
-  return (4, 22) if @rest < $argc;
-  my @args = splice @rest, 0, $argc;
-  (0, 0, {name => $name, dir => $dir, input => $input, prog => $prog, args => \@args, env => \@rest, nul => scalar(grep { /\0/ } $name, @args, @rest)});
+// execspawnBeside is the keeper's program beside this process's own
+// executable, "" when the host does not name that or the run has no test
+// folder. It is looked for nowhere else.
+func execspawnBeside(folder string) string needs os.Self {
+	if folder == "" {
+		return ""
+	}
+	let exe = os.Self.Executable() catch {
+	case os.NoDir:
+		return ""
+	}
+	filepath.Join([]string{filepath.Dir(exe), execspawnKeeperName})
 }
 
-sub launch {
-  my ($c, $tty, @fds) = @_;
-  pipe(my $r, my $w) or return (0, 0, $! + 0);
-  my @argv = ($c->{name}, @{$c->{args}});
-  my @envp = @{$c->{env}};
-  my ($argv, $envp) = (pack('p*', @argv, undef), pack('p*', @envp, undef));
-  my $me = $$;
-  my $pid = fork;
-  return (0, 0, $! + 0) if !defined $pid;
-  if ($pid == 0) {
-    $SIG{PIPE} = 'DEFAULT';
-    syscall($prctl, 1, 9, 0, 0, 0);
-    POSIX::_exit(127) if getppid() != $me;
-    my $ok = POSIX::setsid();
-    for my $i (0 .. 2) { $ok &&= POSIX::dup2(fileno($fds[$i]), $i); }
-    $ok &&= ioctl(STDIN, 0x540E, 0) if $tty;
-    $ok &&= chdir($c->{dir}) if length $c->{dir};
-    syscall($execve, $c->{prog}, $argv, $envp) if $ok;
-    syswrite($w, pack('i', $! + 0));
-    POSIX::_exit(127);
-  }
-  close $w;
-  my $n; do { $n = sysread($r, my $b, 4); if ($n) { waitpid($pid, 0); return (0, 0, unpack('i', $b)); } } while (!defined $n && $! == 4);
-  my $start = (proc($pid))[1];
-  my $fd = syscall($pidfd, $pid, 0);
-  my $f; open($f, "<&=$fd") if $fd >= 0;
-  $p{"$pid $start"} = {pid => $pid, fd => $f, done => 0, group => 1, sig => 0, status => 0};
-  ($pid, $start, 0);
+// execspawnNoKeeper is the refusal of a run whose tool has no keeper at
+// path.
+func execspawnNoKeeper(path string) string {
+	"the keeper of the run's programs, " + execspawnKeeperName + ", is no program at \"" + path + "\"; make it beside bin/ergo-self with: sh scripts/build-ergo.sh (Linux only)"
 }
-
-sub feed {
-  my ($r, $w, $text) = @_;
-  my $me = $$;
-  my $pid = fork;
-  if (defined $pid && $pid == 0) {
-    $SIG{PIPE} = 'DEFAULT';
-    syscall($prctl, 1, 9, 0, 0, 0);
-    POSIX::_exit(0) if getppid() != $me;
-    close $_->[0] for values %h; close $r; close STDIN; close STDOUT;
-    my $at = 0; while ($at < length $text) { my $n = syswrite($w, $text, length($text) - $at, $at); defined $n ? ($at += $n) : $! == 4 || last; }
-    POSIX::_exit(0);
-  }
-  $writer{$pid} = 1 if $pid;
-}
-
-sub spawn {
-  my ($req) = @_;
-  my $f = fields($req);
-  return gave('', 0, 0, 4, 22, 0) if !$f || @$f < 6;
-  my @s = splice @$f, 0, 6;
-  my ($k, $e, $c) = decode($f);
-  return gave('', 0, 0, $k, $e, 0) if $k;
-  my @out;
-  for my $i (0, 1) {
-    my ($kind, $path, $append) = @s[3 * $i .. 3 * $i + 2];
-    if ($kind eq '1' || $kind eq '2') { my ($o, $er) = $kind eq '1' ? opened('/dev/null', O_WRONLY) : opened($path, O_WRONLY | O_CREAT | ($append eq '1' ? O_APPEND : O_TRUNC)); return gave('', 0, 0, 5, $er, $i) if !$o; push @out, $o; }
-    elsif ($kind eq '3') { return gave('', 0, 0, 6, 0, $i); }
-    elsif ($kind eq '4') { return gave('', 0, 0, 7, 0, 0) if $i == 0; push @out, $out[0]; }
-    elsif ($kind eq '0') { return refuse("a program on the interpreter's own standard output (exec.Inherit)"); }
-    else { return gave('', 0, 0, 4, 22, $i); }
-  }
-  return gave('', 0, 0, 4, 22, 0) if $c->{nul};
-  my ($r, $w);
-  if (length $c->{input}) { pipe($r, $w) or return gave('', 0, 0, 4, $! + 0, 0); }
-  else { ($r, $e) = opened('/dev/null', O_RDONLY); return gave('', 0, 0, 4, $e, 0) if !$r; }
-  my ($pid, $start, $er) = launch($c, 0, $r, @out);
-  return gave('', 0, 0, 4, $er, 0) if $er;
-  feed($r, $w, $c->{input}) if $w;
-  gave('', $pid, $start, 0, 0, 0);
-}
-
-sub terminal {
-  my ($fd, $path, $req) = @_;
-  my ($k, $e, $c) = decode(fields($req));
-  return gave('', 0, 0, $k, $e) if $k;
-  return gave('', 0, 0, 4, 9) if $fd < 0;
-  return gave('', 0, 0, 4, 22) if $c->{nul} || length $c->{input};
-  return refuse("a program on $path, a terminal this run did not open") if -e $path && !$pts{$path};
-  my ($s, $er) = opened($path, O_RDWR | O_NOCTTY);
-  return gave('', 0, 0, 4, $er) if !$s;
-  my ($pid, $start, $no) = launch($c, 1, $s, $s, $s);
-  return gave('', 0, 0, 4, $no) if $no;
-  gave($c->{name}, $pid, $start, 0, 0);
-}
-
-sub replace {
-  my ($k, $e, $c) = decode(fields($_[0]));
-  return gave('', $k, $e) if $k;
-  if (length $c->{dir}) { my $back = POSIX::getcwd(); return gave('', 5, $! + 0) if !defined $back; my $ok = chdir $c->{dir}; $e = $! + 0; chdir $back; return gave('', 6, $e) if !$ok; }
-  return gave('', 4, 22) if $c->{nul};
-  my $here = length $c->{dir} && $c->{prog} !~ m{^/} ? "$c->{dir}/$c->{prog}" : $c->{prog};
-  my @s = stat $here;
-  return gave('', 4, $! + 0) if !@s;
-  return gave('', 4, 13) if !POSIX::S_ISREG($s[2]) || !POSIX::access($here, POSIX::X_OK());
-  refuse("the program $c->{prog} in the interpreter's own place (its exec would end the run)");
-}
-
-sub end { my ($pid, $start) = @_; $p{"$pid $start"} }
-sub block {
-  return refuse('a wait on programs that have all ended') if !alive();
-  my $was = alive();
-  for (;;) {
-    my ($r, $w, $poll, $rest, @held) = ('', '', 0);
-    for (@_) {
-      my ($k, $n, $start) = split / /;
-      if ($k eq 'p') {
-        my $c = end($n, $start);
-        return gave('', 1) if $c ? $c->{done} : !running($n, $start);
-        if ($c && $c->{until}) { my $t = $c->{until} - now(); return gave('', 1) if $t <= 0; $rest = $t if !defined $rest || $t < $rest; }
-        if (!$c) { my $fd = syscall($pidfd, $n, 0); if ($fd >= 0) { open(my $f, "<&=$fd"); push @held, $f; vec($r, $fd, 1) = 1; } else { $poll = 1; } }
-      } else { my $o = $h{$n} or return gave('', 1); vec($k eq 'r' ? $r : $w, fileno($o->[0]), 1) = 1; }
-    }
-    for (values %p) { if (!$_->{done} && $_->{fd}) { vec($r, fileno($_->{fd}), 1) = 1; } elsif (!$_->{done} || $_->{group}) { $poll = 1; } }
-    vec($r, 0, 1) = 1;
-    my $n = select($r, $w, undef, $poll ? 0.01 : $rest);
-    fill() if $n > 0 && vec($r, 0, 1);
-    sweep();
-    return gave('', 1) if $n > 0 || alive() != $was;
-  }
-}
-my %do = (
-  spawn => \&spawn, terminal => \&terminal, replace => \&replace,
-  wait => sub {
-    my ($pid, $start) = @_;
-    return gave('invalid pid', 2, 0, 0, 1) if $pid <= 0;
-    my $c = end($pid, $start);
-    return $c->{done} ? gave('', 1, $c->{status}, $c->{sig}, 0) : ('wait', '', "p $pid $start") if $c;
-    return ('wait', '', "p $pid $start") if running($pid, $start) && ($foreign{"$pid $start"} = 1);
-    gave(delete $foreign{"$pid $start"} ? 'detached process exited outside this process (not a child / already reaped)' : 'process exited or start time mismatch', 2, 0, 0, 1);
-  },
-  ended => sub { my $c = end(@_); gave('', $c->{done}) },
-  join => sub { my $c = end(@_); return ('wait', '', "p $_[0] $_[1]") if !$c->{done}; finish($c); gave('', $c->{status}) },
-  stop => sub {
-    my ($pid, $start, $grace) = @_; my $c = end($pid, $start);
-    if (!$c->{done} && $grace > 0) {
-      if (!$c->{until}) { $c->{until} = now() + $grace / 1e9; kill 'TERM', -$pid; }
-      return ('wait', '', "p $pid $start") if now() < $c->{until};
-    }
-    finish($c); gave('', $c->{status});
-  },
-  pipe => sub { pipe(my $r, my $w) or return gave('', -1, -1, $! + 0); gave('', keep($r, '<'), keep($w, '>'), 0) },
-  pty => sub {
-    sysopen(my $m, '/dev/ptmx', O_RDWR | O_NOCTTY) or return gave('', -1, -1, $! + 0);
-    my ($z, $n) = (pack('i', 0), pack('I', 0));
-    ioctl($m, 0x40045431, $z) && ioctl($m, 0x80045430, $n) or return gave('', -1, -1, $! + 0);
-    my $path = '/dev/pts/' . unpack('I', $n);
-    my ($s, $e) = opened($path, O_RDWR | O_NOCTTY); return gave('', -1, -1, $e) if !$s;
-    $pts{$path} = 1; gave($path, keep($m, '+<'), keep($s, '+<'), 0);
-  },
-  dup => sub { gave('', twin($_[0])) },
-  close => sub { my $o = delete $h{$_[0]} or return gave('', 9); gave('', close($o->[0]) ? 0 : $! + 0) },
-  read => sub {
-    my ($fd, $max) = @_; my $o = $h{$fd} or return gave('', 9); return gave('', 22) if $max < 0;
-    for (;;) { my $n = sysread($o->[0], my $b, $max > 1048576 ? 1048576 : $max); return gave($b, 0) if defined $n; next if $! == 4; return $! == 11 ? ('wait', '', "r $fd") : gave('', $! + 0); }
-  },
-  write => sub {
-    my ($fd, $text) = @_; my $o = $h{$fd} or return gave('', 9); my $key = "$fd $text"; my $at = delete $part{$key} || 0;
-    do { my $n = syswrite($o->[0], $text, length($text) - $at, $at); if (defined $n) { $at += $n; } elsif ($! == 11) { $part{$key} = $at; return ('wait', '', "w $fd"); } elsif ($! != 4) { return gave('', $! + 0); } } while ($at < length $text);
-    gave('', 0);
-  },
-  size => sub { my $o = $h{$_[0]} or return gave('', 0, 0, 0, 0, 9); my $w = pack('S4', 0, 0, 0, 0); ioctl($o->[0], 0x5413, $w) or return gave('', 0, 0, 0, 0, $! + 0); gave('', unpack('S4', $w), 0) },
-  resize => sub { my ($fd, @n) = @_; return gave('', 9) if $fd < 0; return gave('', 22) if $n[0] <= 0 || $n[1] <= 0 || grep { $_ < 0 || $_ > 65535 } @n; my $o = $h{$fd} or return gave('', 9); my $w = pack('S4', @n); gave('', ioctl($o->[0], 0x5414, $w) ? 0 : $! + 0) },
-  # ps and /proc name the keeper by what it does.
-  block => sub { $0 = 'ergo waits'; my @r = block(@_); $0 = 'ergo keeper'; @r },
-);
-for (;;) {
-  my ($op, @a) = @{fields(asked())};
-  sweep();
-  my ($word, $n, $s) = $execve ? $do{$op}->(@a) : refuse("a program on the machine $machine, whose system call numbers the keeper does not know");
-  my $body = frame($word, alive(), $n, $s);
-  put(length($body) . ':' . $body);
-}
-`
 
 // execspawnRow is a call of the model: its arguments (hostArgShape), its
 // results in order (i an int, s the text, parentheses a record's) and the
@@ -472,12 +272,16 @@ func execspawnStart(st mut hostState, sandbox option.Option[exec.Host]) string {
 	case exec.Denied:
 		return "the run's Host does not hold the test folder"
 	}
-	let c = exec.New("perl", []string{"-e", "eval $ENV{ERGO_KEEPER}; die $@ if $@"}).WithEnv("PATH", execspawnPath).WithEnv("ERGO_KEEPER", execspawnScript)
+	let path = (*st).keeper
+	if path == "" {
+		return execspawnNoKeeper(path)
+	}
+	let c = exec.New(path, []string{})
 	let p = h.StartInteractive(c, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Discard}) catch {
 	case exec.NotFound, exec.Denied:
-		return "the keeper of the run's programs is a perl script, and no perl may run on \(execspawnPath)"
+		return execspawnNoKeeper(path)
 	case exec.Failed as f:
-		return "the keeper of the run's programs (perl) did not start: " + f.Reason
+		return "the keeper of the run's programs (\(path)) did not start: " + f.Reason
 	}
 	(*st).runs = (*st).runs.Append(testsandboxRunning{back: []exec.Chunk{}, caller: false, done: false, status: 0, spawn: execspawnStateOf(execspawnKeeper)})
 	testsandboxKeep(&(*st).procs, (*st).runs.Len(), p)
@@ -786,10 +590,12 @@ func execspawnEnd(procs mut Map[int, exec.Running], key int) {
 }
 
 // execspawnCase is the test's folder and a Host the test holds of it: what
-// a run in a test folder answers the calls of this model.
+// a run in a test folder answers the calls of this model, and the keeper's
+// program (scripts/build-ergo.sh makes it).
 type execspawnCase {
 	execspawnFolder() string,
 	execspawnHost() exec.Host,
+	execspawnProgramPath() string,
 	// SpawnedProgramsAnswerAsTheKernel: a program ergo_exec_spawn started
 	// reads its input, writes the file its sink names and ends as the
 	// kernel says: one that exits with 137 gives signal 0, one killed by
@@ -809,6 +615,7 @@ type execspawnCase {
 			// A host with no user namespace runs nothing in the sandbox.
 			return true
 		}
+		assert execspawnWhyNot(made) == ""
 		assert made.Ints[0] > 0 && made.Ints[1] > 0 && made.Ints[2:5] == []int{0, 0, 0}
 		let ids = []V{IntV(made.Ints[0]), IntV(made.Ints[1])}
 		let first = execspawnCall(&st, held, "ergo_exec_wait_detached", ids)
@@ -843,6 +650,7 @@ type execspawnCase {
 		if ends.Op == testfolderRefusedOp && strings.Contains(ends.Str, testsandboxPrefix) {
 			return true
 		}
+		assert execspawnWhyNot(ends) == ""
 		let r = ends.Ints[0]
 		let w = ends.Ints[1]
 		let twin = execspawnCall(&st, held, "ergo_exec_pipe_dup", []V{IntV(w)}).Ints[0]
@@ -899,6 +707,7 @@ type execspawnCase {
 		if made.Op == testfolderRefusedOp && strings.Contains(made.Str, testsandboxPrefix) {
 			return true
 		}
+		assert execspawnWhyNot(made) == ""
 		let child = execspawnSeen(held, folder, "until [ -s pid ]; do :; done; cat pid; rm pid")
 		let left = "ls -d /proc/\(made.Ints[0]) /proc/" + strings.TrimSpace(child) + " 2> /dev/null | wc -l"
 		assert strings.TrimSpace(execspawnSeen(held, folder, left)) == "2"
@@ -921,6 +730,7 @@ type execspawnCase {
 		if made.Op == testfolderRefusedOp && strings.Contains(made.Str, testsandboxPrefix) {
 			return true
 		}
+		assert execspawnWhyNot(made) == ""
 		let (slow, steps) = execspawnRunOf(&st, held, execspawnWaitProgram("ergo_exec_wait_detached", made.Ints[0], made.Ints[1], 1, sleeps))
 		let (again, quick) = execspawnRunOf(&st, held, execspawnWaitProgram("ergo_exec_wait_detached", made.Ints[0], made.Ints[1], 1, sleeps))
 		testsandboxEnd(&st)
@@ -939,6 +749,7 @@ type execspawnCase {
 		if ends.Op == testfolderRefusedOp && strings.Contains(ends.Str, testsandboxPrefix) {
 			return true
 		}
+		assert execspawnWhyNot(ends) == ""
 		if ran {
 			let made = execspawnCall(&st, held, "ergo_exec_spawn", []V{execspawnText(execspawnSinks("1", "", "1") + execspawnSh("exit 0", ""))})
 			let _ = execspawnCall(&st, held, "ergo_exec_wait_detached", []V{IntV(made.Ints[0]), IntV(made.Ints[1])})
@@ -949,13 +760,29 @@ type execspawnCase {
 	},
 }
 
-type execspawnHere { folder string, held exec.Host } implements execspawnCase
+type execspawnHere { folder string, held exec.Host, keeper string } implements execspawnCase
 
 func execspawnFolder(c execspawnHere) string { c.folder }
 
 func execspawnHost(c execspawnHere) exec.Host { c.held }
 
-func execspawnHereOf() execspawnHere needs os.TestAmbient { execspawnHere{folder: os.TestFolder(), held: exec.NewTestHost()} }
+func execspawnProgramPath(c execspawnHere) string { c.keeper }
+
+// execspawnHereOf is the case's own: the keeper's program is the one beside
+// the tool that runs the law, or, where a test image runs it, the one of
+// the tree the case runs in.
+func execspawnHereOf() execspawnHere needs os.TestAmbient {
+	let held = exec.NewTestHost()
+	let beside = with context { os.Self: os.NewTestHost() } { execspawnBeside(os.TestFolder()) }
+	let look = exec.New("sh", []string{"-c", "[ -x \"$1\" ] && echo \"$1\" && exit; d=$(pwd); while [ \"${d#/}\" != \"$d\" ]; do [ -x \"$d/bin/$2\" ] && echo \"$d/bin/$2\" && exit; d=${d%/*}; done", "sh", beside, execspawnKeeperName}).WithEnv("PATH", execspawnPath)
+	let found = held.Run(look) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		// A host with no user namespace: the laws say so themselves.
+		return execspawnHere{folder: os.TestFolder(), held: held, keeper: beside}
+	}
+	let seen = strings.TrimSpace(found.Stdout)
+	execspawnHere{folder: os.TestFolder(), held: held, keeper: if seen == "" { beside } else { seen }}
+}
 
 // execspawnOnFolder is the test's folder and its exec Host.
 let execspawnOnFolder = context needs os.TestAmbient { execspawnCase: execspawnHereOf() }
@@ -974,9 +801,16 @@ func execspawnSinks(out string, path string, errs string) string {
 	execspawnFrame([]string{out, path, "0", errs, "", "0"})
 }
 
+// execspawnWhyNot is why the model performed nothing for a call that gave
+// got, "" when it did: a law that needs a program stops there, by name.
+func execspawnWhyNot(got HostOp) string {
+	if got.Op == testfolderRefusedOp { got.Str } else { "" }
+}
+
 // execspawnCall is the run st's answer to the call op of args, asked again
 // once the keeper says its wait can be answered.
-func execspawnCall(st mut hostState, held exec.Host, op string, args []V) HostOp {
+func execspawnCall(st mut hostState, held exec.Host, op string, args []V) HostOp needs execspawnCase {
+	(*st).keeper = execspawnCase.execspawnProgramPath()
 	for {
 		let answer = with context { exec.Runner: held } {
 			match testsandboxAsk(st, option.Some[exec.Host]{Value: held}, op, args, hostArgsText(op, args)) {

@@ -645,9 +645,12 @@ test EmptyTest {
 				t.Fatal(err)
 			}
 		}
-		as, _, err := stage0front.CheckTree(tmp)
+		as, left, _, err := stage0front.CheckTree(tmp)
 		if err != nil {
 			t.Fatalf("CheckTree planted fixtures: %v", err)
+		}
+		for _, n := range left {
+			t.Log(n.Line())
 		}
 		cfgJSON := buildParityConfigJSON(map[string]any{
 			"file-name-case": map[string]any{
@@ -708,9 +711,12 @@ test EmptyTest {
 	var sites []sitesratchet.Site
 	for _, c := range corpusDirs {
 		t.Run("Corpus_"+c.name, func(t *testing.T) {
-			as, _, err := stage0front.CheckTree(c.dir)
+			as, left, _, err := stage0front.CheckTree(c.dir)
 			if err != nil {
 				t.Fatalf("CheckTree(%s): %v", c.dir, err)
+			}
+			for _, n := range left {
+				t.Log(n.Line())
 			}
 			diskRoots := map[string]string{}
 			for _, a := range as {

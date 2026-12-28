@@ -1156,12 +1156,11 @@ func taskGenArm(rest []string, opts taskOpts, workDir string, environ []string, 
 	let cache = taskGenCacheOf(environ, tooling.Cache)
 	let mut owned = []string{}
 	if opts.Check && names.Len() == 0 {
-		let (folders, ownedErr) = task.OwnedFolders(root, wf.Skips)
-		if ownedErr != "" {
-			io.Stderr.Eprintln("ergo task: " + ownedErr)
+		owned = task.OwnedFolders(root, wf.Skips) catch {
+		case task.UnreadableFolder as u:
+			io.Stderr.Eprintln("ergo task: " + u.Reason)
 			return 1
 		}
-		owned = folders
 	}
 	let (rep, genErr) = task.Gen(root, cache, nodes, owned, env, opts.Check, opts.Fresh)
 	for line in rep.Lines {
