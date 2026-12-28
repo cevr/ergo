@@ -252,8 +252,8 @@ func pkgcacheTestTreeSetup(pattern string, probe string) (fstest.Memory, bool) {
 	}
 	let fsSrc = "type NotFound { Path string }\n\ntype Denied { Path string }\n\ntype Failed { Path string, Reason string }\n\ntype Info { Name string, Size int, Dir bool, Perm int }\n\ntype Files {\n\tReadFile(path string) string fails NotFound | Denied | Failed,\n\tReadDir(path string) []string fails NotFound | Denied | Failed,\n\tStat(path string) Info fails NotFound | Denied | Failed,\n\tLstat(path string) Info fails NotFound | Denied | Failed,\n}\n"
 	let embedSrc = "import fs\n\nextern go github.com/cevr/ergo/runtime/v1.FS type FS {\n\truntimeOnly(),\n\t..fs.Files,\n}\n\n// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n"
-	let embedNative = "import fs\n\ntype tree { paths []string, data []string }\n\nfunc newTree(paths []string, data []string) tree { tree{paths: paths, data: data} }\n\nfunc readFile(t tree, name string) string fails fs.NotFound | fs.Denied | fs.Failed {\n\tfor i in 0..t.paths.Len() {\n\t\tif t.paths[i] == name {\n\t\t\treturn t.data[i]\n\t\t}\n\t}\n\treturn fs.NotFound{Path: name}\n}\n\nfunc readDir(t tree, name string) []string fails fs.NotFound | fs.Denied | fs.Failed {\n\tlet _ = t\n\treturn fs.NotFound{Path: name}\n}\n\nfunc stat(t tree, name string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {\n\tlet _ = t\n\treturn fs.NotFound{Path: name}\n}\n\nfunc lstat(t tree, name string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {\n\tlet _ = t\n\treturn fs.NotFound{Path: name}\n}\n"
-	let appSrc = "import embed\nimport fs\n\nlet assets = embed.File[embed.FS](\"\(pattern)\")\n\nfunc Main(argc int) int {\n\tlet s = assets.ReadFile(\"\(probe)\") catch {\n\tcase fs.NotFound | fs.Denied | fs.Failed:\n\t\treturn argc\n\t}\n\ts.Len() + argc\n}\n"
+	let embedNative = "import fs\n\ntype tree { paths []string, data []string }\n\nfunc newTree(paths []string, data []string) tree { tree{paths: paths, data: data} }\n\nfunc readFile(t tree, name string) string fails fs.NotFound | fs.Denied | fs.Failed {\n\tlet mut i = 0\n\tfor i < len(t.paths) {\n\t\tif t.paths[i] == name {\n\t\t\treturn t.data[i]\n\t\t}\n\t\ti = i + 1\n\t}\n\treturn fs.NotFound{Path: name}\n}\n\nfunc readDir(_ tree, name string) []string fails fs.NotFound | fs.Denied | fs.Failed {\n\treturn fs.NotFound{Path: name}\n}\n\nfunc stat(_ tree, name string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {\n\treturn fs.NotFound{Path: name}\n}\n\nfunc lstat(_ tree, name string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {\n\treturn fs.NotFound{Path: name}\n}\n"
+	let appSrc = "import embed\nimport fs\n\nlet assets = embed.File[embed.FS](\"\(pattern)\")\n\nfunc Main(argc int) int {\n\tlet s = assets.ReadFile(\"\(probe)\") catch {\n\tcase fs.NotFound:\n\t\treturn argc\n\tcase fs.Denied, fs.Failed:\n\t\treturn argc\n\t}\n\tlen(s) + argc\n}\n"
 	let paths = []string{
 		"/std/ergo.mod",
 		"/std/builtin.ergo",
@@ -376,7 +376,14 @@ law AnUnchangedTreePatternHitsTheBuildCache(p0 bool, p1 bool, e0 bool, e1 bool, 
 	}
 
 	let (ok1, r1) = pkgcacheTestTreeBuild(m, false)
-	if !ok1 || !r1.Report.Checked || r1.Refusal != "" || r1.Image == "" || r1.Stats.BuildHit || r1.Stats.PkgMisses == 0 {
+	assert ok1
+	if !r1.Report.Checked {
+		let msg = if r1.Report.Diagnostics.Len() > 0 { r1.Report.Diagnostics[0].Message } else { "unchecked" }
+		assert msg == ""
+		return false
+	}
+	assert r1.Refusal == ""
+	if r1.Image == "" || r1.Stats.BuildHit || r1.Stats.PkgMisses == 0 {
 		return false
 	}
 
@@ -482,9 +489,18 @@ law AnUnchangedTreePatternHitsTheBuildCache(p0 bool, p1 bool, e0 bool, e1 bool, 
 
 	let (ok3, r3) = pkgcacheTestTreeBuild(m, false)
 	let (okF, rF) = pkgcacheTestTreeBuild(m, true)
-	if !ok3 || !okF || !r3.Report.Checked || !rF.Report.Checked || r3.Refusal != "" || rF.Refusal != "" {
+	assert ok3 && okF
+	if !r3.Report.Checked {
+		let msg = if r3.Report.Diagnostics.Len() > 0 { r3.Report.Diagnostics[0].Message } else { "unchecked" }
+		assert msg == ""
 		return false
 	}
+	if !rF.Report.Checked {
+		let msg = if rF.Report.Diagnostics.Len() > 0 { rF.Report.Diagnostics[0].Message } else { "unchecked" }
+		assert msg == ""
+		return false
+	}
+	assert r3.Refusal == "" && rF.Refusal == ""
 	if r3.Image != rF.Image {
 		return false
 	}
