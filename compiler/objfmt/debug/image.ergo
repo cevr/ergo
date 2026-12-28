@@ -32,35 +32,120 @@ type Frame {
 
 type elfSec { name string, kind uint32, addr uint64, off uint64, size uint64, link uint32 }
 
-func readSections(c mut cursor) []elfSec fails BadTable {
+// HeaderBytes is the size of an ELF64 file's header, and of each entry of
+// its section header table.
+let HeaderBytes = 64
+
+// SectionTable is where an ELF64 file keeps its section headers: the
+// table's offset in the file, its entries, and which entry holds the
+// sections' names.
+type SectionTable { At int, Entries int, Names int }
+
+// Section is one section header: NameAt is its name's offset in the
+// section SectionTable.Names, Flags its SHF bits, and Off and Size its
+// bytes in the file (a NOBITS section has none there).
+type Section {
+	NameAt uint32,
+	Kind   uint32,
+	Flags  uint64,
+	Addr   uint64,
+	Off    uint64,
+	Size   uint64,
+	Link   uint32,
+}
+
+// ReadSectionTable is the SectionTable of the file whose first HeaderBytes
+// bytes are head.
+func ReadSectionTable(head []byte) SectionTable fails BadTable {
+	if !isElf64(head) {
+		return bad("image", "not an ELF file", 0)
+	}
+	let mut c = newCursor(head, 0, "image")
+	try sectionTable(&c)
+}
+
+// ReadSections is the sections of a file of size bytes whose section header
+// table t holds the bytes table: a reader that wants the sizes alone reads
+// those and not the file.
+func ReadSections(table []byte, t SectionTable, size uint64) []Section fails BadTable {
+	let mut c = newCursor(table, 0, "image")
+	try sectionHeaders(&c, 0, t.Entries, size)
+}
+
+// TheSectionTableAloneGivesTheSections: the sections of a file read from
+// its header and its section table are those a reader of the whole file
+// finds, with the flags its writer gave them.
+law TheSectionTableAloneGivesTheSections(text []byte, data []byte, bss uint16) {
+	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
+	o.Text = text
+	o.Data = data
+	o.BssSize = uint64(bss)
+	let raw = objfmt.WriteELF64(o) catch { case objfmt.ObjError: return false }
+	let t = ReadSectionTable(raw[0:HeaderBytes]) catch { case BadTable: return false }
+	let got = ReadSections(raw[t.At:t.At+t.Entries*HeaderBytes], t, uint64(raw.Len())) catch { case BadTable: return false }
+	let mut c = newCursor(raw, 0, "image")
+	let whole = readSections(&c) catch { case BadTable: return false }
+	assert got.Len() == whole.Len()
+	for i, s in whole {
+		assert got[i].Off == s.off && got[i].Size == s.size && got[i].Kind == s.kind
+		let want = match s.name {
+		case ".text":
+			objfmt.ShfAlloc | objfmt.ShfExecInstr
+		case ".data" | ".bss":
+			objfmt.ShfAlloc | objfmt.ShfWrite
+		case _:
+			got[i].Flags
+		}
+		assert got[i].Flags == want
+	}
+	true
+}
+
+func isElf64(data []byte) bool {
+	data.Len() >= HeaderBytes && data[0] == byte(0x7f) && data[1] == byte('E') && data[2] == byte('L') && data[3] == byte('F')
+}
+
+func sectionTable(c mut cursor) SectionTable fails BadTable {
 	c.at = 40
-	let shoff = int(try u64(c))
+	let at = int(try u64(c))
 	c.at = 60
-	let shnum = int(try u16(c))
-	let shstrndx = int(try u16(c))
-	if shstrndx >= shnum {
+	let entries = int(try u16(c))
+	let names = int(try u16(c))
+	if names >= entries {
 		return bad(c.table, "e_shstrndx out of range", 62)
 	}
-	let mut secs = []elfSec{}
-	let mut nameOffs = []uint32{}
-	for i in 0..shnum {
-		c.at = shoff + 64*i
-		nameOffs = nameOffs.Append(try u32(c))
+	SectionTable{At: at, Entries: entries, Names: names}
+}
+
+// sectionHeaders is the entries section headers that start at the offset
+// from of c, of a file of size bytes.
+func sectionHeaders(c mut cursor, from int, entries int, size uint64) []Section fails BadTable {
+	let mut out = []Section{}
+	for i in 0..entries {
+		c.at = from + HeaderBytes*i
+		let nameAt = try u32(c)
 		let kind = try u32(c)
-		let _ = try u64(c)
+		let flags = try u64(c)
 		let addr = try u64(c)
 		let off = try u64(c)
-		let size = try u64(c)
+		let held = try u64(c)
 		let link = try u32(c)
-		if kind != objfmt.ShtNobits && off+size > uint64(c.data.Len()) {
-			return bad(c.table, "section \(i) outside the file", shoff+64*i)
+		if kind != objfmt.ShtNobits && off+held > size {
+			return bad(c.table, "section \(i) outside the file", from+HeaderBytes*i)
 		}
-		secs = secs.Append(elfSec{name: "", kind: kind, addr: addr, off: off, size: size, link: link})
+		out = out.Append(Section{NameAt: nameAt, Kind: kind, Flags: flags, Addr: addr, Off: off, Size: held, Link: link})
 	}
-	let strs = secs[shstrndx]
-	for i in 0..shnum {
-		c.at = int(strs.off) + int(nameOffs[i])
-		secs[i].name = try cstr(c)
+	out
+}
+
+func readSections(c mut cursor) []elfSec fails BadTable {
+	let t = try sectionTable(c)
+	let heads = try sectionHeaders(c, t.At, t.Entries, uint64(c.data.Len()))
+	let names = int(heads[t.Names].Off)
+	let mut secs = []elfSec{}
+	for h in heads {
+		c.at = names + int(h.NameAt)
+		secs = secs.Append(elfSec{name: try cstr(c), kind: h.Kind, addr: h.Addr, off: h.Off, size: h.Size, link: h.Link})
 	}
 	secs
 }
@@ -83,7 +168,7 @@ func ReadImage(data []byte) Image fails BadTable { try readImage(data, true) }
 func ReadSymbols(data []byte) Image fails BadTable { try readImage(data, false) }
 
 func readImage(data []byte, tables bool) Image fails BadTable {
-	if data.Len() < 64 || data[0] != byte(0x7f) || data[1] != byte('E') || data[2] != byte('L') || data[3] != byte('F') {
+	if !isElf64(data) {
 		return bad("image", "not an ELF file", 0)
 	}
 	let mut c = newCursor(data, 0, "image")

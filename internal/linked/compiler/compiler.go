@@ -5796,56 +5796,6 @@ func ergo__EqualOption_6(a, b option__Option[compiler_slint__PackageCopies]) boo
 	return (a.tag == b.tag) && (a.tag != 0 || ergo__EqualSome_6(a.as0(), b.as0()))
 }
 
-func ergo__ClonerecordShape(v compiler_slint__recordShape) compiler_slint__recordShape {
-	c := v
-	c.params = slices.Clone(v.params)
-	c.fields = slices.Clone(v.fields)
-	return c
-}
-
-func ergo__ClonenamedShape(v compiler_slint__namedShape) compiler_slint__namedShape {
-	c := v
-	c.shape = ergo__ClonerecordShape(v.shape)
-	return c
-}
-
-func ergo__CloneSlice_180(v []compiler_slint__namedShape) []compiler_slint__namedShape {
-	if v == nil {
-		return nil
-	}
-	c := make([]compiler_slint__namedShape, len(v))
-	for i, e := range v {
-		c[i] = ergo__ClonenamedShape(e)
-	}
-	return c
-}
-
-func ergo__CloneliteralSite(v compiler_slint__literalSite) compiler_slint__literalSite {
-	c := v
-	c.args = slices.Clone(v.args)
-	c.elts = slices.Clone(v.elts)
-	return c
-}
-
-func ergo__CloneSlice_179(v []compiler_slint__literalSite) []compiler_slint__literalSite {
-	if v == nil {
-		return nil
-	}
-	c := make([]compiler_slint__literalSite, len(v))
-	for i, e := range v {
-		c[i] = ergo__CloneliteralSite(e)
-	}
-	return c
-}
-
-func ergo__CloneRecordFacts(v compiler_slint__RecordFacts) compiler_slint__RecordFacts {
-	c := v
-	c.types = slices.Clone(v.types)
-	c.records = ergo__CloneSlice_180(v.records)
-	c.sites = ergo__CloneSlice_179(v.sites)
-	return c
-}
-
 func ergo__CloneSide_6(v dense__Side[compiler_scheck_sstore__PNode, uint32]) dense__Side[compiler_scheck_sstore__PNode, uint32] {
 	c := v
 	c.xs = slices.Clone(v.xs)
@@ -5947,7 +5897,7 @@ func slices__Filter[T any](env *ergo__Env, xs []T, keep func(*ergo__Env, T) (boo
 	/*line std/slices/slices.ergo:886:1*/ return out, nil
 }
 
-//line compiler.go:3210
+//line compiler.go:3160
 
 func ergo__slices__FilterKnown[T any](env *ergo__Env, xs []T, keep func(T) bool) ([]T, error) {
 	/*line std/slices/slices.ergo:880:1*/ out := []T{}
@@ -5960,7 +5910,7 @@ func ergo__slices__FilterKnown[T any](env *ergo__Env, xs []T, keep func(T) bool)
 	/*line std/slices/slices.ergo:886:1*/ return out, nil
 }
 
-//line compiler.go:3214
+//line compiler.go:3164
 
 func maps__GetOrMono_i2204751109(m map[string][]int, k string, def []int) []int {
 	/*line std/maps/maps.ergo:47:1*/ v_1, ok := m[k]
@@ -5972,7 +5922,7 @@ func maps__GetOrMono_i2204751109(m map[string][]int, k string, def []int) []int 
 	}
 }
 
-//line compiler.go:3216
+//line compiler.go:3166
 
 func slices__All[T any](env *ergo__Env, xs []T, accept func(*ergo__Env, T) (bool, error)) (bool, error) {
 	/*line std/slices/select.ergo:56:1*/ env.task.Check()
@@ -5989,7 +5939,7 @@ func slices__All[T any](env *ergo__Env, xs []T, accept func(*ergo__Env, T) (bool
 	/*line std/slices/select.ergo:62:1*/ return true, nil
 }
 
-//line compiler.go:3220
+//line compiler.go:3170
 
 func ergo__slices__AllKnown[T any](env *ergo__Env, xs []T, accept func(T) bool) (bool, error) {
 	/*line std/slices/select.ergo:57:1*/ for _, x := range xs {
@@ -6001,25 +5951,25 @@ func ergo__slices__AllKnown[T any](env *ergo__Env, xs []T, accept func(T) bool) 
 	/*line std/slices/select.ergo:62:1*/ return true, nil
 }
 
-//line compiler.go:3224
+//line compiler.go:3174
 
 func strings__LastIndexAny(s string, chars string) int {
 	/*line std/strings/strings.ergo:124:48*/ return go__strings.LastIndexAny(s, chars)
 }
 
-//line compiler.go:3226
+//line compiler.go:3176
 
 func strings__EqualFold(s string, t string) bool {
 	/*line std/strings/strings.ergo:157:42*/ return go__strings.EqualFold(s, t)
 }
 
-//line compiler.go:3228
+//line compiler.go:3178
 
 func slices__WithCapacityMono_i1520161758(n int) []compiler_slint__cycleEdgeRec {
 	/*line std/slices/slices.ergo:33:38*/ return make([]compiler_slint__cycleEdgeRec, 0, n)
 }
 
-//line compiler.go:3230
+//line compiler.go:3180
 
 func (r codegraph__Rows) Up(layers []string) []codegraph__Step {
 	/*line std/codegraph/codegraph.ergo:736:1*/ r_Nodes := r.Nodes
@@ -6037,7 +5987,7 @@ func (r codegraph__Rows) Up(layers []string) []codegraph__Step {
 	/*line std/codegraph/codegraph.ergo:748:1*/ return out
 }
 
-//line compiler.go:3232
+//line compiler.go:3182
 
 type codegraph__Step struct {
 	Kind string
@@ -6097,7 +6047,7 @@ func (r codegraph__Rows) Hidden() []codegraph__HiddenUse {
 	/*line std/codegraph/codegraph.ergo:656:1*/ return out
 }
 
-//line compiler.go:3240
+//line compiler.go:3190
 
 type codegraph__HiddenUse struct {
 	How     string
@@ -6136,7 +6086,7 @@ func (r codegraph__Rows) PhysicalLines(modules []int) codegraph__FileLengths {
 	/*line std/codegraph/layout.ergo:32:1*/ return codegraph__FileLengths{Files: files, Work: work}
 }
 
-//line compiler.go:3250
+//line compiler.go:3200
 
 type codegraph__FileLengths struct {
 	Files []codegraph__FileLength
@@ -6152,7 +6102,7 @@ func (f codegraph__FileLength) LongFile(max_1 int) bool {
 	/*line std/codegraph/layout.ergo:10:44*/ return f.Lines > max_1
 }
 
-//line compiler.go:3262
+//line compiler.go:3212
 
 func ergo__EqualSome_3(a, b option__Some[[]string]) bool {
 	return ergo__EqualSlice_18(a.Value, b.Value)
@@ -6277,7 +6227,7 @@ func (r codegraph__Rows) Directories(modules []int) codegraph__DirectoryList {
 	/*line std/codegraph/layout.ergo:128:1*/ return codegraph__DirectoryList{Directories: out, Work: work}
 }
 
-//line compiler.go:3272
+//line compiler.go:3222
 
 type codegraph__DirectoryList struct {
 	Directories []codegraph__Directory
@@ -6294,7 +6244,7 @@ func (d codegraph__Directory) WideDirectory(max_1 int) bool {
 	/*line std/codegraph/layout.ergo:52:48*/ return len(d.Members) > max_1
 }
 
-//line compiler.go:3285
+//line compiler.go:3235
 
 func (r codegraph__Rows) ObservedInterfaces(modules []int) codegraph__Interfaces {
 	/*line std/codegraph/interfaces.ergo:31:1*/ r_Nodes := r.Nodes
@@ -6509,7 +6459,7 @@ func (r codegraph__Rows) ObservedInterfaces(modules []int) codegraph__Interfaces
 	/*line std/codegraph/interfaces.ergo:155:1*/ return codegraph__Interfaces{Packages: out, Work: work}
 }
 
-//line compiler.go:3287
+//line compiler.go:3237
 
 type codegraph__Interfaces struct {
 	Packages []codegraph__Interface
@@ -6530,7 +6480,7 @@ func (i codegraph__Interface) Wide(max_1 int) bool {
 	/*line std/codegraph/interfaces.ergo:29:39*/ return len(i.Entries) > max_1 && i.Widest > max_1
 }
 
-//line compiler.go:3304
+//line compiler.go:3254
 
 type codegraph__InterfaceGroup struct {
 	Entries []int
@@ -6625,7 +6575,7 @@ func (r codegraph__Rows) ForeignRecordFieldWrites(modules []int) codegraph__Fore
 	/*line std/codegraph/layout.ergo:223:1*/ return codegraph__ForeignFieldWrites{Writes: out, Work: work}
 }
 
-//line compiler.go:3311
+//line compiler.go:3261
 
 type codegraph__ForeignFieldWrites struct {
 	Writes []codegraph__ForeignFieldWrite
@@ -6780,7 +6730,7 @@ func (r codegraph__Rows) ProductionUsesTestSupport(modules []int, support []code
 	/*line std/codegraph/pocock.ergo:110:1*/ return codegraph__TestSupportUses{Uses: out, Work: work}
 }
 
-//line compiler.go:3331
+//line compiler.go:3281
 
 type codegraph__TestSupportUses struct {
 	Uses []codegraph__TestSupportUse
@@ -6806,7 +6756,7 @@ func slices__WithCapacityMono_i2624676259(n int) []codegraph__SeamSpec {
 	/*line std/slices/slices.ergo:33:38*/ return make([]codegraph__SeamSpec, 0, n)
 }
 
-//line compiler.go:3353
+//line compiler.go:3303
 
 func (r codegraph__Rows) SeamEntrypoints(modules []int, seams []codegraph__SeamSpec) codegraph__SeamViolations {
 	/*line std/codegraph/pocock.ergo:181:1*/ r_Nodes := r.Nodes
@@ -6926,7 +6876,7 @@ func (r codegraph__Rows) SeamEntrypoints(modules []int, seams []codegraph__SeamS
 	/*line std/codegraph/pocock.ergo:260:1*/ return codegraph__SeamViolations{Violations: out, Work: work}
 }
 
-//line compiler.go:3355
+//line compiler.go:3305
 
 type codegraph__SeamViolations struct {
 	Violations []codegraph__SeamViolation
@@ -7157,7 +7107,7 @@ func (r codegraph__Rows) SiblingFolderCycles(modules []int) codegraph__FolderCyc
 	/*line std/codegraph/cycles.ergo:171:1*/ return codegraph__FolderCycles{Cycles: out, Work: work}
 }
 
-//line compiler.go:3372
+//line compiler.go:3322
 
 type codegraph__FolderCycles struct {
 	Cycles []codegraph__FolderCycle
@@ -7322,7 +7272,7 @@ func (r codegraph__Rows) DeclarationTanglesOf(modules []int) codegraph__Declarat
 	/*line std/codegraph/cycles.ergo:322:1*/ return codegraph__DeclarationTangles{Tangles: out, Work: work}
 }
 
-//line compiler.go:3387
+//line compiler.go:3337
 
 type codegraph__DeclarationTangles struct {
 	Tangles []codegraph__DeclarationTangle
@@ -7341,13 +7291,13 @@ func slices__RepeatMono_i398550328(xs []string, n int) []string {
 	/*line std/slices/slices.ergo:691:36*/ return ergo.SlicesRepeat[string](slices.Clip[[]string, string](xs), n)
 }
 
-//line compiler.go:3402
+//line compiler.go:3352
 
 func slices__WithCapacityMono_i4021875175(n int) []map[string]string {
 	/*line std/slices/slices.ergo:33:38*/ return make([]map[string]string, 0, n)
 }
 
-//line compiler.go:3404
+//line compiler.go:3354
 
 func ergo__ClonebareSite(v compiler_slint__bareSite) compiler_slint__bareSite {
 	c := v
@@ -7359,25 +7309,25 @@ func slices__RepeatMono_i1721357240(xs [][]dense__Opt[compiler_scheck_sstore__TK
 	/*line std/slices/slices.ergo:691:36*/ return ergo.SlicesRepeat[[]dense__Opt[compiler_scheck_sstore__TKey]](slices.Clip[[][]dense__Opt[compiler_scheck_sstore__TKey], []dense__Opt[compiler_scheck_sstore__TKey]](xs), n)
 }
 
-//line compiler.go:3412
+//line compiler.go:3362
 
 func slices__RepeatMono_i2082406685(xs [][]bool, n int) [][]bool {
 	/*line std/slices/slices.ergo:691:36*/ return ergo.SlicesRepeat[[]bool](slices.Clip[[][]bool, []bool](xs), n)
 }
 
-//line compiler.go:3414
+//line compiler.go:3364
 
 func slices__RepeatMono_i1924007367(xs [][]map[string]string, n int) [][]map[string]string {
 	/*line std/slices/slices.ergo:691:36*/ return ergo.SlicesRepeat[[]map[string]string](slices.Clip[[][]map[string]string, []map[string]string](xs), n)
 }
 
-//line compiler.go:3416
+//line compiler.go:3366
 
 func slices__RepeatMono_i2957449275(xs [][]uint8, n int) [][]uint8 {
 	/*line std/slices/slices.ergo:691:36*/ return ergo.SlicesRepeat[[]uint8](slices.Clip[[][]uint8, []uint8](xs), n)
 }
 
-//line compiler.go:3418
+//line compiler.go:3368
 
 func ergo__CloneUnitInput(v compiler_slint__UnitInput) compiler_slint__UnitInput {
 	c := v
@@ -7536,14 +7486,14 @@ func ergo__strconv__ftoaOwned(dst []uint8, f float64, fmt uint8, prec int) []uin
 	}
 }
 
-//line compiler.go:3427
+//line compiler.go:3377
 
 // strconv__ftoa copies its owned arguments into ergo__strconv__ftoaOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__ftoa(dst []uint8, f float64, fmt uint8, prec int) []uint8 {
 	/*line std/strconv/ftoa.ergo:112:5*/ return ergo__strconv__ftoaOwned(slices.Clone[[]uint8, uint8](dst), f, fmt, prec)
 }
 
-//line compiler.go:3430
+//line compiler.go:3380
 
 func strconv__special(s string) strconv__specialFloat {
 	/*line std/strconv/atof.ergo:104:1*/ if len(s) == 0 {
@@ -7580,7 +7530,7 @@ func strconv__special(s string) strconv__specialFloat {
 	/*line std/strconv/atof.ergo:123:1*/ return strconv__specialFloat{F: 0.0, N: 0}
 }
 
-//line compiler.go:3432
+//line compiler.go:3382
 
 type strconv__specialFloat struct {
 	F float64
@@ -7745,7 +7695,7 @@ func strconv__readFloat(s string) strconv__floatText {
 	/*line std/strconv/atof.ergo:267:1*/ return strconv__floatText{Mant: mant, Exp: exp, Flags: flags}
 }
 
-//line compiler.go:3439
+//line compiler.go:3389
 
 type strconv__floatText struct {
 	Mant  uint64
@@ -7791,7 +7741,7 @@ func strconv__atofHex(mant0 uint64, exp0 int, neg bool, trunc bool) strconv__par
 	/*line std/strconv/atof.ergo:382:1*/ return strconv__bitsOf(0, mant, exp, neg)
 }
 
-//line compiler.go:3447
+//line compiler.go:3397
 
 type strconv__parsedBits struct {
 	Bits uint64
@@ -7802,7 +7752,7 @@ func math__Float64frombits(b uint64) float64 {
 	/*line std/math/math.ergo:187:41*/ return go__math.Float64frombits(b)
 }
 
-//line compiler.go:3454
+//line compiler.go:3404
 
 func strconv__exactFloat(mant uint64, exp0 int, neg bool) strconv__exact {
 	/*line std/strconv/atof.ergo:321:1*/ f := float64(mant)
@@ -7829,7 +7779,7 @@ func strconv__exactFloat(mant uint64, exp0 int, neg bool) strconv__exact {
 	/*line std/strconv/atof.ergo:342:1*/ return strconv__exact{F: 0.0, Ok: false}
 }
 
-//line compiler.go:3456
+//line compiler.go:3406
 
 type strconv__exact struct {
 	F  float64
@@ -7869,7 +7819,7 @@ func strconv__parseFloat64(d uint64, p int, sign uint64) strconv__parsed {
 	}
 }
 
-//line compiler.go:3463
+//line compiler.go:3413
 
 type strconv__parsed struct {
 	F    float64
@@ -7880,7 +7830,7 @@ func math__Float64bits(f float64) uint64 {
 	/*line std/math/math.ergo:184:37*/ return go__math.Float64bits(f)
 }
 
-//line compiler.go:3470
+//line compiler.go:3420
 
 type strconv__decimal struct {
 	nd    int
@@ -7977,7 +7927,7 @@ func (b *strconv__decimal) setDecimal(s string) bool {
 	/*line std/strconv/decimal.ergo:473:1*/ return i == len(s)
 }
 
-//line compiler.go:3480
+//line compiler.go:3430
 
 func (d *strconv__decimal) floatBitsOf() strconv__parsedBits {
 	/*line std/strconv/decimal.ergo:334:1*/ exp := 0
@@ -8037,13 +7987,13 @@ func (d *strconv__decimal) floatBitsOf() strconv__parsedBits {
 	/*line std/strconv/decimal.ergo:376:1*/ return strconv__bitsOf(0, mant, exp, d.neg)
 }
 
-//line compiler.go:3482
+//line compiler.go:3432
 
 func dense__nextMono_i1278758797(n int) dense__ID[compiler_ssyntax__Cmt] {
 	/*line std/dense/dense.ergo:84:28*/ return dense__ID[compiler_ssyntax__Cmt]{n: ergo.Narrow[uint32, int](n+1, "uint32", "std/dense/dense.ergo:84:38") - uint32(1)}
 }
 
-//line compiler.go:3484
+//line compiler.go:3434
 
 func strconv__formatInt(n int64, base strconv__Base) string {
 	/*line std/strconv/native.ergo:81:1*/ if base == strconv__Base(10) {
@@ -8052,73 +8002,73 @@ func strconv__formatInt(n int64, base strconv__Base) string {
 	/*line std/strconv/native.ergo:84:1*/ return ergo.StringsBuilderTextOwned(ergo__strconv__appendBitsOwned(make([]uint8, 0, 20), strconv__magnitude(n), base, n < int64(0)))
 }
 
-//line compiler.go:3486
+//line compiler.go:3436
 
 func dense__NewCountMono_i2183611865() dense__Count[compiler_scheck_sstore__FunctionClaim] {
 	/*line std/dense/dense.ergo:381:30*/ return dense__Count[compiler_scheck_sstore__FunctionClaim]{n: uint32(0)}
 }
 
-//line compiler.go:3488
+//line compiler.go:3438
 
 func dense__NewColMono_i520772626() dense__Col[compiler_scheck_sstore__FunctionClaim, dense__ID[compiler_scheck_sstore__TKey]] {
 	/*line std/dense/dense.ergo:453:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, dense__ID[compiler_scheck_sstore__TKey]]{xs: []dense__ID[compiler_scheck_sstore__TKey]{}}
 }
 
-//line compiler.go:3490
+//line compiler.go:3440
 
 func dense__NewColMono_i2822413395() dense__Col[compiler_scheck_sstore__FunctionClaim, []bool] {
 	/*line std/dense/dense.ergo:453:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, []bool]{xs: [][]bool{}}
 }
 
-//line compiler.go:3492
+//line compiler.go:3442
 
 func dense__NewColMono_i2794223880() dense__Col[compiler_scheck_sstore__FunctionClaim, []int] {
 	/*line std/dense/dense.ergo:453:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, []int]{xs: [][]int{}}
 }
 
-//line compiler.go:3494
+//line compiler.go:3444
 
 func dense__NewColMono_i1112162161() dense__Col[compiler_scheck_sstore__FunctionClaim, [][]compiler_scheck_sstore__ClaimTerm] {
 	/*line std/dense/dense.ergo:453:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, [][]compiler_scheck_sstore__ClaimTerm]{xs: [][][]compiler_scheck_sstore__ClaimTerm{}}
 }
 
-//line compiler.go:3496
+//line compiler.go:3446
 
 func dense__NewColMono_i2255260719() dense__Col[compiler_scheck_sstore__FunctionClaim, []compiler_scheck_sstore__FunctionMember] {
 	/*line std/dense/dense.ergo:453:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, []compiler_scheck_sstore__FunctionMember]{xs: [][]compiler_scheck_sstore__FunctionMember{}}
 }
 
-//line compiler.go:3498
+//line compiler.go:3448
 
 func dense__NewColMono_i356554207() dense__Col[compiler_scheck_sstore__FunctionClaim, bool] {
 	/*line std/dense/dense.ergo:453:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, bool]{xs: []bool{}}
 }
 
-//line compiler.go:3500
+//line compiler.go:3450
 
 func dense__NewSideMono_i3848774760(zero []dense__ID[compiler_scheck_sstore__FunctionClaim]) dense__Side[compiler_scheck_sstore__TKey, []dense__ID[compiler_scheck_sstore__FunctionClaim]] {
 	/*line std/dense/dense.ergo:498:40*/ return dense__Side[compiler_scheck_sstore__TKey, []dense__ID[compiler_scheck_sstore__FunctionClaim]]{xs: [][]dense__ID[compiler_scheck_sstore__FunctionClaim]{}, zero: zero}
 }
 
-//line compiler.go:3502
+//line compiler.go:3452
 
 func dense__ColSetOfMono_i2389044963(c *dense__Col[compiler_scheck_sstore__Decl, compiler_scheck_sstore__Prints], id dense__ID[compiler_scheck_sstore__Decl], v compiler_scheck_sstore__Prints) {
 	/*line std/dense/dense.ergo:469:51*/ c.xs[int(id.n)] = v
 }
 
-//line compiler.go:3504
+//line compiler.go:3454
 
 func dense__NewStack[T any]() dense__Stack[T] {
 	/*line std/dense/dense.ergo:627:30*/ return dense__Stack[T]{items: []T{}, top: 0}
 }
 
-//line compiler.go:3506
+//line compiler.go:3456
 
 func dense__NewStackMono_i1188892464() dense__Stack[compiler_scheck_sbind__local] {
 	/*line std/dense/dense.ergo:627:30*/ return dense__Stack[compiler_scheck_sbind__local]{items: []compiler_scheck_sbind__local{}, top: 0}
 }
 
-//line compiler.go:3508
+//line compiler.go:3458
 
 type dense__Stack[T any] struct {
 	items []T
@@ -8129,7 +8079,7 @@ func dense__NewColMono_i4273438022() dense__Col[dense__Str, uint32] {
 	/*line std/dense/dense.ergo:453:32*/ return dense__Col[dense__Str, uint32]{xs: []uint32{}}
 }
 
-//line compiler.go:3515
+//line compiler.go:3465
 
 func dense__SideSideSetMono_i211582394(s *dense__Side[compiler_scheck_sstore__PNode, uint32], id dense__ID[compiler_scheck_sstore__PNode], v uint32) {
 	/*line std/dense/dense.ergo:527:1*/ i := int(id.n)
@@ -8139,7 +8089,7 @@ func dense__SideSideSetMono_i211582394(s *dense__Side[compiler_scheck_sstore__PN
 	/*line std/dense/dense.ergo:531:1*/ s.xs[i] = v
 }
 
-//line compiler.go:3517
+//line compiler.go:3467
 
 func dense__SideSideSetMono_i1585289469(s *dense__Side[compiler_scheck_sstore__PNode, uint8], id dense__ID[compiler_scheck_sstore__PNode], v uint8) {
 	/*line std/dense/dense.ergo:527:1*/ i := int(id.n)
@@ -8149,7 +8099,7 @@ func dense__SideSideSetMono_i1585289469(s *dense__Side[compiler_scheck_sstore__P
 	/*line std/dense/dense.ergo:531:1*/ s.xs[i] = v
 }
 
-//line compiler.go:3519
+//line compiler.go:3469
 
 func dense__SideSideSetMono_i2689670784(s *dense__Side[compiler_scheck_sstore__PNode, compiler_scheck_sstore__XRef], id dense__ID[compiler_scheck_sstore__PNode], v compiler_scheck_sstore__XRef) {
 	/*line std/dense/dense.ergo:527:1*/ i := int(id.n)
@@ -8159,13 +8109,13 @@ func dense__SideSideSetMono_i2689670784(s *dense__Side[compiler_scheck_sstore__P
 	/*line std/dense/dense.ergo:531:1*/ s.xs[i] = v
 }
 
-//line compiler.go:3521
+//line compiler.go:3471
 
 func dense__IDOptOfMono_i290092329(id dense__ID[dense__Str]) dense__Opt[dense__Str] {
 	/*line std/dense/dense.ergo:49:33*/ return dense__Opt[dense__Str]{n: id.n + uint32(1)}
 }
 
-//line compiler.go:3523
+//line compiler.go:3473
 
 func dense__SideSideSetMono_i4261840121(s *dense__Side[compiler_scheck_sstore__PNode, dense__Opt[dense__Str]], id dense__ID[compiler_scheck_sstore__PNode], v dense__Opt[dense__Str]) {
 	/*line std/dense/dense.ergo:527:1*/ i := int(id.n)
@@ -8175,7 +8125,7 @@ func dense__SideSideSetMono_i4261840121(s *dense__Side[compiler_scheck_sstore__P
 	/*line std/dense/dense.ergo:531:1*/ s.xs[i] = v
 }
 
-//line compiler.go:3525
+//line compiler.go:3475
 
 func dense__SideSideSetMono_i229794944(s *dense__Side[compiler_scheck_sstore__TKey, bool], id dense__ID[compiler_scheck_sstore__TKey], v bool) {
 	/*line std/dense/dense.ergo:527:1*/ i := int(id.n)
@@ -8185,91 +8135,91 @@ func dense__SideSideSetMono_i229794944(s *dense__Side[compiler_scheck_sstore__TK
 	/*line std/dense/dense.ergo:531:1*/ s.xs[i] = v
 }
 
-//line compiler.go:3527
+//line compiler.go:3477
 
 func dense__ColOfMono_i229794944(c dense__Col[compiler_scheck_sstore__TKey, bool], id dense__ID[compiler_scheck_sstore__TKey]) bool {
 	/*line std/dense/dense.ergo:466:41*/ return c.xs[int(id.n)]
 }
 
-//line compiler.go:3529
+//line compiler.go:3479
 
 func slices__WithCapacityMono_i1298541596(n int) []dense__ID[compiler_scheck_sstore__TKey] {
 	/*line std/slices/slices.ergo:33:38*/ return make([]dense__ID[compiler_scheck_sstore__TKey], 0, n)
 }
 
-//line compiler.go:3531
+//line compiler.go:3481
 
 func slices__Clone_3[T any](xs []T) []T {
 	/*line std/slices/slices.ergo:600:28*/ return ergo.SlicesClone[T](slices.Clip[[]T, T](xs))
 }
 
-//line compiler.go:3533
+//line compiler.go:3483
 
 func slices__CloneMono_1_i1298541596(xs []dense__ID[compiler_scheck_sstore__TKey]) []dense__ID[compiler_scheck_sstore__TKey] {
 	/*line std/slices/slices.ergo:600:28*/ return ergo.SlicesClone[dense__ID[compiler_scheck_sstore__TKey]](slices.Clip[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](xs))
 }
 
-//line compiler.go:3535
+//line compiler.go:3485
 
 func dense__NewSideMono_i211582394(zero uint32) dense__Side[compiler_scheck_sstore__PNode, uint32] {
 	/*line std/dense/dense.ergo:498:40*/ return dense__Side[compiler_scheck_sstore__PNode, uint32]{xs: []uint32{}, zero: zero}
 }
 
-//line compiler.go:3537
+//line compiler.go:3487
 
 func dense__NewSideMono_i1585289469(zero uint8) dense__Side[compiler_scheck_sstore__PNode, uint8] {
 	/*line std/dense/dense.ergo:498:40*/ return dense__Side[compiler_scheck_sstore__PNode, uint8]{xs: []uint8{}, zero: zero}
 }
 
-//line compiler.go:3539
+//line compiler.go:3489
 
 func dense__NoIDMono_i290092329() dense__Opt[dense__Str] {
 	/*line std/dense/dense.ergo:52:24*/ return dense__Opt[dense__Str]{n: uint32(0)}
 }
 
-//line compiler.go:3541
+//line compiler.go:3491
 
 func dense__NewSideMono_i4261840121(zero dense__Opt[dense__Str]) dense__Side[compiler_scheck_sstore__PNode, dense__Opt[dense__Str]] {
 	/*line std/dense/dense.ergo:498:40*/ return dense__Side[compiler_scheck_sstore__PNode, dense__Opt[dense__Str]]{xs: []dense__Opt[dense__Str]{}, zero: zero}
 }
 
-//line compiler.go:3543
+//line compiler.go:3493
 
 func dense__NewSideMono_i2689670784(zero compiler_scheck_sstore__XRef) dense__Side[compiler_scheck_sstore__PNode, compiler_scheck_sstore__XRef] {
 	/*line std/dense/dense.ergo:498:40*/ return dense__Side[compiler_scheck_sstore__PNode, compiler_scheck_sstore__XRef]{xs: []compiler_scheck_sstore__XRef{}, zero: zero}
 }
 
-//line compiler.go:3545
+//line compiler.go:3495
 
 func slices__WithCapacityMono_i472141720(n int) []dense__Opt[compiler_scheck_sstore__TKey] {
 	/*line std/slices/slices.ergo:33:38*/ return make([]dense__Opt[compiler_scheck_sstore__TKey], 0, n)
 }
 
-//line compiler.go:3547
+//line compiler.go:3497
 
 func slices__RepeatMono_i746773805(xs []dense__Opt[compiler_ssyntax__Node], n int) []dense__Opt[compiler_ssyntax__Node] {
 	/*line std/slices/slices.ergo:691:36*/ return ergo.SlicesRepeat[dense__Opt[compiler_ssyntax__Node]](slices.Clip[[]dense__Opt[compiler_ssyntax__Node], dense__Opt[compiler_ssyntax__Node]](xs), n)
 }
 
-//line compiler.go:3549
+//line compiler.go:3499
 
 func (c dense__Col[K, V]) In(id dense__ID[K]) bool {
 	/*line std/dense/dense.ergo:463:44*/ return int(id.n) < len(c.xs)
 }
 
-//line compiler.go:3551
+//line compiler.go:3501
 
 func dense__ColInMono_i3801827304(c dense__Col[compiler_scheck_sstore__PNode, int], id dense__ID[compiler_scheck_sstore__PNode]) bool {
 	/*line std/dense/dense.ergo:463:44*/ return int(id.n) < len(c.xs)
 }
 
-//line compiler.go:3553
+//line compiler.go:3503
 
 func dense__ColOfMono_i3801827304(c dense__Col[compiler_scheck_sstore__PNode, int], id dense__ID[compiler_scheck_sstore__PNode]) int {
 	/*line std/dense/dense.ergo:466:41*/ return c.xs[int(id.n)]
 }
 
-//line compiler.go:3555
+//line compiler.go:3505
 
 func ergo__CloneTuple_149(v struct {
 	F0 int
@@ -8287,19 +8237,19 @@ func dense__ColSetOfMono_i82272682(c *dense__Col[compiler_scheck_sstore__PNode, 
 	/*line std/dense/dense.ergo:469:51*/ c.xs[int(id.n)] = v
 }
 
-//line compiler.go:3569
+//line compiler.go:3519
 
 func dense__ColInMono_i82272682(c dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__TKey]], id dense__ID[compiler_scheck_sstore__PNode]) bool {
 	/*line std/dense/dense.ergo:463:44*/ return int(id.n) < len(c.xs)
 }
 
-//line compiler.go:3571
+//line compiler.go:3521
 
 func strings__Compare(a string, b string) int {
 	/*line std/strings/pad.ergo:6:39*/ return go__strings.Compare(a, b)
 }
 
-//line compiler.go:3573
+//line compiler.go:3523
 
 func dense__OptUnpackMono_i2382804285(o dense__Opt[compiler_scheck_sstore__PNode]) option__Option[dense__ID[compiler_scheck_sstore__PNode]] {
 	/*line std/dense/dense.ergo:61:1*/ if o.n == uint32(0) {
@@ -8308,7 +8258,7 @@ func dense__OptUnpackMono_i2382804285(o dense__Opt[compiler_scheck_sstore__PNode
 	/*line std/dense/dense.ergo:64:1*/ return option__Option[dense__ID[compiler_scheck_sstore__PNode]]{}.of0(option__Some[dense__ID[compiler_scheck_sstore__PNode]]{Value: dense__ID[compiler_scheck_sstore__PNode]{n: o.n - uint32(1)}})
 }
 
-//line compiler.go:3575
+//line compiler.go:3525
 
 func slices__Dedupe[T comparable](xs []T) []T {
 	/*line std/slices/select.ergo:104:1*/ seen := map[T]bool{}
@@ -8327,7 +8277,7 @@ func slices__Dedupe[T comparable](xs []T) []T {
 	/*line std/slices/select.ergo:112:1*/ return out
 }
 
-//line compiler.go:3577
+//line compiler.go:3527
 
 func slices__DedupeMono_i2515107422(xs []int) []int {
 	/*line std/slices/select.ergo:104:1*/ seen := map[int]bool{}
@@ -8346,7 +8296,14 @@ func slices__DedupeMono_i2515107422(xs []int) []int {
 	/*line std/slices/select.ergo:112:1*/ return out
 }
 
-//line compiler.go:3579
+//line compiler.go:3529
+
+func ergo__ClonerecordShape(v compiler_slint__recordShape) compiler_slint__recordShape {
+	c := v
+	c.params = slices.Clone(v.params)
+	c.fields = slices.Clone(v.fields)
+	return c
+}
 
 func ergo__CloneSlice_44(v [][]string) [][]string {
 	if v == nil {
@@ -8385,7 +8342,7 @@ func compiler_ssemhash__digest(b []uint8) string {
 	/*line semhash/semhash.ergo:81:5*/ return ergo__compiler_ssemhash__digestOwned(slices.Clone[[]uint8, uint8](b))
 }
 
-//line compiler.go:3614
+//line compiler.go:3571
 
 func slices__EqualMono_1_i398550328(a []string, b []string) bool {
 	/*line std/slices/slices.ergo:774:1*/ if len(a) != len(b) {
@@ -8399,7 +8356,7 @@ func slices__EqualMono_1_i398550328(a []string, b []string) bool {
 	/*line std/slices/slices.ergo:782:1*/ return true
 }
 
-//line compiler.go:3616
+//line compiler.go:3573
 
 // ergo__compiler_slint__tabHalsteadFixedOpV are HalsteadFixedOp's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_slint__tabHalsteadFixedOpK [256]ergo.MemoFlag
@@ -8423,28 +8380,28 @@ func dense__SideSideOfMono_i1585289469(s dense__Side[compiler_scheck_sstore__PNo
 	}
 }
 
-//line compiler.go:3632
+//line compiler.go:3589
 
 // compiler_slint__stringlyRemoveNames copies its owned arguments into ergo__compiler_slint__stringlyRemoveNamesOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_slint__stringlyRemoveNames(list []string, names []string) []string {
 	/*line lint/stringly_error.ergo:47:5*/ return ergo__compiler_slint__stringlyRemoveNamesOwned(slices.Clone[[]string, string](list), names)
 }
 
-//line compiler.go:3635
+//line compiler.go:3592
 
 // compiler_slint__stringlyAddNames copies its owned arguments into ergo__compiler_slint__stringlyAddNamesOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_slint__stringlyAddNames(list []string, names []string) []string {
 	/*line lint/stringly_error.ergo:29:5*/ return ergo__compiler_slint__stringlyAddNamesOwned(slices.Clone[[]string, string](list), names)
 }
 
-//line compiler.go:3638
+//line compiler.go:3595
 
 // compiler_slint__stringlyVisitList copies its owned arguments into ergo__compiler_slint__stringlyVisitListOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_slint__stringlyVisitList(p compiler_ssyntax__Parsed, fi compiler_slint__FileIndex, rel string, sev uint8, quals []string, list compiler_ssyntax__List, errs []string, texts []string, out *[]compiler_slint__Finding) {
 	/*line lint/stringly_error.ergo:423:5*/ ergo__compiler_slint__stringlyVisitListOwned(p, fi, rel, sev, quals, list, slices.Clone[[]string, string](errs), slices.Clone[[]string, string](texts), out)
 }
 
-//line compiler.go:3641
+//line compiler.go:3598
 
 func (r codegraph__Rows) LevelOf(level codegraph__Level, tests bool) codegraph__LevelGraph {
 	/*line std/codegraph/codegraph.ergo:193:1*/ r_Nodes := r.Nodes
@@ -8499,7 +8456,7 @@ func (r codegraph__Rows) LevelOf(level codegraph__Level, tests bool) codegraph__
 	/*line std/codegraph/codegraph.ergo:226:1*/ return codegraph__LevelGraph{Graph: graph__Of(len(nodes), edges), Nodes: nodes}
 }
 
-//line compiler.go:3643
+//line compiler.go:3600
 
 type codegraph__Packages struct {
 }
@@ -8538,7 +8495,7 @@ func (g graph__Graph) Edges() []graph__Edge {
 	/*line std/graph/graph.ergo:94:1*/ return out
 }
 
-//line compiler.go:3671
+//line compiler.go:3628
 
 type graph__Edge struct {
 	From int
@@ -8554,7 +8511,7 @@ func codegraph__layerOf(layers []string, path string) int {
 	/*line std/codegraph/codegraph.ergo:729:1*/ return (-1)
 }
 
-//line compiler.go:3678
+//line compiler.go:3635
 
 func (r codegraph__Rows) packageOf(id int) int {
 	/*line std/codegraph/codegraph.ergo:120:1*/ r_Nodes := r.Nodes
@@ -8568,7 +8525,7 @@ func (r codegraph__Rows) packageOf(id int) int {
 	/*line std/codegraph/codegraph.ergo:128:1*/ return (-1)
 }
 
-//line compiler.go:3680
+//line compiler.go:3637
 
 type codegraph__place struct {
 	Package  int
@@ -8594,7 +8551,7 @@ func (r codegraph__Rows) placeOf(i int, chosen map[int]bool) codegraph__place {
 	/*line std/codegraph/interfaces.ergo:189:1*/ return at
 }
 
-//line compiler.go:3690
+//line compiler.go:3647
 
 func (r codegraph__Rows) placed(i int, parent codegraph__place, chosen map[int]bool) codegraph__place {
 	/*line std/codegraph/interfaces.ergo:159:1*/ row := r.Nodes[i]
@@ -8621,13 +8578,13 @@ func (r codegraph__Rows) placed(i int, parent codegraph__place, chosen map[int]b
 	/*line std/codegraph/interfaces.ergo:175:1*/ return at
 }
 
-//line compiler.go:3692
+//line compiler.go:3649
 
 func codegraph__childEntry(parts []string, k int) string {
 	/*line std/codegraph/layout.ergo:54:48*/ return parts[k]
 }
 
-//line compiler.go:3694
+//line compiler.go:3651
 
 func maps__GetOrMono_i2990962909(m map[string][]string, k string, def []string) []string {
 	/*line std/maps/maps.ergo:47:1*/ v_1, ok := m[k]
@@ -8639,7 +8596,7 @@ func maps__GetOrMono_i2990962909(m map[string][]string, k string, def []string) 
 	}
 }
 
-//line compiler.go:3696
+//line compiler.go:3653
 
 func maps__GetOrMono_i1571956745(m map[string]int, k string, def int) int {
 	/*line std/maps/maps.ergo:47:1*/ v_1, ok := m[k]
@@ -8651,7 +8608,7 @@ func maps__GetOrMono_i1571956745(m map[string]int, k string, def int) int {
 	}
 }
 
-//line compiler.go:3698
+//line compiler.go:3655
 
 func codegraph__resolve(aliases map[int]int, from int) struct {
 	F0 int
@@ -8687,13 +8644,13 @@ func codegraph__resolve(aliases map[int]int, from int) struct {
 	}
 }
 
-//line compiler.go:3703
+//line compiler.go:3660
 
 func codegraph__callable(sub string) bool {
 	/*line std/codegraph/interfaces.ergo:211:33*/ return sub == "func" || sub == "operation"
 }
 
-//line compiler.go:3705
+//line compiler.go:3662
 
 func maps__GetOrMono_i463546259(m map[int][]int, k int, def []int) []int {
 	/*line std/maps/maps.ergo:47:1*/ v_1, ok := m[k]
@@ -8705,7 +8662,7 @@ func maps__GetOrMono_i463546259(m map[int][]int, k int, def []int) []int {
 	}
 }
 
-//line compiler.go:3707
+//line compiler.go:3664
 
 func maps__GetOrMono_i318648547(m map[int]int, k int, def int) int {
 	/*line std/maps/maps.ergo:47:1*/ v_1, ok := m[k]
@@ -8717,33 +8674,33 @@ func maps__GetOrMono_i318648547(m map[int]int, k int, def int) int {
 	}
 }
 
-//line compiler.go:3709
+//line compiler.go:3666
 
 func codegraph__exported(name string) bool {
 	/*line std/codegraph/interfaces.ergo:214:1*/ last := name[strings__LastIndex(name, ".")+1 : len(name)]
 	/*line std/codegraph/interfaces.ergo:215:1*/ return last != "" && utf8__IsUpper(ergo.UTF8DecodeRuneInString(last).Rune)
 }
 
-//line compiler.go:3711
+//line compiler.go:3668
 
 func ergo__slices__ConcatOwned[T any](a []T, b []T) []T {
 	/*line std/slices/slices.ergo:617:35*/ return ergo.SlicesConcatOwned[T](a, b)
 }
 
-//line compiler.go:3713
+//line compiler.go:3670
 
 // slices__Concat_1 copies its owned arguments into ergo__slices__ConcatOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func slices__Concat_1[T any](a []T, b []T) []T {
 	/*line std/slices/slices.ergo:617:5*/ return ergo__slices__ConcatOwned[T](slices.Clone[[]T, T](a), b)
 }
 
-//line compiler.go:3716
+//line compiler.go:3673
 
 func codegraph__isFieldWrite(how string) bool {
 	/*line std/codegraph/layout.ergo:160:37*/ return how == "write"
 }
 
-//line compiler.go:3718
+//line compiler.go:3675
 
 func codegraph__hasPrivateField(priv map[int]int, record int) bool {
 	/*line std/codegraph/layout.ergo:162:60*/ value, found := priv[record]
@@ -8754,13 +8711,13 @@ func codegraph__hasPrivateField(priv map[int]int, record int) bool {
 	/*line std/codegraph/layout.ergo:162:60*/ return entry != option__Option[int]{}.of1(option__None{})
 }
 
-//line compiler.go:3720
+//line compiler.go:3677
 
 func codegraph__callerExempt(ord bool, fileHasTest bool) bool {
 	/*line std/codegraph/pocock.ergo:17:53*/ return !ord
 }
 
-//line compiler.go:3722
+//line compiler.go:3679
 
 func codegraph__supportAllowed(callerSeams []string, targetSeams []string) bool {
 	/*line std/codegraph/pocock.ergo:20:1*/ if len(callerSeams) == 0 {
@@ -8774,7 +8731,7 @@ func codegraph__supportAllowed(callerSeams []string, targetSeams []string) bool 
 	/*line std/codegraph/pocock.ergo:28:1*/ return false
 }
 
-//line compiler.go:3724
+//line compiler.go:3681
 
 func (r codegraph__Rows) roleOf(i int, roles []string) string {
 	/*line std/codegraph/pocock.ergo:152:1*/ r_Nodes := r.Nodes
@@ -8806,19 +8763,19 @@ func (r codegraph__Rows) roleOf(i int, roles []string) string {
 	/*line std/codegraph/pocock.ergo:178:1*/ return "ordinary"
 }
 
-//line compiler.go:3726
+//line compiler.go:3683
 
 func codegraph__inSeam(pkg string, s codegraph__SeamSpec) bool {
 	/*line std/codegraph/pocock.ergo:147:1*/ return slices__ContainsMono_i398550328(s.Packages, pkg) || s.Root != "" && (pkg == s.Root || strings__HasPrefix(pkg, s.Root+"/"))
 }
 
-//line compiler.go:3728
+//line compiler.go:3685
 
 func codegraph__insideTestViolates(hasTest bool, hasOrdinary bool) bool {
 	/*line std/codegraph/pocock.ergo:150:63*/ return hasTest
 }
 
-//line compiler.go:3730
+//line compiler.go:3687
 
 func codegraph__folderParts(path string) []string {
 	/*line std/codegraph/cycles.ergo:18:1*/ raw := strings__Split(path, "/")
@@ -8834,7 +8791,7 @@ func codegraph__folderParts(path string) []string {
 	/*line std/codegraph/cycles.ergo:28:1*/ return rt.SliceCut[[]string, string](parts, 0, len(parts)-1)
 }
 
-//line compiler.go:3732
+//line compiler.go:3689
 
 type codegraph__folderEdge struct {
 	From string
@@ -8852,13 +8809,13 @@ func maps__GetOrMono_i3544308547(m map[int][]string, k int, def []string) []stri
 	}
 }
 
-//line compiler.go:3740
+//line compiler.go:3697
 
 func codegraph__folderChild(parts []string, common int) string {
 	/*line std/codegraph/cycles.ergo:31:54*/ return parts[common]
 }
 
-//line compiler.go:3742
+//line compiler.go:3699
 
 func maps__GetOrMono_i2650411456(m map[string][]codegraph__folderEdge, k string, def []codegraph__folderEdge) []codegraph__folderEdge {
 	/*line std/maps/maps.ergo:47:1*/ v_1, ok := m[k]
@@ -8870,7 +8827,7 @@ func maps__GetOrMono_i2650411456(m map[string][]codegraph__folderEdge, k string,
 	}
 }
 
-//line compiler.go:3744
+//line compiler.go:3701
 
 func graph__Of(size int, edges []graph__Edge) graph__Graph {
 	/*line std/graph/graph.ergo:39:9*/ var if2 int
@@ -8905,7 +8862,7 @@ func graph__Of(size int, edges []graph__Edge) graph__Graph {
 	/*line std/graph/graph.ergo:61:1*/ return graph__Graph{Size: n, Starts: starts, Targets: targets}
 }
 
-//line compiler.go:3746
+//line compiler.go:3703
 
 type graph__Graph struct {
 	Starts  []int
@@ -8925,7 +8882,7 @@ func (g graph__Graph) Cycles() []graph__Cycle {
 	/*line std/graph/graph.ergo:317:1*/ return out
 }
 
-//line compiler.go:3754
+//line compiler.go:3711
 
 type graph__Cycle struct {
 	Nodes []int
@@ -8942,13 +8899,13 @@ func maps__GetOrMono_i494569873(m map[string]string, k string, def string) strin
 	}
 }
 
-//line compiler.go:3761
+//line compiler.go:3718
 
 func (p codegraph__place) tangleNode() int {
 	/*line std/codegraph/cycles.ergo:201:31*/ return p.Top
 }
 
-//line compiler.go:3763
+//line compiler.go:3720
 
 func ergo__CloneSlice_177(v []compiler_slint__bareSite) []compiler_slint__bareSite {
 	if v == nil {
@@ -8967,14 +8924,14 @@ func ergo__strconv__appendTextOwned(dst0 []uint8, s string) []uint8 {
 	/*line std/strconv/ftoa.ergo:178:1*/ return dst
 }
 
-//line compiler.go:3776
+//line compiler.go:3733
 
 // strconv__appendText copies its owned arguments into ergo__strconv__appendTextOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__appendText(dst0 []uint8, s string) []uint8 {
 	/*line std/strconv/ftoa.ergo:175:5*/ return ergo__strconv__appendTextOwned(slices.Clone[[]uint8, uint8](dst0), s)
 }
 
-//line compiler.go:3779
+//line compiler.go:3736
 
 func ergo__strconv__fmtBOwned(dst0 []uint8, neg bool, mant uint64, exp int) []uint8 {
 	/*line std/strconv/ftoa.ergo:287:1*/ dst := dst0
@@ -8988,14 +8945,14 @@ func ergo__strconv__fmtBOwned(dst0 []uint8, neg bool, mant uint64, exp int) []ui
 	/*line std/strconv/ftoa.ergo:295:1*/ return ergo__strconv__AppendIntOwned(dst, int64(exp), strconv__Base(10))
 }
 
-//line compiler.go:3781
+//line compiler.go:3738
 
 // strconv__fmtB copies its owned arguments into ergo__strconv__fmtBOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__fmtB(dst0 []uint8, neg bool, mant uint64, exp int) []uint8 {
 	/*line std/strconv/ftoa.ergo:286:5*/ return ergo__strconv__fmtBOwned(slices.Clone[[]uint8, uint8](dst0), neg, mant, exp)
 }
 
-//line compiler.go:3784
+//line compiler.go:3741
 
 func ergo__strconv__fmtXOwned(dst0 []uint8, prec int, fmt uint8, neg bool, mant0 uint64, exp0 int) []uint8 {
 	/*line std/strconv/ftoa.ergo:301:15*/ var if6 int
@@ -9075,14 +9032,14 @@ func ergo__strconv__fmtXOwned(dst0 []uint8, prec int, fmt uint8, neg bool, mant0
 	/*line std/strconv/ftoa.ergo:353:1*/ return append(append(append(append(dst, ergo.Narrow[uint8, int](exp/1000, "byte", "std/strconv/ftoa.ergo:353:13")+uint8(48)), ergo.Narrow[uint8, int](exp/100, "byte", "std/strconv/ftoa.ergo:353:42")%uint8(10)+uint8(48)), ergo.Narrow[uint8, int](exp/10%10, "byte", "std/strconv/ftoa.ergo:353:79")+uint8(48)), ergo.Narrow[uint8, int](exp%10, "byte", "std/strconv/ftoa.ergo:353:111")+uint8(48))
 }
 
-//line compiler.go:3786
+//line compiler.go:3743
 
 // strconv__fmtX copies its owned arguments into ergo__strconv__fmtXOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__fmtX(dst0 []uint8, prec int, fmt uint8, neg bool, mant0 uint64, exp0 int) []uint8 {
 	/*line std/strconv/ftoa.ergo:300:5*/ return ergo__strconv__fmtXOwned(slices.Clone[[]uint8, uint8](dst0), prec, fmt, neg, mant0, exp0)
 }
 
-//line compiler.go:3789
+//line compiler.go:3746
 
 func ergo__strconv__AppendIntOwned(out0 []uint8, n int64, base strconv__Base) []uint8 {
 	/*line std/strconv/strconv.ergo:101:1*/ out := out0
@@ -9090,14 +9047,14 @@ func ergo__strconv__AppendIntOwned(out0 []uint8, n int64, base strconv__Base) []
 	/*line std/strconv/strconv.ergo:103:1*/ return out
 }
 
-//line compiler.go:3791
+//line compiler.go:3748
 
 // strconv__AppendInt copies its owned arguments into ergo__strconv__AppendIntOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__AppendInt(out0 []uint8, n int64, base strconv__Base) []uint8 {
 	/*line std/strconv/strconv.ergo:100:5*/ return ergo__strconv__AppendIntOwned(slices.Clone[[]uint8, uint8](out0), n, base)
 }
 
-//line compiler.go:3794
+//line compiler.go:3751
 
 func ergo__strconv__shortestOwned(dst []uint8, neg bool, mant uint64, exp int, mantBits int, minExp int, fmt uint8) []uint8 {
 	/*line std/strconv/ftoa.ergo:35:1*/ buf := [32]uint8{}
@@ -9147,20 +9104,20 @@ func ergo__strconv__shortestOwned(dst []uint8, neg bool, mant uint64, exp int, m
 	/*line std/strconv/ftoa.ergo:53:1*/ return ergo__strconv__fmtEFGOwned(dst, neg, buf[0:32], dp, nd, digits_1, fmt, true)
 }
 
-//line compiler.go:3796
+//line compiler.go:3753
 
 // strconv__shortest copies its owned arguments into ergo__strconv__shortestOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__shortest(dst []uint8, neg bool, mant uint64, exp int, mantBits int, minExp int, fmt uint8) []uint8 {
 	/*line std/strconv/ftoa.ergo:34:5*/ return ergo__strconv__shortestOwned(slices.Clone[[]uint8, uint8](dst), neg, mant, exp, mantBits, minExp, fmt)
 }
 
-//line compiler.go:3799
+//line compiler.go:3756
 
 func strconv__log10Pow2(x int) int {
 	/*line std/strconv/uscale.ergo:33:28*/ return x * 78913 >> int(18)
 }
 
-//line compiler.go:3801
+//line compiler.go:3758
 
 func ergo__strconv__fmtExactOwned(dst []uint8, neg bool, mant uint64, exp int, prec0 int, fmt uint8) []uint8 {
 	/*line std/strconv/decimal.ergo:314:1*/ d := strconv__decimal{d: [800]uint8{}, nd: 0, dp: 0, neg: false, trunc: false}
@@ -9184,20 +9141,20 @@ func ergo__strconv__fmtExactOwned(dst []uint8, neg bool, mant uint64, exp int, p
 	/*line std/strconv/decimal.ergo:328:1*/ return ergo__strconv__fmtEFGOwned(dst, neg, d.d[0:800], d.dp, d.nd, prec, fmt, false)
 }
 
-//line compiler.go:3803
+//line compiler.go:3760
 
 // strconv__fmtExact copies its owned arguments into ergo__strconv__fmtExactOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__fmtExact(dst []uint8, neg bool, mant uint64, exp int, prec0 int, fmt uint8) []uint8 {
 	/*line std/strconv/decimal.ergo:313:5*/ return ergo__strconv__fmtExactOwned(slices.Clone[[]uint8, uint8](dst), neg, mant, exp, prec0, fmt)
 }
 
-//line compiler.go:3806
+//line compiler.go:3763
 
 func bits__Len64(x uint64) int {
 	/*line std/bits/bits.ergo:30:27*/ return bits__len64(x)
 }
 
-//line compiler.go:3808
+//line compiler.go:3765
 
 func strconv__fixedWidthFloat(m uint64, e int, n int, prec int, fmt uint8) struct {
 	F0 uint64
@@ -9222,7 +9179,7 @@ func strconv__fixedWidthFloat(m uint64, e int, n int, prec int, fmt uint8) struc
 	}{F0: strconv__unRound(u), F1: -p}
 }
 
-//line compiler.go:3813
+//line compiler.go:3770
 
 func strconv__numDigits(d uint64) int {
 	/*line std/strconv/uscale.ergo:162:1*/ nd := strconv__log10Pow2(bits__Len64(d))
@@ -9232,7 +9189,7 @@ func strconv__numDigits(d uint64) int {
 	/*line std/strconv/uscale.ergo:166:1*/ return nd
 }
 
-//line compiler.go:3815
+//line compiler.go:3772
 
 func strconv__putDigits(a *[32]uint8, d uint64, nd int) int {
 	/*line std/strconv/uscale.ergo:173:1*/ if nd > 20 {
@@ -9288,7 +9245,7 @@ func strconv__putDigits(a *[32]uint8, d uint64, nd int) int {
 	/*line std/strconv/uscale.ergo:223:1*/ return n
 }
 
-//line compiler.go:3817
+//line compiler.go:3774
 
 func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd int, prec0 int, fmt0 uint8, shortest_1 bool) []uint8 {
 	/*line std/strconv/ftoa.ergo:188:1*/ dst := dst0
@@ -9453,14 +9410,14 @@ func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd in
 	/*line std/strconv/ftoa.ergo:282:1*/ return dst
 }
 
-//line compiler.go:3819
+//line compiler.go:3776
 
 // strconv__fmtEFG copies its owned arguments into ergo__strconv__fmtEFGOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__fmtEFG(dst0 []uint8, neg bool, s []uint8, dp int, nd int, prec0 int, fmt0 uint8, shortest_1 bool) []uint8 {
 	/*line std/strconv/ftoa.ergo:187:5*/ return ergo__strconv__fmtEFGOwned(slices.Clone[[]uint8, uint8](dst0), neg, s, dp, nd, prec0, fmt0, shortest_1)
 }
 
-//line compiler.go:3822
+//line compiler.go:3779
 
 func strconv__lowerPrefixLen(s string, w string) int {
 	/*line std/strconv/atof.ergo:88:9*/ var if2 int
@@ -9482,7 +9439,7 @@ func strconv__lowerPrefixLen(s string, w string) int {
 	/*line std/strconv/atof.ergo:98:1*/ return n
 }
 
-//line compiler.go:3824
+//line compiler.go:3781
 
 func strconv__floatUnderscoresOK(s0 string) bool {
 	/*line std/strconv/atof.ergo:275:1*/ s := s0
@@ -9520,7 +9477,7 @@ func strconv__floatUnderscoresOK(s0 string) bool {
 	/*line std/strconv/atof.ergo:305:1*/ return saw != int32(95)
 }
 
-//line compiler.go:3826
+//line compiler.go:3783
 
 func strconv__bitsOf(over int, mant uint64, exp int, neg bool) strconv__parsedBits {
 	/*line std/strconv/decimal.ergo:392:1*/ b := mant&uint64(4503599627370495) | uint64((exp+1023)&2047)<<uint64(52)
@@ -9530,7 +9487,7 @@ func strconv__bitsOf(over int, mant uint64, exp int, neg bool) strconv__parsedBi
 	/*line std/strconv/decimal.ergo:396:1*/ return strconv__parsedBits{Bits: b, Over: over == 1}
 }
 
-//line compiler.go:3828
+//line compiler.go:3785
 
 var strconv__float64pow10 []float64 = []float64{float64((1.0)), float64((10.0)), float64((100.0)), float64((1000.0)), float64((10000.0)), float64((100000.0)), float64((1000000.0)), float64((10000000.0)), float64((100000000.0)), float64((1000000000.0)), float64((10000000000.0)), float64((100000000000.0)), float64((1000000000000.0)), float64((10000000000000.0)), float64((100000000000000.0)), float64((1000000000000000.0)), float64((10000000000000000.0)), float64((100000000000000000.0)), float64((1000000000000000000.0)), float64((10000000000000000000.0)), float64((100000000000000000000.0)), float64((1000000000000000000000.0)), float64((10000000000000000000000.0))}
 
@@ -9538,7 +9495,7 @@ func strconv__log2Pow10(x int) int {
 	/*line std/strconv/uscale.ergo:36:28*/ return x * 108853 >> int(15)
 }
 
-//line compiler.go:3832
+//line compiler.go:3789
 
 func strconv__uscale(x uint64, pmHi uint64, pmLo uint64, s0 int) uint64 {
 	/*line std/strconv/uscale.ergo:44:17*/ hi, mid := ergo.BitsMul64(x, pmHi)
@@ -9552,7 +9509,7 @@ func strconv__uscale(x uint64, pmHi uint64, pmLo uint64, s0 int) uint64 {
 	/*line std/strconv/uscale.ergo:52:1*/ return (hi-below)>>s | sticky
 }
 
-//line compiler.go:3834
+//line compiler.go:3791
 
 var strconv__pow10Hi [696]uint64 = [696]uint64{uint64(18054884314459144841), uint64(11284302696536965526), uint64(14105378370671206907), uint64(17631722963339008633), uint64(11019826852086880396), uint64(13774783565108600495), uint64(17218479456385750619), uint64(10761549660241094137), uint64(13451937075301367671), uint64(16814921344126709588), uint64(10509325840079193493), uint64(13136657300098991866), uint64(16420821625123739832), uint64(10263013515702337395), uint64(12828766894627921744), uint64(16035958618284902180), uint64(10022474136428063863), uint64(12528092670535079828), uint64(15660115838168849785), uint64(9787572398855531116), uint64(12234465498569413895), uint64(15293081873211767369), uint64(9558176170757354606), uint64(11947720213446693257), uint64(14934650266808366571), uint64(9334156416755229107), uint64(11667695520944036384), uint64(14584619401180045479), uint64(18230774251475056849), uint64(11394233907171910531), uint64(14242792383964888163), uint64(17803490479956110204), uint64(11127181549972568878), uint64(13908976937465711097), uint64(17386221171832138871), uint64(10866388232395086795), uint64(13582985290493858493), uint64(16978731613117323116), uint64(10611707258198326948), uint64(13264634072747908685), uint64(16580792590934885856), uint64(10362995369334303660), uint64(12953744211667879575), uint64(16192180264584849469), uint64(10120112665365530918), uint64(12650140831706913648), uint64(15812676039633642059), uint64(9882922524771026287), uint64(12353653155963782859), uint64(15442066444954728574), uint64(9651291528096705359), uint64(12064114410120881698), uint64(15080143012651102123), uint64(9425089382906938827), uint64(11781361728633673533), uint64(14726702160792091917), uint64(18408377700990114896), uint64(11505236063118821810), uint64(14381545078898527262), uint64(17976931348623159078), uint64(11235582092889474424), uint64(14044477616111843030), uint64(17555597020139803787), uint64(10972248137587377367), uint64(13715310171984221709), uint64(17144137714980277136), uint64(10715086071862673210), uint64(13393857589828341512), uint64(16742321987285426890), uint64(10463951242053391807), uint64(13079939052566739758), uint64(16349923815708424698), uint64(10218702384817765436), uint64(12773377981022206795), uint64(15966722476277758494), uint64(9979201547673599059), uint64(12474001934591998823), uint64(15592502418239998529), uint64(9745314011399999081), uint64(12181642514249998851), uint64(15227053142812498564), uint64(9516908214257811602), uint64(11896135267822264503), uint64(14870169084777830628), uint64(9293855677986144143), uint64(11617319597482680179), uint64(14521649496853350223), uint64(18152061871066687779), uint64(11345038669416679862), uint64(14181298336770849827), uint64(17726622920963562284), uint64(11079139325602226428), uint64(13848924157002783034), uint64(17311155196253478793), uint64(10819471997658424246), uint64(13524339997073030307), uint64(16905424996341287884), uint64(10565890622713304928), uint64(13207363278391631159), uint64(16509204097989538949), uint64(10318252561243461843), uint64(12897815701554327304), uint64(16122269626942909130), uint64(10076418516839318206), uint64(12595523146049147758), uint64(15744403932561434697), uint64(9840252457850896686), uint64(12300315572313620857), uint64(15375394465392026071), uint64(9609621540870016295), uint64(12012026926087520368), uint64(15015033657609400460), uint64(9384396036005875288), uint64(11730495045007344110), uint64(14663118806259180137), uint64(18328898507823975171), uint64(11455561567389984482), uint64(14319451959237480603), uint64(17899314949046850753), uint64(11187071843154281721), uint64(13983839803942852151), uint64(17479799754928565189), uint64(10924874846830353243), uint64(13656093558537941554), uint64(17070116948172426942), uint64(10668823092607766839), uint64(13336028865759708549), uint64(16670036082199635686), uint64(10418772551374772304), uint64(13023465689218465380), uint64(16279332111523081724), uint64(10174582569701926078), uint64(12718228212127407597), uint64(15897785265159259496), uint64(9936115790724537185), uint64(12420144738405671482), uint64(15525180923007089352), uint64(9703238076879430845), uint64(12129047596099288556), uint64(15161309495124110695), uint64(9475818434452569185), uint64(11844773043065711481), uint64(14805966303832139351), uint64(9253728939895087095), uint64(11567161174868858868), uint64(14458951468586073585), uint64(18073689335732591981), uint64(11296055834832869988), uint64(14120069793541087485), uint64(17650087241926359356), uint64(11031304526203974598), uint64(13789130657754968247), uint64(17236413322193710309), uint64(10772758326371068943), uint64(13465947907963836179), uint64(16832434884954795224), uint64(10520271803096747015), uint64(13150339753870933769), uint64(16437924692338667211), uint64(10273702932711667007), uint64(12842128665889583758), uint64(16052660832361979698), uint64(10032913020226237311), uint64(12541141275282796639), uint64(15676426594103495799), uint64(9797766621314684874), uint64(12247208276643356093), uint64(15309010345804195116), uint64(9568131466127621948), uint64(11960164332659527434), uint64(14950205415824409293), uint64(9343878384890255808), uint64(11679847981112819760), uint64(14599809976391024700), uint64(18249762470488780875), uint64(11406101544055488047), uint64(14257626930069360059), uint64(17822033662586700073), uint64(11138771039116687546), uint64(13923463798895859432), uint64(17404329748619824290), uint64(10877706092887390182), uint64(13597132616109237727), uint64(16996415770136547159), uint64(10622759856335341974), uint64(13278449820419177468), uint64(16598062275523971835), uint64(10373788922202482397), uint64(12967236152753102996), uint64(16209045190941378745), uint64(10130653244338361716), uint64(12663316555422952144), uint64(15829145694278690180), uint64(9893216058924181363), uint64(12366520073655226704), uint64(15458150092069033379), uint64(9661343807543145862), uint64(12076679759428932328), uint64(15095849699286165409), uint64(9434906062053853381), uint64(11793632577567316726), uint64(14742040721959145908), uint64(18427550902448932384), uint64(11517219314030582740), uint64(14396524142538228425), uint64(17995655178172785532), uint64(11247284486357990958), uint64(14059105607947488697), uint64(17573882009934360871), uint64(10983676256208975544), uint64(13729595320261219430), uint64(17161994150326524288), uint64(10726246343954077680), uint64(13407807929942597100), uint64(16759759912428246375), uint64(10474849945267653985), uint64(13093562431584567481), uint64(16366953039480709351), uint64(10229345649675443344), uint64(12786682062094304180), uint64(15983352577617880225), uint64(9989595361011175141), uint64(12486994201263968926), uint64(15608742751579961157), uint64(9755464219737475724), uint64(12194330274671844654), uint64(15242912843339805818), uint64(9526820527087378636), uint64(11908525658859223295), uint64(14885657073574029119), uint64(9303535670983768200), uint64(11629419588729710249), uint64(14536774485912137811), uint64(18170968107390172264), uint64(11356855067118857665), uint64(14196068833898572082), uint64(17745086042373215102), uint64(11090678776483259439), uint64(13863348470604074298), uint64(17329185588255092873), uint64(10830740992659433046), uint64(13538426240824291307), uint64(16923032801030364134), uint64(10576895500643977584), uint64(13221119375804971980), uint64(16526399219756214974), uint64(10328999512347634359), uint64(12911249390434542949), uint64(16139061738043178686), uint64(10086913586276986679), uint64(12608641982846233348), uint64(15760802478557791685), uint64(9850501549098619804), uint64(12313126936373274754), uint64(15391408670466593443), uint64(9619630419041620902), uint64(12024538023802026127), uint64(15030672529752532659), uint64(9394170331095332912), uint64(11742712913869166140), uint64(14678391142336457675), uint64(18347988927920572093), uint64(11467493079950357559), uint64(14334366349937946948), uint64(17917957937422433685), uint64(11198723710889021053), uint64(13998404638611276316), uint64(17498005798264095395), uint64(10936253623915059622), uint64(13670317029893824528), uint64(17087896287367280660), uint64(10679935179604550412), uint64(13349918974505688015), uint64(16687398718132110019), uint64(10429624198832568762), uint64(13037030248540710953), uint64(16296287810675888691), uint64(10185179881672430432), uint64(12731474852090538040), uint64(15914343565113172549), uint64(9946464728195732844), uint64(12433080910244666054), uint64(15541351137805832568), uint64(9713344461128645355), uint64(12141680576410806694), uint64(15177100720513508367), uint64(9485687950320942730), uint64(11857109937901178412), uint64(14821387422376473015), uint64(9263367138985295634), uint64(11579208923731619543), uint64(14474011154664524428), uint64(18092513943330655535), uint64(11307821214581659710), uint64(14134776518227074637), uint64(17668470647783843296), uint64(11042794154864902060), uint64(13803492693581127575), uint64(17254365866976409469), uint64(10783978666860255918), uint64(13479973333575319898), uint64(16849966666969149872), uint64(10531229166855718670), uint64(13164036458569648338), uint64(16455045573212060422), uint64(10284403483257537764), uint64(12855504354071922205), uint64(16069380442589902756), uint64(10043362776618689223), uint64(12554203470773361528), uint64(15692754338466701910), uint64(9807971461541688694), uint64(12259964326927110867), uint64(15324955408658888584), uint64(9578097130411805365), uint64(11972621413014756706), uint64(14965776766268445883), uint64(9353610478917778677), uint64(11692013098647223346), uint64(14615016373309029183), uint64(18268770466636286478), uint64(11417981541647679049), uint64(14272476927059598811), uint64(17840596158824498514), uint64(11150372599265311571), uint64(13937965749081639464), uint64(17422457186352049330), uint64(10889035741470030831), uint64(13611294676837538539), uint64(17014118346046923174), uint64(10633823966279326984), uint64(13292279957849158730), uint64(16615349947311448412), uint64(10384593717069655258), uint64(12980742146337069072), uint64(16225927682921336340), uint64(10141204801825835212), uint64(12676506002282294015), uint64(15845632502852867519), uint64(9903520314283042200), uint64(12379400392853802749), uint64(15474250491067253437), uint64(9671406556917033398), uint64(12089258196146291748), uint64(15111572745182864684), uint64(9444732965739290428), uint64(11805916207174113035), uint64(14757395258967641293), uint64(9223372036854775808), uint64(11529215046068469760), uint64(14411518807585587200), uint64(18014398509481984000), uint64(11258999068426240000), uint64(14073748835532800000), uint64(17592186044416000000), uint64(10995116277760000000), uint64(13743895347200000000), uint64(17179869184000000000), uint64(10737418240000000000), uint64(13421772800000000000), uint64(16777216000000000000), uint64(10485760000000000000), uint64(13107200000000000000), uint64(16384000000000000000), uint64(10240000000000000000), uint64(12800000000000000000), uint64(16000000000000000000), uint64(10000000000000000000), uint64(12500000000000000000), uint64(15625000000000000000), uint64(9765625000000000000), uint64(12207031250000000000), uint64(15258789062500000000), uint64(9536743164062500000), uint64(11920928955078125000), uint64(14901161193847656250), uint64(9313225746154785157), uint64(11641532182693481446), uint64(14551915228366851807), uint64(18189894035458564759), uint64(11368683772161602974), uint64(14210854715202003718), uint64(17763568394002504647), uint64(11102230246251565405), uint64(13877787807814456756), uint64(17347234759768070945), uint64(10842021724855044341), uint64(13552527156068805426), uint64(16940658945086006782), uint64(10587911840678754239), uint64(13234889800848442798), uint64(16543612251060553498), uint64(10339757656912845936), uint64(12924697071141057420), uint64(16155871338926321775), uint64(10097419586828951110), uint64(12621774483536188887), uint64(15777218104420236109), uint64(9860761315262647568), uint64(12325951644078309460), uint64(15407439555097886825), uint64(9629649721936179266), uint64(12037062152420224082), uint64(15046327690525280102), uint64(9403954806578300064), uint64(11754943508222875080), uint64(14693679385278593850), uint64(18367099231598242313), uint64(11479437019748901446), uint64(14349296274686126807), uint64(17936620343357658508), uint64(11210387714598536568), uint64(14012984643248170710), uint64(17516230804060213387), uint64(10947644252537633367), uint64(13684555315672041709), uint64(17105694144590052136), uint64(10691058840368782585), uint64(13363823550460978231), uint64(16704779438076222789), uint64(10440487148797639243), uint64(13050608935997049054), uint64(16313261169996311317), uint64(10195788231247694573), uint64(12744735289059618217), uint64(15930919111324522771), uint64(9956824444577826732), uint64(12446030555722283415), uint64(15557538194652854268), uint64(9723461371658033918), uint64(12154326714572542397), uint64(15192908393215677996), uint64(9495567745759798748), uint64(11869459682199748435), uint64(14836824602749685543), uint64(9273015376718553465), uint64(11591269220898191831), uint64(14489086526122739789), uint64(18111358157653424736), uint64(11319598848533390460), uint64(14149498560666738075), uint64(17686873200833422593), uint64(11054295750520889121), uint64(13817869688151111401), uint64(17272337110188889251), uint64(10795210693868055782), uint64(13494013367335069728), uint64(16867516709168837159), uint64(10542197943230523225), uint64(13177747429038154031), uint64(16472184286297692539), uint64(10295115178936057837), uint64(12868893973670072296), uint64(16086117467087590370), uint64(10053823416929743981), uint64(12567279271162179976), uint64(15709099088952724970), uint64(9818186930595453107), uint64(12272733663244316383), uint64(15340917079055395479), uint64(9588073174409622175), uint64(11985091468012027718), uint64(14981364335015034647), uint64(9363352709384396655), uint64(11704190886730495818), uint64(14630238608413119773), uint64(18287798260516399716), uint64(11429873912822749823), uint64(14287342391028437278), uint64(17859177988785546598), uint64(11161986242990966624), uint64(13952482803738708280), uint64(17440603504673385349), uint64(10900377190420865843), uint64(13625471488026082304), uint64(17031839360032602880), uint64(10644899600020376800), uint64(13306124500025471000), uint64(16632655625031838750), uint64(10395409765644899219), uint64(12994262207056124024), uint64(16242827758820155029), uint64(10151767349262596894), uint64(12689709186578246117), uint64(15862136483222807646), uint64(9913835302014254779), uint64(12392294127517818474), uint64(15490367659397273092), uint64(9681479787123295683), uint64(12101849733904119603), uint64(15127312167380149504), uint64(9454570104612593440), uint64(11818212630765741800), uint64(14772765788457177250), uint64(9232978617785735781), uint64(11541223272232169726), uint64(14426529090290212158), uint64(18033161362862765197), uint64(11270725851789228248), uint64(14088407314736535310), uint64(17610509143420669138), uint64(11006568214637918211), uint64(13758210268297397764), uint64(17197762835371747205), uint64(10748601772107342003), uint64(13435752215134177504), uint64(16794690268917721880), uint64(10496681418073576175), uint64(13120851772591970219), uint64(16401064715739962773), uint64(10250665447337476734), uint64(12813331809171845917), uint64(16016664761464807396), uint64(10010415475915504623), uint64(12513019344894380778), uint64(15641274181117975973), uint64(9775796363198734983), uint64(12219745453998418729), uint64(15274681817498023411), uint64(9546676135936264632), uint64(11933345169920330790), uint64(14916681462400413487), uint64(9322925914000258430), uint64(11653657392500323037), uint64(14567071740625403796), uint64(18208839675781754745), uint64(11380524797363596716), uint64(14225655996704495895), uint64(17782069995880619868), uint64(11113793747425387418), uint64(13892242184281734272), uint64(17365302730352167840), uint64(10853314206470104900), uint64(13566642758087631125), uint64(16958303447609538906), uint64(10598939654755961817), uint64(13248674568444952271), uint64(16560843210556190338), uint64(10350527006597618961), uint64(12938158758247023702), uint64(16172698447808779627), uint64(10107936529880487267), uint64(12634920662350609084), uint64(15793650827938261355), uint64(9871031767461413347), uint64(12338789709326766683), uint64(15423487136658458354), uint64(9639679460411536471), uint64(12049599325514420589), uint64(15061999156893025736), uint64(9413749473058141085), uint64(11767186841322676357), uint64(14708983551653345446), uint64(18386229439566681807), uint64(11491393399729176130), uint64(14364241749661470162), uint64(17955302187076837702), uint64(11222063866923023564), uint64(14027579833653779455), uint64(17534474792067224319), uint64(10959046745042015199), uint64(13698808431302518999), uint64(17123510539128148749), uint64(10702194086955092968), uint64(13377742608693866210), uint64(16722178260867332762), uint64(10451361413042082977), uint64(13064201766302603721), uint64(16330252207878254651), uint64(10206407629923909157), uint64(12758009537404886446), uint64(15947511921756108057), uint64(9967194951097567536), uint64(12458993688871959420), uint64(15573742111089949275), uint64(9733588819431218297), uint64(12166986024289022871), uint64(15208732530361278589), uint64(9505457831475799118), uint64(11881822289344748897), uint64(14852277861680936122), uint64(9282673663550585076), uint64(11603342079438231345), uint64(14504177599297789181), uint64(18130221999122236477), uint64(11331388749451397798), uint64(14164235936814247247), uint64(17705294921017809059), uint64(11065809325636130662), uint64(13832261657045163328), uint64(17290327071306454159), uint64(10806454419566533850), uint64(13508068024458167312), uint64(16885085030572709140), uint64(10553178144107943213), uint64(13191472680134929016), uint64(16489340850168661270), uint64(10305838031355413294), uint64(12882297539194266617), uint64(16102871923992833271), uint64(10064294952495520795), uint64(12580368690619400993), uint64(15725460863274251241), uint64(9828413039546407026), uint64(12285516299433008782), uint64(15356895374291260978), uint64(9598059608932038111), uint64(11997574511165047639), uint64(14996968138956309549), uint64(9373105086847693468), uint64(11716381358559616835), uint64(14645476698199521044), uint64(18306845872749401304), uint64(11441778670468375815), uint64(14302223338085469769), uint64(17877779172606837211), uint64(11173611982879273257), uint64(13967014978599091571), uint64(17458768723248864464), uint64(10911730452030540290), uint64(13639663065038175363), uint64(17049578831297719203), uint64(10655986769561074502), uint64(13319983461951343128), uint64(16649979327439178910), uint64(10406237079649486819), uint64(13007796349561858523), uint64(16259745436952323154), uint64(10162340898095201971), uint64(12702926122619002464), uint64(15878657653273753080), uint64(9924161033296095675), uint64(12405201291620119594), uint64(15506501614525149492), uint64(9691563509078218433), uint64(12114454386347773041), uint64(15143067982934716301), uint64(9464417489334197688), uint64(11830521861667747110), uint64(14788152327084683888), uint64(9242595204427927430), uint64(11553244005534909287), uint64(14441555006918636609), uint64(18051943758648295761), uint64(11282464849155184851), uint64(14103081061443981064), uint64(17628851326804976329), uint64(11018032079253110206), uint64(13772540099066387757), uint64(17215675123832984697), uint64(10759796952395615436), uint64(13449746190494519294), uint64(16812182738118149118), uint64(10507614211323843199), uint64(13134517764154803998), uint64(16418147205193504998), uint64(10261342003245940624), uint64(12826677504057425780), uint64(16033346880071782224), uint64(10020841800044863890), uint64(12526052250056079863), uint64(15657565312570099829), uint64(9785978320356312393), uint64(12232472900445390491), uint64(15290591125556738114), uint64(9556619453472961321), uint64(11945774316841201652), uint64(14932217896051502064), uint64(9332636185032188790), uint64(11665795231290235988), uint64(14582244039112794985), uint64(18227805048890993731), uint64(11392378155556871082), uint64(14240472694446088852), uint64(17800590868057611065), uint64(11125369292536006916), uint64(13906711615670008645), uint64(17383389519587510806), uint64(10864618449742194254), uint64(13580773062177742817), uint64(16975966327722178521), uint64(10609978954826361576), uint64(13262473693532951970), uint64(16578092116916189962), uint64(10361307573072618727), uint64(12951634466340773408), uint64(16189543082925966760), uint64(10118464426828729225), uint64(12648080533535911531), uint64(15810100666919889414), uint64(9881312916824930884), uint64(12351641146031163605), uint64(15439551432538954506), uint64(9649719645336846566), uint64(12062149556671058208), uint64(15077686945838822760)}
 
@@ -9568,13 +9525,13 @@ func strconv__pack64(m uint64, e int) strconv__parsed {
 	/*line std/strconv/uscale.ergo:157:1*/ return strconv__parsed{F: math__Float64frombits(m&uint64(18442240474082181119) | ergo.Narrow[uint64, int](1075+e, "uint64", "std/strconv/uscale.ergo:157:69")<<uint64(52)), Over: false}
 }
 
-//line compiler.go:3840
+//line compiler.go:3797
 
 func strconv__unRound(u uint64) uint64 {
 	/*line std/strconv/uscale.ergo:19:32*/ return (u + uint64(1) + u>>uint64(2)&uint64(1)) >> uint64(2)
 }
 
-//line compiler.go:3842
+//line compiler.go:3799
 
 var strconv__powtab []int = []int{int(1), int(3), int(6), int(9), int(13), int(16), int(19), int(23), int(26)}
 
@@ -9600,7 +9557,7 @@ func (a *strconv__decimal) shiftDecimal(k0 int) {
 	}
 }
 
-//line compiler.go:3846
+//line compiler.go:3803
 
 func (a *strconv__decimal) roundedInteger() uint64 {
 	/*line std/strconv/decimal.ergo:292:1*/ if a.dp > 20 {
@@ -9622,7 +9579,7 @@ func (a *strconv__decimal) roundedInteger() uint64 {
 	/*line std/strconv/decimal.ergo:308:1*/ return n
 }
 
-//line compiler.go:3848
+//line compiler.go:3805
 
 func ergo__strconv__appendBitsOwned(out []uint8, u uint64, base strconv__Base, neg bool) []uint8 {
 	/*line std/strconv/native.ergo:20:1*/ o := out
@@ -9685,32 +9642,32 @@ func ergo__strconv__appendBitsOwned(out []uint8, u uint64, base strconv__Base, n
 	/*line std/strconv/native.ergo:63:1*/ return o
 }
 
-//line compiler.go:3850
+//line compiler.go:3807
 
 // strconv__appendBits copies its owned arguments into ergo__strconv__appendBitsOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__appendBits(out []uint8, u uint64, base strconv__Base, neg bool) []uint8 {
 	/*line std/strconv/native.ergo:19:5*/ return ergo__strconv__appendBitsOwned(slices.Clone[[]uint8, uint8](out), u, base, neg)
 }
 
-//line compiler.go:3853
+//line compiler.go:3810
 
 func dense__ColInMono_i1795292127(c dense__Col[dense__Str, dense__Opt[compiler_scheck_sstore__Decl]], id dense__ID[dense__Str]) bool {
 	/*line std/dense/dense.ergo:463:44*/ return int(id.n) < len(c.xs)
 }
 
-//line compiler.go:3855
+//line compiler.go:3812
 
 func dense__NoIDMono_i3113427931() dense__Opt[compiler_scheck_sstore__Decl] {
 	/*line std/dense/dense.ergo:52:24*/ return dense__Opt[compiler_scheck_sstore__Decl]{n: uint32(0)}
 }
 
-//line compiler.go:3857
+//line compiler.go:3814
 
 func dense__ColPushMono_i1795292127(c *dense__Col[dense__Str, dense__Opt[compiler_scheck_sstore__Decl]], v dense__Opt[compiler_scheck_sstore__Decl]) {
 	/*line std/dense/dense.ergo:460:40*/ c.xs = append(c.xs, v)
 }
 
-//line compiler.go:3859
+//line compiler.go:3816
 
 func (t *dense__Table[T]) Put(v T) dense__ID[T] {
 	/*line std/dense/dense.ergo:166:1*/ n := len(t.rows)
@@ -9735,7 +9692,7 @@ func (t *dense__Table[T]) Put(v T) dense__ID[T] {
 	/*line std/dense/dense.ergo:185:1*/ return id
 }
 
-//line compiler.go:3861
+//line compiler.go:3818
 
 func dense__TablePutMono_i3113427931(t *dense__Table[compiler_scheck_sstore__Decl], v compiler_scheck_sstore__Decl) dense__ID[compiler_scheck_sstore__Decl] {
 	/*line std/dense/dense.ergo:166:1*/ n := len(t.rows)
@@ -9760,25 +9717,25 @@ func dense__TablePutMono_i3113427931(t *dense__Table[compiler_scheck_sstore__Dec
 	/*line std/dense/dense.ergo:185:1*/ return id
 }
 
-//line compiler.go:3863
+//line compiler.go:3820
 
 func dense__ColPushMono_i2389044963(c *dense__Col[compiler_scheck_sstore__Decl, compiler_scheck_sstore__Prints], v compiler_scheck_sstore__Prints) {
 	/*line std/dense/dense.ergo:460:40*/ c.xs = append(c.xs, v)
 }
 
-//line compiler.go:3865
+//line compiler.go:3822
 
 func dense__IDOptOfMono_i3113427931(id dense__ID[compiler_scheck_sstore__Decl]) dense__Opt[compiler_scheck_sstore__Decl] {
 	/*line std/dense/dense.ergo:49:33*/ return dense__Opt[compiler_scheck_sstore__Decl]{n: id.n + uint32(1)}
 }
 
-//line compiler.go:3867
+//line compiler.go:3824
 
 func dense__ColSetOfMono_i1795292127(c *dense__Col[dense__Str, dense__Opt[compiler_scheck_sstore__Decl]], id dense__ID[dense__Str], v dense__Opt[compiler_scheck_sstore__Decl]) {
 	/*line std/dense/dense.ergo:469:51*/ c.xs[int(id.n)] = v
 }
 
-//line compiler.go:3869
+//line compiler.go:3826
 
 func option__GetOr[T any](o option__Option[T], fallback T) T {
 	/*line std/option/option.ergo:67:1*/ s2 := o
@@ -9793,7 +9750,7 @@ func option__GetOr[T any](o option__Option[T], fallback T) T {
 	}
 }
 
-//line compiler.go:3871
+//line compiler.go:3828
 
 func option__GetOrMono_i2515107422(o option__Option[int], fallback int) int {
 	/*line std/option/option.ergo:67:1*/ s2 := o
@@ -9808,7 +9765,7 @@ func option__GetOrMono_i2515107422(o option__Option[int], fallback int) int {
 	}
 }
 
-//line compiler.go:3873
+//line compiler.go:3830
 
 func slices__EqualMono_1_i1298541596(a []dense__ID[compiler_scheck_sstore__TKey], b []dense__ID[compiler_scheck_sstore__TKey]) bool {
 	/*line std/slices/slices.ergo:774:1*/ if len(a) != len(b) {
@@ -9822,7 +9779,7 @@ func slices__EqualMono_1_i1298541596(a []dense__ID[compiler_scheck_sstore__TKey]
 	/*line std/slices/slices.ergo:782:1*/ return true
 }
 
-//line compiler.go:3875
+//line compiler.go:3832
 
 func ergo__CloneeqWork(v compiler_scheck_sexpr__eqWork) compiler_scheck_sexpr__eqWork {
 	c := v
@@ -9980,7 +9937,7 @@ func dense__ColOfMono_i3822899723(c dense__Col[compiler_scheck_sstore__PNode, de
 	/*line std/dense/dense.ergo:466:41*/ return c.xs[int(id.n)]
 }
 
-//line compiler.go:4029
+//line compiler.go:3986
 
 func slices__DedupeMono_i398550328(xs []string) []string {
 	/*line std/slices/select.ergo:104:1*/ seen := map[string]bool{}
@@ -9999,31 +9956,31 @@ func slices__DedupeMono_i398550328(xs []string) []string {
 	/*line std/slices/select.ergo:112:1*/ return out
 }
 
-//line compiler.go:4031
+//line compiler.go:3988
 
 func strings__Count(s string, sub string) int {
 	/*line std/strings/strings.ergo:143:39*/ return go__strings.Count(s, sub)
 }
 
-//line compiler.go:4033
+//line compiler.go:3990
 
 func maps__Clone_3[K comparable, V any](m map[K]V) map[K]V {
 	/*line std/maps/maps.ergo:27:53*/ return ergo.MapsClone[K, V](m)
 }
 
-//line compiler.go:4035
+//line compiler.go:3992
 
 func maps__CloneMono_i1784119160(m map[string]bool) map[string]bool {
 	/*line std/maps/maps.ergo:27:53*/ return ergo.MapsClone[string, bool](m)
 }
 
-//line compiler.go:4037
+//line compiler.go:3994
 
 func slices__RepeatMono_i1117414347(xs [][]compiler_ssemhash__Spot, n int) [][]compiler_ssemhash__Spot {
 	/*line std/slices/slices.ergo:691:36*/ return ergo.SlicesRepeat[[]compiler_ssemhash__Spot](slices.Clip[[][]compiler_ssemhash__Spot, []compiler_ssemhash__Spot](xs), n)
 }
 
-//line compiler.go:4039
+//line compiler.go:3996
 
 func ergo__ClonestringlyPatternNames(v compiler_slint__stringlyPatternNames) compiler_slint__stringlyPatternNames {
 	c := v
@@ -10093,7 +10050,7 @@ func (r codegraph__Rows) levelPair(level codegraph__Level, e codegraph__EdgeRow)
 	}
 }
 
-//line compiler.go:4052
+//line compiler.go:4009
 
 func (r codegraph__Rows) testOnly(a int, b int) bool {
 	/*line std/codegraph/codegraph.ergo:262:1*/ r_Nodes := r.Nodes
@@ -10111,7 +10068,7 @@ func (r codegraph__Rows) testOnly(a int, b int) bool {
 	/*line std/codegraph/codegraph.ergo:274:1*/ return any_1
 }
 
-//line compiler.go:4054
+//line compiler.go:4011
 
 func (g graph__Graph) Succ(n int) []int {
 	/*line std/graph/graph.ergo:79:1*/ if n < 0 || n >= g.Size {
@@ -10120,7 +10077,7 @@ func (g graph__Graph) Succ(n int) []int {
 	/*line std/graph/graph.ergo:82:1*/ return rt.SliceCut[[]int, int](g.Targets, g.Starts[n], g.Starts[n+1])
 }
 
-//line compiler.go:4056
+//line compiler.go:4013
 
 func graph__filled(n int, v int) []int {
 	/*line std/graph/graph.ergo:69:1*/ out := ergo.SliceOfLen[int](n - 0)
@@ -10131,13 +10088,13 @@ func graph__filled(n int, v int) []int {
 	/*line std/graph/graph.ergo:73:1*/ return out
 }
 
-//line compiler.go:4058
+//line compiler.go:4015
 
 func graph__inside(n int, e graph__Edge) bool {
 	/*line std/graph/graph.ergo:65:34*/ return e.From >= 0 && e.From < n && e.To >= 0 && e.To < n
 }
 
-//line compiler.go:4060
+//line compiler.go:4017
 
 func (g graph__Graph) Components() [][]int {
 	/*line std/graph/graph.ergo:238:1*/ done := []bool{}
@@ -10203,7 +10160,7 @@ func (g graph__Graph) Components() [][]int {
 	/*line std/graph/graph.ergo:298:1*/ return ergo.SlicesReverseOwned[[]int](out)
 }
 
-//line compiler.go:4062
+//line compiler.go:4019
 
 func (g graph__Graph) closedPath(c []int) []int {
 	/*line std/graph/graph.ergo:323:1*/ first := c[0]
@@ -10232,7 +10189,7 @@ func (g graph__Graph) closedPath(c []int) []int {
 	/*line std/graph/graph.ergo:340:1*/ return best
 }
 
-//line compiler.go:4064
+//line compiler.go:4021
 
 func option__IsSomeMono_i3365180733(o option__Option[bool]) bool {
 	/*line std/option/option.ergo:87:1*/ s1 := o
@@ -10246,13 +10203,13 @@ func option__IsSomeMono_i3365180733(o option__Option[bool]) bool {
 	}
 }
 
-//line compiler.go:4066
+//line compiler.go:4023
 
 func slices__WithCapacityMono_i1194556821(n int) []compiler_slint__caughtType {
 	/*line std/slices/slices.ergo:33:38*/ return make([]compiler_slint__caughtType, 0, n)
 }
 
-//line compiler.go:4068
+//line compiler.go:4025
 
 func ergo__strconv__AppendUintOwned(out0 []uint8, n uint64, base strconv__Base) []uint8 {
 	/*line std/strconv/strconv.ergo:111:1*/ out := out0
@@ -10260,14 +10217,14 @@ func ergo__strconv__AppendUintOwned(out0 []uint8, n uint64, base strconv__Base) 
 	/*line std/strconv/strconv.ergo:113:1*/ return out
 }
 
-//line compiler.go:4070
+//line compiler.go:4027
 
 // strconv__AppendUint copies its owned arguments into ergo__strconv__AppendUintOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__AppendUint(out0 []uint8, n uint64, base strconv__Base) []uint8 {
 	/*line std/strconv/strconv.ergo:110:5*/ return ergo__strconv__AppendUintOwned(slices.Clone[[]uint8, uint8](out0), n, base)
 }
 
-//line compiler.go:4073
+//line compiler.go:4030
 
 func strconv__shortFloat(m uint64, e int, mantBits int, minExp int) struct {
 	F0 uint64
@@ -10322,7 +10279,7 @@ func strconv__shortFloat(m uint64, e int, mantBits int, minExp int) struct {
 	}{F0: dmin, F1: -p}
 }
 
-//line compiler.go:4078
+//line compiler.go:4035
 
 func (a *strconv__decimal) assignDecimal(v0 uint64) {
 	/*line std/strconv/decimal.ergo:28:1*/ buf := [24]uint8{}
@@ -10344,7 +10301,7 @@ func (a *strconv__decimal) assignDecimal(v0 uint64) {
 	/*line std/strconv/decimal.ergo:44:1*/ a.trimDecimal()
 }
 
-//line compiler.go:4080
+//line compiler.go:4037
 
 func (a *strconv__decimal) roundDecimal(nd int) {
 	/*line std/strconv/decimal.ergo:267:1*/ if nd < 0 || nd >= a.nd {
@@ -10369,7 +10326,7 @@ func (a *strconv__decimal) roundDecimal(nd int) {
 	/*line std/strconv/decimal.ergo:286:1*/ a.trimDecimal()
 }
 
-//line compiler.go:4082
+//line compiler.go:4039
 
 func bits__len64(x0 uint64) int {
 	/*line std/bits/native.ergo:31:1*/ x := x0
@@ -10393,13 +10350,13 @@ func bits__len64(x0 uint64) int {
 	/*line std/bits/native.ergo:49:1*/ return n
 }
 
-//line compiler.go:4084
+//line compiler.go:4041
 
 func strconv__unmin(x uint64) uint64 {
 	/*line std/strconv/uscale.ergo:30:30*/ return x<<uint64(2) - uint64(2)
 }
 
-//line compiler.go:4086
+//line compiler.go:4043
 
 var strconv__uint64pow10 [20]uint64 = [20]uint64{uint64(1), uint64(10), uint64(100), uint64(1000), uint64(10000), uint64(100000), uint64(1000000), uint64(10000000), uint64(100000000), uint64(1000000000), uint64(10000000000), uint64(100000000000), uint64(1000000000000), uint64(10000000000000), uint64(100000000000000), uint64(1000000000000000), uint64(10000000000000000), uint64(100000000000000000), uint64(1000000000000000000), uint64(10000000000000000000)}
 
@@ -10408,7 +10365,7 @@ func strconv__unDiv(u uint64, d uint64) uint64 {
 	/*line std/strconv/uscale.ergo:26:1*/ return u/d | u&uint64(1) | sticky
 }
 
-//line compiler.go:4090
+//line compiler.go:4047
 
 func (a *strconv__decimal) leftShift(k int) {
 	/*line std/strconv/decimal.ergo:183:1*/ delta := strconv__leftDelta[k]
@@ -10460,7 +10417,7 @@ func (a *strconv__decimal) leftShift(k int) {
 	/*line std/strconv/decimal.ergo:226:1*/ a.trimDecimal()
 }
 
-//line compiler.go:4092
+//line compiler.go:4049
 
 func (a *strconv__decimal) rightShift(k uint64) {
 	/*line std/strconv/decimal.ergo:53:1*/ r := 0
@@ -10511,7 +10468,7 @@ func (a *strconv__decimal) rightShift(k uint64) {
 	/*line std/strconv/decimal.ergo:96:1*/ a.trimDecimal()
 }
 
-//line compiler.go:4094
+//line compiler.go:4051
 
 func (a *strconv__decimal) roundsUp(nd int) bool {
 	/*line std/strconv/decimal.ergo:253:1*/ if nd < 0 || nd >= a.nd {
@@ -10526,7 +10483,7 @@ func (a *strconv__decimal) roundsUp(nd int) bool {
 	/*line std/strconv/decimal.ergo:262:1*/ return a.d[nd] >= uint8(53)
 }
 
-//line compiler.go:4096
+//line compiler.go:4053
 
 func strconv__decimalLen(u uint64) int {
 	/*line std/strconv/native.ergo:1304:1*/ t := (64 - bits__LeadingZeros64(u|uint64(1))) * 1233 >> int(12)
@@ -10539,7 +10496,7 @@ func strconv__decimalLen(u uint64) int {
 	/*line std/strconv/native.ergo:1311:1*/ return t + 1
 }
 
-//line compiler.go:4098
+//line compiler.go:4055
 
 func dense__TablePutMono_i3315485141(t *dense__Table[compiler_scheck_sstore__Func], v compiler_scheck_sstore__Func) dense__ID[compiler_scheck_sstore__Func] {
 	/*line std/dense/dense.ergo:166:1*/ n := len(t.rows)
@@ -10564,13 +10521,13 @@ func dense__TablePutMono_i3315485141(t *dense__Table[compiler_scheck_sstore__Fun
 	/*line std/dense/dense.ergo:185:1*/ return id
 }
 
-//line compiler.go:4100
+//line compiler.go:4057
 
 func dense__IDIndexMono_i3315485141(id dense__ID[compiler_scheck_sstore__Func]) int {
 	/*line std/dense/dense.ergo:79:30*/ return int(id.n)
 }
 
-//line compiler.go:4102
+//line compiler.go:4059
 
 func dense__TablePutMono_i2231727100(t *dense__Table[compiler_scheck_sstore__Var], v compiler_scheck_sstore__Var) dense__ID[compiler_scheck_sstore__Var] {
 	/*line std/dense/dense.ergo:166:1*/ n := len(t.rows)
@@ -10595,13 +10552,13 @@ func dense__TablePutMono_i2231727100(t *dense__Table[compiler_scheck_sstore__Var
 	/*line std/dense/dense.ergo:185:1*/ return id
 }
 
-//line compiler.go:4104
+//line compiler.go:4061
 
 func dense__IDIndexMono_i2231727100(id dense__ID[compiler_scheck_sstore__Var]) int {
 	/*line std/dense/dense.ergo:79:30*/ return int(id.n)
 }
 
-//line compiler.go:4106
+//line compiler.go:4063
 
 func dense__TablePutMono_i3042907964(t *dense__Table[compiler_scheck_sstore__TypeName], v compiler_scheck_sstore__TypeName) dense__ID[compiler_scheck_sstore__TypeName] {
 	/*line std/dense/dense.ergo:166:1*/ n := len(t.rows)
@@ -10626,13 +10583,13 @@ func dense__TablePutMono_i3042907964(t *dense__Table[compiler_scheck_sstore__Typ
 	/*line std/dense/dense.ergo:185:1*/ return id
 }
 
-//line compiler.go:4108
+//line compiler.go:4065
 
 func dense__IDIndexMono_i3042907964(id dense__ID[compiler_scheck_sstore__TypeName]) int {
 	/*line std/dense/dense.ergo:79:30*/ return int(id.n)
 }
 
-//line compiler.go:4110
+//line compiler.go:4067
 
 func dense__TablePutMono_i207165618(t *dense__Table[compiler_scheck_sstore__Const], v compiler_scheck_sstore__Const) dense__ID[compiler_scheck_sstore__Const] {
 	/*line std/dense/dense.ergo:166:1*/ n := len(t.rows)
@@ -10657,13 +10614,13 @@ func dense__TablePutMono_i207165618(t *dense__Table[compiler_scheck_sstore__Cons
 	/*line std/dense/dense.ergo:185:1*/ return id
 }
 
-//line compiler.go:4112
+//line compiler.go:4069
 
 func dense__IDIndexMono_i207165618(id dense__ID[compiler_scheck_sstore__Const]) int {
 	/*line std/dense/dense.ergo:79:30*/ return int(id.n)
 }
 
-//line compiler.go:4114
+//line compiler.go:4071
 
 func dense__TablePutMono_i1771791542(t *dense__Table[compiler_scheck_sstore__Context_1], v compiler_scheck_sstore__Context_1) dense__ID[compiler_scheck_sstore__Context_1] {
 	/*line std/dense/dense.ergo:166:1*/ n := len(t.rows)
@@ -10688,13 +10645,13 @@ func dense__TablePutMono_i1771791542(t *dense__Table[compiler_scheck_sstore__Con
 	/*line std/dense/dense.ergo:185:1*/ return id
 }
 
-//line compiler.go:4116
+//line compiler.go:4073
 
 func dense__IDIndexMono_i1771791542(id dense__ID[compiler_scheck_sstore__Context_1]) int {
 	/*line std/dense/dense.ergo:79:30*/ return int(id.n)
 }
 
-//line compiler.go:4118
+//line compiler.go:4075
 
 func dense__TablePutMono_i4103937029(t *dense__Table[compiler_scheck_sstore__Law], v compiler_scheck_sstore__Law) dense__ID[compiler_scheck_sstore__Law] {
 	/*line std/dense/dense.ergo:166:1*/ n := len(t.rows)
@@ -10719,13 +10676,13 @@ func dense__TablePutMono_i4103937029(t *dense__Table[compiler_scheck_sstore__Law
 	/*line std/dense/dense.ergo:185:1*/ return id
 }
 
-//line compiler.go:4120
+//line compiler.go:4077
 
 func dense__IDIndexMono_i4103937029(id dense__ID[compiler_scheck_sstore__Law]) int {
 	/*line std/dense/dense.ergo:79:30*/ return int(id.n)
 }
 
-//line compiler.go:4122
+//line compiler.go:4079
 
 func dense__TablePutMono_i3498542131(t *dense__Table[compiler_scheck_sstore__Test], v compiler_scheck_sstore__Test) dense__ID[compiler_scheck_sstore__Test] {
 	/*line std/dense/dense.ergo:166:1*/ n := len(t.rows)
@@ -10750,13 +10707,13 @@ func dense__TablePutMono_i3498542131(t *dense__Table[compiler_scheck_sstore__Tes
 	/*line std/dense/dense.ergo:185:1*/ return id
 }
 
-//line compiler.go:4124
+//line compiler.go:4081
 
 func dense__IDIndexMono_i3498542131(id dense__ID[compiler_scheck_sstore__Test]) int {
 	/*line std/dense/dense.ergo:79:30*/ return int(id.n)
 }
 
-//line compiler.go:4126
+//line compiler.go:4083
 
 func dense__TablePutMono_i3202745252(t *dense__Table[compiler_scheck_sstore__PkgName], v compiler_scheck_sstore__PkgName) dense__ID[compiler_scheck_sstore__PkgName] {
 	/*line std/dense/dense.ergo:166:1*/ n := len(t.rows)
@@ -10781,55 +10738,55 @@ func dense__TablePutMono_i3202745252(t *dense__Table[compiler_scheck_sstore__Pkg
 	/*line std/dense/dense.ergo:185:1*/ return id
 }
 
-//line compiler.go:4128
+//line compiler.go:4085
 
 func dense__IDIndexMono_i3202745252(id dense__ID[compiler_scheck_sstore__PkgName]) int {
 	/*line std/dense/dense.ergo:79:30*/ return int(id.n)
 }
 
-//line compiler.go:4130
+//line compiler.go:4087
 
 func slices__WithCapacityMono_i3113427931(n int) []compiler_scheck_sstore__Decl {
 	/*line std/slices/slices.ergo:33:38*/ return make([]compiler_scheck_sstore__Decl, 0, n)
 }
 
-//line compiler.go:4132
+//line compiler.go:4089
 
 func (s dense__Stack[T]) Mark() int {
 	/*line std/dense/dense.ergo:647:31*/ return s.top
 }
 
-//line compiler.go:4134
+//line compiler.go:4091
 
 func dense__StackMarkMono_i1188892464(s dense__Stack[compiler_scheck_sbind__local]) int {
 	/*line std/dense/dense.ergo:647:31*/ return s.top
 }
 
-//line compiler.go:4136
+//line compiler.go:4093
 
 func (s dense__Stack[T]) Depth() int {
 	/*line std/dense/dense.ergo:643:32*/ return s.top
 }
 
-//line compiler.go:4138
+//line compiler.go:4095
 
 func dense__StackDepthMono_i1188892464(s dense__Stack[compiler_scheck_sbind__local]) int {
 	/*line std/dense/dense.ergo:643:32*/ return s.top
 }
 
-//line compiler.go:4140
+//line compiler.go:4097
 
 func (s dense__Stack[T]) Since(m int) []T {
 	/*line std/dense/dense.ergo:652:39*/ return rt.SliceCut[[]T, T](s.items, m, s.top)
 }
 
-//line compiler.go:4142
+//line compiler.go:4099
 
 func dense__StackSinceMono_i1188892464(s dense__Stack[compiler_scheck_sbind__local], m int) []compiler_scheck_sbind__local {
 	/*line std/dense/dense.ergo:652:39*/ return rt.SliceCut[[]compiler_scheck_sbind__local, compiler_scheck_sbind__local](s.items, m, s.top)
 }
 
-//line compiler.go:4144
+//line compiler.go:4101
 
 func (s *dense__Stack[T]) Cut(m int) []T {
 	/*line std/dense/dense.ergo:659:1*/ dropped := slices.Clone[[]T, T](rt.SliceCut[[]T, T](s.items, m, s.top))
@@ -10837,7 +10794,7 @@ func (s *dense__Stack[T]) Cut(m int) []T {
 	/*line std/dense/dense.ergo:661:1*/ return dropped
 }
 
-//line compiler.go:4146
+//line compiler.go:4103
 
 func dense__StackCutMono_i1188892464(s *dense__Stack[compiler_scheck_sbind__local], m int) []compiler_scheck_sbind__local {
 	/*line std/dense/dense.ergo:659:1*/ dropped := slices.Clone[[]compiler_scheck_sbind__local, compiler_scheck_sbind__local](rt.SliceCut[[]compiler_scheck_sbind__local, compiler_scheck_sbind__local](s.items, m, s.top))
@@ -10845,7 +10802,7 @@ func dense__StackCutMono_i1188892464(s *dense__Stack[compiler_scheck_sbind__loca
 	/*line std/dense/dense.ergo:661:1*/ return dropped
 }
 
-//line compiler.go:4148
+//line compiler.go:4105
 
 func (s *dense__Stack[T]) StackPush(v T) {
 	/*line std/dense/dense.ergo:634:1*/ if s.top < len(s.items) {
@@ -10856,7 +10813,7 @@ func (s *dense__Stack[T]) StackPush(v T) {
 	/*line std/dense/dense.ergo:639:1*/ s.top = s.top + 1
 }
 
-//line compiler.go:4150
+//line compiler.go:4107
 
 func dense__StackStackPushMono_i1188892464(s *dense__Stack[compiler_scheck_sbind__local], v compiler_scheck_sbind__local) {
 	/*line std/dense/dense.ergo:634:1*/ if s.top < len(s.items) {
@@ -10867,19 +10824,19 @@ func dense__StackStackPushMono_i1188892464(s *dense__Stack[compiler_scheck_sbind
 	/*line std/dense/dense.ergo:639:1*/ s.top = s.top + 1
 }
 
-//line compiler.go:4152
+//line compiler.go:4109
 
 func dense__ColInMono_i4273438022(c dense__Col[dense__Str, uint32], id dense__ID[dense__Str]) bool {
 	/*line std/dense/dense.ergo:463:44*/ return int(id.n) < len(c.xs)
 }
 
-//line compiler.go:4154
+//line compiler.go:4111
 
 func dense__ColPushMono_i4273438022(c *dense__Col[dense__Str, uint32], v uint32) {
 	/*line std/dense/dense.ergo:460:40*/ c.xs = append(c.xs, v)
 }
 
-//line compiler.go:4156
+//line compiler.go:4113
 
 func ergo__CloneTuple_198(v struct {
 	F0 string
@@ -10904,7 +10861,7 @@ func slices__ContainsMono_i1298541596(xs []dense__ID[compiler_scheck_sstore__TKe
 	/*line std/slices/slices.ergo:289:1*/ return false
 }
 
-//line compiler.go:4172
+//line compiler.go:4129
 
 func ergo__CloneTuple_61(v struct {
 	F0 []int
@@ -10923,7 +10880,7 @@ func (sp *compiler_scheck_sexpr__mcPatSpace) solverUseful(env *ergo__Env, rows0 
 	/*line check/expr/match_checks.ergo:1745:5*/ return sp.ergo__compiler_scheck_sexpr__solverUsefulOwned(env, ergo__CloneSlice_84(rows0), slices.Clone[[]compiler_scheck_sexpr__mcCell, compiler_scheck_sexpr__mcCell](q0))
 }
 
-//line compiler.go:4187
+//line compiler.go:4144
 
 func ergo__ClonemcMissRes(v compiler_scheck_sexpr__mcMissRes) compiler_scheck_sexpr__mcMissRes {
 	c := v
@@ -10939,13 +10896,13 @@ func compiler_slint__ownBinding(decls []compiler_ssemhash__Decl, byName map[stri
 	/*line lint/duplicates.ergo:139:5*/ return ergo__compiler_slint__ownBindingOwned(decls, byName, ergo__CloneDecl(d))
 }
 
-//line compiler.go:4199
+//line compiler.go:4156
 
 func slices__CloneMono_1_i398550328(xs []string) []string {
 	/*line std/slices/slices.ergo:600:28*/ return ergo.SlicesClone[string](slices.Clip[[]string, string](xs))
 }
 
-//line compiler.go:4201
+//line compiler.go:4158
 
 func (r codegraph__Rows) fileOf(id int) int {
 	/*line std/codegraph/codegraph.ergo:142:1*/ r_Nodes := r.Nodes
@@ -10959,7 +10916,7 @@ func (r codegraph__Rows) fileOf(id int) int {
 	/*line std/codegraph/codegraph.ergo:150:1*/ return (-1)
 }
 
-//line compiler.go:4203
+//line compiler.go:4160
 
 func (r codegraph__Rows) topOf(id int) int {
 	/*line std/codegraph/codegraph.ergo:133:1*/ r_Nodes := r.Nodes
@@ -10970,7 +10927,7 @@ func (r codegraph__Rows) topOf(id int) int {
 	/*line std/codegraph/codegraph.ergo:138:1*/ return n
 }
 
-//line compiler.go:4205
+//line compiler.go:4162
 
 func (g graph__Graph) Reverse() graph__Graph {
 	/*line std/graph/graph.ergo:99:1*/ rev := []graph__Edge{}
@@ -10980,7 +10937,7 @@ func (g graph__Graph) Reverse() graph__Graph {
 	/*line std/graph/graph.ergo:103:1*/ return graph__Of(g.Size, rev)
 }
 
-//line compiler.go:4207
+//line compiler.go:4164
 
 func (g graph__Graph) Path(a int, b int) option__Option[[]int] {
 	/*line std/graph/graph.ergo:156:1*/ if a < 0 || a >= g.Size || b < 0 || b >= g.Size {
@@ -11009,25 +10966,25 @@ func (g graph__Graph) Path(a int, b int) option__Option[[]int] {
 	/*line std/graph/graph.ergo:179:1*/ return option__Option[[]int]{}.of1(option__None{})
 }
 
-//line compiler.go:4209
+//line compiler.go:4166
 
 func strconv__skewed(e int) int {
 	/*line std/strconv/uscale.ergo:39:25*/ return (e*631305 - 261663) >> int(21)
 }
 
-//line compiler.go:4211
+//line compiler.go:4168
 
 func strconv__unCeil(u uint64) uint64 {
 	/*line std/strconv/uscale.ergo:21:31*/ return (u + uint64(3)) >> uint64(2)
 }
 
-//line compiler.go:4213
+//line compiler.go:4170
 
 func strconv__unFloor(u uint64) uint64 {
 	/*line std/strconv/uscale.ergo:17:32*/ return u >> uint64(2)
 }
 
-//line compiler.go:4215
+//line compiler.go:4172
 
 func (a *strconv__decimal) trimDecimal() {
 	/*line std/strconv/decimal.ergo:18:1*/ for a.nd > 0 && a.d[a.nd-1] == uint8(48) {
@@ -11038,7 +10995,7 @@ func (a *strconv__decimal) trimDecimal() {
 	}
 }
 
-//line compiler.go:4217
+//line compiler.go:4174
 
 var strconv__leftDelta []int = []int{int(0), int(1), int(1), int(1), int(2), int(2), int(2), int(3), int(3), int(3), int(4), int(4), int(4), int(4), int(5), int(5), int(5), int(6), int(6), int(6), int(7), int(7), int(7), int(7), int(8), int(8), int(8), int(9), int(9), int(9), int(10), int(10), int(10), int(10), int(11), int(11), int(11), int(12), int(12), int(12), int(13), int(13), int(13), int(13), int(14), int(14), int(14), int(15), int(15), int(15), int(16), int(16), int(16), int(16), int(17), int(17), int(17), int(18), int(18), int(18), int(19)}
 
@@ -11061,7 +11018,7 @@ func (a *strconv__decimal) digitsBelow(s string) bool {
 	/*line std/strconv/decimal.ergo:178:1*/ return false
 }
 
-//line compiler.go:4221
+//line compiler.go:4178
 
 var strconv__leftCutoff []string = []string{"", "5", "25", "125", "625", "3125", "15625", "78125", "390625", "1953125", "9765625", "48828125", "244140625", "1220703125", "6103515625", "30517578125", "152587890625", "762939453125", "3814697265625", "19073486328125", "95367431640625", "476837158203125", "2384185791015625", "11920928955078125", "59604644775390625", "298023223876953125", "1490116119384765625", "7450580596923828125", "37252902984619140625", "186264514923095703125", "931322574615478515625", "4656612873077392578125", "23283064365386962890625", "116415321826934814453125", "582076609134674072265625", "2910383045673370361328125", "14551915228366851806640625", "72759576141834259033203125", "363797880709171295166015625", "1818989403545856475830078125", "9094947017729282379150390625", "45474735088646411895751953125", "227373675443232059478759765625", "1136868377216160297393798828125", "5684341886080801486968994140625", "28421709430404007434844970703125", "142108547152020037174224853515625", "710542735760100185871124267578125", "3552713678800500929355621337890625", "17763568394002504646778106689453125", "88817841970012523233890533447265625", "444089209850062616169452667236328125", "2220446049250313080847263336181640625", "11102230246251565404236316680908203125", "55511151231257827021181583404541015625", "277555756156289135105907917022705078125", "1387778780781445675529539585113525390625", "6938893903907228377647697925567626953125", "34694469519536141888238489627838134765625", "173472347597680709441192448139190673828125", "867361737988403547205962240695953369140625"}
 
@@ -11071,7 +11028,7 @@ func bits__LeadingZeros64(x uint64) int {
 	}
 }
 
-//line compiler.go:4225
+//line compiler.go:4182
 
 var strconv__pow10 []uint64
 
@@ -11079,61 +11036,61 @@ func slices__WithCapacityMono_i3315485141(n int) []compiler_scheck_sstore__Func 
 	/*line std/slices/slices.ergo:33:38*/ return make([]compiler_scheck_sstore__Func, 0, n)
 }
 
-//line compiler.go:4229
+//line compiler.go:4186
 
 func slices__WithCapacityMono_i2231727100(n int) []compiler_scheck_sstore__Var {
 	/*line std/slices/slices.ergo:33:38*/ return make([]compiler_scheck_sstore__Var, 0, n)
 }
 
-//line compiler.go:4231
+//line compiler.go:4188
 
 func slices__WithCapacityMono_i3042907964(n int) []compiler_scheck_sstore__TypeName {
 	/*line std/slices/slices.ergo:33:38*/ return make([]compiler_scheck_sstore__TypeName, 0, n)
 }
 
-//line compiler.go:4233
+//line compiler.go:4190
 
 func slices__WithCapacityMono_i207165618(n int) []compiler_scheck_sstore__Const {
 	/*line std/slices/slices.ergo:33:38*/ return make([]compiler_scheck_sstore__Const, 0, n)
 }
 
-//line compiler.go:4235
+//line compiler.go:4192
 
 func slices__WithCapacityMono_i1771791542(n int) []compiler_scheck_sstore__Context_1 {
 	/*line std/slices/slices.ergo:33:38*/ return make([]compiler_scheck_sstore__Context_1, 0, n)
 }
 
-//line compiler.go:4237
+//line compiler.go:4194
 
 func slices__WithCapacityMono_i4103937029(n int) []compiler_scheck_sstore__Law {
 	/*line std/slices/slices.ergo:33:38*/ return make([]compiler_scheck_sstore__Law, 0, n)
 }
 
-//line compiler.go:4239
+//line compiler.go:4196
 
 func slices__WithCapacityMono_i3498542131(n int) []compiler_scheck_sstore__Test {
 	/*line std/slices/slices.ergo:33:38*/ return make([]compiler_scheck_sstore__Test, 0, n)
 }
 
-//line compiler.go:4241
+//line compiler.go:4198
 
 func slices__WithCapacityMono_i3202745252(n int) []compiler_scheck_sstore__PkgName {
 	/*line std/slices/slices.ergo:33:38*/ return make([]compiler_scheck_sstore__PkgName, 0, n)
 }
 
-//line compiler.go:4243
+//line compiler.go:4200
 
 func dense__ColSetOfMono_i4273438022(c *dense__Col[dense__Str, uint32], id dense__ID[dense__Str], v uint32) {
 	/*line std/dense/dense.ergo:469:51*/ c.xs[int(id.n)] = v
 }
 
-//line compiler.go:4245
+//line compiler.go:4202
 
 func dense__ColOfMono_i4273438022(c dense__Col[dense__Str, uint32], id dense__ID[dense__Str]) uint32 {
 	/*line std/dense/dense.ergo:466:41*/ return c.xs[int(id.n)]
 }
 
-//line compiler.go:4247
+//line compiler.go:4204
 
 func slices__AnyMono_i2857560154(env *ergo__Env, xs []compiler_scheck_sexpr__tsTerm, accept func(*ergo__Env, compiler_scheck_sexpr__tsTerm) (bool, error)) (bool, error) {
 	/*line std/slices/select.ergo:45:1*/ env.task.Check()
@@ -11150,7 +11107,7 @@ func slices__AnyMono_i2857560154(env *ergo__Env, xs []compiler_scheck_sexpr__tsT
 	/*line std/slices/select.ergo:51:1*/ return false, nil
 }
 
-//line compiler.go:4249
+//line compiler.go:4206
 
 func slices__AllMono_i2857560154(env *ergo__Env, xs []compiler_scheck_sexpr__tsTerm, accept func(*ergo__Env, compiler_scheck_sexpr__tsTerm) (bool, error)) (bool, error) {
 	/*line std/slices/select.ergo:56:1*/ env.task.Check()
@@ -11167,19 +11124,19 @@ func slices__AllMono_i2857560154(env *ergo__Env, xs []compiler_scheck_sexpr__tsT
 	/*line std/slices/select.ergo:62:1*/ return true, nil
 }
 
-//line compiler.go:4251
+//line compiler.go:4208
 
 func strings__IndexAny(s string, chars string) int {
 	/*line std/strings/strings.ergo:120:44*/ return go__strings.IndexAny(s, chars)
 }
 
-//line compiler.go:4253
+//line compiler.go:4210
 
 func strings__Repeat_1(s string, n int) string {
 	/*line std/strings/strings.ergo:101:38*/ return go__strings.Repeat(s, n)
 }
 
-//line compiler.go:4255
+//line compiler.go:4212
 
 func option__GetOrMono_i736017598(o option__Option[[]int], fallback []int) []int {
 	/*line std/option/option.ergo:67:1*/ s2 := o
@@ -11194,13 +11151,13 @@ func option__GetOrMono_i736017598(o option__Option[[]int], fallback []int) []int
 	}
 }
 
-//line compiler.go:4257
+//line compiler.go:4214
 
 func slices__CloneMono_1_i390631403(xs []compiler_ssemhash__Spot) []compiler_ssemhash__Spot {
 	/*line std/slices/slices.ergo:600:28*/ return ergo.SlicesClone[compiler_ssemhash__Spot](slices.Clip[[]compiler_ssemhash__Spot, compiler_ssemhash__Spot](xs))
 }
 
-//line compiler.go:4259
+//line compiler.go:4216
 
 func graph__walkBack(parent []int, a int, b int) []int {
 	/*line std/graph/graph.ergo:184:1*/ back := append(slices.Grow[[]int, int]([]int{}, 4), b)
@@ -11212,13 +11169,13 @@ func graph__walkBack(parent []int, a int, b int) []int {
 	/*line std/graph/graph.ergo:190:1*/ return ergo.SlicesReverseOwned[int](back)
 }
 
-//line compiler.go:4261
+//line compiler.go:4218
 
 func bits__leadingZeros64(x uint64) int {
 	/*line std/bits/native.ergo:52:36*/ return 64 - bits__len64(x)
 }
 
-//line compiler.go:4263
+//line compiler.go:4220
 
 const strconv__tenTo19 uint64 = uint64(10000000000000000000)
 
@@ -11424,14 +11381,14 @@ func (sp *compiler_scheck_sexpr__mcPatSpace) matchChecksProofWitness(res compile
 	/*line check/expr/match_checks.ergo:1731:5*/ return sp.ergo__compiler_scheck_sexpr__matchChecksProofWitnessOwned(ergo__ClonemcMissRes(res), col, ctor)
 }
 
-//line compiler.go:4465
+//line compiler.go:4422
 
 // compiler_scheck_sexpr__appendRowElems copies its owned arguments into ergo__compiler_scheck_sexpr__appendRowElemsOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_sexpr__appendRowElems(s compiler_scheck_sstore__Store, out []dense__ID[compiler_scheck_sstore__TKey], rowT dense__ID[compiler_scheck_sstore__TKey]) []dense__ID[compiler_scheck_sstore__TKey] {
 	/*line check/expr/call.ergo:4744:5*/ return ergo__compiler_scheck_sexpr__appendRowElemsOwned(s, slices.Clone[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](out), rowT)
 }
 
-//line compiler.go:4468
+//line compiler.go:4425
 
 func slices__ContainsMono_i3365180733(xs []bool, x bool) bool {
 	/*line std/slices/slices.ergo:284:1*/ for _, y := range xs {
@@ -11442,14 +11399,14 @@ func slices__ContainsMono_i3365180733(xs []bool, x bool) bool {
 	/*line std/slices/slices.ergo:289:1*/ return false
 }
 
-//line compiler.go:4470
+//line compiler.go:4427
 
 // compiler_scheck_sexpr__inferredCellLiterals copies its owned arguments into ergo__compiler_scheck_sexpr__inferredCellLiteralsOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_sexpr__inferredCellLiterals(tr compiler_ssyntax__Tree, x dense__ID[compiler_ssyntax__Node], out []dense__ID[compiler_ssyntax__Node]) []dense__ID[compiler_ssyntax__Node] {
 	/*line check/expr/call.ergo:5789:5*/ return ergo__compiler_scheck_sexpr__inferredCellLiteralsOwned(tr, x, slices.Clone[[]dense__ID[compiler_ssyntax__Node], dense__ID[compiler_ssyntax__Node]](out))
 }
 
-//line compiler.go:4473
+//line compiler.go:4430
 
 func slices__ContainsMono_i3320569705(xs []dense__ID[compiler_ssyntax__Node], x dense__ID[compiler_ssyntax__Node]) bool {
 	/*line std/slices/slices.ergo:284:1*/ for _, y := range xs {
@@ -11460,20 +11417,20 @@ func slices__ContainsMono_i3320569705(xs []dense__ID[compiler_ssyntax__Node], x 
 	/*line std/slices/slices.ergo:289:1*/ return false
 }
 
-//line compiler.go:4475
+//line compiler.go:4432
 
 func slices__CloneMono_1_i3954013656(xs []compiler_scheck_sexpr__claimCandidate) []compiler_scheck_sexpr__claimCandidate {
 	/*line std/slices/slices.ergo:600:28*/ return ergo.SlicesClone[compiler_scheck_sexpr__claimCandidate](slices.Clip[[]compiler_scheck_sexpr__claimCandidate, compiler_scheck_sexpr__claimCandidate](xs))
 }
 
-//line compiler.go:4477
+//line compiler.go:4434
 
 // compiler_scheck_sexpr__natText copies its owned arguments into ergo__compiler_scheck_sexpr__natTextOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_sexpr__natText(a0 []uint32) string {
 	/*line check/expr/constants.ergo:380:5*/ return ergo__compiler_scheck_sexpr__natTextOwned(slices.Clone[[]uint32, uint32](a0))
 }
 
-//line compiler.go:4480
+//line compiler.go:4437
 
 // ergoFlat is a flat function's value or failure, written by its worker (IR-FORMS IRF-2).
 type ergoFlat[V, E any] struct {
@@ -68351,7 +68308,7 @@ func compiler_scheck_stask__Ready[T any](env *ergo__Env, inputs [][]int, weights
 				/*line check/task/ready.ergo:292:3*/ h_1 := v_3
 				/*line check/task/ready.ergo:293:4*/ m20 = h_1
 			} else {
-				/*line check/task/ready.ergo:295:4*/ m20 = compiler_scheck_stask__insOf[T](inputs[i], slices.Clone[[]option__Option[T], option__Option[T]](done))
+				/*line check/task/ready.ergo:295:4*/ m20 = slices.Clone[[]option__Option[T], option__Option[T]](compiler_scheck_stask__insOf[T](inputs[i], done))
 			}
 			/*line check/task/ready.ergo:291:3*/ ins := m20
 			/*line check/task/ready.ergo:297:3*/ at := i
@@ -68391,7 +68348,7 @@ func compiler_scheck_stask__Ready[T any](env *ergo__Env, inputs [][]int, weights
 		/*line check/task/ready.ergo:309:2*/ if q.running == 0 {
 			/*line check/task/ready.ergo:310:3*/ pc_1 := 1024
 			/*line check/task/ready.ergo:310:3*/ for _, k := range (&q).release(cycles) {
-				/*line check/task/ready.ergo:311:4*/ held[k] = compiler_scheck_stask__insOf[T](inputs[k], slices.Clone[[]option__Option[T], option__Option[T]](done))
+				/*line check/task/ready.ergo:311:4*/ held[k] = slices.Clone[[]option__Option[T], option__Option[T]](compiler_scheck_stask__insOf[T](inputs[k], done))
 				/*line check/task/ready.ergo:310:3*/ {
 					/*line check/task/ready.ergo:310:3*/ pc_1 -= 1
 					/*line check/task/ready.ergo:310:3*/ if pc_1 == 0 {
@@ -70754,7 +70711,7 @@ func compiler_scheck_stask__ReadyMono_i1515436000(env *ergo__Env, inputs [][]int
 				/*line check/task/ready.ergo:292:3*/ h_1 := v_3
 				/*line check/task/ready.ergo:293:4*/ m21 = h_1
 			} else {
-				/*line check/task/ready.ergo:295:4*/ m21 = compiler_scheck_stask__insOfMono_i1515436000(inputs[i], slices.Clone[[]option__Option[compiler_scheck_sload__unitLoad], option__Option[compiler_scheck_sload__unitLoad]](done))
+				/*line check/task/ready.ergo:295:4*/ m21 = slices.Clone[[]option__Option[compiler_scheck_sload__unitLoad], option__Option[compiler_scheck_sload__unitLoad]](compiler_scheck_stask__insOfMono_i1515436000(inputs[i], done))
 			}
 			/*line check/task/ready.ergo:291:3*/ ins := m21
 			/*line check/task/ready.ergo:297:3*/ at := i
@@ -70794,7 +70751,7 @@ func compiler_scheck_stask__ReadyMono_i1515436000(env *ergo__Env, inputs [][]int
 		/*line check/task/ready.ergo:309:2*/ if q.running == 0 {
 			/*line check/task/ready.ergo:310:3*/ pc_1 := 1024
 			/*line check/task/ready.ergo:310:3*/ for _, k := range (&q).release(cycles) {
-				/*line check/task/ready.ergo:311:4*/ held[k] = compiler_scheck_stask__insOfMono_i1515436000(inputs[k], slices.Clone[[]option__Option[compiler_scheck_sload__unitLoad], option__Option[compiler_scheck_sload__unitLoad]](done))
+				/*line check/task/ready.ergo:311:4*/ held[k] = slices.Clone[[]option__Option[compiler_scheck_sload__unitLoad], option__Option[compiler_scheck_sload__unitLoad]](compiler_scheck_stask__insOfMono_i1515436000(inputs[k], done))
 				/*line check/task/ready.ergo:310:3*/ {
 					/*line check/task/ready.ergo:310:3*/ pc_1 -= 1
 					/*line check/task/ready.ergo:310:3*/ if pc_1 == 0 {
@@ -86636,7 +86593,7 @@ func compiler_scheck_sexpr__buildTypeFacts(env *ergo__Env, s *compiler_scheck_ss
 		case uint8(0):
 			/*line check/expr/assign.ergo:619:2*/ n_5_1 := s123.as0()
 			/*line check/expr/assign.ergo:619:2*/ er := n_5_1.Value
-			/*line check/expr/assign.ergo:621:3*/ compiler_scheck_sexpr__markErrTypes(ergo__CloneStore(*s), &errDecls, &sigImports, er)
+			/*line check/expr/assign.ergo:621:3*/ compiler_scheck_sexpr__markErrTypes(*s, &errDecls, &sigImports, er)
 		case uint8(1):
 			/*line check/expr/assign.ergo:619:2*/ n_5_2 := option__None{}
 			/*line check/expr/assign.ergo:619:2*/ _ = n_5_2
@@ -86694,7 +86651,7 @@ func compiler_scheck_sexpr__buildTypeFacts(env *ergo__Env, s *compiler_scheck_ss
 			case uint8(0):
 				/*line check/expr/assign.ergo:627:3*/ n_6_1 := s130.as0()
 				/*line check/expr/assign.ergo:627:3*/ er_1 := n_6_1.Value
-				/*line check/expr/assign.ergo:629:4*/ compiler_scheck_sexpr__markErrTypes(ergo__CloneStore(*s), &errDecls, &sigImports, er_1)
+				/*line check/expr/assign.ergo:629:4*/ compiler_scheck_sexpr__markErrTypes(*s, &errDecls, &sigImports, er_1)
 			case uint8(1):
 				/*line check/expr/assign.ergo:627:3*/ n_6_2 := option__None{}
 				/*line check/expr/assign.ergo:627:3*/ _ = n_6_2
@@ -86799,7 +86756,7 @@ func compiler_scheck_sexpr__buildTypeFacts(env *ergo__Env, s *compiler_scheck_ss
 				/*line check/expr/assign.ergo:643:4*/ for j_2 := r_8.Start; j_2 < r_8.End; j_2++ {
 					/*line check/expr/assign.ergo:644:14*/ et := compiler_scheck_stypes__Resolve(env, s, baseEnv_1, p_4.Tree.Item(er_2.Types, j_2))
 					/*line check/expr/assign.ergo:645:5*/ if !compiler_scheck_sexpr__isInvalidT(*s, et) {
-						/*line check/expr/assign.ergo:646:6*/ compiler_scheck_sexpr__markErrTypes(ergo__CloneStore(*s), &errDecls, &errImports, et)
+						/*line check/expr/assign.ergo:646:6*/ compiler_scheck_sexpr__markErrTypes(*s, &errDecls, &errImports, et)
 					}
 				}
 			}
@@ -102535,7 +102492,7 @@ func compiler_scheck_stask__ReadyMono_i1526849508(env *ergo__Env, inputs [][]int
 				/*line check/task/ready.ergo:292:3*/ h_1 := v_3
 				/*line check/task/ready.ergo:293:4*/ m21 = h_1
 			} else {
-				/*line check/task/ready.ergo:295:4*/ m21 = compiler_scheck_stask__insOfMono_i1526849508(inputs[i], slices.Clone[[]option__Option[compiler_scheck_stask__Checked], option__Option[compiler_scheck_stask__Checked]](done))
+				/*line check/task/ready.ergo:295:4*/ m21 = slices.Clone[[]option__Option[compiler_scheck_stask__Checked], option__Option[compiler_scheck_stask__Checked]](compiler_scheck_stask__insOfMono_i1526849508(inputs[i], done))
 			}
 			/*line check/task/ready.ergo:291:3*/ ins := m21
 			/*line check/task/ready.ergo:297:3*/ at := i
@@ -102575,7 +102532,7 @@ func compiler_scheck_stask__ReadyMono_i1526849508(env *ergo__Env, inputs [][]int
 		/*line check/task/ready.ergo:309:2*/ if q.running == 0 {
 			/*line check/task/ready.ergo:310:3*/ pc_1 := 1024
 			/*line check/task/ready.ergo:310:3*/ for _, k := range (&q).release(cycles) {
-				/*line check/task/ready.ergo:311:4*/ held[k] = compiler_scheck_stask__insOfMono_i1526849508(inputs[k], slices.Clone[[]option__Option[compiler_scheck_stask__Checked], option__Option[compiler_scheck_stask__Checked]](done))
+				/*line check/task/ready.ergo:311:4*/ held[k] = slices.Clone[[]option__Option[compiler_scheck_stask__Checked], option__Option[compiler_scheck_stask__Checked]](compiler_scheck_stask__insOfMono_i1526849508(inputs[k], done))
 				/*line check/task/ready.ergo:310:3*/ {
 					/*line check/task/ready.ergo:310:3*/ pc_1 -= 1
 					/*line check/task/ready.ergo:310:3*/ if pc_1 == 0 {
@@ -172190,7 +172147,7 @@ func compiler_scheck_sexpr__letSpec(env *ergo__Env, s *compiler_scheck_sstore__S
 				}
 				/*line check/expr/typer.ergo:3316:3*/ fuse7:
 				/*line check/expr/typer.ergo:3316:3*/ {
-					/*line check/expr/typer.ergo:3317:4*/ compiler_scheck_sexpr__bindTuple(ergo__CloneStore(*s), k, t, pat_1.Value, ty.Value)
+					/*line check/expr/typer.ergo:3317:4*/ compiler_scheck_sexpr__bindTuple(*s, k, t, pat_1.Value, ty.Value)
 					/*line check/expr/typer.ergo:3317:44*/ goto fuse9
 				}
 				/*line check/expr/typer.ergo:3318:3*/ fuse8:
@@ -180280,7 +180237,7 @@ func (inp compiler_slint__Input) readFacts(w compiler_slint__Workspace) struct {
 		} else {
 			/*line lint/record_shapes.ergo:245:3*/ at[ui] = len(fresh)
 			/*line lint/record_shapes.ergo:246:3*/ fresh = append(fresh, u.RecordFactsOf())
-			/*line lint/record_shapes.ergo:247:3*/ (&ix).indexRecords(path, ergo__CloneRecordFacts(fresh[at[ui]]))
+			/*line lint/record_shapes.ergo:247:3*/ (&ix).indexRecords(path, fresh[at[ui]])
 		}
 	}
 	/*line lint/record_shapes.ergo:250:1*/ for _, ip := range w.Imported {
@@ -183167,7 +183124,7 @@ func compiler_slint__ShapeOfNodesTyped(p compiler_ssyntax__Parsed, hasTyped bool
 	}
 	/*line lint/shape.ergo:688:1*/ buf := compiler_slint__shapeBuf{parts: []string{}}
 	/*line lint/shape.ergo:689:1*/ for _, n_1 := range nodes {
-		/*line lint/shape.ergo:690:2*/ (&ctx).shapeNode(&buf, localGen, localOrd, slices.Clone[[]bool, bool](*isDef), n_1)
+		/*line lint/shape.ergo:690:2*/ (&ctx).shapeNode(&buf, localGen, localOrd, *isDef, n_1)
 		/*line lint/shape.ergo:691:2*/ (&buf).sbWrite(";")
 	}
 	/*line lint/shape.ergo:693:1*/ return buf.sbString()
@@ -215668,7 +215625,7 @@ func ergo__compiler_slint__stringlyVisitListOwned(p compiler_ssyntax__Parsed, fi
 		/*line lint/stringly_error.ergo:427:2*/ inl0:
 		/*line lint/stringly_error.ergo:427:2*/ {
 		}
-		/*line lint/stringly_error.ergo:428:2*/ compiler_slint__stringlyVisit(p, fi, rel, sev, quals, item, slices.Clone[[]string, string](curErrs), slices.Clone[[]string, string](curTexts), out)
+		/*line lint/stringly_error.ergo:428:2*/ compiler_slint__stringlyVisit(p, fi, rel, sev, quals, item, curErrs, curTexts, out)
 		/*line lint/stringly_error.ergo:429:2*/ bound := compiler_slint__stringlyDeclBoundNames(p, item)
 		/*line lint/stringly_error.ergo:430:2*/ curErrs = ergo__compiler_slint__stringlyRemoveNamesOwned(curErrs, bound)
 		/*line lint/stringly_error.ergo:431:2*/ curTexts = ergo__compiler_slint__stringlyRemoveNamesOwned(curTexts, bound)
@@ -256948,7 +256905,7 @@ func compiler_scheck_sexpr__call(env *ergo__Env, s *compiler_scheck_sstore__Stor
 						/*line check/expr/call.ergo:959:5*/ if (*s).KindOfType(f) != 13 || len(ops_inl89) < 3 {
 							/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@959.6:1916:2*/ goto inl89
 						}
-						/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@959.6:1918:1*/ compiler_scheck_sexpr__addUseElems(ergo__CloneStore(*s), t, ops_inl89[len(ops_inl89)-1], 0)
+						/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@959.6:1918:1*/ compiler_scheck_sexpr__addUseElems(*s, t, ops_inl89[len(ops_inl89)-1], 0)
 					}
 					/*line check/expr/call.ergo:959:5*/ inl89:
 					/*line check/expr/call.ergo:959:5*/ {
@@ -257087,7 +257044,7 @@ func compiler_scheck_sexpr__call(env *ergo__Env, s *compiler_scheck_sstore__Stor
 			/*line check/expr/call.ergo:1002:2*/ if (*s).KindOfType(p2_inl96) != 13 || len(ops_inl96) < 3 {
 				/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@1002.3:1916:2*/ goto inl96
 			}
-			/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@1002.3:1918:1*/ compiler_scheck_sexpr__addUseElems(ergo__CloneStore(*s), t, ops_inl96[len(ops_inl96)-1], 0)
+			/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@1002.3:1918:1*/ compiler_scheck_sexpr__addUseElems(*s, t, ops_inl96[len(ops_inl96)-1], 0)
 		}
 		/*line check/expr/call.ergo:1002:2*/ inl96:
 		/*line check/expr/call.ergo:1002:2*/ {
@@ -270645,7 +270602,7 @@ func (w *compiler_ssemhash__walker) setList(env *ergo__Env, l compiler_ssyntax__
 		/*line semhash/walk.ergo:170:2*/ xs = append(xs, ergo.StringsBuilderText(rt.SliceCut[[]uint8, uint8](w.x, a, len(w.x))))
 		/*line semhash/walk.ergo:171:2*/ ss = append(ss, ergo.StringsBuilderText(rt.SliceCut[[]uint8, uint8](w.sh, b, len(w.sh))))
 		/*line semhash/walk.ergo:172:2*/ os = append(os, ergo.StringsBuilderText(rt.SliceCut[[]uint8, uint8](w.o, c, len(w.o))))
-		/*line semhash/walk.ergo:173:2*/ ps = append(ps, slices__CloneMono_1_i390631403(slices.Clone[[]compiler_ssemhash__Spot, compiler_ssemhash__Spot](rt.SliceCut[[]compiler_ssemhash__Spot, compiler_ssemhash__Spot](w.spots, d, len(w.spots)))))
+		/*line semhash/walk.ergo:173:2*/ ps = append(ps, slices.Clone[[]compiler_ssemhash__Spot, compiler_ssemhash__Spot](slices__CloneMono_1_i390631403(rt.SliceCut[[]compiler_ssemhash__Spot, compiler_ssemhash__Spot](w.spots, d, len(w.spots)))))
 	}
 	/*line semhash/walk.ergo:175:1*/ if n < 2 {
 		/*line semhash/walk.ergo:176:2*/ return
@@ -276821,7 +276778,7 @@ func compiler_scheck_sexpr__callMember(env *ergo__Env, s *compiler_scheck_sstore
 			/*line check/expr/call.ergo:3253:2*/ if (*s).KindOfType(sig) != 13 || len(ops_inl5) < 3 {
 				/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@3253.3:1916:2*/ goto inl5
 			}
-			/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@3253.3:1918:1*/ compiler_scheck_sexpr__addUseElems(ergo__CloneStore(*s), t, ops_inl5[len(ops_inl5)-1], 0)
+			/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@3253.3:1918:1*/ compiler_scheck_sexpr__addUseElems(*s, t, ops_inl5[len(ops_inl5)-1], 0)
 		}
 		/*line check/expr/call.ergo:3253:2*/ inl5:
 		/*line check/expr/call.ergo:3253:2*/ {
@@ -276970,7 +276927,7 @@ func compiler_scheck_sexpr__callMember(env *ergo__Env, s *compiler_scheck_sstore
 			/*line check/expr/call.ergo:3280:2*/ if (*s).KindOfType(subSig) != 13 || len(ops_inl12) < 3 {
 				/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@3280.3:1916:2*/ goto inl12
 			}
-			/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@3280.3:1918:1*/ compiler_scheck_sexpr__addUseElems(ergo__CloneStore(*s), t, ops_inl12[len(ops_inl12)-1], 0)
+			/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@3280.3:1918:1*/ compiler_scheck_sexpr__addUseElems(*s, t, ops_inl12[len(ops_inl12)-1], 0)
 		}
 		/*line check/expr/call.ergo:3280:2*/ inl12:
 		/*line check/expr/call.ergo:3280:2*/ {
@@ -278097,7 +278054,7 @@ func compiler_scheck_sexpr__valueCall(env *ergo__Env, s *compiler_scheck_sstore_
 				/*line check/expr/call.ergo:2166:3*/ if (*s).KindOfType(f) != 13 || len(ops_inl6) < 3 {
 					/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@2166.4:1916:2*/ goto inl6
 				}
-				/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@2166.4:1918:1*/ compiler_scheck_sexpr__addUseElems(ergo__CloneStore(*s), t, ops_inl6[len(ops_inl6)-1], 0)
+				/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@2166.4:1918:1*/ compiler_scheck_sexpr__addUseElems(*s, t, ops_inl6[len(ops_inl6)-1], 0)
 			}
 			/*line check/expr/call.ergo:2166:3*/ inl6:
 			/*line check/expr/call.ergo:2166:3*/ {
@@ -279484,7 +279441,7 @@ func compiler_scheck_sexpr__trailingCall(env *ergo__Env, s *compiler_scheck_ssto
 					/*line check/expr/call.ergo:1169:4*/ if (*s).KindOfType(instSig) != 13 || len(ops_inl19) < 3 {
 						/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@1169.5:1916:2*/ goto inl19
 					}
-					/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@1169.5:1918:1*/ compiler_scheck_sexpr__addUseElems(ergo__CloneStore(*s), t, ops_inl19[len(ops_inl19)-1], 0)
+					/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@1169.5:1918:1*/ compiler_scheck_sexpr__addUseElems(*s, t, ops_inl19[len(ops_inl19)-1], 0)
 				}
 				/*line check/expr/call.ergo:1169:4*/ inl19:
 				/*line check/expr/call.ergo:1169:4*/ {
@@ -279588,7 +279545,7 @@ func compiler_scheck_sexpr__addUsedSig(s *compiler_scheck_sstore__Store, t *comp
 	/*line check/expr/typer.ergo:1915:1*/ if (*s).KindOfType(sig) != 13 || len(ops) < 3 {
 		/*line check/expr/typer.ergo:1916:2*/ return
 	}
-	/*line check/expr/typer.ergo:1918:1*/ compiler_scheck_sexpr__addUseElems(ergo__CloneStore(*s), t, ops[len(ops)-1], 0)
+	/*line check/expr/typer.ergo:1918:1*/ compiler_scheck_sexpr__addUseElems(*s, t, ops[len(ops)-1], 0)
 }
 
 //line check/expr/typer.ergo:1911
@@ -280874,7 +280831,7 @@ func compiler_scheck_sexpr__generic(env *ergo__Env, s *compiler_scheck_sstore__S
 				/*line check/expr/call.ergo:3651:3*/ if (*s).KindOfType(inst) != 13 || len(ops_inl29) < 3 {
 					/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@3651.4:1916:2*/ goto inl29
 				}
-				/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@3651.4:1918:1*/ compiler_scheck_sexpr__addUseElems(ergo__CloneStore(*s), t, ops_inl29[len(ops_inl29)-1], 0)
+				/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@3651.4:1918:1*/ compiler_scheck_sexpr__addUseElems(*s, t, ops_inl29[len(ops_inl29)-1], 0)
 			}
 			/*line check/expr/call.ergo:3651:3*/ inl29:
 			/*line check/expr/call.ergo:3651:3*/ {
@@ -281129,7 +281086,7 @@ func compiler_scheck_sexpr__generic(env *ergo__Env, s *compiler_scheck_sstore__S
 			/*line check/expr/call.ergo:3689:3*/ if len(fops) >= 3 {
 				/*line check/expr/call.ergo:3690:4*/ ur := fops[len(fops)-1]
 				/*line check/expr/call.ergo:3691:4*/ if compiler_scheck_sexpr__closed(*s, 0, ur) {
-					/*line check/expr/call.ergo:3692:5*/ compiler_scheck_sexpr__addUseElems(ergo__CloneStore(*s), t, ur, 0)
+					/*line check/expr/call.ergo:3692:5*/ compiler_scheck_sexpr__addUseElems(*s, t, ur, 0)
 				} else {
 					/*line check/expr/call.ergo:3694:5*/ t.usesStack[len(t.usesStack)-1].known = false
 				}
@@ -300488,7 +300445,7 @@ func compiler_scheck_sexpr__callMethodFn(env *ergo__Env, s *compiler_scheck_ssto
 		/*line check/expr/call.ergo:2531:1*/ if (*s).KindOfType(p2_inl27) != 13 || len(ops_inl27) < 3 {
 			/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@2531.2:1916:2*/ goto inl27
 		}
-		/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@2531.2:1918:1*/ compiler_scheck_sexpr__addUseElems(ergo__CloneStore(*s), t, ops_inl27[len(ops_inl27)-1], 0)
+		/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@2531.2:1918:1*/ compiler_scheck_sexpr__addUseElems(*s, t, ops_inl27[len(ops_inl27)-1], 0)
 	}
 	/*line check/expr/call.ergo:2531:1*/ inl27:
 	/*line check/expr/call.ergo:2531:1*/ {
@@ -302287,7 +302244,7 @@ func compiler_scheck_sexpr__callTrailingValue(env *ergo__Env, s *compiler_scheck
 		/*line check/expr/call.ergo:1550:1*/ if (*s).KindOfType(f) != 13 || len(ops_inl4) < 3 {
 			/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@1550.2:1916:2*/ goto inl4
 		}
-		/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@1550.2:1918:1*/ compiler_scheck_sexpr__addUseElems(ergo__CloneStore(*s), t, ops_inl4[len(ops_inl4)-1], 0)
+		/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@1550.2:1918:1*/ compiler_scheck_sexpr__addUseElems(*s, t, ops_inl4[len(ops_inl4)-1], 0)
 	}
 	/*line check/expr/call.ergo:1550:1*/ inl4:
 	/*line check/expr/call.ergo:1550:1*/ {
@@ -302844,7 +302801,7 @@ func compiler_scheck_sexpr__blockResult(env *ergo__Env, s *compiler_scheck_sstor
 				/*line check/expr/call.ergo:1691:3*/ if (*s).KindOfType(instSig) != 13 || len(ops_inl9) < 3 {
 					/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@1691.4:1916:2*/ goto inl9
 				}
-				/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@1691.4:1918:1*/ compiler_scheck_sexpr__addUseElems(ergo__CloneStore(*s), t, ops_inl9[len(ops_inl9)-1], 0)
+				/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@1691.4:1918:1*/ compiler_scheck_sexpr__addUseElems(*s, t, ops_inl9[len(ops_inl9)-1], 0)
 			}
 			/*line check/expr/call.ergo:1691:3*/ inl9:
 			/*line check/expr/call.ergo:1691:3*/ {
@@ -303065,7 +303022,7 @@ func ergo__compiler_scheck_sexpr__blockResultDropped(env *ergo__Env, s *compiler
 				/*line check/expr/call.ergo:1691:3*/ if (*s).KindOfType(instSig) != 13 || len(ops_inl9) < 3 {
 					/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@1691.4:1916:2*/ goto inl9
 				}
-				/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@1691.4:1918:1*/ compiler_scheck_sexpr__addUseElems(ergo__CloneStore(*s), t, ops_inl9[len(ops_inl9)-1], 0)
+				/*line check/expr/typer.ergo#ergo-inline-check/expr/call.ergo@1691.4:1918:1*/ compiler_scheck_sexpr__addUseElems(*s, t, ops_inl9[len(ops_inl9)-1], 0)
 			}
 			/*line check/expr/call.ergo:1691:3*/ inl9:
 			/*line check/expr/call.ergo:1691:3*/ {

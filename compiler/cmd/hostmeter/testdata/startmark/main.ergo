@@ -1,0 +1,52 @@
+// package prog
+import io
+
+// startmark writes the start mark bin/ergo-meter asks a child for
+// (compiler/obs/meter, Start): main's first statements read its two
+// counters and the clock, before the program does anything of its own.
+
+// ssize_t read(int fd, void *buf, size_t n);
+extern c libc.read func cRead(fd int32, buf mut []byte) int64 needs c.Foreign
+
+// int clock_gettime(clockid_t clock, struct timespec *t); the buffer's
+// length is a third word, which C does not read.
+extern c libc.clock_gettime func cClockGettime(clock int32, t mut []byte) int32 needs c.Foreign
+
+// char *getenv(const char *name);
+extern c libc.getenv func cGetenv(name c.CString) c.Chars fails c.InteriorNul needs c.Foreign
+
+// int open(const char *path, int flags, ...);
+extern c libc.open func cOpen(path c.CString, flags int32) int32 fails c.InteriorNul needs c.Foreign
+
+// ssize_t write(int fd, const void *buf, size_t n);
+extern c libc.write func cWrite(fd int32, buf string) int64 needs c.Foreign
+
+func word(b []byte, at int) uint64 {
+	let mut v = uint64(0)
+	for i in 0..8 {
+		v = v | uint64(b[at+i])<<uint64(8*i)
+	}
+	v
+}
+
+func main() needs Ambient | c.Foreign {
+	let mut ins = []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+	let mut faults = []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+	let mut clock = []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+	let a = cRead(int32(3), &ins)
+	let b = cRead(int32(4), &faults)
+	let _ = cClockGettime(int32(1), &clock)
+	let mut mark = "Clock \(word(clock, 0)) \(word(clock, 8))\n"
+	if a == int64(24) {
+		mark = mark + "Instructions \(word(ins, 0)) \(word(ins, 8)) \(word(ins, 16))\n"
+	}
+	if b == int64(24) {
+		mark = mark + "Faults \(word(faults, 0)) \(word(faults, 8)) \(word(faults, 16))\n"
+	}
+	let path = cGetenv(c.CString("ERGO_BENCH_MARK")) catch { case c.InteriorNul: return }
+	let fd = cOpen(c.CString(c.Text(path)), int32(1)) catch { case c.InteriorNul: return }
+	let _ = cWrite(fd, mark)
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("marked\n")
+	}
+}
