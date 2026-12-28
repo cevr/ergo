@@ -402,7 +402,30 @@ let actorLoopName = "nb2.interp.actor.loop"
 
 func actorBox(v V) V { V{..unit(), N: 1, Xs: []V{v}} }
 
-func actorUnbox(b V) V { if b.N == 1 && b.Xs.Len() >= 1 { b.Xs[0] } else { unit() } }
+// actorUnbox is the value a box holds, unit for no box. A box that was a
+// block's argument holds its parts shared (enter): they are read by xsOf.
+func actorUnbox(b V) V {
+	let xs = xsOf(b)
+	if b.N == 1 && xs.Len() >= 1 { xs[0] } else { unit() }
+}
+
+// actorBoxRider is what rides in the box b beside its value (a state's
+// owner, a message's kind), else none.
+func actorBoxRider(b V, none int) V {
+	let xs = xsOf(b)
+	if xs.Len() > 1 { xs[1] } else { IntV(none) }
+}
+
+// ActorBoxReadsWhatAnEdgeShared: a box reads the same, its value and what
+// rides in it, before and after a block's edge shared its parts (enter).
+//
+// Kills 'interp-actor-unbox-reads-inline-parts' and
+// 'interp-actor-box-rider-reads-inline-parts'.
+law ActorBoxReadsWhatAnEdgeShared(n int, k int) {
+	let b = actorMsgBox(IntV(n), k)
+	let s = interpShareV(b)
+	actorUnbox(b).N == n && actorUnbox(s).N == n && actorBoxRider(b, k+1).N == k && actorBoxRider(s, k+1).N == k && actorBoxRider(actorBox(IntV(n)), k).N == k
+}
 
 // actorCloPair is an out parameter call's (word, status).
 func actorCloPair(w V, st int) V { V{..unit(), Xs: []V{w, IntV(st)}} }
@@ -493,7 +516,7 @@ func actorCloExtern(m mut Machine, name string, args []V) V fails Defect {
 		return try actorCloStart(m, args)
 	}
 	if name == "ergo_actor_clo_owner" {
-		return if args[0].Xs.Len() > 1 { args[0].Xs[1] } else { IntV(0) }
+		return actorBoxRider(args[0], 0)
 	}
 	if name == "ergo_actor_clo_end" {
 		// The model loop calls the end probe at every end.
@@ -503,7 +526,7 @@ func actorCloExtern(m mut Machine, name string, args []V) V fails Defect {
 		return boolV(true)
 	}
 	if name == "ergo_actor_clo_msg" {
-		return if args[0].Xs.Len() > 1 { args[0].Xs[1] } else { IntV(actorMsgSignal) }
+		return actorBoxRider(args[0], actorMsgSignal)
 	}
 	if name == "ergo_actor_clo_refuse" {
 		return actorCloRefusal(m, actorUnbox(args[0]).S)
