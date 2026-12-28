@@ -1536,14 +1536,12 @@ func tryCatch(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[sy
 	}
 	let tr = k.Parsed[w.file].Tree
 	let ce = syntax.CatchExprOf(tr, y)
-	let (saved, quiet, from) = (w.tries, w.quiet, w.sites.Len())
+	let (saved, from) = (w.tries, w.sites.Len())
 	// A with's block runs under the try: what the catch does not get, a
 	// failure inside the block, escapes there (withBlock; rows.md, With 6).
 	let caught = un(tr, ce.X)
 	w.tries = if syntax.KindOf(tr, caught) == syntax.KCallExpr && isWith(k.Parsed[w.file], syntax.CallExprOf(tr, caught).Fun) { saved + 1 } else { 0 }
-	w.quiet = 0
 	walkNoEscape(env, w, s, k, ce.X)
-	w.quiet = quiet
 	tryCatchEscapes(env, w, s, k, ce.X, from)
 	// The arms stand under the try as well: a failure in one is not the
 	// catch's, and escapes where it stands (Error rows 3).
