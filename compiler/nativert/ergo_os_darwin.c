@@ -218,8 +218,12 @@ static struct {
     ErgoStr *v;
 } args;
 
+/* Held where args is made, at its first read on any worker. */
+static ErgoLock args_mu = ERGO_LOCK_INIT;
+
 /* Go's os.Args[1:] in a fresh slice: empty when argc < 2. */
 ErgoSlice ergo_os_args(void) {
+    ergo_lock(&args_mu);
     if (!args.made) {
         int64_t argc = ergo_rt_argc();
         char **argv = ergo_rt_argv();
@@ -227,6 +231,7 @@ ErgoSlice ergo_os_args(void) {
         args.v = static_strings(argc > 1 ? argv + 1 : argv, args.n);
         args.made = true;
     }
+    ergo_unlock(&args_mu);
     return fresh_slice(args.v, args.n);
 }
 
@@ -499,12 +504,15 @@ ErgoHostText ergo_io_read_chunk(int64_t max) {
 
 /* ---- std term (runtime/v1 term.go, term_unix.go; signal/term.go) ---- */
 
-/* The states each Enter saved, latest last (Go's termStack). One thread,
-   as the rest of this file. */
+/* The states each Enter saved, latest last (Go's termStack), under
+   term_mu with the terminal's own state: Enters and Leaves on two workers
+   take turns. */
 static struct {
     struct termios *saved;
     int64_t n, cap;
 } term;
+
+static ErgoLock term_mu = ERGO_LOCK_INIT;
 
 static bool term_get(struct termios *t) {
     __builtin_memset(t, 0, sizeof *t);
@@ -522,7 +530,9 @@ static bool term_set(const struct termios *t) {
    before is pushed, 0 when standard input is no terminal. */
 int64_t ergo_term_enter(int64_t mode) {
     struct termios before;
+    ergo_lock(&term_mu);
     if (!term_get(&before)) {
+        ergo_unlock(&term_mu);
         return 0;
     }
     struct termios next = before;
@@ -537,6 +547,7 @@ int64_t ergo_term_enter(int64_t mode) {
         next.c_lflag &= ~(tcflag_t)(ECHO | ECHOE | ECHOK | ECHONL);
     }
     if (!term_set(&next)) {
+        ergo_unlock(&term_mu);
         return 0;
     }
     if (term.n == term.cap) {
@@ -553,6 +564,7 @@ int64_t ergo_term_enter(int64_t mode) {
         term.cap = c;
     }
     term.saved[term.n++] = before;
+    ergo_unlock(&term_mu);
     return 1;
 }
 
@@ -560,11 +572,12 @@ int64_t ergo_term_enter(int64_t mode) {
    back to the state the latest Enter not yet left saved; with none,
    nothing. */
 void ergo_term_leave(void) {
-    if (term.n == 0) {
-        return;
+    ergo_lock(&term_mu);
+    if (term.n > 0) {
+        term.n--;
+        (void)term_set(&term.saved[term.n]);
     }
-    term.n--;
-    (void)term_set(&term.saved[term.n]);
+    ergo_unlock(&term_mu);
 }
 
 /* The size of fd's terminal (runtime/v1 TermHostSize). */
@@ -598,6 +611,8 @@ void ergo_term_drop(int64_t n) {
    signal without blocking it, and SIGWINCH's default action is none).
    -1 when the host gives none: the peek then reads the input alone. */
 static int winch = -2;
+/* Held where it is made, at its first use on any worker. */
+static ErgoLock term_fd_mu = ERGO_LOCK_INIT;
 
 static ErgoTermPeek peeked(bool end, bool resized) {
     ErgoTermPeek r;
@@ -661,6 +676,7 @@ static bool term_wait(void) {
    input stays, so every later peek sees it; a read failure is given once,
    as its errno. One task: the wait has no stop. */
 ErgoTermPeek ergo_term_peek(int64_t have) {
+    ergo_lock(&term_fd_mu);
     if (winch == -2) {
         winch = kqueue();
         if (winch >= 0) {
@@ -675,6 +691,7 @@ ErgoTermPeek ergo_term_peek(int64_t have) {
             winch = -1;
         }
     }
+    ergo_unlock(&term_fd_mu);
     for (;;) {
         if (in.end - in.start > have || in.ended) {
             if (in.ended && in.err != 0) {
@@ -969,7 +986,15 @@ typedef struct SigWatch {
     int64_t id;
     void *q;
     uint32_t codes;
+    /* The scheduler that counts this watch as a wake to come
+       (ergo_sched_hold): this file's thread may wake a fiber of it. */
+    void *held_by;
 } SigWatch;
+
+/* sched.c's, weak: a program with no task links no scheduler, and its
+   watch is counted nowhere. */
+__attribute__((weak)) void *ergo_sched_hold(void);
+__attribute__((weak)) void ergo_sched_unhold(void *sched);
 
 static struct {
     ErgoLock lock;
@@ -1087,6 +1112,8 @@ int64_t ergo_signal_watch(void *q, const int64_t *kinds, int64_t n, int64_t cap)
     SigWatch *w = (SigWatch *)ergo_alloc(sizeof *w);
     w->q = ergo_rc_dup(q);
     w->codes = 0u;
+    /* Before the thread can offer to it. */
+    w->held_by = ergo_sched_hold != NULL ? ergo_sched_hold() : NULL;
     for (int64_t i = 0; i < n; i++) {
         w->codes |= 1u << code_of_sig(sig_of_code(kinds[i]));
     }
@@ -1126,6 +1153,10 @@ void ergo_signal_unwatch(int64_t id) {
     }
     ergo_unlock(&sig.lock);
     if (w != NULL) {
+        /* After the lock: no offer to its queue is under way. */
+        if (ergo_sched_unhold != NULL) {
+            ergo_sched_unhold(w->held_by);
+        }
         ergo_handle_drop(w->q);
         ergo_free(w);
     }

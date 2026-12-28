@@ -1,0 +1,36 @@
+type Er {}
+
+type D {}
+
+type St { Get() int }
+
+type Mem {} implements St
+
+func Get(_ Mem) int { 1 }
+
+let L = context { St: Mem }
+
+func f(n int) int fails Er {
+	if n > 0 { fail Er }
+	n
+}
+func d(n int) int fails D {
+	if n > 0 { fail D }
+	n
+}
+func ok(n int) int { n }
+func e(n int) int fails Er | D {
+	if n > 0 { fail Er }
+	try d(n)
+}
+func g() int {
+	e(1) catch {
+	case Er:
+		0
+	case D:
+		1
+	case _: // want S108 "this arm is unreachable: the arms before it handle every failure of th"
+		2
+	}
+}
+func main() {}

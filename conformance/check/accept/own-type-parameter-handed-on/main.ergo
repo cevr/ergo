@@ -1,0 +1,12 @@
+// A generic body that hands its own H to a function value whose type takes
+// it (func(held own H)) does not own it after (types.md, Generics 9),
+// whether the value is a parameter, a field or a call's result. The
+// self-hosted checker once read such a call as a lend and refused held as
+// dropped (modules/atlas serve's WithDaemonTree).
+type Slot[H own] { F func(held own H) int }
+
+func onlyValue[H own](held own H, body func(held own H) int) int { body(held) }
+
+func byField[H own](held own H, s Slot[H]) int { s.F(held) }
+
+func byResult[H own](held own H, mk func() func(held own H) int) int { mk()(held) }
