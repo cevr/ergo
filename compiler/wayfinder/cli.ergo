@@ -693,8 +693,8 @@ func cliLawRun(args []string, mem fstest.Memory) (int, string, string) {
 // WayfinderCliSnapshotAndHelpLaw: check --snapshot accepts a clean
 // canonical snapshot (default and explicit paths), exits 1 on structural,
 // schema and canonical-byte drift, and help names every accepted
-// subcommand with its own usage. Kills wayfinder-help-omits-a-subcommand
-// and wayfinder-cli-drift-ignored.
+// subcommand with its own usage. The tree view leaves the map issue out.
+// Kills wayfinder-help-omits-a-subcommand and wayfinder-cli-drift-ignored.
 law WayfinderCliSnapshotAndHelpLaw(seed uint64) {
 	let mut r = rand.SplitMix(seed)
 	let tag = strconv.Itoa(r.IntN(1000000))
@@ -761,7 +761,7 @@ law WayfinderCliSnapshotAndHelpLaw(seed uint64) {
 		return false
 	}
 	let (treeCode, treeOut, _) = cliLawRun([]string{"tree", "--snapshot", "/clean.json"}, mem)
-	if treeCode != 0 || !strings.Contains(treeOut, "Ready "+tag) {
+	if treeCode != 0 || !strings.Contains(treeOut, "Ready "+tag) || strings.Contains(treeOut, "Map "+tag) {
 		return false
 	}
 	let (showCode, showOut, _) = cliLawRun([]string{"show", "2", "--snapshot", "/clean.json"}, mem)
