@@ -3814,12 +3814,12 @@ func selflawsReuseFixture(k int) option.Option[Loaded] {
 		return option.None
 	}
 	let opsSrc = "type Meter {\n\tRead() int,\n\n\tlaw Pos() { Read() > 0 },\n}\n\ntype Cell[T] {\n\tGet() T,\n\tSize(v T) int,\n\n\tlaw NonNeg() { Size(Get()) >= 0 },\n}\n"
-	let mut prov = "import demo/ops\n\ntype Closer { own Close() }\n\ntype Local {\n\tVal() int,\n\n\tlaw LocalPos() { Val() > 0 },\n}\n\ntype Measured {\n\tMeasure() int,\n\n\tlaw MeasureNonNeg(x Self) { x.Measure() >= 0 },\n}\n\nfunc Measure(b bool) int implements Measured { 1 }\n\ntype Bad {} implements ops.Meter\n\nfunc Read(_ Bad) int { -1 }\n\nlet onBad = context { ops.Meter: Bad{} }\n\ntype C0 {} implements ops.Meter, Closer\n\nfunc NewC0() C0 { C0{} }\n\nfunc Read(_ C0) int { 1 }\n\nfunc Close(_ C0) {}\n\ntype G0 {} implements ops.Cell[int]\n\nfunc Get(_ G0) int { 1 }\n\nfunc Size(_ G0, v int) int { if v == 0 { 1 } else { 2 } }\n\n"
+	let mut prov = "import demo/ops\n\ntype Closer { own Close() }\n\ntype Local {\n\tVal() int,\n\n\tlaw LocalPos() { Val() > 0 },\n}\n\ntype Measured {\n\tMeasure() int,\n\n\tlaw MeasureNonNeg(x Self) { x.Measure() >= 0 },\n}\n\nfunc Measure(b bool) int implements Measured { 1 }\n\ntype Bad {} implements ops.Meter\n\nfunc Read(_ Bad) int { -1 }\n\nlet onBad = context { ops.Meter: Bad }\n\ntype C0 {} implements ops.Meter, Closer\n\nfunc NewC0() C0 { C0 }\n\nfunc Read(_ C0) int { 1 }\n\nfunc Close(_ C0) {}\n\ntype G0 {} implements ops.Cell[int]\n\nfunc Get(_ G0) int { 1 }\n\nfunc Size(_ G0, v int) int { if v == 0 { 1 } else { 2 } }\n\n"
 	for i in 0..k {
 		if i == 0 {
-			prov = prov + "type P0 {} implements ops.Meter, Local\n\nfunc Read(_ P0) int { 1 }\n\nfunc Val(_ P0) int { 1 }\n\nlet onP0 = context { ops.Meter: P0{}, Local: P0{} }\n\n"
+			prov = prov + "type P0 {} implements ops.Meter, Local\n\nfunc Read(_ P0) int { 1 }\n\nfunc Val(_ P0) int { 1 }\n\nlet onP0 = context { ops.Meter: P0, Local: P0 }\n\n"
 		} else {
-			prov = prov + "type P\(i) {} implements ops.Meter\n\nfunc Read(_ P\(i)) int { \(i + 1) }\n\nlet onP\(i) = context { ops.Meter: P\(i){} }\n\n"
+			prov = prov + "type P\(i) {} implements ops.Meter\n\nfunc Read(_ P\(i)) int { \(i + 1) }\n\nlet onP\(i) = context { ops.Meter: P\(i) }\n\n"
 		}
 	}
 	mem.WriteFile("/ws/ops/ops.ergo", opsSrc) catch {
