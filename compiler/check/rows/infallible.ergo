@@ -28,9 +28,10 @@ func tryOf(k expr.Pkg, file int, x dense.ID[syntax.Node], y dense.ID[syntax.Node
 			let (_, row) = bind.RowOf(k.Ps, up)
 			let ux = syntax.NodeAt(p.Tree, row)
 			let uk = syntax.KindOf(p.Tree, ux)
+			// Parentheses end the spine: the try covers only its operand
+			// (grammar.md, Expressions 1).
 			if uk == syntax.KParenExpr {
-				child = ux
-				continue
+				break
 			}
 			if uk == syntax.KBinaryExpr {
 				if syntax.BinaryExprOf(p.Tree, ux).X == child {
@@ -70,10 +71,26 @@ func tryOf(k expr.Pkg, file int, x dense.ID[syntax.Node], y dense.ID[syntax.Node
 
 // TryInLeftOperandIsNotPlain: a try in a left operand of a binary
 // expression is decided by what it covers to its right, so try on an
-// infallible call there is no S108 (tryOf's spine climb).
+// infallible call there is no S108 when a fallible call follows it
+// (tryOf's spine climb).
 test TryInLeftOperandIsNotPlain {
-	let src = "type A {}\nfunc ok(m int) int { m + 1 }\nfunc G() int {\n\tlet v = (try ok(1)) + 2\n\tv\n}\n"
-	assert diagLines(src).Len() == 0
+	let src = "type A { Why int }\nfunc ok(m int) int { m + 1 }\nfunc bad() int fails A { fail A{Why: 1} }\nfunc G() int fails A {\n\tlet v = 0 + try ok(1) + bad()\n\tv\n}\n"
+	let mut s108 = 0
+	for line in diagLines(src) {
+		if strings.HasSuffix(line, " S108") {
+			s108 = s108 + 1
+		}
+	}
+	assert s108 == 0
+}
+
+// TryInParenthesisedLeftOperandIsPlain: a parenthesised try covers only
+// its operand, so try on an infallible call there is S108 even in a
+// binary left operand (tryOf stops at KParenExpr; grammar.md,
+// Expressions 1).
+test TryInParenthesisedLeftOperandIsPlain {
+	let src = "func ok(m int) int { m + 1 }\nfunc G() int {\n\tlet v = (try ok(1)) + 2\n\tv\n}\n"
+	assert diagLines(src) == []string{"\(strings.Index(src, "try ok")) S108"}
 }
 
 // TryAsRightOperandIsPlain: a try as a right operand covers nothing to
