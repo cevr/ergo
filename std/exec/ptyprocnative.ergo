@@ -27,7 +27,7 @@ func ptyprocnativeCheck(name string, stdin string, ptyFD int) fails NotFound | F
 // closed), validates the request through hostRequest, starts the child
 // through launch, and maps launch's failure kind and errno through
 // commandFailed as Go's start does.
-func startWithPTYVia(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, ptyFD int, launch func(duration, string) (Running, int, int)) Running fails NotFound | Denied | Failed {
+func startWithPTYVia(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, ptyFD int, launch func(duration, string) (hostRunning, int, int)) hostRunning fails NotFound | Denied | Failed {
 	try ptyprocnativeCheck(name, stdin, ptyFD)
 	let req = try hostRequest(name, args, env, dir, "")
 	let (r, kind, e) = launch(grace, req)
@@ -50,7 +50,7 @@ func spawnWithPTYVia(name string, args []string, env Map[string, string], dir st
 
 // ptyprocnativeStartText encodes a start body's outcome as text: "ok" or the
 // failure's kind and fields.
-func ptyprocnativeStartText(f func() Running fails NotFound | Denied | Failed) string {
+func ptyprocnativeStartText(f func() hostRunning fails NotFound | Denied | Failed) string {
 	let r = f() catch {
 	case NotFound as n:
 		return "NotFound|" + n.Name
@@ -152,8 +152,8 @@ func ptyprocnativeViaAgree(goM MemorySessions, p PTY, ptyFD int, ptyOpen bool, n
 	} else {
 		ptyprocnativeCommandFailedText(name, dir, kind, e)
 	}
-	let gotStart = ptyprocnativeStartText(func() Running fails NotFound | Denied | Failed {
-		try startWithPTYVia(name, args, env, dir, stdin, 0s, ptyFD, func(_ duration, _ string) (Running, int, int) {
+	let gotStart = ptyprocnativeStartText(func() hostRunning fails NotFound | Denied | Failed {
+		try startWithPTYVia(name, args, env, dir, stdin, 0s, ptyFD, func(_ duration, _ string) (hostRunning, int, int) {
 			(rawReplay([]string{}, []int{}, 0, false), kind, e)
 		})
 	})

@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"maps"
 	"math/rand"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -110,5 +111,65 @@ func TestNativeOnlyWalkIsTheRulesFixpoint(t *testing.T) {
 			}
 			t.Fatalf("seed %d, walk of %s...: kept %q and left %q (%v); want %q and %q\n%s", seed, under, gotKept, gotLeft, left, keep, leave, text.String())
 		}
+	}
+}
+
+// TestCheckTreeLeavesNativeOnlyOut holds the tree check to the walk's rule:
+// CheckTree checks only the packages NativeOnlyWalk keeps, and returns each
+// other one with why, also when it keeps none. The rule belongs to stage
+// 0's tree check, which no Ergo test reaches; the check runs in process and
+// builds no Go program. It kills check-tree-keeps-native-only.
+func TestCheckTreeLeavesNativeOnlyOut(t *testing.T) {
+	native := map[string]string{
+		"ergo.mod":       "module treenative\n",
+		"db/db.ergo":     "// A C type.\nextern c m type Db\n",
+		"user/user.ergo": "import treenative/db\n\ntype Session { db db.Db }\n",
+	}
+	mixed := maps.Clone(native)
+	mixed["plain/plain.ergo"] = "func One() int32 { int32(1) }\n"
+	wantLeft := []string{
+		"native only: treenative/db (extern c at db/db.ergo:2)",
+		"native only: treenative/user (imports treenative/db)",
+	}
+	for _, row := range []struct {
+		name    string
+		files   map[string]string
+		checked []string
+	}{
+		{"a plain package beside them", mixed, []string{"treenative/plain"}},
+		{"native-only packages alone", native, nil},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for rel, text := range row.files {
+				path := filepath.Join(dir, filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			as, left, _, err := CheckTree(dir)
+			if err != nil {
+				t.Fatalf("CheckTree: %v", err)
+			}
+			var checked, lines []string
+			for _, a := range as {
+				checked = append(checked, a.Root().Path)
+				for _, d := range a.Diagnostics {
+					t.Errorf("%s:%d: %s %s", d.File, d.Span.Line, d.Code, d.Message)
+				}
+			}
+			for _, n := range left {
+				lines = append(lines, n.Line())
+			}
+			if !slices.Equal(checked, row.checked) {
+				t.Errorf("checked %q, want %q", checked, row.checked)
+			}
+			if !slices.Equal(lines, wantLeft) {
+				t.Errorf("left out %q, want %q", lines, wantLeft)
+			}
+		})
 	}
 }

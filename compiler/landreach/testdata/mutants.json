@@ -168,6 +168,30 @@
       "killers": [
         "compiler/landreach:law:ImporterClosureAndRecheckMatchReach"
       ]
+    },
+    {
+      "name": "landgraph-native-only-package-in-a-check-line",
+      "origin": "LANDREACH-SENDS-A-NATIVE-ONLY-PACKAGE-TO-ERGO-SELF-CHECK-WHERE-BIN-ERGO-CHECK-BY-NAME-REFUSES-IT-WITH-S109 r1",
+      "file": "compiler/landreach/graph.ergo",
+      "decl": "PackageChecks",
+      "from": "\t\tif containsStr(nativeDirs, d) {\n",
+      "to": "\t\tif false {\n",
+      "rule": "No bin/ergo check line names a native-only package: bin/ergo refuses it by name (S109), so the landing would be refused or the red read as known.",
+      "killers": [
+        "compiler/landreach:law:PackageChecksSendANativeOnlyPackageToTheSelfHostedChecker"
+      ]
+    },
+    {
+      "name": "landgraph-native-only-by-text",
+      "origin": "LANDREACH-SENDS-A-NATIVE-ONLY-PACKAGE-TO-ERGO-SELF-CHECK-WHERE-BIN-ERGO-CHECK-BY-NAME-REFUSES-IT-WITH-S109 r1",
+      "file": "compiler/landreach/graph.ergo",
+      "decl": "lgExternLine",
+      "from": "\tif p.Failed {\n\t\treturn 0\n\t}\n",
+      "to": "\tif !p.Failed {\n\t\treturn 1\n\t}\n",
+      "rule": "A package is native only by an extern c declaration, not by the text in a comment or a raw string: a plain package read as native only would lose its bin/ergo check.",
+      "killers": [
+        "compiler/landreach:law:PackageChecksSendANativeOnlyPackageToTheSelfHostedChecker"
+      ]
     }
   ]
 }
