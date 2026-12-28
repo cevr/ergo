@@ -66,10 +66,9 @@ func ownedEntryPickName(counts mut Map[string, int], base string, fi int) string
 	name
 }
 
-func ownedEntryEmit(ssa bool, code mut []mir.Ins, outs mut [][]int, ea mut [][]int, eb mut [][]int, ins mir.Ins, insOuts []int) {
-	*code = (*code).Append(ins)
+func ownedEntryPushSSAEmp(ssa bool, outs mut [][]int, ea mut [][]int, eb mut [][]int) {
 	if ssa {
-		*outs = (*outs).Append(insOuts)
+		*outs = (*outs).Append([]int{})
 		*ea = (*ea).Append([]int{})
 		*eb = (*eb).Append([]int{})
 	}
@@ -107,10 +106,15 @@ func ownedEntryFunc(f mir.Func, fi int, name string, failTy int) mir.Func {
 	let mut eb = [][]int{}
 	let mut labels = 0
 	let mut labelParams = [][]int{}
-	let retIns = mir.Ins{..rcIns(mir.ORet, -1, res, -1, -1), Xs: mutOuts}
 	if f.Fails.Len() == 0 {
-		ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mir.Ins{..rcIns(mir.OCall, res, fi, -1, -1), Xs: args}, mutOuts)
-		ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, retIns, []int{})
+		code = code.Append(mir.Ins{..rcIns(mir.OCall, res, fi, -1, -1), Xs: args})
+		if f.SSA {
+			outs = outs.Append(mutOuts)
+			ea = ea.Append([]int{})
+			eb = eb.Append([]int{})
+		}
+		code = code.Append(mir.Ins{..rcIns(mir.ORet, -1, res, -1, -1), Xs: mutOuts})
+		ownedEntryPushSSAEmp(f.SSA, &outs, &ea, &eb)
 	} else {
 		let errU = locals.Len()
 		locals = locals.Append(failTy)
@@ -125,22 +129,33 @@ func ownedEntryFunc(f mir.Func, fi int, name string, failTy int) mir.Func {
 			failLbl = 0
 			labels = 1
 		}
-		ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mir.Ins{..rcIns(mir.OCall, res, fi, failLbl, errU), K: okLbl, Xs: args}, mutOuts)
+		code = code.Append(mir.Ins{..rcIns(mir.OCall, res, fi, failLbl, errU), K: okLbl, Xs: args})
 		if f.SSA {
-			ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mkLabel(okLbl), []int{})
+			outs = outs.Append(mutOuts)
+			ea = ea.Append([]int{})
+			eb = eb.Append([]int{})
 		}
-		ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, retIns, []int{})
-		ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mkLabel(failLbl), []int{})
+		if f.SSA {
+			code = code.Append(mkLabel(okLbl))
+			ownedEntryPushSSAEmp(f.SSA, &outs, &ea, &eb)
+		}
+		code = code.Append(mir.Ins{..rcIns(mir.ORet, -1, res, -1, -1), Xs: mutOuts})
+		ownedEntryPushSSAEmp(f.SSA, &outs, &ea, &eb)
+		code = code.Append(mkLabel(failLbl))
+		ownedEntryPushSSAEmp(f.SSA, &outs, &ea, &eb)
 		let m = f.Fails.Len()
 		if m == 1 {
 			let pay = locals.Len()
 			locals = locals.Append(f.Fails[0])
-			ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, rcIns(mir.OPayload, pay, errU, -1, -1), []int{})
-			ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mir.Ins{..rcIns(mir.OFail, -1, pay, 0, -1), Xs: mutOuts}, []int{})
+			code = code.Append(rcIns(mir.OPayload, pay, errU, -1, -1))
+			ownedEntryPushSSAEmp(f.SSA, &outs, &ea, &eb)
+			code = code.Append(mir.Ins{..rcIns(mir.OFail, -1, pay, 0, -1), Xs: mutOuts})
+			ownedEntryPushSSAEmp(f.SSA, &outs, &ea, &eb)
 		} else {
 			let tag = locals.Len()
 			locals = locals.Append(mir.TInt)
-			ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, rcIns(mir.OTag, tag, errU, -1, -1), []int{})
+			code = code.Append(rcIns(mir.OTag, tag, errU, -1, -1))
+			ownedEntryPushSSAEmp(f.SSA, &outs, &ea, &eb)
 			for j in 0..m-1 {
 				let k = locals.Len()
 				locals = locals.Append(mir.TInt)
@@ -154,18 +169,27 @@ func ownedEntryFunc(f mir.Func, fi int, name string, failTy int) mir.Func {
 				if f.SSA {
 					labelParams = labelParams.Append([]int{}).Append([]int{})
 				}
-				ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mir.Ins{..rcIns(mir.OConst, k, -1, -1, -1), K: j}, []int{})
-				ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, rcIns(mir.OBin, eq, tag, k, mir.BEq), []int{})
-				ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, rcIns(mir.OBranch, -1, eq, hitLbl, nextLbl), []int{})
-				ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mkLabel(hitLbl), []int{})
-				ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, rcIns(mir.OPayload, pay, errU, -1, -1), []int{})
-				ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mir.Ins{..rcIns(mir.OFail, -1, pay, j, -1), Xs: mutOuts}, []int{})
-				ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mkLabel(nextLbl), []int{})
+				code = code.Append(mir.Ins{..rcIns(mir.OConst, k, -1, -1, -1), K: j})
+				ownedEntryPushSSAEmp(f.SSA, &outs, &ea, &eb)
+				code = code.Append(rcIns(mir.OBin, eq, tag, k, mir.BEq))
+				ownedEntryPushSSAEmp(f.SSA, &outs, &ea, &eb)
+				code = code.Append(rcIns(mir.OBranch, -1, eq, hitLbl, nextLbl))
+				ownedEntryPushSSAEmp(f.SSA, &outs, &ea, &eb)
+				code = code.Append(mkLabel(hitLbl))
+				ownedEntryPushSSAEmp(f.SSA, &outs, &ea, &eb)
+				code = code.Append(rcIns(mir.OPayload, pay, errU, -1, -1))
+				ownedEntryPushSSAEmp(f.SSA, &outs, &ea, &eb)
+				code = code.Append(mir.Ins{..rcIns(mir.OFail, -1, pay, j, -1), Xs: mutOuts})
+				ownedEntryPushSSAEmp(f.SSA, &outs, &ea, &eb)
+				code = code.Append(mkLabel(nextLbl))
+				ownedEntryPushSSAEmp(f.SSA, &outs, &ea, &eb)
 			}
 			let payLast = locals.Len()
 			locals = locals.Append(f.Fails[m-1])
-			ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, rcIns(mir.OPayload, payLast, errU, -1, -1), []int{})
-			ownedEntryEmit(f.SSA, &code, &outs, &ea, &eb, mir.Ins{..rcIns(mir.OFail, -1, payLast, m-1, -1), Xs: mutOuts}, []int{})
+			code = code.Append(rcIns(mir.OPayload, payLast, errU, -1, -1))
+			ownedEntryPushSSAEmp(f.SSA, &outs, &ea, &eb)
+			code = code.Append(mir.Ins{..rcIns(mir.OFail, -1, payLast, m-1, -1), Xs: mutOuts})
+			ownedEntryPushSSAEmp(f.SSA, &outs, &ea, &eb)
 		}
 	}
 	let mut mutArgs = []bool{}
@@ -206,15 +230,14 @@ func ownedEntryRedirect(f mir.Func, entryIdx []int) mir.Func {
 	if !dirty {
 		return f
 	}
-	let mut code = slices.WithCapacity[mir.Ins](f.Code.Len())
-	for ins in f.Code {
+	let code = slices.Transform(f.Code, func(ins mir.Ins) mir.Ins {
 		let dst = ownedEntryTarget(ins, entryIdx)
 		if dst >= 0 {
-			code = code.Append(mir.Ins{..ins, A: dst})
+			mir.Ins{..ins, A: dst}
 		} else {
-			code = code.Append(ins)
+			ins
 		}
-	}
+	})
 	mir.Func{..f, Code: code}
 }
 
