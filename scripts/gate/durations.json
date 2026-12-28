@@ -2607,28 +2607,6 @@
     "TestProbeEvidenceRule": 0.03,
     "TestProbeVerdictRule": 0.05
   },
-  "github.com/cevr/ergo/scripts/conformance": {
-    "TestBehaviorLimitsAndClosedSchemaAreRequired": 0,
-    "TestCheckRunNeedsTheCaseSubtestToPass": 0.75,
-    "TestClaimsMustRunAndPass": 0,
-    "TestCommittedMappingClaims": 0.07,
-    "TestEncodingMatchesPythonJSON": 0,
-    "TestEvidenceInAnyPackageRunsPerPackage": 0.02,
-    "TestEvidenceTestMustNameItsCase": 0.04,
-    "TestFoldkitFailedCaptureRemovesUnpublishedSnapshotAndStage": 0.04,
-    "TestFoldkitMalformedSnapshotManifestIsRefused": 0,
-    "TestFoldkitPinnedSnapshotIsSourceBacked": 0.16,
-    "TestFoldkitSnapshotModesFollowTheGitExecutableBitOnly": 0.53,
-    "TestFoldkitSymlinkReferentMustBeListedInSnapshotManifest": 0.64,
-    "TestInvalidNativeEvidenceTargetsFail": 0.18,
-    "TestMalformedTrailingDataIsRefusedAtTheMappingBoundary": 0.01,
-    "TestMissingChangedOrDuplicateUpstreamCaseFails": 0.17,
-    "TestMissingOrUnexecutableGoIsAStructuredCLIRefusal": 0.17,
-    "TestPinAndDuplicateIDsFail": 0,
-    "TestPythonTextHelpers": 0,
-    "TestReferenceOnlyCasesCannotBeCalledCoveredWithoutEvidence": 0.19,
-    "TestUntrackedEvidenceFails": 0.03
-  },
   "github.com/cevr/ergo/scripts/ergotests": {
     "TestErgoTestsJudgeEachObligation": 0.12,
     "TestStdLawsRunInPackage": 1.45

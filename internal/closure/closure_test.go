@@ -299,22 +299,6 @@ var declared = map[string][]allowance{
 			"internal/testinputs/sys_linux_arm64.go", "internal/testinputs/testinputs.go",
 			"internal/testinputs/testenv/testenv.go"),
 	),
-	"scripts/conformance": {
-		{"conformance/effect-cases.json", file, "the mapping reads the Effect case list"},
-		{"conformance/upstream/foldkit-d21db423", subtree, "the mapping walks the pinned foldkit evidence at every depth (follow-up: outside this unit's Owns)"},
-		// git reads the repository's metadata. In a worktree .git is a file
-		// that names a git directory outside the working tree; in a clone (the
-		// merge tier's export, scripts/gate exportCommit) .git is that
-		// directory, and git reads HEAD, config, commondir and the index in
-		// it and stats objects and refs: one level below .git, measured in
-		// the merge tier's detached export and in a clone on a branch (no
-		// deeper read was measured in any layout; b9-fix-gate round-3
-		// findings). So .git is declared with its members: one entry that
-		// the worktree's read of the file uses as the clone's reads do
-		// (TestGitMetadataVerdictIsTheLayoutsOwn).
-		{".git", members, "the mapping asks git whether evidence is tracked (git ls-files reads .git, a file in a worktree and the repository's metadata directory in a clone, one level deep)"},
-		{"internal/stage0/lower/*_test.go", files, "the mapping parses each evidence test file to find the subtest of its case (fu-conf-pending); every evidence file is a test of the lowering today"},
-	},
 	"internal/stage0/facts": {
 		{"examples", subtree, "TestTablesAgreeWithScanOnExamples checks every example program (examples/*/cmd/*), and the loader reads each package it imports, so a changed example reruns it"},
 		{"modules", subtree, "TestTablesAgreeWithScanOnExamples: examples import the bundled modules (ergo.dev/domain, xml), which their ergo.mod replaces with modules/, and the loader reads each module's sources"},

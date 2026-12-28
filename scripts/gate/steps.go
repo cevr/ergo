@@ -292,7 +292,7 @@ const (
 )
 
 // gofmtDirectories are the Go trees the gate requires to be gofmt-clean.
-var gofmtDirectories = []string{"cmd", "internal", "runtime", "scripts/gate", "scripts/conformance", "scripts/examples", "tools/provenance", "site"}
+var gofmtDirectories = []string{"cmd", "internal", "runtime", "scripts/gate", "scripts/examples", "tools/provenance", "site"}
 
 // provenanceManifest lists the checker functions that may make syntax nodes;
 // the provenance analyzer flags a node made anywhere else in the checker.
