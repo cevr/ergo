@@ -318,9 +318,8 @@ stamp_compute_key() {
 	stamp_tmp=$(mktemp -d "${TMPDIR:-/tmp}/build-ergo-stamp.XXXXXX") || return 1
 
 	# Git index entries (0 working-tree files hashed here).
-	git --no-optional-locks -C "$sk_root_real" ls-files -v -s -z >"$stamp_tmp/idx.z" 2>/dev/null || { stamp_drop_tmp; return 1; }
-	sk_idx_sum=$(sha256_of "$stamp_tmp/idx.z") || { stamp_drop_tmp; return 1; }
 	git --no-optional-locks -c core.quotepath=true -C "$sk_root_real" ls-files -v -s >"$stamp_tmp/idx.txt" 2>/dev/null || { stamp_drop_tmp; return 1; }
+	sk_idx_sum=$(sha256_of "$stamp_tmp/idx.txt") || { stamp_drop_tmp; return 1; }
 	awk '
 		$1 != "H" || $4 != 0 { exit 2 }
 		$2 == "100644" || $2 == "100755" { next }
@@ -340,7 +339,7 @@ stamp_compute_key() {
 	done <"$stamp_tmp/idx.links"
 
 	# Working-tree modifications, untracked files, and ignored entries.
-	git --no-optional-locks -c core.quotepath=true -c core.fsmonitor=false -C "$sk_root_real" status --porcelain=v1 --no-renames -uall --ignored=traditional >"$stamp_tmp/status" 2>/dev/null || { stamp_drop_tmp; return 1; }
+	git --no-optional-locks -c core.quotepath=true -c core.fsmonitor=false -C "$sk_root_real" status --porcelain=v1 --no-renames -uall --ignored=matching >"$stamp_tmp/status" 2>/dev/null || { stamp_drop_tmp; return 1; }
 	: >"$stamp_tmp/dirty"
 	while IFS= read -r sk_line; do
 		[ -n "$sk_line" ] || continue
@@ -940,6 +939,7 @@ self_test_stamp() {
 	expect_stamp_rebuilt 'git-subdir first build' "$subdir" full "$st_goroot/bin/go" "$self"
 	expect_stamp_rebuilt 'git-subdir second build' "$subdir" full "$st_goroot/bin/go" "$self"
 	expect_stamp_rebuilt 'git-subdir third build' "$subdir" full "$st_goroot/bin/go" "$self"
+	expect_stamp_rebuilt 'git-subdir fourth build' "$subdir" full "$st_goroot/bin/go" "$self"
 	rm -rf -- "$subdir"
 	stamp_kinds=$((stamp_kinds + 1))
 

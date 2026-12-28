@@ -288,8 +288,8 @@
       "name": "build-ergo-stamp-drops-untracked",
       "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
       "file": "scripts/build-ergo.sh",
-      "from": "\tgit --no-optional-locks -c core.quotepath=true -c core.fsmonitor=false -C \"$sk_root_real\" status --porcelain=v1 --no-renames -uall --ignored=traditional >\"$stamp_tmp/status\" 2>/dev/null || { stamp_drop_tmp; return 1; }\n",
-      "to": "\tgit --no-optional-locks -c core.quotepath=true -c core.fsmonitor=false -C \"$sk_root_real\" status --porcelain=v1 --no-renames -uno --ignored=traditional >\"$stamp_tmp/status\" 2>/dev/null || { stamp_drop_tmp; return 1; }\n",
+      "from": "\tgit --no-optional-locks -c core.quotepath=true -c core.fsmonitor=false -C \"$sk_root_real\" status --porcelain=v1 --no-renames -uall --ignored=matching >\"$stamp_tmp/status\" 2>/dev/null || { stamp_drop_tmp; return 1; }\n",
+      "to": "\tgit --no-optional-locks -c core.quotepath=true -c core.fsmonitor=false -C \"$sk_root_real\" status --porcelain=v1 --no-renames -uno --ignored=matching >\"$stamp_tmp/status\" 2>/dev/null || { stamp_drop_tmp; return 1; }\n",
       "rule": "Untracked files in the working tree are listed and hashed into the stamp key.",
       "killers": ["command:build-ergo-self-test"]
     },
