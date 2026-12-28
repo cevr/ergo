@@ -148,7 +148,7 @@ func sizeAt(w World, i int) int {
 	if w.Form[i] == InCell {
 		return 0
 	}
-	constWords(w.Form[i]) + (if hasList(w.Form[i]) { 1 + word(w, listAt(w, i)) } else { 0 })
+	constWords(w.Form[i]) + (if hasList(w.Form[i]) { 1 + w.word(w.listAt(i)) } else { 0 })
 }
 
 // readAt is the instruction row i stands for.
@@ -157,14 +157,14 @@ func readAt(w World, i int) Plain {
 	let k = if form == InCell {
 		w.Cell[i]
 	} else if constWords(form) == 2 {
-		word(w, w.Cell[i])*Word + word(w, w.Cell[i]+1)
+		w.word(w.Cell[i])*Word + w.word(w.Cell[i]+1)
 	} else {
-		word(w, w.Cell[i])
+		w.word(w.Cell[i])
 	}
 	let mut xs = w.Own[i]
 	if hasList(form) {
-		for j in 0..word(w, listAt(w, i)) {
-			xs = xs.Append(word(w, listAt(w, i)+1+j))
+		for j in 0..w.word(w.listAt(i)) {
+			xs = xs.Append(w.word(w.listAt(i)+1+j))
 		}
 	}
 	Plain{Xs: xs, K: k, Pos: w.Pos[i]}
@@ -209,7 +209,7 @@ func opened(w0 World, i int) World {
 
 // placed is w with the instruction x ahead of row i, in both forms.
 func placed(fault int, w World, i int, x Plain) World {
-	let mut o = opened(w, i)
+	let mut o = w.opened(i)
 	o.Plain[i] = x
 	put(fault, o, i, x)
 }
@@ -228,11 +228,11 @@ func inserted(fault int, w World, i int) World {
 func relisted(fault int, w0 World, i int, xs []int) World {
 	let mut w = w0
 	w.Plain[i] = Plain{..w0.Plain[i], Xs: xs}
-	if !hasList(w.Form[i]) || xs.Len() > word(w, listAt(w, i)) && fault != GrowsFault {
+	if !hasList(w.Form[i]) || xs.Len() > w.word(w.listAt(i)) && fault != GrowsFault {
 		// The constant is the row's own, not the plain list's.
-		return put(fault, w, i, Plain{..readAt(w0, i), Xs: xs})
+		return put(fault, w, i, Plain{..w0.readAt(i), Xs: xs})
 	}
-	let at = listAt(w, i)
+	let at = w.listAt(i)
 	w.Pool[at] = xs.Len()
 	for j, x in xs {
 		if at+1+j < w.Pool.Len() {
@@ -247,7 +247,7 @@ func relisted(fault int, w0 World, i int, xs []int) World {
 // copied is w with a copy of row i at the end, as inlining copies a body.
 func copied(fault int, w World, i int) World {
 	let n = w.Form.Len()
-	let mut o = opened(w, n)
+	let mut o = w.opened(n)
 	o.Plain[n] = w.Plain[i]
 	if fault == CopyFault {
 		o.Form[n] = w.Form[i]
@@ -255,7 +255,7 @@ func copied(fault int, w World, i int) World {
 		o.Pos[n] = w.Pos[i]
 		return o
 	}
-	put(fault, o, n, readAt(w, i))
+	put(fault, o, n, w.readAt(i))
 }
 
 // compacted is w with its records written again in row order, the words no
@@ -266,8 +266,8 @@ func compacted(fault int, w0 World) World {
 	for i in 0..w0.Form.Len() {
 		if w0.Form[i] != InCell && !(fault == CompactFault && i == w0.Form.Len()-1) {
 			w.Cell[i] = w.Pool.Len()
-			for j in 0..sizeAt(w0, i) {
-				w.Pool = w.Pool.Append(word(w0, w0.Cell[i]+j))
+			for j in 0..w0.sizeAt(i) {
+				w.Pool = w.Pool.Append(w0.word(w0.Cell[i]+j))
 			}
 		}
 	}
@@ -285,22 +285,22 @@ func step(fault int, w0 World, s Sig) Decision[World, string] {
 		if n == Rows {
 			return Ignore
 		}
-		return Enter{placed(fault, w, n, Plain{Xs: listOf(Fresh, sizeOf(a.N)), K: if a.Big { Wide } else { Narrow }, Pos: n + 1})}
+		return Enter{placed(fault, w, n, Plain{Xs: listOf(Fresh, a.N.sizeOf()), K: if a.Big { Wide } else { Narrow }, Pos: n + 1})}
 	case InsertBefore as b:
-		if n == Rows || rowOf(b.At) >= n {
+		if n == Rows || b.At.rowOf() >= n {
 			return Ignore
 		}
-		return Enter{inserted(fault, w, rowOf(b.At))}
+		return Enter{inserted(fault, w, b.At.rowOf())}
 	case SetList as l:
-		if rowOf(l.At) >= n || w.Plain[rowOf(l.At)].Xs.Len() == sizeOf(l.N) {
+		if l.At.rowOf() >= n || w.Plain[l.At.rowOf()].Xs.Len() == l.N.sizeOf() {
 			return Ignore
 		}
-		return Enter{relisted(fault, w, rowOf(l.At), listOf(Later, sizeOf(l.N)))}
+		return Enter{relisted(fault, w, l.At.rowOf(), listOf(Later, l.N.sizeOf()))}
 	case CopyRow as c:
-		if n == Rows || rowOf(c.At) >= n {
+		if n == Rows || c.At.rowOf() >= n {
 			return Ignore
 		}
-		return Enter{copied(fault, w, rowOf(c.At))}
+		return Enter{copied(fault, w, c.At.rowOf())}
 	case Compact:
 		return Enter{compacted(fault, w)}
 	}
@@ -308,7 +308,7 @@ func step(fault int, w0 World, s Sig) Decision[World, string] {
 
 func readsBack(w World) bool {
 	for i, x in w.Plain {
-		if readAt(w, i) != x {
+		if w.readAt(i) != x {
 			return false
 		}
 	}
@@ -318,7 +318,7 @@ func readsBack(w World) bool {
 func oneOwner(w World) bool {
 	for i in 0..w.Form.Len() {
 		for j in 0..i {
-			if sizeAt(w, i) > 0 && sizeAt(w, j) > 0 && w.Cell[i] < w.Cell[j]+sizeAt(w, j) && w.Cell[j] < w.Cell[i]+sizeAt(w, i) {
+			if w.sizeAt(i) > 0 && w.sizeAt(j) > 0 && w.Cell[i] < w.Cell[j]+w.sizeAt(j) && w.Cell[j] < w.Cell[i]+w.sizeAt(i) {
 				return false
 			}
 		}
@@ -328,7 +328,7 @@ func oneOwner(w World) bool {
 
 func inBounds(w World) bool {
 	for i in 0..w.Form.Len() {
-		if w.Form[i] != InCell && (w.Cell[i] < 0 || w.Cell[i]+sizeAt(w, i) > w.Pool.Len()) {
+		if w.Form[i] != InCell && (w.Cell[i] < 0 || w.Cell[i]+w.sizeAt(i) > w.Pool.Len()) {
 			return false
 		}
 	}
@@ -344,14 +344,14 @@ func noBlocks(w World) bool {
 	true
 }
 
-func misread(w World) bool     { !readsBack(w) }
-func overlapping(w World) bool { !oneOwner(w) }
-func outside(w World) bool     { !inBounds(w) }
-func ownsABlock(w World) bool  { !noBlocks(w) }
+func misread(w World) bool     { !w.readsBack() }
+func overlapping(w World) bool { !w.oneOwner() }
+func outside(w World) bool     { !w.inBounds() }
+func ownsABlock(w World) bool  { !w.noBlocks() }
 
 func spilled(w World) bool {
 	for i in 0..w.Form.Len() {
-		if hasList(w.Form[i]) && readAt(w, i).Xs.Len() > 0 {
+		if hasList(w.Form[i]) && w.readAt(i).Xs.Len() > 0 {
 			return true
 		}
 	}
@@ -360,7 +360,7 @@ func spilled(w World) bool {
 
 func movedByInsert(w World) bool {
 	for i in 1..w.Form.Len() {
-		if w.Plain[i-1].K == Counted && w.Plain[i].K != Counted && hasList(w.Form[i]) && readAt(w, i) == w.Plain[i] && w.Pos[i-1] == w.Pos[i] {
+		if w.Plain[i-1].K == Counted && w.Plain[i].K != Counted && hasList(w.Form[i]) && w.readAt(i) == w.Plain[i] && w.Pos[i-1] == w.Pos[i] {
 			return true
 		}
 	}
