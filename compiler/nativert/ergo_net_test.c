@@ -235,8 +235,9 @@ static void stopped_accept(int early) {
 /* A connect whose SYN is not answered: one connection fills a listener's
    queue of backlog 0. The ring submits what is queued only when no fiber
    is ready, so a yield does not send the connect: this fiber parks in a
-   close of its own, queued after it. The kernel's state of the socket
-   then shows the wait. */
+   close of its own, queued after it, and the kernel's state of the socket
+   then shows the wait. An early task yields until its stop, so this fiber
+   parks in nothing before it. */
 static void stopped_connect(int early) {
     NetStop w = {.wait = STOP_CONNECT, .early = early};
     int64_t l = stop_listener(0, &w.sa);
@@ -245,11 +246,16 @@ static void stopped_connect(int early) {
     int64_t spare = ergo_net_socket(T_AF_INET, T_SOCK_STREAM_CLOEXEC).fd;
     uint64_t before = live();
     void *t = stop_start(&w);
-    stop_law(&w, ergo_net_close(spare) == 0, "TheSpareSocketCloses");
-    stop_law(&w, early != 0 || (w.after == 0 && tcp_state(w.fd) == T_TCP_SYN_SENT), "TheConnectWaits");
+    if (early == 0) {
+        stop_law(&w, ergo_net_close(spare) == 0, "TheSpareSocketCloses");
+        stop_law(&w, w.after == 0 && tcp_state(w.fd) == T_TCP_SYN_SENT, "TheConnectWaits");
+    }
     stop_end(&w, t);
     stop_verdict(&w, before);
     stop_law(&w, ergo_net_close(w.fd) == 0, "TheSocketIsStillItsCallers");
+    if (early != 0) {
+        (void)ergo_net_close(spare);
+    }
     (void)ergo_net_close(first);
     (void)ergo_net_close(l);
     drop(w.sa);
