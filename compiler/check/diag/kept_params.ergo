@@ -389,14 +389,14 @@ func keptGoes(w keptWalk, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) ke
 			if optIs(cl.Base, child) {
 				return w.keptAt(x, "the base of a record update")
 			}
-			return if keptIndex(t, cl.Elts, child) >= 0 { w.keptAt(x, "placed in " + keptBuilt(t, cl)) } else { keptNowhere() }
+			return if keptIndex(t, cl.Elts, child) >= 0 { w.keptAt(x, "placed in "+keptBuilt(t, cl)) } else { keptNowhere() }
 		case syntax.KeyValueExpr as kv:
 			match upNode(c, up) {
 			case option.Some{over}:
 				if syntax.KindOf(t, over) == syntax.KCompositeLit {
 					let built = keptBuilt(t, syntax.CompositeLitOf(t, over))
 					if kv.Value == child || built == "a Map" {
-						return w.keptAt(x, "placed in " + built)
+						return w.keptAt(x, "placed in "+built)
 					}
 				}
 			case option.None:
