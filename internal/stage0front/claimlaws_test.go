@@ -193,9 +193,12 @@ func TestClaimLaws(t *testing.T) {
 				if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 					t.Fatal(err)
 				}
-				as, _, err := CheckTree(dir)
+				as, left, _, err := CheckTree(dir)
 				if err != nil {
 					t.Fatal(err)
+				}
+				for _, n := range left {
+					t.Log(n.Line())
 				}
 				var diagnostics, lawVerdicts []string
 				for _, a := range as {

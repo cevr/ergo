@@ -194,6 +194,70 @@ func indexRune(s string, r rune) int {
 
 func containsRune(s string, r rune) bool { indexRune(s, r) >= 0 }
 
+// nativeDecodeAt is the rune of s that starts at i (i < s.Len()) and its
+// size, as utf8.DecodeRuneInString of the rest of s. It reads the bytes
+// where they stand: a slice of the rest copies it on the native route. A
+// continuation byte is 0x80 to 0xBF, so its exclusive or with 0x80 is its six
+// bits, and any other byte's is above 0x3F.
+func nativeDecodeAt(s string, i int) utf8.Decoded {
+	let c = s[i]
+	if c < byte(0x80) {
+		return utf8.Decoded{Rune: rune(c), Size: 1}
+	}
+	let left = s.Len() - i
+	if c < byte(0xC2) || c > byte(0xF4) || left < 2 {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	let r2 = rune(s[i+1] ^ byte(0x80))
+	if r2 > rune(0x3F) {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	if c < byte(0xE0) {
+		return utf8.Decoded{Rune: (rune(c&byte(0x1F)) << rune(6)) | r2, Size: 2}
+	}
+	if left < 3 {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	let r3 = rune(s[i+2] ^ byte(0x80))
+	if r3 > rune(0x3F) {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	if c < byte(0xF0) {
+		let r = (rune(c&byte(0x0F)) << rune(12)) | (r2 << rune(6)) | r3
+		if r < rune(0x800) || (r >= rune(0xD800) && r <= rune(0xDFFF)) {
+			return utf8.Decoded{Rune: runeError, Size: 1}
+		}
+		return utf8.Decoded{Rune: r, Size: 3}
+	}
+	if left < 4 {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	let r4 = rune(s[i+3] ^ byte(0x80))
+	if r4 > rune(0x3F) {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	let r = (rune(c&byte(0x07)) << rune(18)) | (r2 << rune(12)) | (r3 << rune(6)) | r4
+	if r < rune(0x10000) || r > rune(0x10FFFF) {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	utf8.Decoded{Rune: r, Size: 4}
+}
+
+// NativeDecodeAtAgrees: for each lead byte past ASCII, before second bytes
+// at the edges of Go's accept ranges, nativeDecodeAt reads the rune and the
+// size utf8.DecodeRuneInString reads from the rest of the text, whole or cut.
+law NativeDecodeAtAgrees(s string, second int, c3 byte, c4 byte, cut int) {
+	let seconds = []byte{byte(0x7F), byte(0x80), byte(0x8F), byte(0x90), byte(0x9F), byte(0xA0), byte(0xBF), byte(0xC0)}
+	for lead in 0x80..0x100 {
+		let seq = []byte{byte(lead), seconds[second&7], byte(0x80) | (c3 & byte(0x7F)), byte(0x80) | (c4 & byte(0x7F))}
+		let text = s + seq.Text().Slice(0, 4-(cut&3))
+		let got = nativeDecodeAt(text, s.Len())
+		let want = utf8.DecodeRuneInString(text.Slice(s.Len(), text.Len()))
+		assert "\(lead) \(got.Rune) \(got.Size)" == "\(lead) \(want.Rune) \(want.Size)"
+	}
+	true
+}
+
 // decodeLast is the last rune of s[:end] and its size, as Go's
 // DecodeLastRuneInString: (U+FFFD, 1) when the bytes before end end no
 // valid sequence.
@@ -220,32 +284,205 @@ func decodeLast(s string, end int) utf8.Decoded {
 	d
 }
 
-func indexAny(s string, chars string) int {
-	if chars == "" {
-		return -1
-	}
+// nativeIndexAnyHasRune reports whether chars holds the non-ASCII rune r
+// (including U+FFFD for any invalid byte), decoding chars in place.
+func nativeIndexAnyHasRune(chars string, r rune) bool {
+	let n = chars.Len()
 	let mut i = 0
-	for i < s.Len() {
-		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
-		if indexRune(chars, d.Rune) >= 0 {
-			return i
+	for i < n {
+		if chars[i] < byte(0x80) {
+			i = i + 1
+		} else {
+			let d = nativeDecodeAt(chars, i)
+			if d.Rune == r {
+				return true
+			}
+			i = i + d.Size
 		}
-		i = i + d.Size
+	}
+	false
+}
+
+// nativeIndexAnyDecodeLast decodes the last rune of s[:end] (end > 0) in place
+// without slicing s, returning (U+FFFD, 1) when the trailing bytes end no valid
+// UTF-8 sequence.
+func nativeIndexAnyDecodeLast(s string, end int) utf8.Decoded {
+	let c = s[end-1]
+	if c < byte(0x80) {
+		return utf8.Decoded{Rune: rune(c), Size: 1}
+	}
+	let mut start = end - 1
+	let lim = end - 4
+	for start >= lim && start >= 0 && (s[start]&byte(0xC0)) == byte(0x80) {
+		start = start - 1
+	}
+	if start < 0 {
+		start = 0
+	}
+	let d = nativeDecodeAt(s, start)
+	if start+d.Size != end {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	d
+}
+
+// nativeIndexAnyRunes is indexAny when chars holds a byte at or above 0x80
+// (first seen at from): ASCII bytes of s test the bitset of ASCII bytes in
+// chars, and bytes at or above 0x80 decode in place via nativeDecodeAt.
+func nativeIndexAnyRunes(s string, chars string, from int, w00 uint64, w10 uint64) int {
+	let mut w0 = w00
+	let mut w1 = w10
+	let cn = chars.Len()
+	for i in (from + 1)..cn {
+		let c = chars[i]
+		if c < byte(0x40) {
+			w0 = w0 | (uint64(1) << uint64(c))
+		} else if c < byte(0x80) {
+			w1 = w1 | (uint64(1) << uint64(c-byte(0x40)))
+		}
+	}
+	let sn = s.Len()
+	let mut i = 0
+	for i < sn {
+		let c = s[i]
+		if c < byte(0x80) {
+			let w = if c < byte(0x40) { w0 } else { w1 }
+			if (w>>uint64(c&byte(0x3F)))&uint64(1) != uint64(0) {
+				return i
+			}
+			i = i + 1
+		} else {
+			let d = nativeDecodeAt(s, i)
+			if nativeIndexAnyHasRune(chars, d.Rune) {
+				return i
+			}
+			i = i + d.Size
+		}
 	}
 	-1
 }
 
-func lastIndexAny(s string, chars string) int {
-	if chars == "" {
-		return -1
+// nativeLastIndexAnyRunes is lastIndexAny when chars holds a byte at or above
+// 0x80 (first seen at from), decoding in place from the end of s.
+func nativeLastIndexAnyRunes(s string, chars string, from int, w00 uint64, w10 uint64) int {
+	let mut w0 = w00
+	let mut w1 = w10
+	let cn = chars.Len()
+	for i in (from + 1)..cn {
+		let c = chars[i]
+		if c < byte(0x40) {
+			w0 = w0 | (uint64(1) << uint64(c))
+		} else if c < byte(0x80) {
+			w1 = w1 | (uint64(1) << uint64(c-byte(0x40)))
+		}
 	}
 	let mut i = s.Len()
 	for i > 0 {
-		let d = decodeLast(s, i)
-		i = i - d.Size
-		if indexRune(chars, d.Rune) >= 0 {
-			return i
+		let c = s[i-1]
+		if c < byte(0x80) {
+			i = i - 1
+			let w = if c < byte(0x40) { w0 } else { w1 }
+			if (w>>uint64(c&byte(0x3F)))&uint64(1) != uint64(0) {
+				return i
+			}
+		} else {
+			let d = nativeIndexAnyDecodeLast(s, i)
+			i = i - d.Size
+			if nativeIndexAnyHasRune(chars, d.Rune) {
+				return i
+			}
 		}
+	}
+	-1
+}
+
+// indexAny is Go's strings.IndexAny: when chars is ASCII, each byte of s is
+// tested against two 64-bit words in locals (bytes >= 0x80 have zero bits and
+// need no UTF-8 decode); otherwise nativeIndexAnyRunes decodes in place.
+func indexAny(s string, chars string) int {
+	let sn = s.Len()
+	let cn = chars.Len()
+	if sn == 0 || cn == 0 {
+		return -1
+	}
+	if cn == 1 {
+		let c = chars[0]
+		if c < byte(0x80) {
+			return indexByte(s, c)
+		}
+		return nativeIndexAnyRunes(s, chars, 0, uint64(0), uint64(0))
+	}
+	let mut w0 = uint64(0)
+	let mut w1 = uint64(0)
+	for i in 0..cn {
+		let c = chars[i]
+		if c >= byte(0x80) {
+			return nativeIndexAnyRunes(s, chars, i, w0, w1)
+		}
+		if c < byte(0x40) {
+			w0 = w0 | (uint64(1) << uint64(c))
+		} else {
+			w1 = w1 | (uint64(1) << uint64(c-byte(0x40)))
+		}
+	}
+	for i in 0..sn {
+		let c = s[i]
+		if c < byte(0x80) {
+			let w = if c < byte(0x40) { w0 } else { w1 }
+			if (w>>uint64(c&byte(0x3F)))&uint64(1) != uint64(0) {
+				return i
+			}
+		}
+	}
+	-1
+}
+
+// lastIndexAny is Go's strings.LastIndexAny: when chars is ASCII, s is scanned
+// backwards testing each byte against two 64-bit words in locals; otherwise
+// nativeLastIndexAnyRunes decodes in place.
+func lastIndexAny(s string, chars string) int {
+	let sn = s.Len()
+	let cn = chars.Len()
+	if sn == 0 || cn == 0 {
+		return -1
+	}
+	if cn == 1 {
+		let c = chars[0]
+		if c < byte(0x80) {
+			let mut i = sn - 1
+			for i >= 0 {
+				if s[i] == c {
+					return i
+				}
+				i = i - 1
+			}
+			return -1
+		}
+		return nativeLastIndexAnyRunes(s, chars, 0, uint64(0), uint64(0))
+	}
+	let mut w0 = uint64(0)
+	let mut w1 = uint64(0)
+	for i in 0..cn {
+		let c = chars[i]
+		if c >= byte(0x80) {
+			return nativeLastIndexAnyRunes(s, chars, i, w0, w1)
+		}
+		if c < byte(0x40) {
+			w0 = w0 | (uint64(1) << uint64(c))
+		} else {
+			w1 = w1 | (uint64(1) << uint64(c-byte(0x40)))
+		}
+	}
+	let mut i = sn - 1
+	for i >= 0 {
+		let c = s[i]
+		if c < byte(0x80) {
+			let w = if c < byte(0x40) { w0 } else { w1 }
+			if (w>>uint64(c&byte(0x3F)))&uint64(1) != uint64(0) {
+				return i
+			}
+		}
+		i = i - 1
 	}
 	-1
 }
@@ -348,7 +585,7 @@ func fields(s string) []string {
 	let mut start = -1
 	let mut i = 0
 	for i < s.Len() {
-		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		let d = nativeDecodeAt(s, i)
 		if utf8.IsSpace(d.Rune) {
 			if start >= 0 {
 				out = out.Append(s.Slice(start, i))
@@ -370,7 +607,7 @@ func fields(s string) []string {
 func trimLeftWith(s string, cut func(r rune) bool) string {
 	let mut i = 0
 	for i < s.Len() {
-		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		let d = nativeDecodeAt(s, i)
 		if !cut(d.Rune) {
 			return s.Slice(i, s.Len())
 		}
@@ -448,7 +685,22 @@ func trimLeft(s string, cutset string) string {
 		}
 		return s.Slice(i, s.Len())
 	}
-	trimLeftWith(s, func(r rune) bool { indexRune(cutset, r) >= 0 })
+	trimLeftWith(s, func(r rune) bool { nativeHoldsRune(cutset, r) })
+}
+
+// nativeHoldsRune reports whether a rune of s is r, an invalid byte of s
+// being U+FFFD: containsRune for a decoded r, without the text of r, which
+// is a heap string on the native route.
+func nativeHoldsRune(s string, r rune) bool {
+	let mut i = 0
+	for i < s.Len() {
+		let d = nativeDecodeAt(s, i)
+		if d.Rune == r {
+			return true
+		}
+		i = i + d.Size
+	}
+	false
 }
 
 func trimRight(s string, cutset string) string {
@@ -618,11 +870,50 @@ func searchGo(t string, sub string, c byte, r rune) string {
 	"\(strings.HasPrefix(t, sub)) \(strings.HasSuffix(t, sub)) \(q(strings.TrimPrefix(t, sub))) \(q(strings.TrimSuffix(t, sub))) \(strings.Index(t, sub)) \(strings.IndexByte(t, c)) \(strings.LastIndex(t, sub)) \(strings.Contains(t, sub)) \(strings.ContainsRune(t, r)) \(strings.ContainsRune(t, runeError)) \(strings.IndexAny(t, sub)) \(strings.LastIndexAny(t, sub)) \(strings.Count(t, sub)) \(strings.Compare(t, sub))"
 }
 
+// nativeIndexAnySet draws an ASCII set of 1 to 8 bytes from s, j and k that
+// exercises word 1's boundaries (0x40 and 0x7F) alongside drawn ASCII bytes.
+func nativeIndexAnySet(s string, j int, k int) string {
+	let n = 1 + (((k % 8) + 8) % 8)
+	let edges = []byte{byte(0x40), byte(0x7F), byte(0x00), byte(0x3F), 'a', 'z', '?', '/'}
+	let mut b = MakeSlice[byte](n)
+	let off = ((j % edges.Len()) + edges.Len()) % edges.Len()
+	if n == 1 {
+		b = b.Append(edges[off&1])
+		return b.Text()
+	}
+	b = b.Append(byte(0x40))
+	b = b.Append(byte(0x7F))
+	for i in 2..n {
+		if i-2 < s.Len() {
+			b = b.Append(s[i-2] & byte(0x7F))
+		} else {
+			b = b.Append(edges[(off+i)%edges.Len()])
+		}
+	}
+	b.Text()
+}
+
+// nativeIndexAnyText combines t with ASCII boundary bytes (0x00, 0x3F, 0x40,
+// 0x7F) and non-ASCII bytes so word-0/word-1 hits and misses are both tested.
+func nativeIndexAnyText(t string, j int, k int) string {
+	let marks = []string{"", "\x40", "\x7F", "\x00", "\x3F", "\x40\x7F", "\xFF\x40", "\x80\x7F"}
+	let a = marks[((j%marks.Len())+marks.Len())%marks.Len()]
+	let b = marks[((k%marks.Len())+marks.Len())%marks.Len()]
+	a + t + b
+}
+
 // SearchAgreesWithGo: the prefix, suffix, index and count bodies find
 // what Go's strings finds, on texts of the drawn pieces; a failing case
 // prints both rows of results.
 law SearchAgreesWithGo(s string, ks []int, j int, k int) {
-	assert searchBody(mix(s, ks), subOf(s, j, k), byteOf(mix(s, ks), j), rune(j%70000)) == searchGo(mix(s, ks), subOf(s, j, k), byteOf(mix(s, ks), j), rune(j%70000))
+	let t = mix(s, ks)
+	let sub = subOf(s, j, k)
+	let c = byteOf(t, j)
+	let r = rune(j % 70000)
+	assert searchBody(t, sub, c, r) == searchGo(t, sub, c, r)
+	let aset = nativeIndexAnySet(s, j, k)
+	let atext = nativeIndexAnyText(t, j, k)
+	assert "\(indexAny(atext, aset)) \(lastIndexAny(atext, aset))" == "\(strings.IndexAny(atext, aset)) \(strings.LastIndexAny(atext, aset))"
 	true
 }
 
@@ -770,39 +1061,71 @@ func toUpper(s string) string {
 }
 
 // equalFold is Go's strings.EqualFold: equal under simple case folding,
-// rune by rune, an invalid byte being U+FFFD.
-func equalFold(s0 string, t0 string) bool {
-	let mut s = s0
-	let mut t = t0
-	for s != "" && t != "" {
-		let ds = utf8.DecodeRuneInString(s)
-		let dt = utf8.DecodeRuneInString(t)
-		s = s.Slice(ds.Size, s.Len())
-		t = t.Slice(dt.Size, t.Len())
-		let mut sr = ds.Rune
-		let mut tr = dt.Rune
-		if tr != sr {
-			if tr < sr {
-				let x = tr
-				tr = sr
-				sr = x
-			}
-			if tr < rune(0x80) {
-				if !(sr >= 'A' && sr <= 'Z' && tr == sr+rune(32)) {
-					return false
-				}
-			} else {
-				let mut r = simpleFold(sr)
-				for r != sr && r < tr {
-					r = simpleFold(r)
-				}
-				if r != tr {
-					return false
-				}
+// rune by rune, an invalid byte being U+FFFD. One index walks both texts
+// while both bytes are ASCII, where only the letters fold, by 0x20; the
+// first other byte hands over to equalFoldRunes. No tail is cut.
+func equalFold(s string, t string) bool {
+	let n = if s.Len() < t.Len() { s.Len() } else { t.Len() }
+	for i in 0..n {
+		let a = s[i]
+		let b = t[i]
+		if (a | b) >= byte(0x80) {
+			return equalFoldRunes(s, t, i)
+		}
+		if a != b {
+			let low = a | byte(0x20)
+			if low != (b|byte(0x20)) || low < 'a' || low > 'z' {
+				return false
 			}
 		}
 	}
-	s == t
+	s.Len() == t.Len()
+}
+
+// equalFoldRunes is equalFold of s[from:] and t[from:], decoding at an
+// index of each: case pairs may differ in size (K and the Kelvin sign).
+func equalFoldRunes(s string, t string, from int) bool {
+	let mut i = from
+	let mut j = from
+	for i < s.Len() && j < t.Len() {
+		let ds = nativeDecodeAt(s, i)
+		let dt = nativeDecodeAt(t, j)
+		i = i + ds.Size
+		j = j + dt.Size
+		if ds.Rune != dt.Rune {
+			let sr = if ds.Rune < dt.Rune { ds.Rune } else { dt.Rune }
+			let tr = if ds.Rune < dt.Rune { dt.Rune } else { ds.Rune }
+			let mut r = simpleFold(sr)
+			for r != sr && r < tr {
+				r = simpleFold(r)
+			}
+			if r != tr {
+				return false
+			}
+		}
+	}
+	i == s.Len() && j == t.Len()
+}
+
+// EqualFoldReadsWholeRunes: a case pair is equal at every rune size and
+// where its sizes differ (K and the Kelvin sign), and two four-byte runes
+// of no pair are not.
+law EqualFoldReadsWholeRunes(s string, t string) {
+	assert equalFold(s+"k\u00C9\u03A3\U00010400"+t, s+"\u212A\u00E9\u03C2\U00010428"+t)
+	!equalFold(s+"\U00010400"+t, s+"\U00010429"+t)
+}
+
+// EqualFoldFoldsOnlyLetters: of two ASCII bytes 0x20 apart, only a letter
+// pair is equal; @ and `, [ and {, are not.
+law EqualFoldFoldsOnlyLetters(s string) {
+	for k in 0..128 {
+		let c = byte(k)
+		let x = MakeSlice[byte](0).Append(c).Text()
+		let y = MakeSlice[byte](0).Append(c ^ byte(0x20)).Text()
+		let letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+		assert equalFold(x+s, y+s) == letter
+	}
+	true
 }
 
 func caseBody(t string, u string) string { "\(q(toLower(t))) \(q(toUpper(t))) \(equalFold(t, u)) \(equalFold(t, toUpper(t))) \(equalFold(toLower(t), toUpper(u)))" }
@@ -849,7 +1172,7 @@ law BorrowLendsAnEmptyBuffer(s string, t string) {
 func trimLeftSpace(s string) string {
 	let mut i = 0
 	for i < s.Len() {
-		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		let d = nativeDecodeAt(s, i)
 		if !utf8.IsSpace(d.Rune) {
 			return s.Slice(i, s.Len())
 		}
@@ -949,7 +1272,7 @@ law PoolBodiesAgree(s string) {
 }
 
 // nativeAllocs provides the test heap allocation counter (std testing/allocs)
-// to APrefixTestAllocatesNothing under TestAmbient.
+// to its laws under TestAmbient.
 type nativeAllocs {
 	nativePerRun(runs int, f func()) int,
 
@@ -985,10 +1308,390 @@ type nativeAllocs {
 		let answersOk = keepPreHit && !keepPreMiss && keepSufHit && !keepSufMiss && (keepWord&uint64(0xFF)) == uint64(text[off]) && keepIdxHit >= 0 && keepIdxMiss == -1 && keepCnt >= 1
 		answersOk && aPreHit == 0 && aPreMiss == 0 && aSufHit == 0 && aSufMiss == 0 && aLoad == 0 && aIdxHit == 0 && aIdxMiss == 0 && aCnt == 0
 	},
+
+	// FieldsAndTrimsAllocateNothingARune: fields allocates what its result
+	// needs (each field's text and the list's growth, counted by building the
+	// same list from known offsets), and the trims from the left allocate the
+	// same for n runes as for 2n: no rune is decoded from a slice, which
+	// copies the text on the native route.
+	law FieldsAndTrimsAllocateNothingARune(k uint8) {
+		let n = 20 + int(k%uint8(20))
+		let mut fieldsOver = []int{}
+		let mut spaceOver = []int{}
+		let mut leftOver = []int{}
+		for m in []int{n, 2 * n} {
+			let line = repeat("word é世 ", m)
+			let wide = repeat("\u3000", m)
+			let mut kept = 0
+			let got = nativePerRun(3, func() { kept = fields(line).Len() })
+			let need = nativePerRun(3, func() { kept = kept + nativeFieldsAt(line, m).Len() })
+			assert kept >= 4*m
+			fieldsOver = fieldsOver.Append(got - need)
+			spaceOver = spaceOver.Append(nativePerRun(3, func() { kept = trimSpace(wide).Len() }))
+			leftOver = leftOver.Append(nativePerRun(3, func() { kept = trimLeft(wide, "\u3000").Len() }))
+		}
+		assert "fields \(fieldsOver[0]) \(fieldsOver[1])" == "fields 0 0"
+		assert "trimSpace \(spaceOver[1] - spaceOver[0])" == "trimSpace 0"
+		assert "trimLeft \(leftOver[1] - leftOver[0])" == "trimLeft 0"
+		true
+	},
+
+	// EqualFoldAllocatesNothing: equalFold cuts no text of either side, on
+	// ASCII, hit or miss, and past the first byte that is not ASCII, where
+	// it reads runes of every size and an invalid byte.
+	law EqualFoldAllocatesNothing(k uint8) {
+		let pad = "abcdefghijklmnopqrstuvwxyz@[`{ 09".Slice(0, int(k%uint8(34)))
+		let ascii = pad + "Content-Type"
+		let asciiFold = pad + "content-tYPE"
+		let asciiMiss = pad + "content-typo"
+		let wide = pad + "K\u00C9\U00010400\xFF" + ascii
+		let wideFold = pad + "\u212A\u00E9\U00010428\xFF" + asciiFold
+		let mut keepFold = false
+		let mut keepMiss = true
+		let mut keepWide = false
+		let aFold = nativePerRun(10, func() { keepFold = equalFold(ascii, asciiFold) })
+		let aMiss = nativePerRun(10, func() { keepMiss = equalFold(ascii, asciiMiss) })
+		let aWide = nativePerRun(10, func() { keepWide = equalFold(wide, wideFold) })
+		keepFold && !keepMiss && keepWide && aFold == 0 && aMiss == 0 && aWide == 0
+	},
 }
 
 type nativeAllocCounter { c allocs.Counter } implements nativeAllocs
 
 func nativePerRun(h nativeAllocCounter, runs int, f func()) int { h.c.PerRun(runs, f) }
 
+// nativeFieldsAt is the fields of m copies of "word é世 ", cut at their known
+// offsets: what fields allocates for its result and nothing else.
+func nativeFieldsAt(line string, m int) []string {
+	let mut out = MakeSlice[string](0)
+	for i in 0..m {
+		out = out.Append(line.Slice(i*11, i*11+4))
+		out = out.Append(line.Slice(i*11+5, i*11+10))
+	}
+	out
+}
+
 let nativeAllocCounts = context needs TestAmbient { nativeAllocs: nativeAllocCounter{c: allocs.New()} }
+
+// nativeContainsFoldByte holds the 256 one-byte texts indexed by byte value,
+// built once so ContainsFold can jump to candidate first bytes via Index
+// (C SWAR on native, Go assembly on Go) without allocating.
+let nativeContainsFoldByte = []string{
+	"\x00", "\x01", "\x02", "\x03", "\x04", "\x05", "\x06", "\x07", "\x08", "\x09", "\x0A", "\x0B", "\x0C", "\x0D", "\x0E", "\x0F",
+	"\x10", "\x11", "\x12", "\x13", "\x14", "\x15", "\x16", "\x17", "\x18", "\x19", "\x1A", "\x1B", "\x1C", "\x1D", "\x1E", "\x1F",
+	" ", "!", "\x22", "#", "$", "%", "&", "'", "(", ")", "*", "+", ",", "-", ".", "/",
+	"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ":", ";", "<", "=", ">", "?",
+	"@", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O",
+	"P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "[", "\x5C", "]", "^", "_",
+	"`", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o",
+	"p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "{", "|", "}", "~", "\x7F",
+	"\x80", "\x81", "\x82", "\x83", "\x84", "\x85", "\x86", "\x87", "\x88", "\x89", "\x8A", "\x8B", "\x8C", "\x8D", "\x8E", "\x8F",
+	"\x90", "\x91", "\x92", "\x93", "\x94", "\x95", "\x96", "\x97", "\x98", "\x99", "\x9A", "\x9B", "\x9C", "\x9D", "\x9E", "\x9F",
+	"\xA0", "\xA1", "\xA2", "\xA3", "\xA4", "\xA5", "\xA6", "\xA7", "\xA8", "\xA9", "\xAA", "\xAB", "\xAC", "\xAD", "\xAE", "\xAF",
+	"\xB0", "\xB1", "\xB2", "\xB3", "\xB4", "\xB5", "\xB6", "\xB7", "\xB8", "\xB9", "\xBA", "\xBB", "\xBC", "\xBD", "\xBE", "\xBF",
+	"\xC0", "\xC1", "\xC2", "\xC3", "\xC4", "\xC5", "\xC6", "\xC7", "\xC8", "\xC9", "\xCA", "\xCB", "\xCC", "\xCD", "\xCE", "\xCF",
+	"\xD0", "\xD1", "\xD2", "\xD3", "\xD4", "\xD5", "\xD6", "\xD7", "\xD8", "\xD9", "\xDA", "\xDB", "\xDC", "\xDD", "\xDE", "\xDF",
+	"\xE0", "\xE1", "\xE2", "\xE3", "\xE4", "\xE5", "\xE6", "\xE7", "\xE8", "\xE9", "\xEA", "\xEB", "\xEC", "\xED", "\xEE", "\xEF",
+	"\xF0", "\xF1", "\xF2", "\xF3", "\xF4", "\xF5", "\xF6", "\xF7", "\xF8", "\xF9", "\xFA", "\xFB", "\xFC", "\xFD", "\xFE", "\xFF",
+}
+
+// nativeContainsFold is ContainsFold's body: reports whether some part of
+// s is EqualFold to sub without allocating. It folds sub's first rune to
+// the fixed set of UTF-8 leading bytes that can start it (at most three
+// distinct bytes in Unicode 17.0.0, e.g. k/K/0xE2 for Kelvin sign and
+// s/S/0xC5 for long s), jumps straight over bytes that cannot start sub
+// via Index, and at a candidate byte compares the rest in place by
+// EqualFold's walk by index.
+func nativeContainsFold(s string, sub string) bool {
+	if sub.Len() == 0 {
+		return true
+	}
+	let c0 = sub[0]
+	let low = c0 | byte(0x20)
+	if low-byte('a') < byte(26) {
+		if low == 'k' {
+			return nativeContainsFoldThree(s, sub, low, low^byte(0x20), byte(0xE2))
+		}
+		if low == 's' {
+			return nativeContainsFoldThree(s, sub, low, low^byte(0x20), byte(0xC5))
+		}
+		let tbl = nativeContainsFoldByte
+		let p0 = strings.Index(s, tbl[int(low)])
+		let p1 = strings.Index(s, tbl[int(low^byte(0x20))])
+		if p0 < 0 && p1 < 0 {
+			return false
+		}
+		let start = if p0 < 0 { p1 } else if p1 < 0 || p0 < p1 { p0 } else { p1 }
+		if sub.Len() == 1 || nativeContainsFoldAt(s, start+1, sub, 1) {
+			return true
+		}
+		return nativeContainsFoldASCIIRest(s, sub, low, start+1)
+	}
+	if c0 < byte(0x80) {
+		return nativeContainsFoldOne(s, sub, c0, true)
+	}
+	let d0 = nativeDecodeAt(sub, 0)
+	if d0.Rune == runeError {
+		return nativeContainsFoldInvalid(s, sub, d0.Size)
+	}
+	let b0 = nativeContainsFoldFirstByte(d0.Rune)
+	let mut b1 = b0
+	let mut b2 = b0
+	let mut r = simpleFold(d0.Rune)
+	for r != d0.Rune {
+		let b = nativeContainsFoldFirstByte(r)
+		if b != b0 {
+			if b1 == b0 {
+				b1 = b
+			} else if b != b1 {
+				b2 = b
+			}
+		}
+		r = simpleFold(r)
+	}
+	if b1 == b0 {
+		return nativeContainsFoldOne(s, sub, b0, false)
+	}
+	nativeContainsFoldThree(s, sub, b0, b1, b2)
+}
+
+func nativeContainsFoldFirstByte(r rune) byte {
+	if r < rune(0x80) {
+		return byte(r)
+	}
+	if r < rune(0x800) {
+		return byte(0xC0) | byte(r>>rune(6))
+	}
+	if r < rune(0x10000) {
+		return byte(0xE0) | byte(r>>rune(12))
+	}
+	byte(0xF0) | byte(r>>rune(18))
+}
+
+func nativeContainsFoldOne(s string, sub string, b0 byte, ascii bool) bool {
+	let at = strings.Index(s, nativeContainsFoldByte[int(b0)])
+	if at < 0 {
+		return false
+	}
+	if ascii {
+		if sub.Len() == 1 || nativeContainsFoldAt(s, at+1, sub, 1) {
+			return true
+		}
+	} else if nativeContainsFoldAt(s, at, sub, 0) {
+		return true
+	}
+	let sn = s.Len()
+	let mut i = at + 1
+	for i < sn {
+		if s[i] == b0 {
+			if ascii {
+				if nativeContainsFoldAt(s, i+1, sub, 1) {
+					return true
+				}
+			} else if nativeContainsFoldAt(s, i, sub, 0) {
+				return true
+			}
+		}
+		i = i + 1
+	}
+	false
+}
+
+func nativeContainsFoldASCIIRest(s string, sub string, low byte, from int) bool {
+	let sn = s.Len()
+	let mut i = from
+	for i < sn {
+		if (s[i] | byte(0x20)) == low {
+			if nativeContainsFoldAt(s, i+1, sub, 1) {
+				return true
+			}
+		}
+		i = i + 1
+	}
+	false
+}
+
+func nativeContainsFoldThree(s string, sub string, b0 byte, b1 byte, b2 byte) bool {
+	let tbl = nativeContainsFoldByte
+	let p0 = strings.Index(s, tbl[int(b0)])
+	let p1 = strings.Index(s, tbl[int(b1)])
+	let p2 = if b2 == b0 { -1 } else { strings.Index(s, tbl[int(b2)]) }
+	let mut start = p0
+	if p1 >= 0 && (start < 0 || p1 < start) {
+		start = p1
+	}
+	if p2 >= 0 && (start < 0 || p2 < start) {
+		start = p2
+	}
+	if start < 0 {
+		return false
+	}
+	if nativeContainsFoldAt(s, start, sub, 0) {
+		return true
+	}
+	let sn = s.Len()
+	let mut i = start + 1
+	for i < sn {
+		let c = s[i]
+		if c == b0 || c == b1 || c == b2 {
+			if nativeContainsFoldAt(s, i, sub, 0) {
+				return true
+			}
+		}
+		i = i + 1
+	}
+	false
+}
+
+func nativeContainsFoldInvalid(s string, sub string, subNext int) bool {
+	let sn = s.Len()
+	let mut i = 0
+	for i < sn {
+		if s[i] < byte(0x80) {
+			i = i + 1
+		} else {
+			let ds = nativeDecodeAt(s, i)
+			if ds.Rune == runeError && nativeContainsFoldAt(s, i+ds.Size, sub, subNext) {
+				return true
+			}
+			i = i + ds.Size
+		}
+	}
+	false
+}
+
+func nativeContainsFoldAt(s string, si int, sub string, subi int) bool {
+	let mut i = si
+	let mut j = subi
+	let sn = s.Len()
+	let subn = sub.Len()
+	for j < subn {
+		if i >= sn {
+			return false
+		}
+		let a = s[i]
+		let b = sub[j]
+		if (a | b) < byte(0x80) {
+			if a != b {
+				let low = a | byte(0x20)
+				if low != (b|byte(0x20)) || low < 'a' || low > 'z' {
+					return false
+				}
+			}
+			i = i + 1
+			j = j + 1
+		} else {
+			let ds = nativeDecodeAt(s, i)
+			let dt = nativeDecodeAt(sub, j)
+			i = i + ds.Size
+			j = j + dt.Size
+			if ds.Rune != dt.Rune {
+				let sr = if ds.Rune < dt.Rune { ds.Rune } else { dt.Rune }
+				let tr = if ds.Rune < dt.Rune { dt.Rune } else { ds.Rune }
+				let mut r = simpleFold(sr)
+				for r != sr && r < tr {
+					r = simpleFold(r)
+				}
+				if r != tr {
+					return false
+				}
+			}
+		}
+	}
+	true
+}
+
+// nativeContainsFoldRef is ContainsFold's specification: true when some
+// rune-aligned slice of s is EqualFold to sub.
+func nativeContainsFoldRef(s string, sub string) bool {
+	if sub.Len() == 0 {
+		return true
+	}
+	let mut offs = MakeSlice[int](0)
+	let mut i = 0
+	for i < s.Len() {
+		offs = offs.Append(i)
+		i = i + nativeDecodeAt(s, i).Size
+	}
+	offs = offs.Append(s.Len())
+	for a in 0..offs.Len() {
+		for b in a..offs.Len() {
+			if equalFold(s.Slice(offs[a], offs[b]), sub) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+func nativeContainsFoldText(s string, ks []int, max int) string {
+	let mut b = MakeSlice[byte](0)
+	let mut count = 0
+	for k in ks {
+		if count < max {
+			let idx = ((k % casePieces.Len()) + casePieces.Len()) % casePieces.Len()
+			b = b.AppendString(casePieces[idx])
+			if s.Len() > 0 && count%2 == 0 {
+				b = b.Append(s[count%s.Len()])
+			}
+			count = count + 1
+		}
+	}
+	b.Text()
+}
+
+// ContainsFoldAgreesWithEqualFold: ContainsFold is true iff some
+// rune-aligned part of s is EqualFold to sub, including ASCII folds,
+// non-letter ASCII, K/Kelvin, s/long s, 3-lead-byte Unicode orbits, dotted
+// capital I, invalid UTF-8 and the empty sub.
+law ContainsFoldAgreesWithEqualFold(s string, ks []int, js []int) {
+	let pad = if s.Len() > 8 { s.Slice(0, 8) } else { s }
+	assert ContainsFold(s, "") && ContainsFold("", "") && ContainsFold(s, s)
+	assert ContainsFold(pad+"a\u017Fb", "s") && ContainsFold(pad+"a\u017Fb", "S") && ContainsFold(pad+"a\u017Fbc", "SB")
+	assert ContainsFold(pad+"asb", "\u017F") && !ContainsFold("a\u0141b", "s")
+	assert ContainsFold(pad+"a\u212Ab", "k") && ContainsFold(pad+"a\u212Ab", "K") && ContainsFold(pad+"akb", "\u212A")
+	assert !ContainsFold("a\u20ACb", "k")
+	assert ContainsFold(pad+"a\u1FBEb", "\u0345") && ContainsFold(pad+"a\u0345b", "\u1FBE")
+	assert ContainsFold(pad+"a\u2126b", "\u03A9") && ContainsFold(pad+"a\u03C9b", "\u2126")
+	assert !ContainsFold("i", "\u0130") && !ContainsFold("\u0130", "i") && ContainsFold(pad+"\u0130", "\u0130")
+	assert !ContainsFold("@[", "`") && !ContainsFold("`{", "[") && ContainsFold(pad+"@", "@")
+	assert !ContainsFold("é", "\uFFFD") && !ContainsFold("aé", "a\uFFFD")
+	assert ContainsFold(pad+"a\xFFb", "\uFFFD") && ContainsFold(pad+"a\uFFFDb", "\xFF")
+	assert ContainsFold("src/Répertoire/Été-1000/Fichier.txt", "éTÉ-1") && !ContainsFold("src/Répertoire/Été-1000/Fichier.txt", "zzz")
+	let hay = nativeContainsFoldText(pad, ks, 8)
+	let needle = nativeContainsFoldText(pad, js, 3)
+	assert ContainsFold(hay, needle) == nativeContainsFoldRef(hay, needle)
+	true
+}
+
+type nativeContainsFoldAllocs {
+	nativeContainsFoldPerRun(runs int, f func()) int,
+
+	// ContainsFoldAllocatesNothing: ContainsFold scans s in place and
+	// allocates nothing on hit or miss across ASCII, non-ASCII, 3-byte
+	// first-byte orbits, non-letter ASCII and invalid UTF-8 starts.
+	law ContainsFoldAllocatesNothing(k uint8) {
+		let pad = "abcdefghijklmno0123456789".Slice(0, int(k%uint8(25)))
+		let path = "src/Répertoire/Été-1000/Fichier.txt" + pad
+		let wide = pad + "K\u00C9\U00010400\xFF" + "Content-Type"
+		let mut keepMiss = true
+		let mut keepHit = false
+		let mut keepWide = false
+		let mut keepKS = false
+		let mut keepNonLetter = false
+		let mut keepInv = false
+		let aMiss = nativeContainsFoldPerRun(10, func() { keepMiss = ContainsFold(path, "zzz") })
+		let aHit = nativeContainsFoldPerRun(10, func() { keepHit = ContainsFold(path, "éTÉ-1") })
+		let aWide = nativeContainsFoldPerRun(10, func() { keepWide = ContainsFold(wide, "content-tYPE") })
+		let aKS = nativeContainsFoldPerRun(10, func() { keepKS = ContainsFold(wide, "\u212A\u00E9") })
+		let aNonLetter = nativeContainsFoldPerRun(10, func() { keepNonLetter = ContainsFold(path, "-1000/") })
+		let aInv = nativeContainsFoldPerRun(10, func() { keepInv = ContainsFold(wide, "\uFFFDcontent") })
+		!keepMiss && keepHit && keepWide && keepKS && keepNonLetter && keepInv && aMiss == 0 && aHit == 0 && aWide == 0 && aKS == 0 && aNonLetter == 0 && aInv == 0
+	},
+}
+
+type nativeContainsFoldAllocCounter { c allocs.Counter } implements nativeContainsFoldAllocs
+
+func nativeContainsFoldPerRun(h nativeContainsFoldAllocCounter, runs int, f func()) int { h.c.PerRun(runs, f) }
+
+let nativeContainsFoldAllocCounts = context needs TestAmbient { nativeContainsFoldAllocs: nativeContainsFoldAllocCounter{allocs.New()} }

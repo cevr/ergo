@@ -156,8 +156,9 @@ func unwindMapSlotBits(unwindSlots []int, liveLocals []int) []int {
 
 // unwindFinishFunc collects slots and return-PC sites for placed function fi.
 func unwindFinishFunc(c mut Ctx, fi int, fnSym uint32) option.Option[unwindFuncRec] fails NotEmitted {
-	let f = c.P.Funcs[fi]
-	if f.UnwindSlots.Len() == 0 || f.UnwindSites.Len() == 0 {
+	let nSlots = c.P.Funcs[fi].UnwindSlots.Len()
+	let nSites = c.P.Funcs[fi].UnwindSites.Len()
+	if nSlots == 0 || nSites == 0 {
 		return option.None
 	}
 	let nSpans = tdLookup(*c, ".uw.n")
@@ -167,9 +168,10 @@ func unwindFinishFunc(c mut Ctx, fi int, fnSym uint32) option.Option[unwindFuncR
 	let fnOff = uint32(c.Obj.SymValue[int(fnSym)])
 	let fnSize = uint32(c.Obj.SymSize[int(fnSym)])
 	let mut slots = []unwindDropSlotRec{}
-	for l in f.UnwindSlots {
+	for i in 0..nSlots {
+		let l = c.P.Funcs[fi].UnwindSlots[i]
 		let fpOff = slotOff(c.homes[l])
-		let (dk, dSym) = try unwindDropInfo(c, f.Locals[l])
+		let (dk, dSym) = try unwindDropInfo(c, c.P.Funcs[fi].Locals[l])
 		slots = slots.Append(unwindDropSlotRec{fpOff: fpOff, dropKind: dk, descSym: dSym})
 	}
 	// Collect RelocCall offsets inside this function (scanning backwards from
@@ -200,11 +202,10 @@ func unwindFinishFunc(c mut Ctx, fi int, fnSym uint32) option.Option[unwindFuncR
 		let pc0 = uint32(tdLookup(*c, ".uw.s.\(k).0"))
 		let pc1 = uint32(tdLookup(*c, ".uw.s.\(k).1"))
 		let cloPc = tdLookup(*c, ".uw.s.\(k).c")
-		if siteIdx < 0 || siteIdx >= f.UnwindSites.Len() {
+		if siteIdx < 0 || siteIdx >= nSites {
 			continue
 		}
-		let site = f.UnwindSites[siteIdx]
-		let slotBits = unwindMapSlotBits(f.UnwindSlots, site.LiveLocals)
+		let slotBits = unwindMapSlotBits(c.P.Funcs[fi].UnwindSlots, c.P.Funcs[fi].UnwindSites[siteIdx].LiveLocals)
 		for ro in callRelOffs {
 			if ro >= pc0 && ro < pc1 {
 				let retOff = ro + uint32(4)
