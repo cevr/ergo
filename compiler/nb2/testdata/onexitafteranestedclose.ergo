@@ -1,0 +1,189 @@
+// onexitafteranestedclose: a Closer let of a nested block is closed at that
+// block's end, and an exit action the block registers runs at the function's:
+// whichever is written first, however the block is left (its end, a loop's
+// turn, a break, a continue, a return, a defect of its task).
+import scope
+import sync
+import task
+
+type Res { Id int, Log sync.Ref[int] } implements Closer
+
+func Close(r Res) { say(r.Log, r.Id) }
+
+func say(log sync.Ref[int], d int) { log.Update(func(v int) int { v*10 + d }) }
+
+func boom(n int) int {
+	let xs = []int{1}
+	xs[n+3]
+}
+
+func after(log sync.Ref[int], n int) int {
+	if n > 0 {
+		let r = Res{Id: 1, Log: log}
+		scope.OnExit() { say(log, 9) }
+		say(log, r.Id+1)
+	}
+	say(log, 5)
+	0
+}
+
+func before(log sync.Ref[int], n int) int {
+	if n > 0 {
+		scope.OnExit() { say(log, 9) }
+		let r = Res{Id: 1, Log: log}
+		say(log, r.Id+1)
+	}
+	say(log, 5)
+	0
+}
+
+func between(log sync.Ref[int], n int) int {
+	if n > 0 {
+		let r = Res{Id: 1, Log: log}
+		scope.OnExit() { say(log, 9) }
+		let s = Res{Id: 2, Log: log}
+		say(log, r.Id+s.Id)
+	}
+	say(log, 5)
+	0
+}
+
+func deeper(log sync.Ref[int], n int) int {
+	let o = Res{Id: 4, Log: log}
+	if n > 0 {
+		let r = Res{Id: 1, Log: log}
+		if n > 0 {
+			let s = Res{Id: 2, Log: log}
+			scope.OnExit() { say(log, 9) }
+			say(log, s.Id+6)
+		}
+		say(log, r.Id+2)
+	}
+	say(log, o.Id+1)
+	0
+}
+
+func turns(log sync.Ref[int], n int) int {
+	for i in 0..n+3 {
+		let r = Res{Id: i + 1, Log: log}
+		scope.OnExit() { say(log, 9) }
+		if i == 1 {
+			continue
+		}
+		if i == 2 {
+			break
+		}
+		say(log, r.Id+5)
+	}
+	say(log, 5)
+	0
+}
+
+func early(log sync.Ref[int], n int) int {
+	if n > 0 {
+		let r = Res{Id: 1, Log: log}
+		scope.OnExit() { say(log, 9) }
+		let s = Res{Id: 2, Log: log}
+		if n > 0 {
+			return r.Id - s.Id
+		}
+		say(log, 7)
+	}
+	say(log, 5)
+	0
+}
+
+func defect(log sync.Ref[int], n int) int {
+	if n > 0 {
+		let r = Res{Id: 1, Log: log}
+		scope.OnExit() { say(log, 9) }
+		let s = Res{Id: 2, Log: log}
+		say(log, boom(r.Id+s.Id))
+	}
+	say(log, 5)
+	0
+}
+
+func late(log sync.Ref[int], n int) int {
+	if n > 0 {
+		let r = Res{Id: 1, Log: log}
+		scope.OnExit() { say(log, 9) }
+		say(log, r.Id+1)
+	}
+	boom(n)
+}
+
+func written(log sync.Ref[int], n int) int {
+	if n > 0 {
+		let mut r = Res{Id: 1, Log: log}
+		scope.OnExit() { say(log, 9) }
+		r.Id = r.Id + 2
+		say(log, r.Id+1)
+	}
+	say(log, 5)
+	0
+}
+
+func tasked(log sync.Ref[int], n int) int {
+	if n > 0 {
+		let r = Res{Id: 1, Log: log}
+		let t = task.Go() { say(log, r.Id+2) }
+		scope.OnExit() { say(log, 9) }
+		let s = Res{Id: 2, Log: log}
+		t.Wait()
+		say(log, s.Id+4)
+	}
+	say(log, 5)
+	0
+}
+
+func top(log sync.Ref[int], n int) int {
+	let r = Res{Id: 1, Log: log}
+	scope.OnExit() { say(log, 9) }
+	let s = Res{Id: 2, Log: log}
+	say(log, r.Id+s.Id+n)
+	0
+}
+
+type Odd { N int }
+
+func whole(v int) int fails Odd {
+	if v < 0 {
+		fail Odd{N: v}
+	}
+	v
+}
+
+func failed(log sync.Ref[int], n int) int fails Odd {
+	if n > 0 {
+		let r = Res{Id: 1, Log: log}
+		scope.OnExit() { say(log, 9) }
+		let s = Res{Id: 2, Log: log}
+		say(log, try whole(r.Id-s.Id-n))
+	}
+	0
+}
+
+func Main(argc int) string {
+	let shapes = []func(log sync.Ref[int], n int) int{after, before, between, deeper, turns, early, defect, late, written, tasked, top}
+	let mut out = ""
+	for i, f in shapes {
+		let log = sync.NewRef(0)
+		let t = task.Go() { f(log, argc) }
+		let how = match task.ExitOf(t) {
+		case task.Done:
+			1
+		case task.Defected:
+			3
+		case _:
+			4
+		}
+		out = out + "\(i):\(log.Get())/\(how) "
+	}
+	let log = sync.NewRef(0)
+	let v = failed(log, argc) catch {
+	case Odd as o:
+		o.N
+	}
+	out + "f:\(log.Get())/\(v)"
+}
