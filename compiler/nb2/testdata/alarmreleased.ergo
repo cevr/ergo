@@ -1,0 +1,20 @@
+// alarmreleased: Main arms an alarm on a task it never waits for and
+// returns long before the deadline: Main's end stops and joins the task,
+// and neither the alarm nor what it holds outlives the run.
+import io
+import sync
+import task
+import time
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost() } {
+		let l = sync.NewLatch()
+		let t = task.Go() {
+			sync.Await(l)
+			0
+		}
+		let a = task.StopAfter(t, 3s)
+		time.Scheduler.Sleep(10ms)
+		io.Stdout.Print("returned\n")
+	}
+}
