@@ -367,4 +367,6 @@ methodvaluesofdifferentrows=compiler/nb2/testdata/methodvaluesofdifferentrows.er
 replacedproviderisreachable=compiler/nb2/testdata/replacedproviderisreachable.ergo
 unionofcloserscloses=compiler/nb2/testdata/unionofcloserscloses.ergo
 returnofafailureofanemptyrow=compiler/nb2/testdata/returnofafailureofanemptyrow.ergo
+strsubonebyte=compiler/nb2/testdata/strsubonebyte.ergo
 decodewithanownref=compiler/nb2/testdata/decodewithanownref.ergo
+mapelementown=compiler/nb2/testdata/mapelementown.ergo

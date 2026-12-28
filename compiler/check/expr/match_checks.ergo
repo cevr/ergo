@@ -3914,7 +3914,7 @@ law RowsMetAsValuesMatchByTheirMembers(n int) {
 	true
 }
 
-func substCallSig(s mut store.Store, k Pkg, idx mcIndex, file int, cNode dense.ID[syntax.Node], c syntax.CallExpr, t Typer) option.Option[dense.ID[store.TKey]] {
+func substCallSig(s mut store.Store, k Pkg, idx mcIndex, file int, cNode dense.ID[syntax.Node], c syntax.CallExpr, t mut Typer) option.Option[dense.ID[store.TKey]] {
 	let pn = pnode(k, file, cNode)
 	// A call of a function value, or a generic call its trailing block
 	// instantiated: the recorded signature is the call's own.
@@ -4007,7 +4007,7 @@ func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[s
 		// is that call's (rows.md, With 6; Catch 4).
 		return matchChecksWithTailRow(s, k, idx, file, ce, t)
 	}
-	match substCallSig(s, k, idx, file, x, ce, *t) {
+	match substCallSig(s, k, idx, file, x, ce, t) {
 	case option.Some{Value: sig}:
 		match sigErrors(*s, sig) {
 		case option.Some{Value: errRow}:
