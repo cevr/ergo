@@ -706,6 +706,11 @@ func zeroOf(pb mut Pb, fb mut Fb, t int) int fails Refused {
 	if tt.Kind == mir.KString {
 		return constStr(pb, fb, "")
 	}
+	if (tt.Kind == mir.KRecord || tt.Kind == mir.KTuple || tt.Kind == mir.KUnion) && recordsZeroIsBytes(pb.tab, t) {
+		let d = newLocal(fb, t)
+		emit(fb, ins(mir.OZero, d, -1, -1, -1))
+		return d
+	}
 	if tt.Kind == mir.KRecord || tt.Kind == mir.KTuple {
 		let mut xs = []int{}
 		for f in tt.Fields {
@@ -730,6 +735,57 @@ func zeroOf(pb mut Pb, fb mut Fb, t int) int fails Refused {
 	constInt(fb, t, 0)
 }
 
+// recordsZeroIsBytes is whether the zero value of type t is all zero bytes
+// on both the interpreter and the native emitter: scalars, empty string,
+// nil map, slice with no array length, function or pointer; a record or
+// tuple when no field is boxed and every field is zero bytes; a union when
+// its tag-0 variant is unboxed and zero bytes. Boxed fields (allocated box
+// cell) and fixed arrays (arrayLen > 0, heap slice block) are false.
+func recordsZeroIsBytes(tab mir.Table, t int) bool {
+	let mut seen = []int{}
+	recordsZeroIsBytesIn(tab, t, &seen)
+}
+
+func recordsZeroIsBytesIn(tab mir.Table, t int, seen mut []int) bool {
+	for i in 0..(*seen).Len() {
+		if (*seen)[i] == t {
+			return false
+		}
+	}
+	let tt = tab.Types[t]
+	let k = tt.Kind
+	if k == mir.KUnit || k == mir.KBool || k == mir.KInt || k == mir.KUint || k == mir.KFloat || k == mir.KString || k == mir.KMap || k == mir.KFunc || k == mir.KRef || k == mir.KHandle {
+		return true
+	}
+	if k == mir.KSlice {
+		return arrayLen(tab, t) <= 0
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		let mark = (*seen).Len()
+		*seen = (*seen).Append(t)
+		let mut ok = true
+		for j, f in tt.Fields {
+			if mir.Boxed(tab, t, j) || !recordsZeroIsBytesIn(tab, f.T, seen) {
+				ok = false
+				break
+			}
+		}
+		*seen = (*seen)[0:mark]
+		return ok
+	}
+	if k == mir.KUnion {
+		if tt.Variants.Len() == 0 || mir.VariantBoxed(tab, t, 0) {
+			return false
+		}
+		let mark = (*seen).Len()
+		*seen = (*seen).Append(t)
+		let ok = recordsZeroIsBytesIn(tab, tt.Variants[0], seen)
+		*seen = (*seen)[0:mark]
+		return ok
+	}
+	false
+}
+
 // zeroHolds is whether zeroOf of type t reaches a type it is already
 // making (on stack): through a record's or tuple's fields and an array's
 // elements; a union's zero is a constant and holds nothing.
@@ -750,6 +806,218 @@ func zeroHolds(tab mir.Table, t int, stack []int) bool {
 		return zeroHolds(tab, tt.Elem, inner)
 	}
 	false
+}
+
+func recordsZeroFieldSpec(kind int) (string, string) {
+	if kind == 0 {
+		return ("int", "x == 0")
+	}
+	if kind == 1 {
+		return ("string", "x == \"\"")
+	}
+	if kind == 2 {
+		return ("bool", "!x")
+	}
+	if kind == 3 {
+		return ("float64", "x == 0.0")
+	}
+	if kind == 4 {
+		return ("[]int", "len(x) == 0")
+	}
+	if kind == 5 {
+		return ("Map[string, int]", "len(x) == 0")
+	}
+	if kind == 6 {
+		return ("(int, string)", "let (a, b) = x\n\tlet a0 = a == 0\n\tlet b0 = b == \"\"\n\ta0 && b0")
+	}
+	if kind == 7 {
+		return ("Opt", "match x {\n\tcase Some as s:\n\t\treturn s.Value == 0\n\tcase None:\n\t\treturn false\n\t}")
+	}
+	if kind == 8 {
+		return ("Nested", "let k0 = x.k == 0\n\tlet s0 = x.s == \"\"\n\tk0 && s0")
+	}
+	("func(int) int", "let _ = x\n\ttrue")
+}
+
+func recordsZeroSrc(n int, kind int, withExtra bool) string {
+	let (ft, checkBody) = recordsZeroFieldSpec(kind)
+	let mut fields = ""
+	let mut fieldStmts = "\tlet oB = o.B\n"
+	let mut checks = "o.A == 1"
+	for i in 0..n {
+		if i > 0 {
+			fields = fields + ", "
+		}
+		fields = fields + "f\(i) \(ft)"
+		fieldStmts = fieldStmts + "\tlet c\(i) = checkField(oB.f\(i))\n"
+		checks = checks + " && c\(i)"
+	}
+	let mut tupTypes = ""
+	let tn = n + 1
+	for i in 0..tn {
+		if i > 0 {
+			tupTypes = tupTypes + ", "
+		}
+		tupTypes = tupTypes + ft
+	}
+	let extraTypes = if withExtra {
+		"type Nil {}\ntype Has { r R }\ntype Sub = Nil | Has\ntype R { v int, sub Sub }\ntype OuterBox { A int, B R }\ntype ArrRec { k int, xs [3]int }\ntype OuterArr { A int, B ArrRec }\ntype OuterOpt { A int, B Opt }\nfunc MakeBoxed() OuterBox { OuterBox{A: 1} }\nfunc MakeArr() OuterArr { OuterArr{A: 1} }\nfunc MakeOpt() OuterOpt { OuterOpt{A: 1} }\nfunc optOk(x Opt) bool {\n\tmatch x {\n\tcase Some as s:\n\t\treturn s.Value == 0\n\tcase None:\n\t\treturn false\n\t}\n}\nfunc subIsNil(x Sub) bool {\n\tmatch x {\n\tcase Nil:\n\t\treturn true\n\tcase Has:\n\t\treturn false\n\t}\n}\n"
+	} else {
+		""
+	}
+	let extraCheck = if withExtra {
+		"\tlet bx = MakeBoxed()\n\tlet bxB = bx.B\n\tlet bxSub = bxB.sub\n\tlet subOk = subIsNil(bxSub)\n\tlet wantR = R{v: 0, sub: Nil}\n\tlet eqR = bxB == wantR\n\tlet ar = MakeArr()\n\tlet arB = ar.B\n\tlet arXs = arB.xs\n\tlet arLen = len(arXs)\n\tlet ar0 = arXs[0]\n\tlet ar2 = arXs[2]\n\tlet op = MakeOpt()\n\tlet opB = op.B\n\tlet opOk = optOk(opB)\n\tlet extraOk = bx.A == 1 && bxB.v == 0 && subOk && eqR && ar.A == 1 && arB.k == 0 && arLen == 3 && ar0 == 0 && ar2 == 0 && op.A == 1 && opOk\n"
+	} else {
+		"\tlet extraOk = true\n"
+	}
+	"type Some { Value int }\ntype None {}\ntype Opt = Some | None\ntype Nested { k int, s string }\ntype Inner { \(fields) }\ntype Outer { A int, B Inner }\ntype OuterTup { A int, B (\(tupTypes)) }\n\(extraTypes)func checkField(x \(ft)) bool {\n\t\(checkBody)\n}\nfunc MakePlain() Outer {\n\tOuter{A: 1}\n}\nfunc MakeTup() OuterTup {\n\tOuterTup{A: 1}\n}\nfunc Main(argc int) int {\n\tlet o = MakePlain()\n\tlet tp = MakeTup()\n\(fieldStmts)\(extraCheck)\tif \(checks) && tp.A == 1 && extraOk { argc + 1 } else { 0 }\n}\n"
+}
+
+func recordsZeroLower(src string, requireChecked bool) mir.Program fails Refused {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return Refused{"mkdir"} }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return Refused{"mod"} }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return Refused{"src"} }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return Refused{"discover"} }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return Refused{"check"} }
+		if requireChecked && !r.Checked {
+			return Refused{if r.Diagnostics.Len() > 0 { "diag: " + r.Diagnostics[0].Message } else { "not checked" }}
+		}
+		try Program(p, "m", "Main", []nativert.Row{})
+	}
+}
+
+func recordsZeroFindFunc(p mir.Program, name string) int {
+	for i, f in p.Funcs {
+		if f.Name == name {
+			return i
+		}
+	}
+	-1
+}
+
+func recordsZeroFindType(tab mir.Table, name string) int {
+	for i, ty in tab.Types {
+		if ty.Name == name {
+			return i
+		}
+	}
+	-1
+}
+
+func recordsZeroCheck(n int, kind int) string {
+	let p1 = recordsZeroLower(recordsZeroSrc(n, kind, true), true) catch { case Refused as rf: return "lower n: " + rf.Why }
+	let p2 = recordsZeroLower(recordsZeroSrc(2*n, kind, false), true) catch { case Refused as rf: return "lower 2n: " + rf.Why }
+	let fi1 = recordsZeroFindFunc(p1, "m.MakePlain")
+	let fi2 = recordsZeroFindFunc(p2, "m.MakePlain")
+	if fi1 < 0 || fi2 < 0 {
+		return "missing MakePlain"
+	}
+	let f1 = p1.Funcs[fi1]
+	let f2 = p2.Funcs[fi2]
+	if f1.Code.Len() != f2.Code.Len() || f1.Locals.Len() != f2.Locals.Len() {
+		return "n=\(n) kind=\(kind): code \(f1.Code.Len()) vs \(f2.Code.Len()), locals \(f1.Locals.Len()) vs \(f2.Locals.Len())"
+	}
+	let ti1 = recordsZeroFindFunc(p1, "m.MakeTup")
+	let ti2 = recordsZeroFindFunc(p2, "m.MakeTup")
+	if ti1 < 0 || ti2 < 0 {
+		return "missing MakeTup"
+	}
+	let tf1 = p1.Funcs[ti1]
+	let tf2 = p2.Funcs[ti2]
+	if tf1.Code.Len() != tf2.Code.Len() || tf1.Locals.Len() != tf2.Locals.Len() {
+		return "tuple n=\(n) kind=\(kind): code \(tf1.Code.Len()) vs \(tf2.Code.Len()), locals \(tf1.Locals.Len()) vs \(tf2.Locals.Len())"
+	}
+	let ssa1 = mir.ProgramToSSA(p1)
+	for i in 0..ssa1.Funcs.Len() {
+		let errs = mir.Verify(ssa1, i)
+		if errs.Len() > 0 {
+			return "verify1 \(ssa1.Funcs[i].Name): " + errs[0]
+		}
+	}
+	let ssa2 = mir.ProgramToSSA(p2)
+	for i in 0..ssa2.Funcs.Len() {
+		let errs = mir.Verify(ssa2, i)
+		if errs.Len() > 0 {
+			return "verify2 \(ssa2.Funcs[i].Name): " + errs[0]
+		}
+	}
+	let rTy = recordsZeroFindType(p1.Types, "R")
+	if rTy < 0 || !mir.Boxed(p1.Types, rTy, 1) {
+		return "expected R.sub to be boxed"
+	}
+	if recordsZeroIsBytes(p1.Types, rTy) {
+		return "expected recordsZeroIsBytes(R) == false"
+	}
+	let bi = recordsZeroFindFunc(p1, "m.MakeBoxed")
+	if bi < 0 {
+		return "missing MakeBoxed"
+	}
+	let bf = p1.Funcs[bi]
+	let mut boxRec = false
+	let mut boxZeroOp = false
+	for insx in bf.Code {
+		if insx.D >= 0 && insx.D < bf.Locals.Len() && bf.Locals[insx.D] == rTy {
+			if insx.Op == mir.ORec {
+				boxRec = true
+			}
+			if insx.Op == mir.OZero {
+				boxZeroOp = true
+			}
+		}
+	}
+	if !boxRec || boxZeroOp {
+		return "MakeBoxed R: boxRec=\(boxRec) boxZeroOp=\(boxZeroOp)"
+	}
+	let mut mb = interp.New(p1, 100000)
+	let bres = interp.Call(&mb, bi, []interp.V{})
+	if bres.Kind != interp.RValue || mb.Boxes != 1 {
+		return "MakeBoxed interp: kind=\(bres.Kind) boxes=\(mb.Boxes) msg=\(bres.Msg)"
+	}
+	let mut m1 = interp.New(p1, 100000)
+	let r1 = interp.Run(&m1, []interp.V{interp.IntV(1)})
+	if r1.Kind != interp.RValue || r1.V.N != 2 {
+		return "run1: kind=\(r1.Kind) v=\(r1.V.N) msg=\(r1.Msg)"
+	}
+	let mut m2 = interp.New(p2, 100000)
+	let r2 = interp.Run(&m2, []interp.V{interp.IntV(1)})
+	if r2.Kind != interp.RValue || r2.V.N != 2 {
+		return "run2: kind=\(r2.Kind) v=\(r2.V.N) msg=\(r2.Msg)"
+	}
+	let rcErr = interp.CheckRC(recordsRcProgram(p1), []interp.V{interp.IntV(1)}, r1, "")
+	if rcErr != "" {
+		return "rc1: " + rcErr
+	}
+	let arrTy = recordsZeroFindType(p1.Types, "ArrRec")
+	if arrTy < 0 || recordsZeroIsBytes(p1.Types, arrTy) {
+		return "expected recordsZeroIsBytes(ArrRec) == false"
+	}
+	if n == 1 {
+		let selfSrc = "type Self { next Self }\ntype OuterSelf { A int, B Self }\nfunc Main(argc int) int {\n\tlet _ = OuterSelf{A: 1}\n\targc\n}\n"
+		let _ = recordsZeroLower(selfSrc, false) catch {
+		case Refused as rf:
+			return if rf.Why == "zero: the zero value of Self holds itself (a type that holds itself through records or arrays alone has no value)" { "" } else { "wrong refusal: " + rf.Why }
+		}
+		return "expected zeroHolds refusal"
+	}
+	""
+}
+
+// ALeftOutRecordIsOneInstruction: a literal that leaves out a field whose
+// type is a plain record (scalars, strings, maps, slices, tuples, nested
+// records, functions, or zero-byte tag-0 unions) lowers its zero value to
+// one OZero, so a record of n fields and one of 2n have the same Code.Len()
+// and Locals.Len(), verified SSA MIR, and equal runtime values. A record
+// with a boxed field (R { v int, sub Sub }) still builds through ORec and
+// allocates its box; a fixed array field builds its elements with OSlice;
+// and a self-holding record still triggers zeroHolds's refusal word for word.
+// Mutants: fromcheck-zero-builds-every-field, fromcheck-zero-ignores-boxed-field.
+law ALeftOutRecordIsOneInstruction(rawN uint8, rawKind uint8) {
+	let n = 1 + int(rawN)%6
+	let kind = int(rawKind) % 10
+	assert recordsZeroCheck(n, kind) == ""
+	true
 }
 
 // tuple is (a, b, …).
