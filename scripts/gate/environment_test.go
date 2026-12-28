@@ -30,7 +30,7 @@ func TestGoRuntimeEnvironmentKeysEveryStepThatRunsGoPrograms(t *testing.T) {
 		g.tools = nil
 		observed := fingerprint{map[string]string{}, map[string]string{}}
 		for _, step := range steps {
-			if step.Inputs != nil && step.Argv[0] == "go" {
+			if step.Inputs != nil && (step.Argv[0] == "go" || step.Argv[0] == "./bin/ergo-self") {
 				declared := *step.Inputs
 				declared.Paths, declared.Exclude, declared.Installed = []string{"src/"}, nil, nil
 				declared.Built = nil
@@ -71,6 +71,21 @@ func TestGoRuntimeEnvironmentKeysEveryStepThatRunsGoPrograms(t *testing.T) {
 			}
 		}
 		os.Unsetenv(change.name)
+	}
+}
+
+// TestEveryDeclaredWriteIsAGateOutput: what a step of the gate writes is one
+// of gateOutputs. A step that writes elsewhere changes the end key of its own
+// run, and the run records nothing. It catches gate-ergo-run-output-is-keyed
+// (scripts/gate's ledger).
+func TestEveryDeclaredWriteIsAGateOutput(t *testing.T) {
+	_, steps := repositorySteps(t)
+	for _, step := range steps {
+		for _, path := range step.Writes {
+			if !slices.Contains(gateOutputs, path) {
+				t.Errorf("%q writes %s, which gateOutputs does not name", step.Name, path)
+			}
+		}
 	}
 }
 

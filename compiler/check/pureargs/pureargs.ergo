@@ -1,0 +1,1551 @@
+// Package pureargs is rows.md's Footprints 6 at the calls: a parameter
+// written "p pure T" takes only an argument whose function the checker sees
+// and whose footprint is within T's capability row (Findings). It walks the
+// argument's function and what that runs, in the packages the program holds,
+// each typed the first time a walk reaches one of its bodies: a program with
+// no pure parameter types none.
+//
+// The walk is its own, not compiler/check/footprint's: footprint.OfDeps counts
+// a conversion, a body's call of a function its caller passed and an extern of
+// a pure body as opaque, which would refuse the steps std and the examples
+// run, and it names no call.
+
+import compiler/check/bind
+import compiler/check/diag
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/store
+import compiler/check/types
+import compiler/gofacts
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// pureargsPkg is a package with its typing indexed by node: dep is its place
+// in the checked package's Deps (-1 for the checked package itself), callAt
+// the typer's call at a node (-1 for none), typeAt the type and capAt the
+// capability whose operation the call there runs; deps maps the package's own
+// Deps to the checked package's (-1 for one it does not hold).
+type pureargsPkg {
+	dep    int,
+	s      store.Store,
+	k      expr.Pkg,
+	t      expr.Typer,
+	callAt []int,
+	typeAt []dense.Opt[store.TKey],
+	capAt  []dense.Opt[store.TKey],
+	deps   []int,
+}
+
+// pureargsWorld is the checked package k and the packages typed so far, the
+// checked one first.
+type pureargsWorld { k expr.Pkg, pkgs []pureargsPkg }
+
+// pureargsPlace is a node of a package's file, read where its parameters are
+// bound by the call env (an index in pureargsState.envs, -1 for none).
+type pureargsPlace { dep int, file int, node dense.ID[syntax.Node], env int }
+
+// pureargsEnv is what one call passes: the callee's parameters by their name
+// nodes and the argument of each.
+type pureargsEnv { names []dense.ID[store.PNode], args []pureargsPlace }
+
+// pureargsActive is a call under way of the function fn that takes functions,
+// and the call that binds them.
+type pureargsActive { fn int, env int }
+
+// pureargsState is one argument's walk: the packages it reached that are not
+// typed yet, the functions it walked, the calls seen through and those under
+// way.
+type pureargsState { untyped []int, walked Map[int, bool], envs []pureargsEnv, active []pureargsActive }
+
+// pureargsRow is the capability row a pure parameter allows. any is whether
+// it has a type parameter, which each call binds to what its argument needs.
+type pureargsRow { any bool, holds []dense.ID[store.TKey], text string }
+
+// pureargsWhy is an effect a body has: what it does, where, and what that
+// reaches in turn ("" when what says it). own is whether the called function
+// has it whatever its body holds, so it stands at the call.
+type pureargsWhy { what string, at pureargsPlace, deep string, own bool }
+
+// pureargsSeen is the function an argument stands for: a literal or a block,
+// a declared function, an enclosing pure parameter, one in a package not typed
+// yet, or none the checker sees.
+type pureargsSeen = pureargsFrame{At pureargsPlace, Block bool} | pureargsNamed{Dep int, Fn expr.Fn} | pureargsForwarded{At pureargsPlace} | pureargsPending{} | pureargsUnseen{}
+
+// pureargsDecl is a function with a pure parameter: its package, its file and
+// name node, its name, and which parameters are pure.
+type pureargsDecl { dep int, file int, node dense.ID[syntax.Node], name string, pure []bool, params []string }
+
+// pureargsDepth bounds the calls seen through and the calls under way that
+// pass functions: past it the checker does not see the function.
+let pureargsDepth = 8
+
+// Called is whether a call of k, typed as t, passes an argument to a pure
+// parameter: only then does Findings read the packages below k's imports
+// (load.TypeWholeAt).
+func Called(k expr.Pkg, t expr.Typer) bool {
+	let decls = pureargsDecls(k)
+	decls.Len() > 0 && pureargsCalls(t, decls).Len() > 0
+}
+
+// Findings is S108 at each argument of a pure parameter that the checker does
+// not see or whose footprint is not within the parameter's row, at each write,
+// borrow or use of a captured value that a literal or block passed to one
+// makes, and at each function with a pure parameter taken as a value
+// (rows.md, Footprints 6). s, k and t are the package's, k holding the
+// packages below its imports whole (load.TypeWholeAt) where Called says so: a
+// function of a package held with no syntax adds nothing here.
+func Findings(s store.Store, k expr.Pkg, t expr.Typer) []diag.Diag {
+	let decls = pureargsDecls(k)
+	if decls.Len() == 0 {
+		return []diag.Diag{}
+	}
+	let values = pureargsValues(k, decls)
+	let calls = pureargsCalls(t, decls)
+	if calls.Len() == 0 {
+		return values
+	}
+	values.Concat(pureargsRound(pureargsWorld{k: k, pkgs: []pureargsPkg{pureargsIndexed(-1, s, k, t, slices.Transform(k.Deps, func(d expr.Dep) string { d.Path }))}}, decls, calls))
+}
+
+// pureargsRound is the findings of the calls, walked with the packages w has
+// typed, and again with those the walks reached and w had not.
+func pureargsRound(w pureargsWorld, decls []pureargsDecl, calls [](int, int)) []diag.Diag {
+	let mut out = []diag.Diag{}
+	let mut untyped = []int{}
+	for call in calls {
+		let (c, d) = call
+		let decl = decls[d]
+		for i, pure in decl.pure {
+			if !pure {
+				continue
+			}
+			let mut st = pureargsState{untyped: []int{}, walked: Map[int, bool]{}, envs: []pureargsEnv{}, active: []pureargsActive{}}
+			for g in w.pureargsArgument(&st, w.pkgs[0].t.Calls[c], decl, i) {
+				out = out.Append(g)
+			}
+			for n in st.untyped {
+				if !slices.Contains(untyped, n) {
+					untyped = untyped.Append(n)
+				}
+			}
+		}
+	}
+	if untyped.Len() == 0 {
+		return out
+	}
+	pureargsRound(pureargsWorld{..w, pkgs: w.pkgs.Concat(slices.Transform(untyped, func(n int) pureargsPkg { pureargsTyped(w.k, n) }))}, decls, calls)
+}
+
+// pureargsIndexed is the package typed as t, its answers by node; paths is
+// the checked package's Deps by path.
+func pureargsIndexed(dep int, s store.Store, k expr.Pkg, t expr.Typer, paths []string) pureargsPkg {
+	let mut rows = 0
+	for f, p in k.Parsed {
+		if !p.Failed {
+			let last = dense.Index(bind.PNodeOf(k.Ps, f, syntax.NodeAt(p.Tree, 0))) + syntax.NumNodes(p.Tree)
+			rows = if last > rows { last } else { rows }
+		}
+	}
+	let mut callAt = slices.Repeat([]int{-1}, rows)
+	let mut typeAt = slices.Repeat([]dense.Opt[store.TKey]{dense.NoID[store.TKey]()}, rows)
+	let mut capAt = slices.Repeat([]dense.Opt[store.TKey]{dense.NoID[store.TKey]()}, rows)
+	for i, c in t.Calls {
+		let n = dense.Index(c.Call)
+		if n < rows {
+			callAt[n] = i
+		}
+	}
+	for e in t.Entries {
+		let n = dense.Index(e.At)
+		if n < rows {
+			typeAt[n] = dense.OptOf(e.T)
+		}
+	}
+	for c in t.Caps {
+		let n = dense.Index(c.Call)
+		if n < rows {
+			capAt[n] = dense.OptOf(c.T)
+		}
+	}
+	pureargsPkg{dep: dep, s: s, k: k, t: t, callAt: callAt, typeAt: typeAt, capAt: capAt, deps: slices.Transform(k.Deps, func(d expr.Dep) int { slices.Index(paths, d.Path) })}
+}
+
+// pureargsTyped is the checked package k's dep i with its bodies typed, each
+// package it reads taken from k's Deps as load.TypeAt takes them from the
+// program.
+func pureargsTyped(k expr.Pkg, i int) pureargsPkg {
+	let d = k.Deps[i]
+	let implicit = if pureargsBootstrap(d.Path) { []string{} } else { []string{"prelude", "option", "collections", "core"} }
+	let named = implicit.Concat(store.ImportPaths(d.S))
+	let mut near = []int{}
+	let mut far = []int{}
+	for j, e in k.Deps {
+		if j == i {
+			continue
+		}
+		if slices.Contains(named, e.Path) {
+			near = near.Append(j)
+		} else {
+			far = far.Append(j)
+		}
+	}
+	// Transforms, not appends of a Dep to a let mut, which copy it whole
+	// (expr.WithDeps).
+	let mut s = d.S
+	let dk = expr.WithReachDeps(expr.WithDeps(d.K, slices.Transform(near, func(j int) expr.Dep { k.Deps[j] })), slices.Transform(far, func(j int) expr.Dep { k.Deps[j] }))
+	let t = expr.Check(&s, dk)
+	pureargsIndexed(i, s, dk, t, slices.Transform(k.Deps, func(e expr.Dep) string { e.Path }))
+}
+
+func pureargsBootstrap(path string) bool { path == "option" || path == "collections" || path == "core" }
+
+// pureargsDecls is the functions with a pure parameter that k and the packages
+// it holds with their syntax declare.
+func pureargsDecls(k expr.Pkg) []pureargsDecl {
+	let mut out = pureargsDeclsOf(-1, k)
+	for i, d in k.Deps {
+		for x in pureargsDeclsOf(i, d.K) {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+func pureargsDeclsOf(dep int, k expr.Pkg) []pureargsDecl {
+	let mut out = []pureargsDecl{}
+	for f in k.Fns {
+		if !pureargsHeld(k, f) {
+			continue
+		}
+		let p = k.Parsed[f.File]
+		let mut any = false
+		let mut pure = []bool{}
+		let mut params = []string{}
+		for param in pureargsParams(p, f.Decl) {
+			let (fd, name) = param
+			pure = pure.Append(fd.PurePos >= 0)
+			any = any || fd.PurePos >= 0
+			params = params.Append(match dense.Unpack(name) {
+			case option.Some{n}:
+				types.NameText(p, n)
+			case option.None:
+				"_"
+			})
+		}
+		if any {
+			out = out.Append(pureargsDecl{dep: dep, file: f.File, node: f.Name, name: types.NameText(p, f.Name), pure: pure, params: params})
+		}
+	}
+	out
+}
+
+// pureargsHeld is whether k holds the syntax of the declaration of f, a
+// function's.
+func pureargsHeld(k expr.Pkg, f expr.Fn) bool {
+	if f.File < 0 || f.File >= k.Parsed.Len() {
+		return false
+	}
+	let p = k.Parsed[f.File]
+	!p.Failed && dense.Index(f.Decl) < syntax.NumNodes(p.Tree) && syntax.KindOf(p.Tree, f.Decl) == syntax.KFuncDecl
+}
+
+// pureargsParams is the parameters of the function declaration decl of p in
+// order, each its field and its name.
+func pureargsParams(p syntax.Parsed, decl dense.ID[syntax.Node]) [](syntax.Field, dense.Opt[syntax.Node]) {
+	let mut out = [](syntax.Field, dense.Opt[syntax.Node]){}
+	let fd = syntax.FuncDeclOf(p.Tree, decl)
+	let list = syntax.FieldListOf(p.Tree, syntax.FuncTypeOf(p.Tree, fd.Type).Params).List
+	for i in 0..syntax.Len(list) {
+		let f = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, list, i))
+		if syntax.Len(f.Names) == 0 {
+			out = out.Append((f, dense.NoID[syntax.Node]()))
+		}
+		for j in 0..syntax.Len(f.Names) {
+			out = out.Append((f, dense.OptOf(syntax.Item(p.Tree, f.Names, j))))
+		}
+	}
+	out
+}
+
+// pureargsCalls is each call of t of one of decls: its index in t.Calls and
+// the declaration's, a call the typer typed twice once.
+func pureargsCalls(t expr.Typer, decls []pureargsDecl) [](int, int) {
+	let mut out = [](int, int){}
+	let mut seen = Map[int, bool]{}
+	for i, c in t.Calls {
+		let dep = expr.DepOf(c.Callee)
+		for j, d in decls {
+			if d.dep == dep && d.file == c.Callee.File && d.node == c.Callee.Name && seen.Get(dense.Index(c.Call)) == option.None {
+				seen[dense.Index(c.Call)] = true
+				out = out.Append((i, j))
+			}
+		}
+	}
+	out
+}
+
+// pureargsValues is S108 at each use of one of decls that is not a call of it.
+func pureargsValues(k expr.Pkg, decls []pureargsDecl) []diag.Diag {
+	let mut out = []diag.Diag{}
+	for file, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		let mut called = Map[int, bool]{}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, x) == syntax.KCallExpr {
+				called[dense.Index(pureargsFun(p, syntax.CallExprOf(p.Tree, x).Fun))] = true
+			}
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			if called.Get(i) != option.None {
+				continue
+			}
+			let name = pureargsNames(k, file, x, decls)
+			if name != "" {
+				let at = syntax.NodePos(p, x)
+				out = out.Append(diag.Diag{File: file, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: diag.CodeType, Message: "\(name) has a pure parameter, so it is only called: a call checks its argument, and a call of a value could not (rows.md, Footprints 6)"})
+			}
+		}
+	}
+	out
+}
+
+// pureargsNames is the name of the one of decls that the expression x names,
+// "" when it names none; a name an import gives several functions is one of
+// decls when each is.
+func pureargsNames(k expr.Pkg, file int, x dense.ID[syntax.Node], decls []pureargsDecl) string {
+	let p = k.Parsed[file]
+	let kind = syntax.KindOf(p.Tree, x)
+	if kind == syntax.KIdent {
+		match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, x)) {
+		case bind.Declared as d:
+			for u in decls {
+				if u.dep < 0 && bind.PNodeOf(k.Ps, u.file, u.node) == d.At {
+					return u.name
+				}
+			}
+		case _:
+		}
+		return ""
+	}
+	if kind != syntax.KSelectorExpr {
+		return ""
+	}
+	let sel = syntax.SelectorExprOf(p.Tree, x)
+	let name = types.NameText(p, sel.Sel)
+	for u in decls {
+		if u.dep >= 0 && u.name == name && pureargsImport(k, file, sel.X) == k.Deps[u.dep].Path {
+			let dk = k.Deps[u.dep].K
+			let mut every = true
+			for f in dk.Fns {
+				if pureargsHeld(dk, f) && types.NameText(dk.Parsed[f.File], f.Name) == name {
+					every = every && slices.Any(decls, func(v pureargsDecl) bool { v.dep == u.dep && v.file == f.File && v.node == f.Name })
+				}
+			}
+			return if every { "\(k.Deps[u.dep].Path).\(name)" } else { "" }
+		}
+	}
+	""
+}
+
+// pureargsImport is the path of the Ergo import the expression x of file
+// names, "" for any other.
+func pureargsImport(k expr.Pkg, file int, x dense.ID[syntax.Node]) string {
+	let p = k.Parsed[file]
+	if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+		return ""
+	}
+	match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, x)) {
+	case bind.Declared:
+		""
+	case _:
+		types.ImportPath(p, types.NameText(p, x))
+	}
+}
+
+func pureargsUnparen(p syntax.Parsed, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	let mut y = x
+	for syntax.KindOf(p.Tree, y) == syntax.KParenExpr {
+		y = syntax.ParenExprOf(p.Tree, y).X
+	}
+	y
+}
+
+// pureargsFun is x without its parentheses and its type arguments.
+func pureargsFun(p syntax.Parsed, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	let y = pureargsUnparen(p, x)
+	if syntax.KindOf(p.Tree, y) == syntax.KIndexExpr { pureargsUnparen(p, syntax.IndexExprOf(p.Tree, y).X) } else { y }
+}
+
+func pureargsText(p syntax.Parsed, x dense.ID[syntax.Node]) string { syntax.SourceOf(p)[syntax.NodePos(p, x):syntax.NodeEnd(p, x)] }
+
+// pureargsRowOf is the row of the function type t, the empty one for any other
+// type (a machine's step needs nothing).
+func pureargsRowOf(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) pureargsRow {
+	let sig = if store.KindOfType(s, t) == store.KOwn { store.OperandsOf(s, t)[0] } else { t }
+	let ops = store.OperandsOf(s, sig)
+	let mut holds = []dense.ID[store.TKey]{}
+	let mut any = false
+	if store.KindOfType(s, sig) == store.KSig && ops.Len() >= 3 {
+		let row = ops[ops.Len()-1]
+		for op in if store.KindOfType(s, row) == store.KRow { store.OperandsOf(s, row) } else { []dense.ID[store.TKey]{row} } {
+			let kind = store.KindOfType(s, op)
+			if kind == store.KNamed || kind == store.KInstance {
+				holds = holds.Append(op)
+			} else if kind == store.KParam {
+				any = true
+			}
+		}
+	}
+	pureargsRow{any: any, holds: holds, text: if holds.Len() == 0 { "" } else { types.RowText(s, types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, holds) }}
+}
+
+// pureargsOver is the capabilities of row that within does not allow, as
+// text; "" for none.
+func pureargsOver(row pureargsRow, s store.Store, k expr.Pkg, within pureargsRow) string {
+	if within.any {
+		return ""
+	}
+	let over = slices.Filter(row.holds, func(op dense.ID[store.TKey]) bool { !slices.Contains(within.holds, op) })
+	if over.Len() == 0 { "" } else { types.RowText(s, types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, over) }
+}
+
+func pureargsK(w pureargsWorld, dep int) expr.Pkg { if dep < 0 { w.k } else { w.k.Deps[dep].K } }
+
+// pureargsAt is the index in w.pkgs of the typed package dep, -1 when it is
+// not typed: st then asks for it.
+func pureargsAt(w pureargsWorld, st mut pureargsState, dep int) int {
+	for i in 0..w.pkgs.Len() {
+		if w.pkgs[i].dep == dep {
+			return i
+		}
+	}
+	if !slices.Contains(st.untyped, dep) {
+		st.untyped = st.untyped.Append(dep)
+	}
+	-1
+}
+
+// pureargsArgument is the findings of the argument that the call passes for
+// decl's parameter i.
+func pureargsArgument(w pureargsWorld, st mut pureargsState, call expr.CallTo, decl pureargsDecl, i int) []diag.Diag {
+	let q = w.pkgs[0]
+	let (file, row) = bind.RowOf(q.k.Ps, call.Call)
+	let p = q.k.Parsed[file]
+	let given = w.pureargsGiven(st, q, pureargsPlace{dep: -1, file: file, node: syntax.NodeAt(p.Tree, row), env: -1}, call.Recv)
+	let ops = store.OperandsOf(q.s, call.Callee.Sig)
+	if i >= given.Len() || i >= ops.Len()-3 {
+		return []diag.Diag{}
+	}
+	let arg = given[i]
+	let bare = if store.KindOfType(q.s, ops[i]) == store.KOwn { store.OperandsOf(q.s, ops[i])[0] } else { ops[i] }
+	let step = store.KindOfType(q.s, bare) != store.KSig
+	let within = pureargsRowOf(q.s, q.k, bare)
+	let callee = if decl.dep < 0 { decl.name } else { "\(w.k.Deps[decl.dep].Path).\(decl.name)" }
+	let head = "\(callee) requires its parameter \(decl.params[i]) to be pure" + (if within.text == "" { "" } else { " within \(within.text)" })
+	let what = if step { "step" } else { "function" }
+	let at = syntax.NodePos(p, arg.node)
+	let whole = diag.Diag{File: file, Offset: at, Length: syntax.NodeEnd(p, arg.node) - at, Code: diag.CodeType, Message: ""}
+	let (why, role) = match w.pureargsSee(st, arg, step, 0) {
+	case pureargsPending:
+		return []diag.Diag{}
+	case pureargsUnseen:
+		let forms = if step { "a machine declaration's value X whose step names a function, a Machine literal whose Step is a function, a call of a function whose body is one of these, or a parameter written pure" } else { "a function literal, a trailing block, a function's name, a call of a function whose body is one of these, or a parameter written pure" }
+		return []diag.Diag{diag.Diag{..whole, Message: "\(head), so the checker must see its \(what): pass \(forms) (rows.md, Footprints 6)"}}
+	case pureargsForwarded as fw:
+		let over = w.pureargsForwardedOver(fw.At, within)
+		if over == "" {
+			return []diag.Diag{}
+		}
+		return []diag.Diag{diag.Diag{..whole, Message: "\(head): the parameter \(pureargsText(p, fw.At.node)) may need \(over) (rows.md, Footprints 6)"}}
+	case pureargsFrame as f:
+		let caught = w.pureargsCaptures(f, head)
+		if caught.Len() > 0 {
+			return caught
+		}
+		(w.pureargsWalk(st, within, f.At, true), if f.Block { "block" } else if step { "step" } else { "function literal" })
+	case pureargsNamed as f:
+		let fk = w.pureargsK(f.Dep)
+		let name = types.NameText(fk.Parsed[f.Fn.File], f.Fn.Name)
+		(w.pureargsFn(st, within, arg, f.Dep, f.Fn, []pureargsPlace{}, []bool{}), "\(what) \(name)")
+	}
+	match why {
+	case option.Some{y}:
+		[]diag.Diag{diag.Diag{..whole, Message: "\(head): \(role) \(y.what) at \(w.pureargsWhere(y.at, file))\(y.deep) (rows.md, Footprints 6)"}}
+	case option.None:
+		[]diag.Diag{}
+	}
+}
+
+// pureargsForwardedOver is what the row of the enclosing pure parameter named
+// at place at holds that within does not.
+func pureargsForwardedOver(w pureargsWorld, at pureargsPlace, within pureargsRow) string {
+	let q = w.pkgs[0]
+	match dense.Unpack(q.typeAt[dense.Index(bind.PNodeOf(q.k.Ps, at.file, at.node))]) {
+	case option.Some{t}:
+		pureargsRowOf(q.s, q.k, t).pureargsOver(q.s, q.k, within)
+	case option.None:
+		""
+	}
+}
+
+// pureargsWhere is at's position, with its file unless that is the checked
+// package's file from.
+func pureargsWhere(w pureargsWorld, at pureargsPlace, from int) string {
+	let k = w.pureargsK(at.dep)
+	let p = k.Parsed[at.file]
+	let pos = syntax.PositionOf(syntax.LinesOf(syntax.SourceOf(p)), syntax.NodePos(p, at.node))
+	let name = k.Files[at.file].Name
+	let base = name[strings.LastIndex(name, "/")+1 : name.Len()]
+	(if at.dep >= 0 { "\(w.k.Deps[at.dep].Path)/\(base):" } else if at.file != from { "\(base):" } else { "" }) + "\(pos.Line):\(pos.Column)"
+}
+
+// pureargsGiven is the arguments of the call at place at of the typed package
+// q, by the callee's parameters: a dot call's receiver first (recv), a
+// trailing block last.
+func pureargsGiven(w pureargsWorld, st mut pureargsState, q pureargsPkg, at pureargsPlace, recv bool) []pureargsPlace {
+	let p = q.k.Parsed[at.file]
+	let c = syntax.CallExprOf(p.Tree, at.node)
+	let mut nodes = []dense.ID[syntax.Node]{}
+	let fun = pureargsFun(p, c.Fun)
+	if recv && syntax.KindOf(p.Tree, fun) == syntax.KSelectorExpr {
+		nodes = nodes.Append(syntax.SelectorExprOf(p.Tree, fun).X)
+	}
+	for i in 0..syntax.Len(c.Args) {
+		nodes = nodes.Append(syntax.Item(p.Tree, c.Args, i))
+	}
+	match dense.Unpack(c.Trailing) {
+	case option.Some{b}:
+		nodes = nodes.Append(b)
+	case option.None:
+	}
+	let mut out = []pureargsPlace{}
+	for n in nodes {
+		out = out.Append(w.pureargsBound(*st, pureargsPlace{..at, node: n}))
+	}
+	out
+}
+
+// pureargsBound is the argument that the place at stands for: itself, or what
+// a call seen through passed for the parameter it names.
+func pureargsBound(w pureargsWorld, st pureargsState, at pureargsPlace) pureargsPlace {
+	let mut cur = at
+	for cur.env >= 0 {
+		let k = w.pureargsK(cur.dep)
+		let p = k.Parsed[cur.file]
+		let x = pureargsUnparen(p, cur.node)
+		if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+			return cur
+		}
+		let i = match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, cur.file, x)) {
+		case bind.Declared as d:
+			slices.Index(st.envs[cur.env].names, d.At)
+		case _:
+			-1
+		}
+		if i < 0 || i >= st.envs[cur.env].args.Len() {
+			return cur
+		}
+		cur = st.envs[cur.env].args[i]
+	}
+	cur
+}
+
+// pureargsBind adds the binding of f's parameters to args and is its index.
+func pureargsBind(w pureargsWorld, st mut pureargsState, dep int, f expr.Fn, args []pureargsPlace) int {
+	let k = w.pureargsK(dep)
+	let mut names = []dense.ID[store.PNode]{}
+	for param in pureargsParams(k.Parsed[f.File], f.Decl) {
+		let (_, name) = param
+		names = names.Append(match dense.Unpack(name) {
+		case option.Some{n}:
+			bind.PNodeOf(k.Ps, f.File, n)
+		case option.None:
+			bind.PNodeOf(k.Ps, f.File, f.Name)
+		})
+	}
+	st.envs = st.envs.Append(pureargsEnv{names: names, args: args})
+	st.envs.Len() - 1
+}
+
+// pureargsSee is the function the expression at place at stands for, or, where
+// step holds, the step of the machine it stands for.
+func pureargsSee(w pureargsWorld, st mut pureargsState, at0 pureargsPlace, step bool, depth int) pureargsSeen {
+	if depth > pureargsDepth {
+		return pureargsUnseen
+	}
+	let at = w.pureargsBound(*st, at0)
+	let k = w.pureargsK(at.dep)
+	let p = k.Parsed[at.file]
+	let x = pureargsFun(p, at.node)
+	let kind = syntax.KindOf(p.Tree, x)
+	if !step && kind == syntax.KFuncLit {
+		return pureargsFrame{At: pureargsPlace{..at, node: syntax.FuncLitOf(p.Tree, x).Body}, Block: false}
+	}
+	if !step && kind == syntax.KBlockStmt {
+		return pureargsFrame{At: pureargsPlace{..at, node: x}, Block: true}
+	}
+	if kind == syntax.KIdent {
+		match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, at.file, x)) {
+		case bind.Declared as d:
+			let j = expr.FnAt(k, d.At)
+			if !step && j >= 0 {
+				return pureargsNamed{Dep: at.dep, Fn: k.Fns[j]}
+			}
+			let (df, dr) = bind.RowOf(k.Ps, d.At)
+			match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
+			case option.Some{up}:
+				let (_, ur) = bind.RowOf(k.Ps, up)
+				let dp = k.Parsed[df]
+				let u = syntax.NodeAt(dp.Tree, ur)
+				let uk = syntax.KindOf(dp.Tree, u)
+				if step && uk == syntax.KTypeDecl {
+					return w.pureargsMachine(st, at.dep, df, syntax.TypeDeclOf(dp.Tree, u), depth)
+				}
+				if uk == syntax.KField && at.dep < 0 && at.env < 0 && syntax.FieldOf(dp.Tree, u).PurePos >= 0 && dr >= 0 {
+					return pureargsForwarded{At: pureargsPlace{..at, node: x}}
+				}
+			case option.None:
+			}
+		case _:
+		}
+		return pureargsUnseen
+	}
+	if kind == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(p.Tree, x)
+		let path = pureargsImport(k, at.file, sel.X)
+		if path != "" {
+			return w.pureargsMember(st, path, types.NameText(p, sel.Sel), step, depth)
+		}
+		if !step && types.NameText(p, sel.Sel) == "Step" {
+			return w.pureargsSee(st, pureargsPlace{..at, node: sel.X}, true, depth+1)
+		}
+		return pureargsUnseen
+	}
+	if kind == syntax.KCallExpr {
+		return w.pureargsThrough(st, pureargsPlace{..at, node: x}, step, depth)
+	}
+	if step && kind == syntax.KCompositeLit {
+		let lit = syntax.CompositeLitOf(p.Tree, x)
+		for i in 0..syntax.Len(lit.Elts) {
+			let e = syntax.Item(p.Tree, lit.Elts, i)
+			if syntax.KindOf(p.Tree, e) != syntax.KKeyValueExpr {
+				continue
+			}
+			let kv = syntax.KeyValueExprOf(p.Tree, e)
+			if pureargsText(p, kv.Key) == "Step" {
+				return w.pureargsSee(st, pureargsPlace{..at, node: kv.Value}, false, depth+1)
+			}
+		}
+		match dense.Unpack(lit.Base) {
+		case option.Some{b}:
+			return w.pureargsSee(st, pureargsPlace{..at, node: b}, true, depth+1)
+		case option.None:
+		}
+		match dense.Unpack(lit.Type) {
+		case option.Some{ty}:
+			return w.pureargsSee(st, pureargsPlace{..at, node: ty}, true, depth+1)
+		case option.None:
+		}
+	}
+	pureargsUnseen
+}
+
+// pureargsThrough is what the call at place at gives: the result of its
+// callee's body when that is one expression.
+func pureargsThrough(w pureargsWorld, st mut pureargsState, at pureargsPlace, step bool, depth int) pureargsSeen {
+	let i = w.pureargsAt(st, at.dep)
+	if i < 0 {
+		return pureargsPending
+	}
+	let q = w.pkgs[i]
+	let c = q.callAt[dense.Index(bind.PNodeOf(q.k.Ps, at.file, at.node))]
+	if c < 0 {
+		return pureargsUnseen
+	}
+	let to = q.t.Calls[c]
+	let dep = q.pureargsDepOf(to.Callee)
+	let k = w.pureargsK(dep)
+	if !pureargsHeld(k, to.Callee) {
+		return pureargsUnseen
+	}
+	let p = k.Parsed[to.Callee.File]
+	match dense.Unpack(syntax.FuncDeclOf(p.Tree, to.Callee.Decl).Body) {
+	case option.Some{b}:
+		let list = syntax.BlockStmtOf(p.Tree, b).List
+		if syntax.Len(list) != 1 {
+			return pureargsUnseen
+		}
+		let only = syntax.Item(p.Tree, list, 0)
+		let kind = syntax.KindOf(p.Tree, only)
+		let result = if kind == syntax.KExprStmt { dense.OptOf(syntax.ExprStmtOf(p.Tree, only).X) } else if kind == syntax.KReturnStmt { syntax.ReturnStmtOf(p.Tree, only).Result } else { dense.NoID[syntax.Node]() }
+		match dense.Unpack(result) {
+		case option.Some{r}:
+			let given = w.pureargsGiven(st, q, at, to.Recv)
+			let env = w.pureargsBind(st, dep, to.Callee, given)
+			w.pureargsSee(st, pureargsPlace{dep: dep, file: to.Callee.File, node: r, env: env}, step, depth+1)
+		case option.None:
+			pureargsUnseen
+		}
+	case option.None:
+		pureargsUnseen
+	}
+}
+
+// pureargsDepOf is the checked package's dep that declares f, a callee of q.
+func pureargsDepOf(q pureargsPkg, f expr.Fn) int {
+	let d = expr.DepOf(f)
+	if d < 0 { q.dep } else { q.deps[d] }
+}
+
+// pureargsMember is the function, or the machine's step, that the package at
+// path declares as name: one name of several functions is not seen.
+func pureargsMember(w pureargsWorld, st mut pureargsState, path string, name string, step bool, depth int) pureargsSeen {
+	let dep = slices.Index(slices.Transform(w.k.Deps, func(d expr.Dep) string { d.Path }), path)
+	if dep < 0 {
+		return pureargsUnseen
+	}
+	let k = w.k.Deps[dep].K
+	if step {
+		for file, p in k.Parsed {
+			match pureargsTypeNamed(p, name) {
+			case option.Some{td}:
+				return w.pureargsMachine(st, dep, file, td, depth)
+			case option.None:
+			}
+		}
+		return pureargsUnseen
+	}
+	let mut found = -1
+	for i, f in k.Fns {
+		if pureargsHeld(k, f) && types.NameText(k.Parsed[f.File], f.Name) == name {
+			if found >= 0 {
+				return pureargsUnseen
+			}
+			found = i
+		}
+	}
+	if found < 0 { pureargsUnseen } else { pureargsNamed{Dep: dep, Fn: k.Fns[found]} }
+}
+
+// pureargsTypeNamed is p's type declaration of name.
+func pureargsTypeNamed(p syntax.Parsed, name string) option.Option[syntax.TypeDecl] {
+	if p.Failed || syntax.NumNodes(p.Tree) == 0 {
+		return option.None
+	}
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl {
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			if types.NameText(p, td.Name) == name {
+				return option.Some{td}
+			}
+		}
+	}
+	option.None
+}
+
+// pureargsMachine is the step of the machine declaration td, in file of the
+// package dep.
+func pureargsMachine(w pureargsWorld, st mut pureargsState, dep int, file int, td syntax.TypeDecl, depth int) pureargsSeen {
+	let p = w.pureargsK(dep).Parsed[file]
+	match dense.Unpack(td.Spec) {
+	case option.Some{sp}:
+		if syntax.KindOf(p.Tree, sp) == syntax.KMachineType {
+			let members = syntax.MachineTypeOf(p.Tree, sp).Members
+			for i in 0..syntax.Len(members) {
+				let m = syntax.Item(p.Tree, members, i)
+				if syntax.KindOf(p.Tree, m) == syntax.KMachineEntry {
+					let e = syntax.MachineEntryOf(p.Tree, m)
+					if syntax.TokText(p, e.Name) == "step" {
+						return w.pureargsSee(st, pureargsPlace{dep: dep, file: file, node: e.Value, env: -1}, false, depth+1)
+					}
+				}
+			}
+		}
+	case option.None:
+	}
+	pureargsUnseen
+}
+
+// pureargsWalk is the first effect, by position, of the body at place at that
+// a pure argument may not have: a call of code the checker does not see, a
+// with (its providers' code), a call that declares defects, or a capability
+// outside within. A function literal the body makes and does not call runs
+// nothing here. lit is whether the body is a literal's or a block's, whose own
+// die no declaration shows.
+func pureargsWalk(w pureargsWorld, st mut pureargsState, within pureargsRow, at pureargsPlace, lit bool) option.Option[pureargsWhy] {
+	let qi = w.pureargsAt(st, at.dep)
+	if qi < 0 {
+		return option.None
+	}
+	let p = w.pkgs[qi].k.Parsed[at.file]
+	let mut stack = []uint32{uint32(dense.Index(at.node))}
+	for stack.Len() > 0 {
+		let x = syntax.NodeAt(p.Tree, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		let kind = syntax.KindOf(p.Tree, x)
+		let here = pureargsPlace{..at, node: x}
+		if kind == syntax.KFuncLit {
+			continue
+		}
+		if kind == syntax.KContextLit {
+			return option.Some{pureargsWhy{what: "builds a context, which runs its providers,", at: here, deep: "", own: false}}
+		}
+		if kind == syntax.KDieStmt && lit {
+			return option.Some{pureargsWhy{what: "dies", at: here, deep: "", own: false}}
+		}
+		if kind == syntax.KRangeStmt && w.pkgs[qi].pureargsOverSeq(at.file, syntax.RangeStmtOf(p.Tree, x).X) {
+			return option.Some{pureargsWhy{what: "runs a for over a Seq, which calls unknown code,", at: here, deep: "", own: false}}
+		}
+		let mut skip = -1
+		if kind == syntax.KCallExpr {
+			match w.pureargsCall(st, within, here) {
+			case option.Some{y}:
+				return option.Some{y}
+			case option.None:
+			}
+			let c = syntax.CallExprOf(p.Tree, x)
+			// A literal called where it is written runs here; a trailing
+			// block is the callee's to run.
+			let fun = pureargsUnparen(p, c.Fun)
+			if syntax.KindOf(p.Tree, fun) == syntax.KFuncLit {
+				stack = stack.Append(uint32(dense.Index(syntax.FuncLitOf(p.Tree, fun).Body)))
+			}
+			match dense.Unpack(c.Trailing) {
+			case option.Some{b}:
+				skip = dense.Index(b)
+			case option.None:
+			}
+		}
+		let kids = pureargsByPosition(p, syntax.Children(p.Tree, x, []uint32{}))
+		for i in 0..kids.Len() {
+			let kid = kids[kids.Len()-1-i]
+			if int(kid) != skip {
+				stack = stack.Append(kid)
+			}
+		}
+	}
+	option.None
+}
+
+// pureargsByPosition is kids in the order they are written.
+func pureargsByPosition(p syntax.Parsed, kids []uint32) []uint32 {
+	slices.SortStableFunc(kids, func(a uint32, b uint32) int { syntax.NodePos(p, syntax.NodeAt(p.Tree, int(a))) - syntax.NodePos(p, syntax.NodeAt(p.Tree, int(b))) })
+}
+
+// pureargsOverSeq is whether a for over x runs code: x is no slice, map,
+// text or number.
+func pureargsOverSeq(q pureargsPkg, file int, x0 dense.ID[syntax.Node]) bool {
+	let p = q.k.Parsed[file]
+	let x = pureargsUnparen(p, x0)
+	if syntax.KindOf(p.Tree, x) == syntax.KBinaryExpr {
+		return false
+	}
+	match dense.Unpack(q.typeAt[dense.Index(bind.PNodeOf(q.k.Ps, file, x))]) {
+	case option.Some{t}:
+		let kind = store.KindOfType(q.s, if store.KindOfType(q.s, t) == store.KOwn { store.OperandsOf(q.s, t)[0] } else { t })
+		kind != store.KSlice && kind != store.KArray && kind != store.KMap && kind != store.KBasic
+	case option.None:
+		true
+	}
+}
+
+// pureargsCall is what the call at place at does that a pure argument may
+// not, its arguments' own calls aside.
+func pureargsCall(w pureargsWorld, st mut pureargsState, within pureargsRow, at pureargsPlace) option.Option[pureargsWhy] {
+	let q = w.pkgs[w.pureargsAt(st, at.dep)]
+	let p = q.k.Parsed[at.file]
+	let c = syntax.CallExprOf(p.Tree, at.node)
+	let fun = pureargsFun(p, c.Fun)
+	let kind = syntax.KindOf(p.Tree, fun)
+	if kind == syntax.KFuncLit {
+		return option.None
+	}
+	if kind == syntax.KIdent && types.NameText(p, fun) == "with" && c.Trailing != dense.NoID[syntax.Node]() {
+		return option.Some{pureargsWhy{what: "runs a with, which runs its providers,", at: at, deep: "", own: false}}
+	}
+	let n = dense.Index(bind.PNodeOf(q.k.Ps, at.file, at.node))
+	match dense.Unpack(q.capAt[n]) {
+	case option.Some{op}:
+		// An import's body needs what its declared row says, read at the
+		// call that enters it.
+		if at.dep >= 0 || within.any || slices.Contains(within.holds, op) {
+			return option.None
+		}
+		return option.Some{pureargsWhy{what: "calls the operation \(pureargsText(p, fun)), a capability outside its row,", at: at, deep: "", own: false}}
+	case option.None:
+	}
+	if q.callAt[n] < 0 {
+		if q.pureargsConverts(at.file, fun) {
+			return option.None
+		}
+		match w.pureargsRun(st, within, at, pureargsPlace{..at, node: fun}) {
+		case option.Some{y}:
+			return option.Some{y}
+		case option.None:
+		}
+		if pureargsGoMember(q.k, at.file, fun) == "" {
+			return option.None
+		}
+		return w.pureargsCallbacks(st, within, q, at, c)
+	}
+	let to = q.t.Calls[q.callAt[n]]
+	let dep = q.pureargsDepOf(to.Callee)
+	if at.dep < 0 && dep >= 0 {
+		let over = q.pureargsCalleeRow(at.file, c, to.Callee).pureargsOver(q.s, q.k, within)
+		if over != "" {
+			return option.Some{pureargsWhy{what: "calls \(w.pureargsName(dep, to.Callee, to.Recv)), whose row holds \(over),", at: at, deep: "", own: false}}
+		}
+	}
+	let mut fns = []bool{}
+	let ops = store.OperandsOf(q.s, to.Callee.Sig)
+	for i in 0..ops.Len()-3 {
+		let bare = if store.KindOfType(q.s, ops[i]) == store.KOwn { store.OperandsOf(q.s, ops[i])[0] } else { ops[i] }
+		fns = fns.Append(store.KindOfType(q.s, bare) == store.KSig)
+	}
+	let given = w.pureargsGiven(st, q, at, to.Recv)
+	pureargsReached(w.pureargsFn(st, within, at, dep, to.Callee, given, fns), at, w.pureargsName(dep, to.Callee, to.Recv), w)
+}
+
+// pureargsCalleeRow is the row of the import's function f as the call c of
+// file sees it: its instance's where the typer recorded one, else the
+// declared one.
+func pureargsCalleeRow(q pureargsPkg, file int, c syntax.CallExpr, f expr.Fn) pureargsRow {
+	let p = q.k.Parsed[file]
+	match dense.Unpack(q.typeAt[dense.Index(bind.PNodeOf(q.k.Ps, file, pureargsUnparen(p, c.Fun)))]) {
+	case option.Some{t}:
+		if store.KindOfType(q.s, t) == store.KSig {
+			return pureargsRowOf(q.s, q.k, t)
+		}
+	case option.None:
+	}
+	pureargsRowOf(q.s, q.k, f.Sig)
+}
+
+// pureargsReached is the effect inner, of the function name's body, at the
+// call at that runs it.
+func pureargsReached(inner option.Option[pureargsWhy], at pureargsPlace, name string, w pureargsWorld) option.Option[pureargsWhy] {
+	match inner {
+	case option.Some{y}:
+		if y.own {
+			return option.Some{pureargsWhy{..y, at: at, own: false}}
+		}
+		option.Some{pureargsWhy{what: "calls \(name)", at: at, own: false, deep: if y.deep != "" { y.deep } else { ", which \(y.what) at \(w.pureargsWhere(y.at, if at.dep < 0 { at.file } else { -1 }))" }}}
+	case option.None:
+		option.None
+	}
+}
+
+// pureargsName is the function f of the package dep as a message names it:
+// its package, the type it is called on (recv) and its name.
+func pureargsName(w pureargsWorld, dep int, f expr.Fn, recv bool) string {
+	let k = w.pureargsK(dep)
+	if !pureargsHeld(k, f) {
+		return "a function"
+	}
+	let p = k.Parsed[f.File]
+	let mut owner = ""
+	if recv {
+		for param in pureargsParams(p, f.Decl) {
+			let (fd, _) = param
+			match dense.Unpack(fd.Type) {
+			case option.Some{t}:
+				let base = pureargsFun(p, t)
+				if syntax.KindOf(p.Tree, base) == syntax.KIdent {
+					owner = types.NameText(p, base) + "."
+				}
+			case option.None:
+			}
+			break
+		}
+	}
+	(if dep >= 0 { w.k.Deps[dep].Path + "." } else { "" }) + owner + types.NameText(p, f.Name)
+}
+
+// pureargsFn is what the function f of the package dep does, called at with
+// the arguments given, those marked in fns functions, that a pure argument may
+// not. A function that takes functions is walked at each call, its parameters
+// bound; any other once an argument.
+func pureargsFn(w pureargsWorld, st mut pureargsState, within pureargsRow, at pureargsPlace, dep int, f expr.Fn, given []pureargsPlace, fns []bool) option.Option[pureargsWhy] {
+	let k = w.pureargsK(dep)
+	// A package held with no syntax adds nothing (Findings), a parse function
+	// of a refined type runs its constant condition, and the two builtins read
+	// their arguments.
+	if f.File < 0 || f.File >= k.Parsed.Len() || syntax.NumNodes(k.Parsed[f.File].Tree) == 0 || f.Decl == f.Name || f.Builtin == "hash" || f.Builtin == "embedded" {
+		return option.None
+	}
+	let name = w.pureargsName(dep, f, pureargsDotted(w, at))
+	let opaque = pureargsWhy{what: "calls the opaque operation \(name)", at: at, deep: "", own: true}
+	if !pureargsHeld(k, f) {
+		return option.Some{opaque}
+	}
+	let p = k.Parsed[f.File]
+	let fd = syntax.FuncDeclOf(p.Tree, f.Decl)
+	if syntax.FuncTypeOf(p.Tree, fd.Type).Defects >= 0 {
+		return option.Some{pureargsWhy{..opaque, what: "calls \(name), which declares defects,"}}
+	}
+	let passes = slices.Contains(fns, true)
+	match dense.Unpack(fd.Extern) {
+	case option.Some{e}:
+		if !pureargsExternPure(p, e) {
+			return option.Some{opaque}
+		}
+		// Its reviewed body runs what it is given.
+		for i, a in given {
+			if i < fns.Len() && fns[i] {
+				match w.pureargsRun(st, within, at, a) {
+				case option.Some{y}:
+					return option.Some{y}
+				case option.None:
+				}
+			}
+		}
+		return option.None
+	case option.None:
+	}
+	let body = match dense.Unpack(fd.Body) {
+	case option.Some{b}:
+		b
+	case option.None:
+		return option.Some{opaque}
+	}
+	let fn = (dep+1)*1000000 + expr.FnAt(k, bind.PNodeOf(k.Ps, f.File, f.Name))
+	let place = pureargsPlace{dep: dep, file: f.File, node: body, env: -1}
+	if !passes {
+		if st.walked.Get(fn) != option.None {
+			return option.None
+		}
+		st.walked[fn] = true
+		return w.pureargsWalk(st, within, place, false)
+	}
+	for a in st.active {
+		if a.fn == fn && pureargsSame(st.envs[a.env].args, given, fns) {
+			return option.None
+		}
+	}
+	if st.active.Len() >= pureargsDepth {
+		return option.Some{pureargsWhy{..opaque, what: "calls \(name), whose function arguments the checker does not follow this deep,"}}
+	}
+	let env = w.pureargsBind(st, dep, f, given)
+	st.active = st.active.Append(pureargsActive{fn: fn, env: env})
+	let why = w.pureargsWalk(st, within, pureargsPlace{..place, env: env}, false)
+	st.active = st.active[0 : st.active.Len()-1]
+	why
+}
+
+// pureargsDotted is whether the call at place at is a dot call of a value:
+// its callee is named by the value's type.
+func pureargsDotted(w pureargsWorld, at pureargsPlace) bool {
+	for q in w.pkgs {
+		if q.dep == at.dep {
+			let c = q.callAt[dense.Index(bind.PNodeOf(q.k.Ps, at.file, at.node))]
+			return c >= 0 && q.t.Calls[c].Recv
+		}
+	}
+	false
+}
+
+// pureargsSame is whether a and b pass the same functions, those marked in
+// fns.
+func pureargsSame(a []pureargsPlace, b []pureargsPlace, fns []bool) bool {
+	for i, f in fns {
+		if f && i < a.Len() && i < b.Len() && (a[i].dep != b[i].dep || a[i].file != b[i].file || a[i].node != b[i].node || a[i].env != b[i].env) {
+			return false
+		}
+	}
+	true
+}
+
+// pureargsExternPure is whether the extern e of p binds a pure Go target.
+func pureargsExternPure(p syntax.Parsed, e dense.ID[syntax.Node]) bool { pureargsGoPure(pureargsText(p, syntax.ExternSpecOf(p.Tree, e).Target)) }
+
+// pureargsGoPure is whether the Go target, PATH.Name, is a Go builtin, a
+// runtime body recorded pure or inert (gofacts.IsStdRuntimePureOrInert:
+// actor.NewHost starts nothing), or a member of the reviewed pure Go packages.
+func pureargsGoPure(target string) bool {
+	let dot = strings.LastIndex(target, ".")
+	if dot < 0 {
+		return true
+	}
+	let path = target[0:dot]
+	let name = target[dot+1 : target.Len()]
+	if path == "github.com/cevr/ergo/runtime/v1" {
+		return gofacts.IsStdRuntimePureOrInert(name)
+	}
+	let et = gofacts.DefaultEffectTable()
+	gofacts.IsPurePkg(et, path) && !slices.Contains(gofacts.PureExcept(et, path), name) && !option.IsSome(gofacts.EffectOf(et, target))
+}
+
+// pureargsGoMember is the Go target, PATH.Name, that x names through a Go
+// import (import go PATH) of file, "" when it names none.
+func pureargsGoMember(k expr.Pkg, file int, x dense.ID[syntax.Node]) string {
+	let p = k.Parsed[file]
+	let fun = pureargsFun(p, x)
+	if syntax.KindOf(p.Tree, fun) != syntax.KSelectorExpr {
+		return ""
+	}
+	let sel = syntax.SelectorExprOf(p.Tree, fun)
+	if syntax.KindOf(p.Tree, sel.X) != syntax.KIdent {
+		return ""
+	}
+	match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, sel.X)) {
+	case bind.Declared:
+		return ""
+	case _:
+	}
+	let name = types.NameText(p, sel.X)
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+			continue
+		}
+		let is = syntax.ImportSpecOf(p.Tree, spec)
+		if is.NamePos < 0 || syntax.TokKind(p, is.NamePos) != syntax.Go {
+			continue
+		}
+		let path = strings.TrimRight(strings.TrimLeft(pureargsText(p, is.Path), "\""), "\"")
+		let bound = match dense.Unpack(is.Name) {
+		case option.Some{n}:
+			types.NameText(p, n)
+		case option.None:
+			path[strings.LastIndex(path, "/")+1 : path.Len()]
+		}
+		if bound == name {
+			return path + "." + types.NameText(p, sel.Sel)
+		}
+	}
+	""
+}
+
+// pureargsCallbacks is what the functions do that the call c, at place at,
+// passes to Go, which may call each. An argument whose type the typer did not
+// record counts as one, unless it is a call of a pure Go function, whose own
+// arguments are judged at that call.
+func pureargsCallbacks(w pureargsWorld, st mut pureargsState, within pureargsRow, q pureargsPkg, at pureargsPlace, c syntax.CallExpr) option.Option[pureargsWhy] {
+	let p = q.k.Parsed[at.file]
+	let mut given = []dense.ID[syntax.Node]{}
+	for i in 0..syntax.Len(c.Args) {
+		let a = pureargsUnparen(p, syntax.Item(p.Tree, c.Args, i))
+		let runs = match dense.Unpack(q.typeAt[dense.Index(bind.PNodeOf(q.k.Ps, at.file, a))]) {
+		case option.Some{t}:
+			store.KindOfType(q.s, if store.KindOfType(q.s, t) == store.KOwn { store.OperandsOf(q.s, t)[0] } else { t }) == store.KSig
+		case option.None:
+			let member = if syntax.KindOf(p.Tree, a) == syntax.KCallExpr { pureargsGoMember(q.k, at.file, syntax.CallExprOf(p.Tree, a).Fun) } else { "" }
+			syntax.KindOf(p.Tree, a) != syntax.KBasicLit && (member == "" || !pureargsGoPure(member))
+		}
+		if runs {
+			given = given.Append(a)
+		}
+	}
+	match dense.Unpack(c.Trailing) {
+	case option.Some{b}:
+		given = given.Append(b)
+	case option.None:
+	}
+	for a in given {
+		match w.pureargsRun(st, within, at, pureargsPlace{..at, node: a}) {
+		case option.Some{y}:
+			return option.Some{y}
+		case option.None:
+		}
+	}
+	option.None
+}
+
+// pureargsRun is what a call at of the function value fun does: the function
+// it stands for where the checker sees one, else an unknown effect.
+func pureargsRun(w pureargsWorld, st mut pureargsState, within pureargsRow, at pureargsPlace, fun pureargsPlace) option.Option[pureargsWhy] {
+	let member = pureargsGoMember(w.pureargsK(fun.dep), fun.file, fun.node)
+	if member != "" && pureargsGoPure(member) {
+		return option.None
+	}
+	match w.pureargsSee(st, fun, false, 0) {
+	case pureargsFrame as f:
+		w.pureargsWalk(st, within, f.At, true)
+	case pureargsNamed as f:
+		w.pureargsFn(st, within, at, f.Dep, f.Fn, []pureargsPlace{}, []bool{})
+	case pureargsPending:
+		option.None
+	case pureargsForwarded as f:
+		let over = w.pureargsForwardedOver(f.At, within)
+		if over == "" { option.None } else { option.Some{pureargsWhy{what: "calls a parameter that may need \(over)", at: at, deep: "", own: false}} }
+	case pureargsUnseen:
+		let p = w.pureargsK(fun.dep).Parsed[fun.file]
+		let text = pureargsText(p, fun.node)
+		let what = if syntax.KindOf(p.Tree, pureargsFun(p, fun.node)) == syntax.KSelectorExpr { "calls the opaque operation \(text)" } else { "calls the function value \(text), whose code is unknown," }
+		option.Some{pureargsWhy{what: what, at: at, deep: "", own: false}}
+	}
+}
+
+// pureargsConverts is whether fun, the callee of a call the typer resolved to
+// no function, is a type: the call converts its argument.
+func pureargsConverts(q pureargsPkg, file int, fun dense.ID[syntax.Node]) bool {
+	let p = q.k.Parsed[file]
+	let kind = syntax.KindOf(p.Tree, fun)
+	if kind == syntax.KArrayType || kind == syntax.KMapType {
+		return true
+	}
+	if kind == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(p.Tree, fun)
+		let path = pureargsImport(q.k, file, sel.X)
+		for d in q.k.Deps {
+			if d.Path == path {
+				return slices.Any(d.K.Parsed, func(dp syntax.Parsed) bool { option.IsSome(pureargsTypeNamed(dp, types.NameText(p, sel.Sel))) })
+			}
+		}
+		return false
+	}
+	if kind != syntax.KIdent {
+		return false
+	}
+	let at = bind.PNodeOf(q.k.Ps, file, fun)
+	let t = match dense.Unpack(q.typeAt[dense.Index(at)]) {
+	case option.Some{x}:
+		store.KindOfType(q.s, x)
+	case option.None:
+		-1
+	}
+	match bind.ResolutionOf(q.k.U, q.k.Ps, at) {
+	case bind.Declared as d:
+		match dense.Unpack(bind.ParentOf(q.k.Ps, d.At)) {
+		case option.Some{up}:
+			let (df, row) = bind.RowOf(q.k.Ps, up)
+			let tr = q.k.Parsed[df].Tree
+			syntax.KindOf(tr, syntax.NodeAt(tr, row)) == syntax.KTypeDecl || t == store.KParam
+		case option.None:
+			false
+		}
+	case _:
+		t >= 0 && t != store.KSig && t != store.KOwn
+	}
+}
+
+// pureargsCaptures is S108 at each write or borrow of a let mut, and each use
+// that consumes an own value, that the literal or block f captures from the
+// frames around it (rows.md, Footprints 6): run again, it would do so again.
+// A borrow parameter it captures is its lender's let mut. head opens the
+// message.
+func pureargsCaptures(w pureargsWorld, f pureargsFrame, head string) []diag.Diag {
+	let mut out = []diag.Diag{}
+	if f.At.dep >= 0 {
+		return out
+	}
+	let q = w.pkgs[0]
+	let file = f.At.file
+	let p = q.k.Parsed[file]
+	let up = match dense.Unpack(bind.ParentOf(q.k.Ps, bind.PNodeOf(q.k.Ps, file, f.At.node))) {
+	case option.Some{u}:
+		let (_, row) = bind.RowOf(q.k.Ps, u)
+		syntax.NodeAt(p.Tree, row)
+	case option.None:
+		f.At.node
+	}
+	// A literal's own parameters are inside it, a block's none.
+	let from = syntax.NodePos(p, if f.Block { f.At.node } else { up })
+	let to = syntax.NodeEnd(p, f.At.node)
+	let role = if f.Block { "block" } else { "function literal" }
+	let mut stack = []uint32{uint32(dense.Index(f.At.node))}
+	for stack.Len() > 0 {
+		let x = syntax.NodeAt(p.Tree, int(stack[stack.Len()-1]))
+		stack = syntax.Children(p.Tree, x, stack[0:stack.Len()-1])
+		if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+			continue
+		}
+		let decl = match bind.ResolutionOf(q.k.U, q.k.Ps, bind.PNodeOf(q.k.Ps, file, x)) {
+		case bind.Declared as d:
+			d.At
+		case _:
+			continue
+		}
+		let (df, row) = bind.RowOf(q.k.Ps, decl)
+		let at = syntax.NodePos(p, syntax.NodeAt(p.Tree, if df == file { row } else { 0 }))
+		if df != file || from <= at && at < to {
+			continue
+		}
+		let (mutable, own) = q.pureargsMarks(file, decl)
+		let does = if mutable { q.pureargsWrites(file, x) } else if own && q.pureargsConsumes(file, x, f.At.node) { "consumes" } else { "" }
+		if does != "" {
+			let pos = syntax.NodePos(p, x)
+			let name = types.NameText(p, x)
+			let kind = if mutable { "a let mut" } else { "an own value" }
+			out = out.Append(diag.Diag{File: file, Offset: pos, Length: name.Len(), Code: diag.CodeType, Message: "\(head): \(role) \(does) \(name), \(kind) it captures (rows.md, Footprints 6)"})
+		}
+	}
+	out
+}
+
+// pureargsUp is the node above x, none for a file's root.
+func pureargsUp(q pureargsPkg, file int, x dense.ID[syntax.Node]) dense.Opt[syntax.Node] {
+	match dense.Unpack(bind.ParentOf(q.k.Ps, bind.PNodeOf(q.k.Ps, file, x))) {
+	case option.Some{u}:
+		let (_, row) = bind.RowOf(q.k.Ps, u)
+		dense.OptOf(syntax.NodeAt(q.k.Parsed[file].Tree, row))
+	case option.None:
+		dense.NoID[syntax.Node]()
+	}
+}
+
+// pureargsMarks is whether the local that decl names is a let mut or a borrow
+// parameter, and whether it is an own parameter.
+func pureargsMarks(q pureargsPkg, file int, decl dense.ID[store.PNode]) (bool, bool) {
+	let p = q.k.Parsed[file]
+	let (_, row) = bind.RowOf(q.k.Ps, decl)
+	let mut cur = syntax.NodeAt(p.Tree, row)
+	for {
+		match dense.Unpack(q.pureargsUp(file, cur)) {
+		case option.Some{u}:
+			let kind = syntax.KindOf(p.Tree, u)
+			if kind == syntax.KField {
+				let fd = syntax.FieldOf(p.Tree, u)
+				return (fd.Mut >= 0, fd.Own >= 0)
+			}
+			if kind == syntax.KVarDecl {
+				return (syntax.VarDeclOf(p.Tree, u).Mut >= 0, false)
+			}
+			if kind == syntax.KBlockStmt || kind == syntax.KFile {
+				return (false, false)
+			}
+			cur = u
+		case option.None:
+			return (false, false)
+		}
+	}
+}
+
+// pureargsWrites is what the use x of a let mut does to it: "assigns",
+// "borrows" (&x, or a dot call of a function that takes its receiver mut), or
+// "" for a read.
+func pureargsWrites(q pureargsPkg, file int, x dense.ID[syntax.Node]) string {
+	let p = q.k.Parsed[file]
+	let mut child = x
+	for {
+		let up = match dense.Unpack(q.pureargsUp(file, child)) {
+		case option.Some{u}:
+			u
+		case option.None:
+			return ""
+		}
+		let kind = syntax.KindOf(p.Tree, up)
+		if kind == syntax.KSelectorExpr {
+			if syntax.SelectorExprOf(p.Tree, up).X != child {
+				return ""
+			}
+			match dense.Unpack(q.pureargsUp(file, up)) {
+			case option.Some{c}:
+				if syntax.KindOf(p.Tree, c) == syntax.KCallExpr && syntax.CallExprOf(p.Tree, c).Fun == up {
+					return if q.pureargsTakesFirst(file, c, store.KPointer) { "borrows" } else { "" }
+				}
+			case option.None:
+			}
+		} else if kind == syntax.KIndexExpr {
+			if syntax.IndexExprOf(p.Tree, up).X != child {
+				return ""
+			}
+		} else if kind == syntax.KUnaryExpr {
+			return if syntax.TokText(p, syntax.UnaryExprOf(p.Tree, up).Op) == "&" { "borrows" } else { "" }
+		} else if kind == syntax.KAssignStmt {
+			return if syntax.AssignStmtOf(p.Tree, up).Lhs == child { "assigns" } else { "" }
+		} else if kind != syntax.KParenExpr && kind != syntax.KTupleExpr {
+			return ""
+		}
+		child = up
+	}
+}
+
+// pureargsTakesFirst is whether the dot call c passes its receiver to a
+// parameter whose type is of kind (a borrow, or own).
+func pureargsTakesFirst(q pureargsPkg, file int, c dense.ID[syntax.Node], kind int) bool {
+	let i = q.callAt[dense.Index(bind.PNodeOf(q.k.Ps, file, c))]
+	if i < 0 || !q.t.Calls[i].Recv {
+		return false
+	}
+	pureargsMarked(q.s, q.t.Calls[i].Callee, 0, kind)
+}
+
+// pureargsMarked is whether parameter i of the callee f, its receiver counted,
+// is of kind (a borrow, or own). A declared function's own parameter is in
+// Fn.Takes, a function type's in its signature.
+func pureargsMarked(s store.Store, f expr.Fn, i int, kind int) bool {
+	let ops = store.OperandsOf(s, f.Sig)
+	i < ops.Len()-3 && (store.KindOfType(s, ops[i]) == kind || kind == store.KOwn && i < f.Takes.Len() && f.Takes[i])
+}
+
+// pureargsConsumes is whether the use x of an own value moves it: into an own
+// parameter, a composite, another local or a result of the literal or block
+// body.
+func pureargsConsumes(q pureargsPkg, file int, x0 dense.ID[syntax.Node], body dense.ID[syntax.Node]) bool {
+	let p = q.k.Parsed[file]
+	let mut x = x0
+	let mut up = q.pureargsUp(file, x)
+	for {
+		match dense.Unpack(up) {
+		case option.Some{u}:
+			if syntax.KindOf(p.Tree, u) != syntax.KParenExpr {
+				break
+			}
+			x = u
+			up = q.pureargsUp(file, u)
+		case option.None:
+			return false
+		}
+	}
+	let u = match dense.Unpack(up) {
+	case option.Some{y}:
+		y
+	case option.None:
+		return false
+	}
+	let kind = syntax.KindOf(p.Tree, u)
+	if kind == syntax.KSelectorExpr {
+		match dense.Unpack(q.pureargsUp(file, u)) {
+		case option.Some{c}:
+			return syntax.KindOf(p.Tree, c) == syntax.KCallExpr && syntax.CallExprOf(p.Tree, c).Fun == u && q.pureargsTakesFirst(file, c, store.KOwn)
+		case option.None:
+			return false
+		}
+	}
+	if kind == syntax.KCallExpr {
+		let i = q.callAt[dense.Index(bind.PNodeOf(q.k.Ps, file, u))]
+		if i < 0 {
+			return false
+		}
+		let args = syntax.CallExprOf(p.Tree, u).Args
+		let first = if q.t.Calls[i].Recv { 1 } else { 0 }
+		for j in 0..syntax.Len(args) {
+			if syntax.Item(p.Tree, args, j) == x {
+				return pureargsMarked(q.s, q.t.Calls[i].Callee, j+first, store.KOwn)
+			}
+		}
+		return false
+	}
+	if kind == syntax.KExprStmt {
+		let list = syntax.BlockStmtOf(p.Tree, body).List
+		return syntax.Len(list) > 0 && syntax.Item(p.Tree, list, syntax.Len(list)-1) == u
+	}
+	kind == syntax.KReturnStmt || kind == syntax.KVarSpec || kind == syntax.KCompositeLit || kind == syntax.KKeyValueExpr || kind == syntax.KAssignStmt
+}
+
+// pureargsLawFound is the findings' messages of the package m/app of text
+// app, and whether Called says it reads the packages below its imports. m/app
+// may import m/run, whose Run takes a body pure within Tx and whose Follow
+// takes a machine with a pure step, and m/run imports m/host, a package below
+// app's imports, whose functions run nothing (Quiet, Fresh), unknown code
+// (Loud), or a function they are given (Each).
+func pureargsLawFound(app string) ([]string, bool) {
+	let host = "extern go github.com/cevr/ergo/runtime/v1.Wild func Wild() int\n\nextern go github.com/cevr/ergo/runtime/v1.NewHost func Fresh() int\n\nfunc Quiet(n int) int { n + 1 }\n\nfunc Loud(n int) int { n + Wild() }\n\nfunc Each(f func(n int) int, n int) int { f(n) }\n"
+	let run = "import m/host\n\ntype Tx { Get() int }\n\ntype Other { Peek() int }\n\ntype M { Initial int, Step func(s int) int }\n\nfunc Run(body pure func() int needs Tx) int needs Tx { body() }\n\nfunc Plain(body pure func() int) int { body() }\n\nfunc Follow(m pure M) int { m.Initial }\n\nfunc Start(m M, n int) M { M{Initial: n, Step: m.Step} }\n\nfunc Below(n int) int { host.Quiet(n) + host.Fresh() }\n\nfunc Deep(n int) int { host.Loud(n) }\n\nfunc Twice(f func(n int) int, n int) int { host.Each(f, host.Each(f, n)) }\n\nfunc Good() int needs Tx { Tx.Get() }\n\nfunc Ask() int needs Tx | Other { Tx.Get() + Other.Peek() }\n\nfunc Must(n int) int defects { n }\n"
+	let unit = func(name string, path string, src string) load.Unit { load.UnitOf(load.TablesOf("", "@pkg \(name) \(path) 1\n"), []bind.File{bind.File{Name: "\(name).ergo", Parsed: syntax.Parse(src)}}, []string{"\(path)/\(name).ergo"}) }
+	let p = load.LoadAll([]load.Unit{unit("host", "m/host", host), unit("run", "m/run", run), unit("app", "m/app", app)}, []types.Iface{}, 1)
+	for i, d in p.Loaded {
+		if d.Path == "m/app" {
+			let near = load.TypeAt(p, i)
+			let whole = load.TypeWholeAt(p, i)
+			return (slices.Transform(Findings(whole.S, whole.K, whole.T), func(g diag.Diag) string { g.Message }), Called(near.K, near.T))
+		}
+	}
+	([]string{"no package m/app"}, false)
+}
+
+// PureArgumentIsRefusedForEachImpureForm: each form of argument that rows.md,
+// Footprints 6, refuses is one S108 that names the first offending call and
+// its position, in the argument, in what it runs, or two packages below it; a
+// captured value's write, borrow or use is refused where it stands; and a
+// function with a pure parameter is no value. Seed n picks the form.
+law PureArgumentIsRefusedForEachImpureForm(n int) {
+	let m = (n%19 + 19) % 19
+	let (body, want) = if m == 0 {
+		("func F() int needs run.Tx { run.Run() { run.Tx.Get() + run.Deep(1) } }", "m/run.Run requires its parameter body to be pure within run.Tx: block calls m/run.Deep at 3:56, which calls the opaque operation m/host.Wild at m/host/host.ergo:7:28 (rows.md, Footprints 6)")
+	} else if m == 1 {
+		("func loud(f func() int) int { f() }\n\nfunc F(g func() int) int { run.Plain() { loud(g) } }", "m/run.Plain requires its parameter body to be pure: block calls loud at 5:42, which calls the function value f, whose code is unknown, at 3:31 (rows.md, Footprints 6)")
+	} else if m == 2 {
+		("func F() int {\n\tlet mut c = 0\n\tlet r = run.Plain() {\n\t\tc = c + 1\n\t\tc\n\t}\n\tr + c\n}", "m/run.Plain requires its parameter body to be pure: block assigns c, a let mut it captures (rows.md, Footprints 6)")
+	} else if m == 3 {
+		("func bump(x mut int) int { x }\n\nfunc F() int {\n\tlet mut c = 0\n\tlet r = run.Plain(func() int { bump(&c) })\n\tr + c\n}", "m/run.Plain requires its parameter body to be pure: function literal borrows c, a let mut it captures (rows.md, Footprints 6)")
+	} else if m == 4 {
+		("func F() int needs run.Tx | run.Other { run.Run() { run.Tx.Get() + run.Other.Peek() } }", "m/run.Run requires its parameter body to be pure within run.Tx: block calls the operation run.Other.Peek, a capability outside its row, at 3:68 (rows.md, Footprints 6)")
+	} else if m == 5 {
+		("func F() int needs run.Tx | run.Other { run.Run() { run.Ask() } }", "m/run.Run requires its parameter body to be pure within run.Tx: block calls m/run.Ask, whose row holds run.Other, at 3:53 (rows.md, Footprints 6)")
+	} else if m == 6 {
+		("func F() int defects { run.Plain() { run.Must(1) } }", "m/run.Plain requires its parameter body to be pure: block calls m/run.Must, which declares defects, at 3:38 (rows.md, Footprints 6)")
+	} else if m == 7 {
+		("func F(g func() int) int { run.Plain(g) }", "m/run.Plain requires its parameter body to be pure, so the checker must see its function: pass a function literal, a trailing block, a function's name, a call of a function whose body is one of these, or a parameter written pure (rows.md, Footprints 6)")
+	} else if m == 8 {
+		("func step(s int) int { run.Deep(s) }\n\nfunc F() int { run.Follow(run.Start(run.M{Initial: 0, Step: step}, 1)) }", "m/run.Follow requires its parameter m to be pure: step step calls m/run.Deep at 3:24, which calls the opaque operation m/host.Wild at m/host/host.ergo:7:28 (rows.md, Footprints 6)")
+	} else if m == 9 {
+		("func F() int { run.Plain() { run.Twice(func(n int) int { run.Deep(n) }, 1) } }", "")
+	} else if m == 10 {
+		("func eat(x own []int) int { 1 }\n\nfunc F(xs own []int) int { run.Plain() { eat(xs) } }", "m/run.Plain requires its parameter body to be pure: block consumes xs, an own value it captures (rows.md, Footprints 6)")
+	} else if m == 11 {
+		("func F() int {\n\tlet g = run.Plain\n\t1\n}", "m/run.Plain has a pure parameter, so it is only called: a call checks its argument, and a call of a value could not (rows.md, Footprints 6)")
+	} else if m == 12 {
+		("func F(g pure func() int needs run.Tx) int needs run.Tx { run.Plain(g) }", "m/run.Plain requires its parameter body to be pure: the parameter g may need run.Tx (rows.md, Footprints 6)")
+	} else if m == 13 {
+		("func raw() int { run.Deep(1) }\n\nfunc F() int { run.Plain(raw) }", "m/run.Plain requires its parameter body to be pure: function raw calls m/run.Deep at 3:18, which calls the opaque operation m/host.Wild at m/host/host.ergo:7:28 (rows.md, Footprints 6)")
+	} else if m == 17 {
+		("import go os\n\nfunc F() int { run.Plain() { os.Getpid() } }", "m/run.Plain requires its parameter body to be pure: block calls the opaque operation os.Getpid at 5:30 (rows.md, Footprints 6)")
+	} else if m == 18 {
+		("import go strings\n\nfunc F() int {\n\trun.Plain() {\n\t\tlet _ = strings.Map(func(r rune) rune { rune(run.Deep(int(r))) }, \"a\")\n\t\t1\n\t}\n}", "m/run.Plain requires its parameter body to be pure: block calls m/run.Deep at 7:48, which calls the opaque operation m/host.Wild at m/host/host.ergo:7:28 (rows.md, Footprints 6)")
+	} else if m == 14 {
+		("func raw() int { run.Deep(1) }\n\nfunc pick() func() int { raw }\n\nfunc F() int { run.Plain(pick()) }", "")
+	} else if m == 15 {
+		("type Quiet {} implements run.Tx\n\nfunc Get(_ Quiet) int { 1 }\n\nfunc F() int { run.Plain() { with context { run.Tx: Quiet } { run.Tx.Get() } } }", "")
+	} else {
+		("type G { peek func() int }\n\nfunc F(g G) int { run.Plain() { g.peek() } }", "m/run.Plain requires its parameter body to be pure: block calls the opaque operation g.peek at 5:33 (rows.md, Footprints 6)")
+	}
+	let (got, called) = pureargsLawFound("import m/run\n\n\(body)\n")
+	got.Len() == 1 && (want == "" || got[0] == want) && called == (m != 11)
+}
+
+// PureArgumentWithinItsRowIsAdmitted: an argument whose footprint is within
+// the parameter's row has no finding, whichever form it takes: a block or a
+// literal that calls its capability, converts, reads what it captures, keeps
+// a let mut of its own or calls functions two packages below that run nothing
+// (an inert extern, actor.NewHost, among them), a declared function of the
+// package or of an import, a call of a one-expression wrapper, a machine
+// whose step is one, an enclosing pure parameter of a row within it, and a
+// call of a reviewed pure Go function, whatever pure function it is given. A
+// package that calls no function with a pure parameter reads no package below
+// its imports (Called). Seed n picks the form.
+law PureArgumentWithinItsRowIsAdmitted(n int) {
+	let m = (n%14 + 14) % 14
+	let body = if m == 0 {
+		"func F(a int) int needs run.Tx {\n\trun.Run() {\n\t\tlet mut c = a\n\t\tc = c + int(int64(run.Tx.Get()))\n\t\tc\n\t}\n}"
+	} else if m == 1 {
+		"func F() int { run.Plain(func() int { run.Below(1) }) }"
+	} else if m == 2 {
+		"func quiet() int { run.Below(2) }\n\nfunc F() int { run.Plain(quiet) }"
+	} else if m == 3 {
+		"func F() int needs run.Tx { run.Run(run.Good) }"
+	} else if m == 4 {
+		"func quiet() int { 1 }\n\nfunc pick() func() int { quiet }\n\nfunc F() int { run.Plain(pick()) }"
+	} else if m == 5 {
+		"func step(s int) int { run.Below(s) }\n\nfunc F() int { run.Follow(run.Start(run.M{Initial: 0, Step: step}, 1)) }"
+	} else if m == 6 {
+		"func F(g pure func() int) int needs run.Tx { run.Run(g) }"
+	} else if m == 7 {
+		"func F() int { run.Plain() { run.Twice(func(n int) int { run.Below(n) }, 1) } }"
+	} else if m == 8 {
+		"func F() int {\n\tlet mut c = 0\n\tc = 2\n\trun.Plain() { c + 1 }\n}"
+	} else if m == 9 {
+		"func F(xs own []int) int { run.Plain() { xs[0] } }"
+	} else if m == 10 {
+		"func loop(n int) int { if n == 0 { 0 } else { loop(n - 1) } }\n\nfunc F() int { run.Plain() { loop(3) } }"
+	} else if m == 11 {
+		"func step(s int) int { s }\n\nfunc make(n int) run.M { run.M{Initial: n, Step: step} }\n\nfunc F() int { run.Follow(make(1)) }"
+	} else if m == 12 {
+		"import go strings\n\nfunc F() int {\n\trun.Plain() {\n\t\tlet _ = strings.Map(func(r rune) rune { r }, strings.TrimSpace(\"a\"))\n\t\t1\n\t}\n}"
+	} else {
+		"func F() int { run.Below(1) }"
+	}
+	let (got, called) = pureargsLawFound("import m/run\n\n\(body)\n")
+	got.Len() == 0 && called == (m != 13)
+}

@@ -509,20 +509,17 @@ func DrainPending(pb mut Pb) []Pending {
 // caller drops what the slot carries.
 func LowerPending(pb mut Pb, w Pending) mir.Func fails Refused {
 	let wantPlace = w.At >= 0 && w.At < pb.keys.Len() && isPlaceTwin(pb.keys[w.At])
-	let f = if !wantPlace {
-		match try fromcheckCopyPending(pb, w.Pkg, w.Fn, w.Targs) {
-		case option.Some as cf:
-			cf.Value
-		case option.None:
-			try Func(pb, w.Pkg, w.Fn, w.Targs)
-		}
-	} else {
-		match try fromcheckExternPlacePending(pb, w.Pkg, w.Fn, w.Targs) {
-		case option.Some as pf:
-			pf.Value
-		case option.None:
-			let body = try Func(pb, w.Pkg, w.Fn, w.Targs)
-			if w.At >= 0 && w.At < pb.funcs.Len() && pb.funcs[w.At].Code.Len() > 0 { pb.funcs[w.At] } else { body }
+	let wrapper = if wantPlace { try fromcheckExternPlacePending(pb, w.Pkg, w.Fn, w.Targs) } else { try fromcheckCopyPending(pb, w.Pkg, w.Fn, w.Targs) }
+	// f holds the function alone, so a slot takes it over uncopied; a
+	// wrapper, and a twin its slot already holds, is copied into it.
+	let mut f = mir.NewFunc("", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0)
+	match wrapper {
+	case option.Some as wf:
+		f = wf.Value
+	case option.None:
+		f = try Func(pb, w.Pkg, w.Fn, w.Targs)
+		if wantPlace && w.At >= 0 && w.At < pb.funcs.Len() && pb.funcs[w.At].Code.Len() > 0 {
+			f = pb.funcs[w.At]
 		}
 	}
 	mir.Func{..f, ByLayout: w.At >= 0 && w.At < pb.funcs.Len() && pb.funcs[w.At].ByLayout}
@@ -918,10 +915,12 @@ test SharedPbResetsWiredAndInstArgs {
 // drain lowers the functions still to lower.
 func drain(pb mut Pb) fails Refused {
 	for pb.pending.Len() > 0 {
-		let w = pb.pending[pb.pending.Len()-1]
-		pb.pending = pb.pending[0 : pb.pending.Len()-1]
-		let f = try LowerPending(pb, Pending{Pkg: w.pkg, Fn: w.fn, Targs: w.targs, Key: "", At: w.at})
-		pb.funcs[w.at] = f
+		let last = pb.pending.Len() - 1
+		let at = pb.pending[last].at
+		let w = Pending{Pkg: pb.pending[last].pkg, Fn: pb.pending[last].fn, Targs: pb.pending[last].targs, Key: "", At: at}
+		pb.pending = pb.pending[0:last]
+		let f = try LowerPending(pb, w)
+		pb.funcs[at] = f
 	}
 }
 
@@ -1581,7 +1580,7 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 			let twin = try placeOverCopy(pb, pkg, f.File, targs, ef, em, k)
 			pb.funcs[at] = twin
 		}
-		return ef
+		return fromcheckOwned(ef)
 	}
 	// A test body that withs a context whose header row lists the runner's
 	// TestAmbient keeps it as one more parameter, bound to the case's folder
@@ -1644,7 +1643,17 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 		lent = lent.Append(false)
 	}
 	let name = pb.paths[pkg] + "." + syntax.NameText(p, f.Name)
-	let lowered = mir.Func{..mir.NewFunc(name, fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: lent, Pos: fb.pos, CodePos: fb.codePos}
+	// The function takes fb's columns over: each leaves fb empty, so no
+	// other binding holds what the caller gets.
+	let locals = fb.locals
+	fb.locals = []int{}
+	let failset = fb.failset
+	fb.failset = []int{}
+	let code = fb.code
+	fb.code = []mir.Ins{}
+	let codePos = fb.codePos
+	fb.codePos = []mir.Pos{}
+	let lowered = mir.Func{..mir.NewFunc(name, fb.params, locals, fb.result, failset, code, fb.labels), MutArgs: lent, Pos: fb.pos, CodePos: codePos}
 	if !anyMut(muts) {
 		return lowered
 	}
@@ -1652,7 +1661,16 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	// copy-out entry over it.
 	let at = placeAt(pb, try refKey(pb, pkg, fn, targs), targs.Len() > 0)
 	pb.funcs[at] = mir.Func{..lowered, Name: placeKey(name), ByLayout: targs.Len() > 0}
-	try copyOutEntry(pb, pkg, f.File, targs, lowered, muts, at)
+	fromcheckOwned(try copyOutEntry(pb, pkg, f.File, targs, lowered, muts, at))
+}
+
+// fromcheckOwned is a copy of f that no other binding holds. Func gives a
+// wrapper (an extern's, a copy-out entry), a few instructions, through it,
+// so each function Func gives is its caller's to keep.
+func fromcheckOwned(f mir.Func) mir.Func {
+	let mut own = []mir.Func{}
+	own = own.Append(f)
+	own[0]
 }
 
 // copyOutEntry is the copy-out entry of the function whose by-place twin
