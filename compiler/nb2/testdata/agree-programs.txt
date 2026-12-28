@@ -372,3 +372,4 @@ decodewithanownref=compiler/nb2/testdata/decodewithanownref.ergo
 onexitafteranestedclose=compiler/nb2/testdata/onexitafteranestedclose.ergo
 onexitafteranestedtask=compiler/nb2/testdata/onexitafteranestedtask.ergo
 mapelementown=compiler/nb2/testdata/mapelementown.ergo
+alarmreleased=compiler/nb2/testdata/alarmreleased.ergo
