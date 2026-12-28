@@ -899,6 +899,248 @@ test EmitSeqMapAtBoundsDefectsAgreeWithInterp {
 	}
 }
 
+// seqTestCloneProg builds a MIR program exercising consuming OSliceClone (K = 1):
+//   - checkReuse: OSub(xs, 4, 16).Clone() on a cap-32 slice allocates 1 block
+//     (not 2), clips cap to 12, and keeps the kept elements (same for []string);
+//   - checkShared: cloning a shared owned parameter (rc == 2) and mutating
+//     index 0 of the clone leaves the caller's slice unchanged;
+//   - checkShrink: cloning a 4-element sub-slice from index 0 of a 512-int
+//     block frees the 4 KiB block so live_bytes stays small (< 1024);
+//   - checkEmpty: cloning a dead non-NULL empty MakeSlice(64) drops its block.
+// Returns 1 when all four checks hold, else a distinct failure code.
+func seqTestCloneProg() mir.Program {
+	let mut t = mir.NewTable()
+	let slI = mir.SliceOf(&t, mir.TInt)
+	let slS = mir.SliceOf(&t, mir.TString)
+	let stats = mir.TupleOf(&t, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt})
+	let ci = func(d int, k int) mir.Ins { mir.Ins{..mkIns(mir.OConst, d, -1, -1, -1), K: k} }
+
+	// fn 1: cloneMutate(s []int, flag bool) []int
+	// Consuming s on flag == true makes s an owned parameter (not lent), so on
+	// flag == false rc.Insert marks OSliceClone(s) with K = 1 even when caller
+	// keeps a shared reference (rc == 2). Writing index 0 of the clone (which
+	// unique.ergo marks K = 1 because OSliceClone is a freshDef) must not
+	// mutate the caller's slice.
+	let fShared = mir.Func{
+		..mir.NewFunc("cloneMutate", 2, []int{slI, mir.TBool, mir.TInt, slI, mir.TInt, mir.TInt}, slI, []int{}, []mir.Ins{
+			mkIns(mir.OBranch, -1, 1, 0, 1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			ci(2, 40),
+			mkIns(mir.OAppend, 3, 0, 2, -1),
+			mkIns(mir.ORet, -1, 3, -1, -1),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mkIns(mir.OSliceClone, 3, 0, -1, -1),
+			ci(4, 0),
+			ci(5, 999),
+			mkIns(mir.OSetIndex, 3, 5, 4, -1),
+			mkIns(mir.ORet, -1, 3, -1, -1),
+		}, 2),
+		MutArgs: []bool{false, false},
+	}
+
+	// fn 2: shrinkLiveBytes() int
+	// Builds a 512-int slice (4,096 B payload), slices [0:4] (shares the 4 KiB
+	// block with rc == 1 once big dies), clones it (K = 1), and returns
+	// ergo_alloc_stats().live_bytes while the 4-int clone is live.
+	let fShrink = mir.Func{
+		..mir.NewFunc("shrinkLiveBytes", 0, []int{mir.TInt, slI, mir.TInt, slI, mir.TInt, mir.TInt, slI, slI, stats, mir.TInt, mir.TInt, mir.TInt, mir.TBool}, mir.TInt, []int{}, []mir.Ins{
+			ci(0, 7),
+			mir.Ins{..mkIns(mir.OSlice, 1, -1, -1, -1), Xs: []int{0}},
+			ci(2, 512),
+			mkIns(mir.OSliceRepeat, 3, 1, 2, -1),
+			ci(4, 0),
+			ci(5, 4),
+			mkIns(mir.OSub, 6, 3, 4, 5),
+			mkIns(mir.OSliceClone, 7, 6, -1, -1),
+			mir.Ins{..mkIns(mir.OExt, 8, -1, -1, -1), S: "ergo_alloc_stats"},
+			mkIns(mir.OField, 9, 8, 1, -1),
+			ci(10, 3),
+			mkIns(mir.OIndex, 11, 7, 10, -1),
+			mkIns(mir.OBin, 12, 11, 0, mir.BEq),
+			mkIns(mir.OBranch, -1, 12, 0, 1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.ORet, -1, 9, -1, -1),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			ci(9, 999999),
+			mkIns(mir.ORet, -1, 9, -1, -1),
+		}, 2),
+		MutArgs: []bool{},
+	}
+
+	// fn 3: dropReuseCheck() int
+	// Builds cap-32 slice of 16 ints, measures allocs delta for OSub(4,16).Clone(),
+	// checks delta == 1, len == 12, cap == 12, cl[0] == 5, cl[11] == 16; also
+	// checks []string OSub(1,3).Clone() has delta == 1 and len == 2, and empty
+	// MakeSlice(64).Clone() has len == 0, cap == 0. Returns 0 when all hold.
+	let fReuse = mir.Func{
+		..mir.NewFunc("dropReuseCheck", 0, []int{
+			mir.TInt, slI, mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TInt,                                                  // 0..6: loop to build xs(16, cap 32)
+			stats, mir.TInt, mir.TInt, mir.TInt, slI, slI, stats, mir.TInt, mir.TInt,                                          // 7..15: int sub+clone + allocs delta
+			mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt,                                                        // 16..21: len, cap, idx0, val0, idx11, val11
+			mir.TString, mir.TString, slS, stats, mir.TInt, mir.TInt, mir.TInt, slS, slS, stats, mir.TInt, mir.TInt, mir.TInt, // 22..34: []string sub+clone
+			mir.TInt, slI, slI, mir.TInt, mir.TInt, // 35..39: empty MakeSlice(64).Clone()
+			mir.TInt,                               // 40: result code
+		}, mir.TInt, []int{}, []mir.Ins{
+			// Build xs = MakeSlice(32) with 1..16
+			ci(0, 32),
+			mkIns(mir.OSliceMake, 1, 0, -1, -1),
+			ci(2, 1),
+			ci(3, 17),
+			ci(4, 1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OBin, 5, 2, 3, mir.BLt),
+			mkIns(mir.OBranch, -1, 5, 1, 2),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mkIns(mir.OAppend, 1, 1, 2, -1),
+			mkIns(mir.OBin, 2, 2, 4, mir.BAdd),
+			mkIns(mir.OJump, -1, 0, -1, -1),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+			// Measure int OSub(4,16).Clone()
+			mir.Ins{..mkIns(mir.OExt, 7, -1, -1, -1), S: "ergo_alloc_stats"},
+			mkIns(mir.OField, 8, 7, 2, -1),
+			ci(9, 4),
+			ci(10, 16),
+			mkIns(mir.OSub, 11, 1, 9, 10),
+			mkIns(mir.OSliceClone, 12, 11, -1, -1),
+			mir.Ins{..mkIns(mir.OExt, 13, -1, -1, -1), S: "ergo_alloc_stats"},
+			mkIns(mir.OField, 14, 13, 2, -1),
+			mkIns(mir.OBin, 15, 14, 8, mir.BSub),
+			mkIns(mir.OLen, 16, 12, -1, -1),
+			mkIns(mir.OCap, 17, 12, -1, -1),
+			ci(18, 0),
+			mkIns(mir.OIndex, 19, 12, 18, -1),
+			ci(20, 11),
+			mkIns(mir.OIndex, 21, 12, 20, -1),
+			// Check []string OSub(1,3).Clone()
+			mkIns(mir.OStr, 22, 0, -1, -1),
+			mkIns(mir.OStr, 23, 1, -1, -1),
+			mir.Ins{..mkIns(mir.OSlice, 24, -1, -1, -1), Xs: []int{22, 23, 22}},
+			mir.Ins{..mkIns(mir.OExt, 25, -1, -1, -1), S: "ergo_alloc_stats"},
+			mkIns(mir.OField, 26, 25, 2, -1),
+			ci(27, 1),
+			ci(28, 3),
+			mkIns(mir.OSub, 29, 24, 27, 28),
+			mkIns(mir.OSliceClone, 30, 29, -1, -1),
+			mir.Ins{..mkIns(mir.OExt, 31, -1, -1, -1), S: "ergo_alloc_stats"},
+			mkIns(mir.OField, 32, 31, 2, -1),
+			mkIns(mir.OBin, 33, 32, 26, mir.BSub),
+			mkIns(mir.OLen, 34, 30, -1, -1),
+			// Check empty MakeSlice(64).Clone()
+			ci(35, 64),
+			mkIns(mir.OSliceMake, 36, 35, -1, -1),
+			mkIns(mir.OSliceClone, 37, 36, -1, -1),
+			mkIns(mir.OLen, 38, 37, -1, -1),
+			mkIns(mir.OCap, 39, 37, -1, -1),
+			// Pack check: 100000*deltaInt + 10000*deltaStr + 1000*(cap==12?1:0) + 100*(len==12?1:0) + 10*(v0==5 && v11==16?1:0) + (strLen==2 && emptyLen==0 && emptyCap==0?1:0)
+			// Return deltaInt*10000 + deltaStr*1000 + cap*10 + (val0+val11-21) + (len-12)*100 + (strLen-2)*100 + emptyLen + emptyCap
+			// Simpler exact checksum: deltaInt*100000 + deltaStr*10000 + cap*100 + val0*10 + (val11-16) + (len-12) + (strLen-2) + emptyLen + emptyCap
+			// Want: 1*100000 + 1*10000 + 12*100 + 5*10 = 111250
+			ci(40, 100000),
+			mkIns(mir.OBin, 15, 15, 40, mir.BMul),
+			ci(40, 10000),
+			mkIns(mir.OBin, 33, 33, 40, mir.BMul),
+			mkIns(mir.OBin, 15, 15, 33, mir.BAdd),
+			ci(40, 100),
+			mkIns(mir.OBin, 17, 17, 40, mir.BMul),
+			mkIns(mir.OBin, 15, 15, 17, mir.BAdd),
+			ci(40, 10),
+			mkIns(mir.OBin, 19, 19, 40, mir.BMul),
+			mkIns(mir.OBin, 15, 15, 19, mir.BAdd),
+			ci(40, 16),
+			mkIns(mir.OBin, 21, 21, 40, mir.BSub),
+			mkIns(mir.OBin, 15, 15, 21, mir.BAdd),
+			ci(40, 12),
+			mkIns(mir.OBin, 16, 16, 40, mir.BSub),
+			mkIns(mir.OBin, 15, 15, 16, mir.BAdd),
+			ci(40, 2),
+			mkIns(mir.OBin, 34, 34, 40, mir.BSub),
+			mkIns(mir.OBin, 15, 15, 34, mir.BAdd),
+			mkIns(mir.OBin, 15, 15, 38, mir.BAdd),
+			mkIns(mir.OBin, 15, 15, 39, mir.BAdd),
+			mkIns(mir.ORet, -1, 15, -1, -1),
+		}, 3),
+		MutArgs: []bool{},
+	}
+
+	// fn 0: Main(argc int) int
+	// Calls shrinkLiveBytes (expects < 1024), dropReuseCheck (expects 111250),
+	// and cloneMutate on a shared slice orig = [10, 20, 30] (expects orig[0] == 10
+	// and mutated[0] == 999). Returns 1 iff all hold.
+	let fMain = mir.Func{
+		..mir.NewFunc("Main", 1, []int{
+			mir.TInt,                      // 0: argc
+			mir.TInt, mir.TInt, mir.TBool, // 1..3: shrinkBytes, 1024, okShrink
+			mir.TInt, mir.TInt, mir.TBool, // 4..6: reuseSum, 111250, okReuse
+			mir.TInt, mir.TInt, mir.TInt, slI, mir.TBool, slI,            // 7..12: orig, false, mutated
+			mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TBool, // 13..18: idx0, orig0, mut0, 999, okOrig, okMut
+			mir.TInt, // 19: ret
+		}, mir.TInt, []int{}, []mir.Ins{
+			mir.Ins{..mkIns(mir.OCall, 1, 2, -1, -1), Xs: []int{}},
+			ci(2, 1024),
+			mkIns(mir.OBin, 3, 1, 2, mir.BLt),
+			mkIns(mir.OBranch, -1, 3, 0, 4),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mir.Ins{..mkIns(mir.OCall, 4, 3, -1, -1), Xs: []int{}},
+			ci(5, 111250),
+			mkIns(mir.OBin, 6, 4, 5, mir.BEq),
+			mkIns(mir.OBranch, -1, 6, 1, 5),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			ci(7, 10),
+			ci(8, 20),
+			ci(9, 30),
+			mir.Ins{..mkIns(mir.OSlice, 10, -1, -1, -1), Xs: []int{7, 8, 9}},
+			ci(11, 0),
+			mir.Ins{..mkIns(mir.OCall, 12, 1, -1, -1), Xs: []int{10, 11}},
+			ci(13, 0),
+			mkIns(mir.OIndex, 14, 10, 13, -1),
+			mkIns(mir.OIndex, 15, 12, 13, -1),
+			ci(16, 999),
+			mkIns(mir.OBin, 17, 14, 7, mir.BEq),
+			mkIns(mir.OBranch, -1, 17, 2, 6),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+			mkIns(mir.OBin, 18, 15, 16, mir.BEq),
+			mkIns(mir.OBranch, -1, 18, 3, 7),
+			mkIns(mir.OLabel, -1, 3, -1, -1),
+			ci(19, 1),
+			mkIns(mir.ORet, -1, 19, -1, -1),
+			mkIns(mir.OLabel, -1, 4, -1, -1),
+			ci(19, 10),
+			mkIns(mir.ORet, -1, 19, -1, -1),
+			mkIns(mir.OLabel, -1, 5, -1, -1),
+			ci(19, 20),
+			mkIns(mir.ORet, -1, 19, -1, -1),
+			mkIns(mir.OLabel, -1, 6, -1, -1),
+			ci(19, 30),
+			mkIns(mir.ORet, -1, 19, -1, -1),
+			mkIns(mir.OLabel, -1, 7, -1, -1),
+			ci(19, 40),
+			mkIns(mir.ORet, -1, 19, -1, -1),
+		}, 8),
+		MutArgs: []bool{false},
+	}
+
+	mir.Program{Types: t, Funcs: []mir.Func{fMain, fShared, fShrink, fReuse}, Strs: []string{"alpha", "beta"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// EmitSliceCloneOwnedReuseAndGuards checks the native emitter for consuming
+// OSliceClone (K = 1): OSub+OSliceClone allocates 1 block (not 2) and clips
+// cap to len; a shared source is unchanged when the clone is written to; a
+// clone of a sub-slice of a larger block releases the larger block (live_bytes
+// < 1024); an empty non-NULL slice drops its block; and exit reports 0 leaks.
+// Also verifies arm64 code generation of the same post-RC program.
+test EmitSliceCloneOwnedReuseAndGuards {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let p = rc.Insert(seqTestCloneProg())
+	let _ = try LinkedRCFor(LinuxArm64, p, nativert.PrebuiltLinuxArm64(), true)
+	with onEmitHost {
+		let (st, out, err) = try runNativeRC("seq_clone_owned_reuse", p, nativert.PrebuiltLinuxAmd64(), true)
+		assert nativeObs(st, out, err, false) == "int:1"
+	}
+}
+
 test EmitSeqRuneConvAgreeWithInterp {
 	let plat = os.Current()
 	if plat.OS != "linux" || plat.Arch != "amd64" {

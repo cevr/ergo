@@ -155,3 +155,12 @@ Atlas document: `modules/atlas/cache/RULES.md` (with `docs/specs/atlas/spec.md` 
 - **Correction to Dec 25:** the prefixes counted as broken by tool text were probably folds, which take up new tool text as designed.
 - **For Atlas:** the rule at a resume should ask only whether the old prefix can still be read, not whose session it is.
 - **Still open:** in the first minute after a restart five cold workers above 64k were sent whole (403k). Cause not found.
+
+## Measured Dec 27
+
+- **What we measured:** three hosts, 29.1M tokens written: 74% new text, 14% expired caches, 12% folds and compactions. No broken prefix and no account move. Counting only expired writes the three hosts stand at 99.89%, 99.05% and 99.90%.
+- Written tokens per request are about double those of a week earlier on every host, so the total efficiency fell (95.5% to 96.9%) while the avoidable part did not grow.
+- **What failed:** a worker on the 5-minute lifetime paused 8 and 10 minutes and wrote its prompt again twice, 225k tokens. It moved to the 1-hour lifetime only after the second loss.
+- **Lifetime by role:** 1 hour is now the cheapest for the root on all three hosts. Implementors above 200k and verifiers: 5 minutes with keep-warm. Workers below 200k that wait for hours: plain 5 minutes on one host; another host's 100k to 200k band prefers 1 hour, so that band is not settled.
+- **Still open:** a root's cold resume from its checkpoint is built and held. Its verifier found that a fold can use an older background checkpoint and lose the person's messages.
+- **For Atlas:** report efficiency twice, over everything and over avoidable writes only. The first cannot reach 99.99% while requests carry new text.
