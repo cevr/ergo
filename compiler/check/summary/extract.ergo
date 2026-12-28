@@ -465,7 +465,7 @@ func extractOrderText(p syntax.Parsed, it declItem) string {
 		""
 	} else {
 		match dense.Unpack(syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fields, 0)).Type) {
-		case option.Some{Value: t}:
+		case option.Some{t}:
 			textOf(t)
 		case option.None:
 			""
