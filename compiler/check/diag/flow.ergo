@@ -2321,32 +2321,34 @@ func flowLend(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, i int, x
 	}
 }
 
-// flowCloses is whether the operation call c, of the selector se, is the
-// release of its receiver (resources R1, R19): Close(), with no arguments,
-// results or errors, an operation of the receiver's operation type, on a
-// value that holds a resource. The declaration writes no own for it, so
-// its takes do not say so (close.go closeOpTakes).
-func flowCloses(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, se syntax.SelectorExpr, c syntax.CallExpr) bool {
-	if syntax.NodeText(wk.Parsed[w.file], se.Sel) != "Close" || syntax.Len(c.Args) > 0 || has(c.Trailing) || !trackedAt(w, ws, wk, wt, se.X) {
-		return false
+// flowTakesSelf is whether the operation m, called by the selector se,
+// takes the value it is called on (the Go checker's Signature.TakesSelf):
+// its declaration writes own (own Wait() T), or it is the release of a
+// value that holds a resource (resources R1, R19): Close(), with no
+// arguments, results or errors, which needs no own (close.go closeOpTakes).
+func flowTakesSelf(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, se syntax.SelectorExpr, m types.RoleMember) bool {
+	(m.TakesSelf || m.Name == "Close" && store.OperandsOf(ws, m.Sig).Len() == 3 && !yields(ws, m.Sig) && !sigFails(ws, m.Sig)) && trackedAt(w, ws, wk, wt, se.X)
+}
+
+// AnOwnOperationTakesItsReceiver: a call of an operation declared own hands
+// off the value it is called on, whatever the operation takes, gives or
+// fails with, so a later use of that value is refused at the hand-off's
+// words, and a lent parameter cannot be the receiver; an operation without
+// own lends it, and both programs are accepted.
+// Mutants: flow-own-operation-lends-its-receiver,
+// roles-own-operation-is-read-as-lending.
+law AnOwnOperationTakesItsReceiver(own bool, lent bool, sig uint8, use uint8) {
+	let mark = if own { "own " } else { "" }
+	let (decl, call) = [](string, string){("End()", "j.End()"), ("End() int", "let _ = j.End()"), ("End(n int) int", "let _ = j.End(1)"), ("End() int fails Bad", "let _ = try j.End()")}[int(sig)%4]
+	let after = []string{"let _ = j.Look()", "look(j)", "j.Close()", call}[int(use)%4]
+	let ds = flowOf("type Closer { Close() }\n\ntype Bad {}\n\ntype Job { ..Closer, \(mark)\(decl), Look() int }\n\nfunc look(_ Job) {}\n\nfunc f(j \(if lent { "" } else { "own " })Job) fails Bad {\n\t\(call)\n\t\(if lent { "look(j)" } else { after })\n}\n")
+	if !own {
+		ds.Len() == 0
+	} else if lent {
+		flowHas(ds, "j is lent to f, so it cannot hand j off (End takes it)")
+	} else {
+		ds.Len() == 1 && flowHas(ds, "j was handed off at 10:") && flowHas(ds, "(End takes it) and cannot be used after that (resources R15, R20); use j before it is handed off")
 	}
-	let rt = match typeOf(w, ws, wk, wt, un(w, ws, wk, wt, se.X)) {
-	case option.Some{Value: t}:
-		t
-	case option.None:
-		return false
-	}
-	let mut s = ws
-	match types.ReadRole(&s, wk.Ifaces, wk.Foreign, wk.Roles, rt) {
-	case option.Some{Value: role}:
-		for m in role.Members {
-			if m.Name == "Close" {
-				return store.OperandsOf(s, m.Sig).Len() == 3 && !yields(s, m.Sig) && !sigFails(s, m.Sig)
-			}
-		}
-	case option.None:
-	}
-	false
 }
 
 // defType is the type of the local declared at the row d.
@@ -3067,7 +3069,7 @@ func calleeName(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, fun de
 // its arguments, "" for one it lends (expr.ValuesTakes), in the words of the
 // Go checker (ownership.go call, CallFuncValue). A selector is not read
 // here: an operation of an operation type says its own takes
-// (flowMemberTakes), and a record's field its type's (flowValueTakes).
+// (flowMember), and a record's field its type's (flowValueTakes).
 func flowFnValueHands(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, fun dense.ID[syntax.Node]) []string {
 	let mut out = []string{}
 	if syntax.KindOf(wk.Parsed[w.file].Tree, fun) == syntax.KSelectorExpr {
@@ -3111,17 +3113,17 @@ func calleeText(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, fun de
 	}
 }
 
-// flowMemberTakes is whether the operation se names, called on a value of
-// an operation type, takes each of its arguments (types.RoleMember.Takes,
-// the parameters written own): the typer records no callee for such a
-// call (s.Settle(c) on a workflow.Store). Empty when se names no
-// operation of its receiver's type.
-func flowMemberTakes(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, se syntax.SelectorExpr) []bool {
+// flowMember is the operation se names, called on a value of an operation
+// type, which says what the call takes (types.RoleMember Takes and
+// TakesSelf): the typer records no callee for such a call (s.Settle(c) on
+// a workflow.Store). None when se names no operation of its receiver's
+// type.
+func flowMember(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, se syntax.SelectorExpr) option.Option[types.RoleMember] {
 	let rt = match typeOf(w, ws, wk, wt, un(w, ws, wk, wt, se.X)) {
 	case option.Some[dense.ID[store.TKey]] as t:
 		t.Value
 	case option.None:
-		return []bool{}
+		return option.None
 	}
 	let name = syntax.NodeText(wk.Parsed[w.file], se.Sel)
 	let mut s = ws
@@ -3129,12 +3131,12 @@ func flowMemberTakes(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, s
 	case option.Some[types.Role] as role:
 		for m in role.Value.Members {
 			if m.Name == name {
-				return m.Takes
+				return option.Some{Value: m}
 			}
 		}
 	case option.None:
 	}
-	[]bool{}
+	option.None
 }
 
 // flowValueTakes is whether a call of a function value of type t takes each
@@ -3298,21 +3300,27 @@ func call(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[s
 	case option.None:
 		// An unknown callee lends its operands, and keeps no loan: what it
 		// takes is not known here, but for an operation of the receiver's
-		// operation type, whose takes its declaration says (flowMemberTakes),
+		// operation type, whose takes its declaration says (flowMember),
 		// and a function value, whose takes its type says (flowValueTakes).
 		let mut takes = []bool{}
 		if syntax.KindOf(wk.Parsed[w.file].Tree, fun) == syntax.KSelectorExpr {
 			let se = syntax.SelectorExprOf(wk.Parsed[w.file].Tree, fun)
-			if w.flowCloses(ws, wk, wt, se, c) {
+			let mut own = false
+			match w.flowMember(ws, wk, wt, se) {
+			case option.Some{Value: m}:
+				own = w.flowTakesSelf(ws, wk, wt, se, m)
+				takes = m.Takes
+			case option.None:
+			}
+			if own {
 				let r = un(w, ws, wk, wt, se.X)
-				let closing = handAt(at(w, ws, wk, wt, se.X), "Close takes it")
-				if !fieldTake(w, ws, wk, wt, r, closing) {
-					eval(w, ws, wk, wt, se.X, mMove, closing)
+				let taking = handAt(at(w, ws, wk, wt, se.X), "\(syntax.NodeText(wk.Parsed[w.file], se.Sel)) takes it")
+				if !fieldTake(w, ws, wk, wt, r, taking) {
+					eval(w, ws, wk, wt, se.X, mMove, taking)
 				}
 			} else {
 				eval(w, ws, wk, wt, se.X, mLend, noHand())
 			}
-			takes = w.flowMemberTakes(ws, wk, wt, se)
 		} else if syntax.KindOf(wk.Parsed[w.file].Tree, fun) != syntax.KIdent {
 			eval(w, ws, wk, wt, c.Fun, mLend, noHand())
 		}
