@@ -88,3 +88,10 @@ Atlas documents: `docs/specs/atlas/spec.md` §3 (cutover and restart) and `docs/
 - **What failed:** a host was read as frozen when the observer had lost its own network routes, and it was rebooted. Nothing in git was lost, but 18 jobs, 3 loops and every worker call were restarted by hand.
 - **What failed:** the updater printed a cured health failure 74 times as if it were current.
 - **For Atlas:** never act on "that host is frozen" without a second vantage point, and store a verdict with the condition that ends it.
+
+## Dec 28: one install woke 84 idle sessions
+
+- **What we measured:** one install on three hosts cancelled the background shells it found, and each cancelled shell started a turn in its session. 84 of those sessions had been idle for over an hour: 536 requests, 112.9M prompt tokens and 2.18M written before they went idle again. Some of that was work they picked up; 25 needed two requests or fewer (0.84M written). One had been idle for 30 hours and answered that its work was finished.
+- **What held:** the merge with 1,150 upstream commits went in as one change, and four runs of the built pair found three faults before the install.
+- **Still open** (since Dec 23): watch a living background command again after a restart, tell a lost one at the session's next turn, and start a turn only where the session's unit is still open.
+- **For Atlas:** a restart is not an event for an idle session. What it lost is a fact to read later, unless open work waits on it.
