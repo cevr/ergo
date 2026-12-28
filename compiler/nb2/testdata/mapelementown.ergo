@@ -1,0 +1,45 @@
+import os
+import sync
+
+// mapelementown: a Map made from an element of a list holds its own value: a
+// write to the list after it is not seen through the Map (docs/spec/types.md,
+// Bindings 1). On the Go route the call's result, a Map, was copied in place
+// of the list, and a copied Map shares what its entries hold.
+
+type r { N int, L []int }
+
+func byLet(xs []r) Map[string, r] {
+	let first = xs[0]
+	Map[string, r]{"a": first}
+}
+
+func byIndex(xs []r) Map[string, r] { Map[string, r]{"a": xs[0]} }
+
+func inList(xs []r) []Map[string, r] { []Map[string, r]{Map[string, r]{"a": xs[0]}} }
+
+func read(m Map[string, r]) int {
+	match m.Get("a") {
+	case Some[r] as s:
+		s.Value.L[0]
+	case None:
+		-1
+	}
+}
+
+func main() fails os.Exit needs Console {
+	let z = sync.NewRef[int](0).Get()
+	let mut xs = []r{r{N: z, L: []int{7 + z}}}
+	let a = byLet(xs)
+	xs[0].L[0] = 23
+	let mut ys = []r{r{N: z, L: []int{8 + z}}}
+	let b = byIndex(ys)
+	ys[0].L[0] = 23
+	let mut zs = []r{r{N: z, L: []int{9 + z}}}
+	let c = inList(zs)
+	zs[0].L[0] = 23
+	let got = "\(read(a)) \(read(b)) \(read(c[0])) \(xs[0].L[0]) \(ys[0].L[0]) \(zs[0].L[0])"
+	Console.Println(got)
+	if got != "7 8 9 23 23 23" {
+		fail os.Exit{Code: 1, Message: "want 7 8 9 23 23 23"}
+	}
+}

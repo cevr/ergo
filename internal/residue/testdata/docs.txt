@@ -62,6 +62,7 @@ docs/receipts/native-workers.md	-	what multi-worker native ergo-self costs and g
 docs/receipts/native-test-silent.md	-	the twelve packages cut at 600 s under bin/ergo-self test: stopping law, own time or bound, and tier (SWEEP7 N9)
 docs/receipts/native-test-memory.md	-	the law, peak memory and live-heap allocation holder for the four packages that end by memory under bin/ergo-self test, to split each holder into its own fix unit
 docs/receipts/native-test-slowdown.md	-	the bisect between 2460afedb6 and caea483b66 that names the commit which slowed the native test of std/tz/host, with its times
+docs/receipts/native-checked-add.md	-	what stopping on integer overflow would cost native programs: instructions wrapped and checked for the accounting sum, stackvm, jsonparse and checkdump
 docs/receipts/pace-go-route.md	-	the Go route's receipts for std pace: the heap reading's cost, per-frame instructions and holds, against the controls
 docs/receipts/projections.md	-	every operation of every module's Api against its command line, MCP and RPC surfaces, and which program hosts each
 docs/receipts/rc-and-link-growth.md	-	stage instructions at 1k to 40k functions for native ergo-nb2, rc and link self-time scaling (both linear: loop none), and residual linear growth without controlCloseRecv, DefOf and InitCycles
@@ -73,6 +74,7 @@ docs/receipts/rust-rivals.md	-	the std-count cases counted against Go and a Rust
 docs/receipts/self-host.md	-	delete: DEL-DEAD
 docs/receipts/self-layout.md	-	delete: DEL-DEAD
 docs/receipts/slices-drop-allocations.md	-	slices.Drop's allocations in a native image against the Go route: before, after, the sites, the guards
+docs/receipts/stage0-untwinned-tests.md	-	the A/B/C receipt of the internal/stage0 untwinned tests at head, one row per Test function
 docs/receipts/std-count.md	-	delete: STD-TABLES (moves to testdata)
 docs/receipts/work-locks.md	-	delete: RECEIPTS
 docs/receipts/work-race.md	-	delete: RECEIPTS
