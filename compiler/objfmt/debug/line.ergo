@@ -1007,20 +1007,20 @@ law ADefinitionIsFoundWithoutAScan(seed uint32) {
 	for i in 0..obsVal.DefSym.Len() {
 		let sym = obsVal.DefSym[i]
 		let (gr, gok, _) = idx.obsLookup(sym)
-		let (wr, wok) = DefOf(obsVal, sym)
+		let (wr, wok) = obsVal.DefOf(sym)
 		if gok != wok || gr != wr {
 			return false
 		}
 		let id = obsVal.DefId[i]
 		let (idr, idok, _) = idx.obsLookup(id)
-		let (widr, widok) = DefOf(obsVal, id)
+		let (widr, widok) = obsVal.DefOf(id)
 		if idok != widok || idr != widr {
 			return false
 		}
 	}
 	for name in absent {
 		let (gr, gok, _) = idx.obsLookup(name)
-		let (wr, wok) = DefOf(obsVal, name)
+		let (wr, wok) = obsVal.DefOf(name)
 		if gok != wok || gr != wr {
 			return false
 		}
@@ -1033,7 +1033,7 @@ law ADefinitionIsFoundWithoutAScan(seed uint32) {
 	}
 	let emptyIdx = NewObs().obsNewDefIndex()
 	let (er, eok, _) = emptyIdx.obsLookup("absent")
-	let (wer, weok) = DefOf(NewObs(), "absent")
+	let (wer, weok) = NewObs().DefOf("absent")
 	if eok != weok || er != wer {
 		return false
 	}
