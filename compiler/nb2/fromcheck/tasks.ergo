@@ -650,6 +650,20 @@ func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	if syntax.Len(ce.Args) != 0 {
 		fail refuse("handle: \(ht.Name).\(name) of \(syntax.Len(ce.Args)) arguments")
 	}
+	if name != "Wait" {
+		return try taskPlainOp(pb, fb, h, rt, name)
+	}
+	let (fi, result, failset) = try taskWaitFn(pb, fb, rt)
+	let d = newLocal(fb, result)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, fi, -1, -1), Xs: []int{h}}, failset, fb.backs.Len())
+	d
+}
+
+// taskPlainOp emits the operation name, one that does not fail, on the
+// Set or Task handle h of type rt: a direct call's (taskMethod) and a
+// capability slot's (capHandleSlotTask).
+func taskPlainOp(pb mut Pb, fb mut Fb, h int, rt int, name string) int fails Refused {
+	let ht = pb.tab.Types[rt]
 	let set = strings.HasPrefix(ht.Name, "taskset:")
 	if set && name == "Len" {
 		let d = newLocal(fb, mir.TInt)
@@ -669,9 +683,15 @@ func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 		}
 		return unitLocal(fb)
 	}
-	if name != "Wait" {
-		fail refuse("handle: \(ht.Name).\(name) has no runtime operation in nb2")
-	}
+	fail refuse("handle: \(ht.Name).\(name) has no runtime operation in nb2")
+}
+
+// taskWaitFn is the function that waits for a Set or Task handle of type
+// rt, its only parameter, with its result type and the failures it fails
+// with: what a direct Wait calls and what a capability's Wait slot holds.
+func taskWaitFn(pb mut Pb, fb mut Fb, rt int) (int, int, []int) fails Refused {
+	let ht = pb.tab.Types[rt]
+	let set = strings.HasPrefix(ht.Name, "taskset:")
 	// A Set carries one failure type (failOf refuses a row of several).
 	let (ef, failset) = if set {
 		let one = try failOf(pb, ht.Elem)
@@ -709,9 +729,7 @@ func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 		pb.byKey = pb.byKey.Put(key, i)
 		i
 	}
-	let d = newLocal(fb, result)
-	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, fi, -1, -1), Xs: []int{h}}, failset, fb.backs.Len())
-	d
+	(fi, result, failset)
 }
 
 // Exit actions (scope.OnExit; touched for MIR, CALL). The OnExit extern

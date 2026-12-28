@@ -1,0 +1,1349 @@
+// execkeeper is the keeper of a run's programs: the process that performs
+// std exec's spawn, replace, pipe and terminal calls for a law the nb2
+// interpreter runs in a test folder (compiler/nb2/interp's execspawn.ergo,
+// which starts it inside the folder's sandbox).
+//
+//	execkeeper
+//
+// It reads a request on standard input (one length-framed text of
+// length-framed fields: the operation and its arguments), performs it with
+// the C library's calls and writes its answer on standard output in the
+// same form: ok, wait or refused, how many programs are alive, the answer's
+// ints and its text. It blocks in no request but block: what would block
+// answers wait and is asked again. When its input ends it ends every
+// program it started, and itself.
+//
+// scripts/build-ergo.sh builds it beside bin/ergo-self. It runs on Linux
+// x86_64 and aarch64, whose numbers and layouts the constants here are; on
+// another machine it refuses every request by name.
+
+import maps
+import option
+import strings
+
+// ergo:wait none (vouched: malloc gives memory and waits for nothing)
+extern c libc.malloc func cMalloc(n int64) int64 needs c.Foreign
+
+// ergo:wait none (vouched: free takes memory back and waits for nothing)
+extern c libc.free func cFree(at int64) needs c.Foreign
+
+// ergo:wait none (vouched: memcpy copies the bytes it is given)
+extern c libc.memcpy func cStore(at int64, s string) int64 needs c.Foreign
+
+// ergo:wait none (vouched: bcopy copies as many bytes as the buffer holds)
+extern c libc.bcopy func cLoad(at int64, into mut []byte) needs c.Foreign
+
+// ergo:wait none (vouched: __errno_location gives the thread's errno's address)
+extern c libc.__errno_location func cErrnoAt() int64 needs c.Foreign
+
+// ergo:wait none (vouched: uname fills its buffer)
+extern c libc.uname func cUname(into mut []byte) int32 needs c.Foreign
+
+// ergo:wait none (vouched: clock_gettime reads a clock)
+extern c libc.clock_gettime func cClock(clock int32, into mut []byte) int32 needs c.Foreign
+extern c libc.usleep func cSleep(micros uint32) int32 needs c.Foreign
+
+extern c libc.read func cRead(fd int32, into mut []byte) int64 needs c.Foreign
+extern c libc.write func cWrite(fd int32, text string) int64 needs c.Foreign
+extern c libc.close func cClose(fd int32) int32 needs c.Foreign
+extern c libc.open func cOpen(path c.CString, flags int32, mode int32) int32 fails c.InteriorNul needs c.Foreign
+extern c libc.pipe2 func cPipe(ends mut int64, flags int32) int32 needs c.Foreign
+extern c libc.dup2 func cDup2(fd int32, to int32) int32 needs c.Foreign
+extern c libc.fcntl func cFcntl(fd int32, op int32, arg int64) int32 needs c.Foreign
+extern c libc.ioctl func cIoctl(fd int32, op uint64, word mut int64) int32 needs c.Foreign
+extern c libc.poll func cPoll(at int64, n uint64, millis int32) int32 needs c.Foreign
+extern c libc.statx func cStatx(dir int32, path c.CString, flags int32, mask uint32, into mut []byte) int32 fails c.InteriorNul needs c.Foreign
+extern c libc.access func cAccess(path c.CString, mode int32) int32 fails c.InteriorNul needs c.Foreign
+extern c libc.chdir func cChdir(at int64) int32 needs c.Foreign
+extern c libc.fchdir func cFchdir(fd int32) int32 needs c.Foreign
+
+extern c libc.fork func cFork() int32 needs c.Foreign
+extern c libc.execve func cExecve(path int64, argv int64, envp int64) int32 needs c.Foreign
+extern c libc._exit func cExit(status int32) needs c.Foreign
+extern c libc.waitpid func cWaitpid(pid int32, status mut int32, options int32) int32 needs c.Foreign
+extern c libc.kill func cKill(pid int32, sig int32) int32 needs c.Foreign
+extern c libc.setsid func cSetsid() int32 needs c.Foreign
+extern c libc.getpid func cGetpid() int32 needs c.Foreign
+extern c libc.getppid func cGetppid() int32 needs c.Foreign
+extern c libc.signal func cSignal(sig int32, handler int64) int64 needs c.Foreign
+extern c libc.sigprocmask func cSigmask(how int32, set int64, old int64) int32 needs c.Foreign
+extern c libc.syscall func cSyscall(number int64, a int64, b int64, d int64, e int64, f int64) int64 needs c.Foreign
+extern c libc.prctl func cPrctl(op int32, a int64, b int64, d int64, e int64) int32 needs c.Foreign
+
+// Errnos, signals and flags of Linux, one value on x86_64 and aarch64.
+let keeperEINTR = 4
+let keeperEBADF = 9
+let keeperEAGAIN = 11
+let keeperEACCES = 13
+let keeperEINVAL = 22
+let keeperENAMETOOLONG = 36
+let keeperSIGKILL = int32(9)
+let keeperSIGPIPE = int32(13)
+let keeperSIGTERM = int32(15)
+let keeperWriteOnly = 1
+let keeperReadWrite = 2
+let keeperCreate = 64
+let keeperNoTerminal = 256
+let keeperTruncate = 512
+let keeperAppend = 1024
+let keeperNonblock = int64(2048)
+let keeperPathOnly = 2097152
+let keeperCloseOnExec = 524288
+let keeperGetFlags = int32(3)
+let keeperSetFlags = int32(4)
+let keeperDup = int32(1030)
+let keeperPollIn = 1
+let keeperPollOut = 4
+let keeperPidfdOpen = int64(434)
+let keeperDeathSignal = int32(1)
+let keeperSetName = int32(15)
+
+// keeperRequestFields is the fields of a frame (each its length in decimal,
+// ":" and its bytes), None when one is cut short or its length is no
+// number.
+func keeperRequestFields(s string) option.Option[[]string] {
+	let mut out = []string{}
+	let mut at = 0
+	for at < s.Len() {
+		match keeperField(s, at) {
+		case option.Some{(from, to)}:
+			out = out.Append(s[from:to])
+			at = to
+		case option.None:
+			return option.None
+		}
+	}
+	option.Some{out}
+}
+
+// keeperField is where the bytes of the field that starts at at of s start
+// and end, None when s does not hold it whole.
+func keeperField(s string, at int) option.Option[(int, int)] {
+	let mut j = at
+	for j < s.Len() && s[j] >= byte('0') && s[j] <= byte('9') {
+		j = j + 1
+	}
+	if j == at || j-at > 18 || j >= s.Len() || s[j] != byte(':') {
+		return option.None
+	}
+	let n = keeperInt(s[at:j])
+	if j+1+n > s.Len() { option.None } else { option.Some{(j + 1, j + 1 + n)} }
+}
+
+// keeperInt is the decimal s, 0 for text that is none.
+func keeperInt(s string) int {
+	let minus = strings.HasPrefix(s, "-")
+	let mut n = 0
+	for i in (if minus { 1 } else { 0 })..s.Len() {
+		if s[i] < byte('0') || s[i] > byte('9') {
+			return 0
+		}
+		n = n*10 + int(s[i]) - 48
+	}
+	if minus { -n } else { n }
+}
+
+func keeperFrame(fs []string) string {
+	let mut out = strings.NewBuilder()
+	for f in fs {
+		out.WriteString("\(f.Len()):")
+		out.WriteString(f)
+	}
+	out.String()
+}
+
+// keeperGave is the answer ok of the ints ns and the text s.
+func keeperGave(s string, ns []int) []string {
+	let mut words = []string{}
+	for n in ns {
+		words = words.Append("\(n)")
+	}
+	[]string{"ok", strings.Join(words, " "), s}
+}
+
+// keeperWaits is the answer to what would block now: spec is what a block
+// request then waits for ("r FD", "w FD" or "p PID START").
+func keeperWaits(spec string) []string { []string{"wait", "", spec} }
+
+func keeperRefuses(why string) []string { []string{"refused", "", why} }
+
+// keeperWord is the n bytes of b at at, the low byte first.
+func keeperWord(b []byte, at int, n int) int {
+	let mut out = 0
+	for i in 0..n {
+		out = out | int(b[at+i])<<(8*i)
+	}
+	out
+}
+
+func keeperPutWord(w mut strings.Builder, word int) {
+	for i in 0..8 {
+		w.WriteByte(byte((word >> (8 * i)) & 255))
+	}
+}
+
+func keeperBuffer(n int) []byte { []byte{byte(0)}.Repeat(n) }
+
+// keeperErrno is the errno of the C call just made; it is read before any
+// other call, on the same thread.
+func keeperErrno() int needs c.Foreign {
+	let mut b = keeperBuffer(4)
+	cLoad(cErrnoAt(), &b)
+	keeperWord(b, 0, 4)
+}
+
+// keeperNanos is the monotonic clock.
+func keeperNanos() int needs c.Foreign {
+	let mut b = keeperBuffer(16)
+	let _ = cClock(int32(1), &b)
+	keeperWord(b, 0, 8)*1000000000 + keeperWord(b, 8, 8)
+}
+
+// keeperPathErrno is the errno of a path no call can be given, 0 for one
+// that can.
+func keeperPathErrno(path string) int {
+	if strings.Contains(path, "\x00") {
+		return keeperEINVAL
+	}
+	if path.Len() >= 4096 { keeperENAMETOOLONG } else { 0 }
+}
+
+// keeperOpen is the descriptor of path opened with flags, closed on exec,
+// and 0, or -1 and the errno.
+func keeperOpen(path string, flags int) (int32, int) needs c.Foreign {
+	let bad = keeperPathErrno(path)
+	if bad != 0 {
+		return (int32(-1), bad)
+	}
+	for {
+		let fd = cOpen(path, int32(flags|keeperCloseOnExec), int32(420)) catch {
+		case c.InteriorNul:
+			return (int32(-1), keeperEINVAL)
+		}
+		if fd >= int32(0) {
+			return (fd, 0)
+		}
+		let e = keeperErrno()
+		if e != keeperEINTR {
+			return (int32(-1), e)
+		}
+	}
+}
+
+// keeperMode is the file mode of path, a link followed, and 0, or 0 and the
+// errno.
+func keeperMode(path string) (int, int) needs c.Foreign {
+	let bad = keeperPathErrno(path)
+	if bad != 0 {
+		return (0, bad)
+	}
+	let mut b = keeperBuffer(256)
+	let r = cStatx(int32(-100), path, int32(0), uint32(3), &b) catch {
+	case c.InteriorNul:
+		return (0, keeperEINVAL)
+	}
+	if r != int32(0) {
+		return (0, keeperErrno())
+	}
+	(keeperWord(b, 28, 2), 0)
+}
+
+func keeperIsFolder(mode int) bool { mode&61440 == 16384 }
+
+func keeperIsFile(mode int) bool { mode&61440 == 32768 }
+
+// keeperMayRun reports whether this process may execute path.
+func keeperMayRun(path string) bool needs c.Foreign {
+	let r = cAccess(path, int32(1)) catch { case c.InteriorNul: return false }
+	r == int32(0)
+}
+
+// keeperPipe is a new pipe's read and write end, closed on exec, and 0, or
+// the errno.
+func keeperPipe() (int32, int32, int) needs c.Foreign {
+	let mut both = int64(0)
+	if cPipe(&both, int32(keeperCloseOnExec)) != int32(0) {
+		return (int32(-1), int32(-1), keeperErrno())
+	}
+	(int32(both & int64(4294967295)), int32(both >> int64(32)), 0)
+}
+
+func keeperSetNonblocking(fd int32) needs c.Foreign {
+	let flags = cFcntl(fd, keeperGetFlags, int64(0))
+	let _ = cFcntl(fd, keeperSetFlags, int64(flags)|keeperNonblock)
+}
+
+// keeperReadSome is up to max bytes of fd and 0, or "" and the errno.
+func keeperReadSome(fd int32, max int) (string, int) needs c.Foreign {
+	let mut b = keeperBuffer(max)
+	for {
+		let n = int(cRead(fd, &b))
+		if n >= 0 {
+			return (strings.FromBytes(b[0:n]), 0)
+		}
+		let e = keeperErrno()
+		if e != keeperEINTR {
+			return ("", e)
+		}
+	}
+}
+
+// keeperWriteFrom writes text from its byte at to fd: how far it came, and
+// 0 or the errno that stopped it.
+func keeperWriteFrom(fd int32, text string, at int) (int, int) needs c.Foreign {
+	let mut done = at
+	for {
+		let n = int(cWrite(fd, text[done:text.Len()]))
+		if n >= 0 {
+			done = done + n
+			if done >= text.Len() {
+				return (done, 0)
+			}
+			continue
+		}
+		let e = keeperErrno()
+		if e != keeperEINTR {
+			return (done, e)
+		}
+	}
+}
+
+// keeperProc is the state letter and the start time /proc gives the process
+// pid, "" and 0 with none.
+func keeperProc(pid int) (string, int) needs c.Foreign {
+	let (fd, bad) = keeperOpen("/proc/\(pid)/stat", 0)
+	if bad != 0 {
+		return ("", 0)
+	}
+	let (text, _) = keeperReadSome(fd, 4096)
+	let _ = cClose(fd)
+	let rest = strings.Fields(text[strings.LastIndex(text, ")")+1 : text.Len()])
+	if rest.Len() < 20 { ("", 0) } else { (rest[0], keeperInt(rest[19])) }
+}
+
+// keeperRunning reports whether the process pid that started at start has
+// not ended.
+func keeperRunning(pid int, start int) bool needs c.Foreign {
+	let (state, at) = keeperProc(pid)
+	state != "" && state != "Z" && state != "X" && at == start
+}
+
+// keeperProgram is a program the keeper started: its pid and a descriptor
+// of it (pidfd, -1 with none or once it ended), whether it ended (done)
+// with signal and status, whether something may be left of its group, and
+// when a stop's grace ends (until, 0 with no stop).
+type keeperProgram { pid int, pidfd int, done bool, group bool, signal int, status int, until int }
+
+// keeperFeed is the input of a program that its pipe has not taken yet.
+type keeperFeed { fd int, text string, at int }
+
+// keeperState is all the keeper holds: the bytes of its input not yet asked
+// for, the machine it is on, the descriptors it gave out (by the number it gave), the terminals
+// it opened, its programs (by "PID START"), what it still feeds them, the
+// other programs a wait saw alive, and how far each write that blocked
+// came.
+type keeperState { on string, asks int, input string, files Map[int, int32], terminals Map[string, bool], programs Map[string, keeperProgram], feeds []keeperFeed, foreign Map[string, bool], part Map[string, int] }
+
+// keeperGiven is what a descriptor's number is raised by: none the keeper
+// gives is one of the interpreter's own.
+let keeperGiven = 256
+
+// keeperNew is the keeper's first state. A write no one can read any more
+// answers EPIPE from here on, and ends no process. It has no input whose end
+// ends it: poll passes over the descriptor -1.
+func keeperNew() keeperState needs c.Foreign {
+	let _ = cSignal(keeperSIGPIPE, int64(1))
+	let mut b = keeperBuffer(400)
+	let _ = cUname(&b)
+	keeperState{on: keeperTextAt(b, 0) + " " + keeperTextAt(b, 260), asks: -1, input: "", files: Map[int, int32]{}, terminals: Map[string, bool]{}, programs: Map[string, keeperProgram]{}, feeds: []keeperFeed{}, foreign: Map[string, bool]{}, part: Map[string, int]{}}
+}
+
+// keeperTextAt is the text of b at at, to its NUL.
+func keeperTextAt(b []byte, at int) string {
+	let mut end = at
+	for end < b.Len() && b[end] != byte(0) {
+		end = end + 1
+	}
+	strings.FromBytes(b[at:end])
+}
+
+func keeperName(name string) needs c.Foreign {
+	let at = cMalloc(int64(name.Len() + 1))
+	let _ = cStore(at, name+"\x00")
+	let _ = cPrctl(keeperSetName, at, int64(0), int64(0), int64(0))
+	cFree(at)
+}
+
+// keeperEnded is p ended with the wait status st.
+func keeperEnded(p keeperProgram, st int) keeperProgram needs c.Foreign {
+	if p.pidfd >= 0 {
+		let _ = cClose(int32(p.pidfd))
+	}
+	let sig = st & 127
+	keeperProgram{..p, pidfd: -1, done: true, signal: sig, status: if sig != 0 { 128 + sig } else { (st >> 8) & 255 }}
+}
+
+func keeperGroupLeft(pid int) bool needs c.Foreign { cKill(int32(-pid), int32(0)) == int32(0) }
+
+// keeperSweep takes the end of each program that ended.
+func keeperSweep(k mut keeperState) needs c.Foreign {
+	for key, was in k.programs {
+		let mut p = was
+		if !p.done {
+			let mut st = int32(0)
+			if cWaitpid(int32(p.pid), &st, int32(1)) > int32(0) {
+				p = keeperEnded(p, int(st))
+			}
+		}
+		if p.done && p.group && !keeperGroupLeft(p.pid) {
+			p = keeperProgram{..p, group: false}
+		}
+		k.programs[key] = p
+	}
+}
+
+func keeperAlive(k mut keeperState) int {
+	let mut n = 0
+	for _, p in k.programs {
+		if !p.done || p.group {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// keeperFinish ends what is left of the program at key and its group, and
+// returns once none of it is there.
+func keeperFinish(k mut keeperState, key string, was keeperProgram) keeperProgram needs c.Foreign {
+	let mut p = was
+	if !p.done || p.group {
+		let _ = cKill(int32(-p.pid), keeperSIGKILL)
+	}
+	for !p.done {
+		let mut st = int32(0)
+		if cWaitpid(int32(p.pid), &st, int32(0)) > int32(0) {
+			p = keeperEnded(p, int(st))
+		} else if keeperErrno() != keeperEINTR {
+			p = keeperEnded(p, 0)
+		}
+	}
+	for keeperGroupLeft(p.pid) {
+		let _ = cSleep(uint32(2000))
+	}
+	p = keeperProgram{..p, group: false}
+	k.programs[key] = p
+	p
+}
+
+// keeperEndAll ends every program the keeper started, its group with it.
+func keeperEndAll(k mut keeperState) needs c.Foreign {
+	for key, p in k.programs {
+		let _ = keeperFinish(k, key, p)
+	}
+}
+
+// keeperPump writes what the programs' pipes take now of their input; a
+// program that reads no more is fed no more.
+func keeperPump(k mut keeperState) needs c.Foreign {
+	let mut left = []keeperFeed{}
+	for f in k.feeds {
+		let (at, e) = keeperWriteFrom(int32(f.fd), f.text, f.at)
+		if e == keeperEAGAIN {
+			left = left.Append(keeperFeed{..f, at: at})
+		} else {
+			let _ = cClose(int32(f.fd))
+		}
+	}
+	k.feeds = left
+}
+
+// keeperPollWord is a struct pollfd: the descriptor and the events asked.
+func keeperPollWord(fd int32, events int) int { int(fd) | events<<32 }
+
+// keeperPoll sleeps until one of words (keeperPollWord), a feed's pipe or
+// millis (-1: no end) is up, and gives the events of each of words.
+func keeperPoll(k mut keeperState, words []int, millis int) []int needs c.Foreign {
+	let mut w = strings.NewBuilder()
+	for word in words {
+		keeperPutWord(&w, word)
+	}
+	for f in k.feeds {
+		keeperPutWord(&w, keeperPollWord(int32(f.fd), keeperPollOut))
+	}
+	let size = 8 * (words.Len() + k.feeds.Len())
+	let at = cMalloc(int64(size))
+	let _ = cStore(at, w.String())
+	let n = cPoll(at, uint64(size/8), int32(millis))
+	let mut b = keeperBuffer(size)
+	if n > int32(0) {
+		cLoad(at, &b)
+	}
+	cFree(at)
+	let mut out = []int{}
+	for i in 0..words.Len() {
+		out = out.Append(keeperWord(b, 8*i+6, 2))
+	}
+	keeperPump(k)
+	out
+}
+
+// keeperFill reads more of the keeper's input; its end, or an error, ends
+// the keeper and every program it started.
+func keeperFill(k mut keeperState) needs c.Foreign {
+	let (text, e) = keeperReadSome(int32(k.asks), 65536)
+	if text == "" || e != 0 {
+		keeperQuit(k)
+	}
+	k.input = k.input + text
+}
+
+func keeperQuit(k mut keeperState) needs c.Foreign {
+	keeperEndAll(k)
+	cExit(int32(0))
+}
+
+// keeperAsked is the next request; the programs are fed while it waits.
+func keeperAsked(k mut keeperState) string needs c.Foreign {
+	for {
+		match keeperField(k.input, 0) {
+		case option.Some{(from, to)}:
+			let s = k.input[from:to]
+			k.input = k.input[to:k.input.Len()]
+			return s
+		case option.None:
+			if keeperPoll(k, []int{keeperPollWord(int32(k.asks), keeperPollIn)}, -1)[0] != 0 {
+				keeperFill(k)
+			}
+		}
+	}
+}
+
+// keeperKeep gives out the descriptor fd, which blocks no more.
+func keeperKeep(k mut keeperState, fd int32) int needs c.Foreign {
+	keeperSetNonblocking(fd)
+	let n = int(fd) + keeperGiven
+	k.files[n] = fd
+	n
+}
+
+// keeperCommand is a program to start: its argument list (its name first),
+// its folder ("" the keeper's), its input, the file to run, its environment
+// and whether a NUL is in one of its texts.
+type keeperCommand { argv []string, dir string, input string, file string, env []string, nul bool }
+
+// keeperDecode is the command of the fields f (name, folder, input, PATH,
+// the count of arguments, the arguments, the environment) after a kind and
+// an errno: 0, or 1 no program found, 2 one that may not run, 3 its folder,
+// 4 what the start itself would refuse; ergo_exec.c's order.
+func keeperDecode(f option.Option[[]string]) (int, int, keeperCommand) needs c.Foreign {
+	let none = keeperCommand{argv: []string{}, dir: "", input: "", file: "", env: []string{}, nul: false}
+	let fs = match f {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		[]string{}
+	}
+	if fs.Len() < 5 {
+		return (4, keeperEINVAL, none)
+	}
+	let name = fs[0]
+	let dir = fs[1]
+	if dir != "" {
+		let (mode, e) = keeperMode(dir)
+		if e != 0 || !keeperIsFolder(mode) {
+			return (3, e, none)
+		}
+	}
+	let mut file = ""
+	if strings.Contains(name, "/") {
+		let bad = keeperPathErrno(name)
+		if bad != 0 {
+			return (4, bad, none)
+		}
+		file = name
+	} else {
+		let mut why = 1
+		for d in strings.Split(fs[3], ":") {
+			let at = d + "/" + name
+			if !strings.HasPrefix(d, "/") || file != "" {
+				continue
+			}
+			let (mode, e) = keeperMode(at)
+			if e != 0 || !keeperIsFile(mode) {
+				continue
+			}
+			if keeperMayRun(at) {
+				file = at
+			} else {
+				why = 2
+			}
+		}
+		if file == "" {
+			return (why, 0, none)
+		}
+	}
+	let argc = keeperInt(fs[4])
+	if fs.Len()-5 < argc {
+		return (4, keeperEINVAL, none)
+	}
+	let argv = []string{name}.Concat(fs[5 : 5+argc])
+	let env = fs[5+argc : fs.Len()]
+	let nul = keeperHoldsNUL(argv) || keeperHoldsNUL(env)
+	(0, 0, keeperCommand{argv: argv, dir: dir, input: fs[2], file: file, env: env, nul: nul})
+}
+
+func keeperHoldsNUL(xs []string) bool {
+	for x in xs {
+		if strings.Contains(x, "\x00") {
+			return true
+		}
+	}
+	false
+}
+
+// keeperBlock is C memory that holds a program's texts and the lists of
+// their addresses: where the lists (argv, envp) and the texts of the file
+// and the folder start in it.
+type keeperBlock { at int, envp int, file int, dir int }
+
+func keeperBlockOf(cmd keeperCommand) keeperBlock needs c.Foreign {
+	let texts = cmd.argv.Concat(cmd.env).Append(cmd.file).Append(cmd.dir)
+	let lists = 8 * (cmd.argv.Len() + cmd.env.Len() + 2)
+	let mut size = lists
+	for t in texts {
+		size = size + t.Len() + 1
+	}
+	let at = cMalloc(int64(size))
+	let mut w = strings.NewBuilder()
+	let mut next = int(at) + lists
+	let mut starts = []int{}
+	for i, t in texts {
+		if i == cmd.argv.Len() || i == cmd.argv.Len()+cmd.env.Len() {
+			keeperPutWord(&w, 0)
+		}
+		if i < cmd.argv.Len()+cmd.env.Len() {
+			keeperPutWord(&w, next)
+		}
+		starts = starts.Append(next)
+		next = next + t.Len() + 1
+	}
+	for t in texts {
+		w.WriteString(t)
+		w.WriteByte(byte(0))
+	}
+	let _ = cStore(at, w.String())
+	let n = texts.Len()
+	keeperBlock{at: int(at), envp: int(at) + 8*(cmd.argv.Len()+1), file: starts[n-2], dir: starts[n-1]}
+}
+
+// keeperLaunch starts cmd on the descriptors fds in a session of its own,
+// tty its terminal: its pid, its start time and 0, or the errno. The
+// program dies with the keeper, however the keeper ends.
+func keeperLaunch(k mut keeperState, cmd keeperCommand, tty bool, fds []int32) (int, int, int) needs c.Foreign {
+	let (r, w, bad) = keeperPipe()
+	if bad != 0 {
+		return (0, 0, bad)
+	}
+	let block = keeperBlockOf(cmd)
+	let mask = cMalloc(int64(128))
+	let _ = cStore(mask, strings.Repeat("\x00", 128))
+	let me = cGetpid()
+	let pid = cFork()
+	if pid == int32(0) {
+		let _ = cSignal(keeperSIGPIPE, int64(0))
+		let _ = cSigmask(int32(2), mask, int64(0))
+		let _ = cPrctl(keeperDeathSignal, int64(keeperSIGKILL), int64(0), int64(0), int64(0))
+		if cGetppid() != me {
+			cExit(int32(127))
+		}
+		let mut ok = cSetsid() >= int32(0)
+		for i in 0..3 {
+			ok = ok && cDup2(fds[i], int32(i)) >= int32(0)
+		}
+		if ok && tty {
+			let mut none = int64(0)
+			ok = cIoctl(int32(0), uint64(0x540E), &none) == int32(0)
+		}
+		if ok && cmd.dir != "" {
+			ok = cChdir(int64(block.dir)) == int32(0)
+		}
+		if ok {
+			let _ = cExecve(int64(block.file), int64(block.at), int64(block.envp))
+		}
+		let _ = cWrite(w, "\(keeperErrno())")
+		cExit(int32(127))
+	}
+	let forked = if pid < int32(0) { keeperErrno() } else { 0 }
+	cFree(int64(block.at))
+	cFree(mask)
+	let _ = cClose(w)
+	let (said, _) = if forked == 0 { keeperReadSome(r, 16) } else { ("", 0) }
+	let _ = cClose(r)
+	if forked != 0 {
+		return (0, 0, forked)
+	}
+	if said != "" {
+		let mut st = int32(0)
+		let _ = cWaitpid(pid, &st, int32(0))
+		return (0, 0, keeperInt(said))
+	}
+	let (_, start) = keeperProc(int(pid))
+	let pidfd = int32(cSyscall(keeperPidfdOpen, int64(pid), int64(0), int64(0), int64(0), int64(0)))
+	k.programs["\(pid) \(start)"] = keeperProgram{pid: int(pid), pidfd: int(pidfd), done: false, group: true, signal: 0, status: 0, until: 0}
+	(int(pid), start, 0)
+}
+
+func keeperCloseAll(fds []int32) needs c.Foreign {
+	for fd in fds {
+		let _ = cClose(fd)
+	}
+}
+
+// keeperSpawn starts a program detached: its standard output and standard
+// error to the sinks the first six fields name (each a kind, a path and "1"
+// to append), its input fed to it as it reads.
+func keeperSpawn(k mut keeperState, req string) []string needs c.Foreign {
+	let fs = match keeperRequestFields(req) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		[]string{}
+	}
+	if fs.Len() < 6 {
+		return keeperGave("", []int{0, 0, 4, keeperEINVAL, 0})
+	}
+	let (kind, bad, cmd) = keeperDecode(option.Some{fs[6:fs.Len()]})
+	if kind != 0 {
+		return keeperGave("", []int{0, 0, kind, bad, 0})
+	}
+	let mut out = []int32{}
+	let mut held = []int32{}
+	for i in 0..2 {
+		let sink = fs[3*i]
+		if sink == "4" && i == 1 {
+			out = out.Append(out[0])
+			continue
+		}
+		if sink != "1" && sink != "2" {
+			keeperCloseAll(held)
+			return match sink {
+			case "0":
+				keeperRefuses("a program on the interpreter's own standard output (exec.Inherit)")
+			case "3":
+				keeperGave("", []int{0, 0, 6, 0, i})
+			case "4":
+				keeperGave("", []int{0, 0, 7, 0, 0})
+			case _:
+				keeperGave("", []int{0, 0, 4, keeperEINVAL, i})
+			}
+		}
+		let how = keeperCreate | if fs[3*i+2] == "1" { keeperAppend } else { keeperTruncate }
+		let (fd, e) = if sink == "1" { keeperOpen("/dev/null", keeperWriteOnly) } else { keeperOpen(fs[3*i+1], keeperWriteOnly|how) }
+		if e != 0 {
+			keeperCloseAll(held)
+			return keeperGave("", []int{0, 0, 5, e, i})
+		}
+		out = out.Append(fd)
+		held = held.Append(fd)
+	}
+	if cmd.nul {
+		keeperCloseAll(held)
+		return keeperGave("", []int{0, 0, 4, keeperEINVAL, 0})
+	}
+	let (null, nullBad) = if cmd.input == "" { keeperOpen("/dev/null", 0) } else { (int32(-1), 0) }
+	let (r, w, pipeBad) = if cmd.input == "" { (null, int32(-1), nullBad) } else { keeperPipe() }
+	if pipeBad != 0 {
+		keeperCloseAll(held)
+		return keeperGave("", []int{0, 0, 4, pipeBad, 0})
+	}
+	let (pid, start, e) = keeperLaunch(k, cmd, false, []int32{r}.Concat(out))
+	keeperCloseAll(held.Append(r))
+	if w >= int32(0) {
+		keeperSetNonblocking(w)
+		k.feeds = k.feeds.Append(keeperFeed{fd: int(w), text: cmd.input, at: 0})
+		keeperPump(k)
+	}
+	if e != 0 {
+		return keeperGave("", []int{0, 0, 4, e, 0})
+	}
+	keeperGave("", []int{pid, start, 0, 0, 0})
+}
+
+// keeperTerminal starts a program on the terminal path, which the run
+// opened.
+func keeperTerminal(k mut keeperState, fd int, path string, req string) []string needs c.Foreign {
+	let (kind, bad, cmd) = keeperDecode(keeperRequestFields(req))
+	if kind != 0 {
+		return keeperGave("", []int{0, 0, kind, bad})
+	}
+	if fd < 0 {
+		return keeperGave("", []int{0, 0, 4, keeperEBADF})
+	}
+	if cmd.nul || cmd.input != "" {
+		return keeperGave("", []int{0, 0, 4, keeperEINVAL})
+	}
+	let (_, absent) = keeperMode(path)
+	if absent == 0 && !maps.GetOr(k.terminals, path, false) {
+		return keeperRefuses("a program on \(path), a terminal this run did not open")
+	}
+	let (s, e) = keeperOpen(path, keeperReadWrite|keeperNoTerminal)
+	if e != 0 {
+		return keeperGave("", []int{0, 0, 4, e})
+	}
+	let (pid, start, no) = keeperLaunch(k, cmd, true, []int32{s, s, s})
+	let _ = cClose(s)
+	if no != 0 {
+		return keeperGave("", []int{0, 0, 4, no})
+	}
+	keeperGave(cmd.argv[0], []int{pid, start, 0, 0})
+}
+
+// keeperReplace is the failure of a replace, found without one; a replace
+// that would succeed is refused.
+func keeperReplace(req string) []string needs c.Foreign {
+	let (kind, bad, cmd) = keeperDecode(keeperRequestFields(req))
+	if kind != 0 {
+		return keeperGave("", []int{kind, bad})
+	}
+	if cmd.dir != "" {
+		let (back, e) = keeperOpen(".", keeperPathOnly)
+		if e != 0 {
+			return keeperGave("", []int{5, e})
+		}
+		let at = cMalloc(int64(cmd.dir.Len() + 1))
+		let _ = cStore(at, cmd.dir+"\x00")
+		let went = if cChdir(at) == int32(0) { 0 } else { keeperErrno() }
+		cFree(at)
+		let _ = cFchdir(back)
+		let _ = cClose(back)
+		if went != 0 {
+			return keeperGave("", []int{6, went})
+		}
+	}
+	if cmd.nul {
+		return keeperGave("", []int{4, keeperEINVAL})
+	}
+	let here = if cmd.dir != "" && !strings.HasPrefix(cmd.file, "/") { cmd.dir + "/" + cmd.file } else { cmd.file }
+	let (mode, e) = keeperMode(here)
+	if e != 0 {
+		return keeperGave("", []int{4, e})
+	}
+	if !keeperIsFile(mode) || !keeperMayRun(here) {
+		return keeperGave("", []int{4, keeperEACCES})
+	}
+	keeperRefuses("the program \(cmd.file) in the interpreter's own place (its exec would end the run)")
+}
+
+// keeperOpenTerminal is a new terminal's two ends and its path.
+func keeperOpenTerminal(k mut keeperState) []string needs c.Foreign {
+	let (m, e) = keeperOpen("/dev/ptmx", keeperReadWrite|keeperNoTerminal)
+	if e != 0 {
+		return keeperGave("", []int{-1, -1, e})
+	}
+	let mut unlocked = int64(0)
+	let mut number = int64(0)
+	if cIoctl(m, uint64(0x40045431), &unlocked) != int32(0) || cIoctl(m, uint64(0x80045430), &number) != int32(0) {
+		let no = keeperErrno()
+		let _ = cClose(m)
+		return keeperGave("", []int{-1, -1, no})
+	}
+	let path = "/dev/pts/\(number)"
+	let (s, no) = keeperOpen(path, keeperReadWrite|keeperNoTerminal)
+	if no != 0 {
+		let _ = cClose(m)
+		return keeperGave("", []int{-1, -1, no})
+	}
+	k.terminals[path] = true
+	keeperGave(path, []int{keeperKeep(k, m), keeperKeep(k, s), 0})
+}
+
+// keeperWait is the outcome of the program pid that started at start: 1
+// with its status and signal, or 2 with why it cannot be told.
+func keeperWait(k mut keeperState, pid int, start int) []string needs c.Foreign {
+	if pid <= 0 {
+		return keeperGave("invalid pid", []int{2, 0, 0, 1})
+	}
+	let key = "\(pid) \(start)"
+	match k.programs.Get(key) {
+	case option.Some as s:
+		let p = s.Value
+		return if p.done { keeperGave("", []int{1, p.status, p.signal, 0}) } else { keeperWaits("p " + key) }
+	case option.None:
+	}
+	if keeperRunning(pid, start) {
+		k.foreign[key] = true
+		return keeperWaits("p " + key)
+	}
+	let seen = maps.GetOr(k.foreign, key, false)
+	k.foreign = k.foreign.Delete(key)
+	keeperGave(if seen { "detached process exited outside this process (not a child / already reaped)" } else { "process exited or start time mismatch" }, []int{2, 0, 0, 1})
+}
+
+// keeperStop ends the program at key: with a grace (nanoseconds), SIGTERM
+// first and SIGKILL once it has passed.
+func keeperStop(k mut keeperState, key string, was keeperProgram, grace int) []string needs c.Foreign {
+	let mut p = was
+	if !p.done && grace > 0 {
+		if p.until == 0 {
+			p = keeperProgram{..p, until: keeperNanos() + grace}
+			k.programs[key] = p
+			let _ = cKill(int32(-p.pid), keeperSIGTERM)
+		}
+		if keeperNanos() < p.until {
+			return keeperWaits("p " + key)
+		}
+	}
+	keeperGave("", []int{keeperFinish(k, key, p).status})
+}
+
+// keeperWrite writes text to the descriptor fd given out as n; a write that
+// blocks goes on where it stopped when it is asked again.
+func keeperWrite(k mut keeperState, n int, fd int32, text string) []string needs c.Foreign {
+	let key = "\(n) " + text
+	let from = match k.part.Get(key) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		0
+	}
+	k.part = k.part.Delete(key)
+	let (at, e) = keeperWriteFrom(fd, text, from)
+	if e == keeperEAGAIN {
+		k.part[key] = at
+		return keeperWaits("w \(n)")
+	}
+	keeperGave("", []int{e})
+}
+
+func keeperRead(n int, fd int32, max int) []string needs c.Foreign {
+	if max < 0 {
+		return keeperGave("", []int{keeperEINVAL})
+	}
+	let (text, e) = keeperReadSome(fd, if max > 1048576 { 1048576 } else { max })
+	if e == keeperEAGAIN { keeperWaits("r \(n)") } else { keeperGave(text, []int{e}) }
+}
+
+// keeperResize gives a terminal the size rows, columns, pixels and pixels.
+func keeperResize(k mut keeperState, n int, size []int) []string needs c.Foreign {
+	if n < 0 {
+		return keeperGave("", []int{keeperEBADF})
+	}
+	let mut word = int64(0)
+	for i in 0..4 {
+		if size[i] < (if i < 2 { 1 } else { 0 }) || size[i] > 65535 {
+			return keeperGave("", []int{keeperEINVAL})
+		}
+		word = word | int64(size[i])<<int64(16*i)
+	}
+	match k.files.Get(n) {
+	case option.Some as fd:
+		let ok = cIoctl(fd.Value, uint64(0x5414), &word) == int32(0)
+		keeperGave("", []int{if ok { 0 } else { keeperErrno() }})
+	case option.None:
+		keeperGave("", []int{keeperEBADF})
+	}
+}
+
+// keeperOnFile is the answer to op of the descriptor given out as n, whose
+// other arguments are rest.
+func keeperOnFile(k mut keeperState, op string, n int, rest []string) []string needs c.Foreign {
+	let fd = match k.files.Get(n) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return match op {
+		case "size":
+			keeperGave("", []int{0, 0, 0, 0, keeperEBADF})
+		case "dup":
+			keeperGave("", []int{-1, keeperEBADF})
+		case _:
+			keeperGave("", []int{keeperEBADF})
+		}
+	}
+	match op {
+	case "read":
+		keeperRead(n, fd, keeperInt(rest[0]))
+	case "write":
+		keeperWrite(k, n, fd, rest[0])
+	case "dup":
+		let twin = cFcntl(fd, keeperDup, int64(3))
+		if twin < int32(0) {
+			return keeperGave("", []int{-1, keeperErrno()})
+		}
+		keeperGave("", []int{keeperKeep(k, twin), 0})
+	case "size":
+		let mut word = int64(0)
+		if cIoctl(fd, uint64(0x5413), &word) != int32(0) {
+			return keeperGave("", []int{0, 0, 0, 0, keeperErrno()})
+		}
+		let w = int(word)
+		keeperGave("", []int{w & 65535, (w >> 16) & 65535, (w >> 32) & 65535, (w >> 48) & 65535, 0})
+	case _:
+		k.files = k.files.Delete(n)
+		keeperGave("", []int{if cClose(fd) == int32(0) { 0 } else { keeperErrno() }})
+	}
+}
+
+// keeperBlocked sleeps until one of specs (keeperWaits) can be answered or
+// a program ends, and feeds the programs meanwhile.
+func keeperBlocked(k mut keeperState, specs []string) []string needs c.Foreign {
+	let was = keeperAlive(k)
+	let up = keeperGave("", []int{1})
+	if was == 0 {
+		// The last program ended after the answer that said one lives.
+		return up
+	}
+	for {
+		let mut words = []int{keeperPollWord(int32(k.asks), keeperPollIn)}
+		let mut held = []int32{}
+		let mut millis = -1
+		let mut over = false
+		for spec in specs {
+			let part = strings.Split(spec, " ")
+			let n = keeperInt(part[1])
+			if part[0] != "p" {
+				match k.files.Get(n) {
+				case option.Some as fd:
+					words = words.Append(keeperPollWord(fd.Value, if part[0] == "r" { keeperPollIn } else { keeperPollOut }))
+				case option.None:
+					over = true
+				}
+				continue
+			}
+			match k.programs.Get("\(n) " + part[2]) {
+			case option.Some as s:
+				let p = s.Value
+				let rest = if p.until == 0 { 1 } else { p.until - keeperNanos() }
+				over = over || p.done || rest <= 0
+				if p.until != 0 && (millis < 0 || rest/1000000+1 < millis) {
+					millis = rest/1000000 + 1
+				}
+			case option.None:
+				over = over || !keeperRunning(n, keeperInt(part[2]))
+				let fd = int32(cSyscall(keeperPidfdOpen, int64(n), int64(0), int64(0), int64(0), int64(0)))
+				if fd >= int32(0) {
+					words = words.Append(keeperPollWord(fd, keeperPollIn))
+					held = held.Append(fd)
+				} else {
+					millis = 10
+				}
+			}
+		}
+		for _, p in k.programs {
+			if !p.done && p.pidfd >= 0 {
+				words = words.Append(keeperPollWord(int32(p.pidfd), keeperPollIn))
+			} else if !p.done || p.group {
+				// Nothing tells when a group is gone: look again soon.
+				millis = if millis < 0 || millis > 10 { 10 } else { millis }
+			}
+		}
+		if over {
+			keeperCloseAll(held)
+			return up
+		}
+		let events = keeperPoll(k, words, millis)
+		keeperCloseAll(held)
+		if events[0] != 0 {
+			keeperFill(k)
+		}
+		keeperSweep(k)
+		if keeperAlive(k) != was {
+			return up
+		}
+		for e in events {
+			if e != 0 {
+				return up
+			}
+		}
+	}
+}
+
+// keeperAnswer performs the request op of args and gives its answer: the
+// word, its ints and its text.
+func keeperAnswer(k mut keeperState, op string, args []string) []string needs c.Foreign {
+	keeperSweep(k)
+	match op {
+	case "spawn":
+		keeperSpawn(k, args[0])
+	case "terminal":
+		keeperTerminal(k, keeperInt(args[0]), args[1], args[2])
+	case "replace":
+		keeperReplace(args[0])
+	case "wait":
+		keeperWait(k, keeperInt(args[0]), keeperInt(args[1]))
+	case "ended" | "join" | "stop":
+		let key = args[0] + " " + args[1]
+		let p = match k.programs.Get(key) {
+		case option.Some as s:
+			s.Value
+		case option.None:
+			return keeperRefuses("the program \(args[0]) is not one it started")
+		}
+		if op == "ended" {
+			return keeperGave("", []int{if p.done { 1 } else { 0 }})
+		}
+		if op == "stop" {
+			return keeperStop(k, key, p, keeperInt(args[2]))
+		}
+		if !p.done {
+			return keeperWaits("p " + key)
+		}
+		keeperGave("", []int{keeperFinish(k, key, p).status})
+	case "pipe":
+		let (r, w, e) = keeperPipe()
+		if e != 0 {
+			return keeperGave("", []int{-1, -1, e})
+		}
+		keeperGave("", []int{keeperKeep(k, r), keeperKeep(k, w), 0})
+	case "pty":
+		keeperOpenTerminal(k)
+	case "resize":
+		let mut size = []int{}
+		for a in args[1:5] {
+			size = size.Append(keeperInt(a))
+		}
+		keeperResize(k, keeperInt(args[0]), size)
+	case "read" | "write" | "dup" | "size" | "close":
+		keeperOnFile(k, op, keeperInt(args[0]), args[1:args.Len()])
+	case "block":
+		// ps and /proc name the keeper by what it does.
+		keeperName("ergo waits")
+		let got = keeperBlocked(k, args)
+		keeperName("ergo keeper")
+		got
+	case _:
+		keeperRefuses("the keeper knows no request \(op)")
+	}
+}
+
+// keeperServe is the whole program: it answers its input's requests until
+// the input ends. cmd/ergo can call it for a private first argument once
+// the ergo tool may hold extern c (it is built by bin/ergo, which may not).
+func keeperServe() needs c.Foreign {
+	let mut k = keeperState{..keeperNew(), asks: 0}
+	keeperName("ergo keeper")
+	let known = k.on == "Linux x86_64" || k.on == "Linux aarch64"
+	for {
+		let fs = match keeperRequestFields(keeperAsked(&k)) {
+		case option.Some as s:
+			s.Value
+		case option.None:
+			[]string{}
+		}
+		let got = if !known {
+			keeperRefuses("a program on the machine \(k.on), whose system calls the keeper does not know")
+		} else if fs.Len() == 0 {
+			keeperRefuses("the keeper cannot read the request")
+		} else {
+			keeperAnswer(&k, fs[0], fs[1:fs.Len()])
+		}
+		let body = keeperFrame([]string{got[0], "\(keeperAlive(&k))", got[1], got[2]})
+		let (_, e) = keeperWriteFrom(int32(1), "\(body.Len()):"+body, 0)
+		if e != 0 {
+			keeperQuit(&k)
+		}
+	}
+}
+
+// keeperSettled is k's answer to the request op of args, asked again once
+// its wait is over, as the interpreter asks.
+func keeperSettled(k mut keeperState, op string, args []string) []string needs c.Foreign {
+	for {
+		let got = keeperAnswer(k, op, args)
+		if got[0] != "wait" {
+			return got
+		}
+		let _ = keeperAnswer(k, "block", []string{got[2]})
+	}
+}
+
+// keeperSpawnOf is the request to spawn sh -c script with the input stdin
+// and its output to the null device.
+func keeperSpawnOf(script string, stdin string) string {
+	keeperFrame([]string{"1", "", "0", "1", "", "0", "sh", "", stdin, "/usr/bin:/bin", "2", "-c", script, "PATH=/usr/bin:/bin"})
+}
+
+// keeperStarted is the pid and the start time of a new program of k.
+func keeperStarted(k mut keeperState, script string, stdin string) []string needs c.Foreign {
+	strings.Split(keeperAnswer(k, "spawn", []string{keeperSpawnOf(script, stdin)})[1], " ")[0:2]
+}
+
+// keeperCase is what the laws ask of a keeper: each operation takes one
+// through its calls, with real pipes and programs. An operation type's laws
+// may hold c.Foreign; they run as native code.
+type keeperCase {
+	keeperLong(text string) string,
+	keeperUnread() []string,
+	keeperStopped(grace string) string,
+	keeperLeftAtTheEnd() []bool,
+	keeperOutcome(script string, stdin string) string,
+	keeperOrphan() string,
+	keeperLate() string,
+	// ALongWriteGoesOnWhereItStopped: a write longer than its pipe holds
+	// waits, and asked again after a read goes on where it stopped: the
+	// reader gets the text once.
+	law ALongWriteGoesOnWhereItStopped() {
+		let long = strings.Repeat("0123456789", 20000)
+		keeperLong(long) == long
+	},
+	// AWriteNoOneReadsIsEPIPE: a write to a pipe whose read end is closed
+	// answers EPIPE; it does not end the keeper.
+	law AWriteNoOneReadsIsEPIPE() { keeperUnread() == []string{"ok", "32", ""} },
+	// AStopWithAGraceAsksFirst: a stop with a grace ends the program by
+	// SIGTERM, one with none by SIGKILL.
+	law AStopWithAGraceAsksFirst(gentle bool) { keeperStopped(if gentle { "60000000000" } else { "0" }) == if gentle { "143" } else { "137" } },
+	// TheEndOfTheInputEndsEveryProgram: a program's group is there until the
+	// keeper ends its programs, and then none of it is, nor what the program
+	// left in its group.
+	law TheEndOfTheInputEndsEveryProgram() { keeperLeftAtTheEnd() == []bool{true, false} },
+	// AProgramReadsAllOfItsInput: input longer than a pipe holds reaches the
+	// program whole, while the keeper waits for its end.
+	law AProgramReadsAllOfItsInput() { keeperOutcome("[ $(wc -c) = 300000 ] && exit 7", strings.Repeat("x", 300000)) == "1 7 0 0" },
+	// AKillIsNotAnExitWith137: a program signal 9 killed waits as status 137
+	// and signal 9, one that exits with 137 has signal 0.
+	law AKillIsNotAnExitWith137(killed bool) { keeperOutcome(if killed { "kill -9 $$" } else { "exit 137" }, "") == if killed { "1 137 9 0" } else { "1 137 0 0" } },
+	// AProgramDiesWithItsKeeper: a keeper that ends without a word takes its
+	// programs with it.
+	law AProgramDiesWithItsKeeper() { keeperOrphan() == "gone" },
+	// AWaitOnEndedProgramsIsOver: a wait asked for once every program has
+	// ended is over at once, and no refusal: a program may end between the
+	// answer that said one lives and the wait.
+	law AWaitOnEndedProgramsIsOver() { keeperLate() == "ok" },
+}
+
+type keeperHere {} implements keeperCase
+
+let keeperOnThisHost = context needs c.Foreign { keeperCase: keeperHere{} }
+
+func keeperLong(_ keeperHere, text string) string needs c.Foreign {
+	let mut k = keeperNew()
+	let ends = strings.Split(keeperAnswer(&k, "pipe", []string{})[1], " ")
+	let mut got = strings.NewBuilder()
+	let mut held = 0
+	for held <= text.Len() && keeperAnswer(&k, "write", []string{ends[1], text})[0] == "wait" {
+		let part = keeperAnswer(&k, "read", []string{ends[0], "65536"})[2]
+		got.WriteString(part)
+		held = held + part.Len()
+	}
+	let _ = keeperAnswer(&k, "close", []string{ends[1]})
+	for {
+		let part = keeperAnswer(&k, "read", []string{ends[0], "65536"})[2]
+		if part == "" {
+			break
+		}
+		got.WriteString(part)
+	}
+	let _ = keeperAnswer(&k, "close", []string{ends[0]})
+	got.String()
+}
+
+func keeperUnread(_ keeperHere) []string needs c.Foreign {
+	let (r, w, bad) = keeperPipe()
+	if bad != 0 {
+		return []string{"no pipe"}
+	}
+	// A process of its own: what ends the keeper must not end the law's.
+	let child = cFork()
+	if child == int32(0) {
+		let _ = cWrite(w, strings.Join(keeperUnreadHere(), " "))
+		cExit(int32(0))
+	}
+	let _ = cClose(w)
+	let (said, _) = keeperReadSome(r, 64)
+	let _ = cClose(r)
+	let mut st = int32(0)
+	let _ = cWaitpid(child, &st, int32(0))
+	strings.Split(said, " ")
+}
+
+func keeperUnreadHere() []string needs c.Foreign {
+	let mut k = keeperNew()
+	let ends = strings.Split(keeperAnswer(&k, "pipe", []string{})[1], " ")
+	let _ = keeperAnswer(&k, "close", []string{ends[0]})
+	keeperAnswer(&k, "write", []string{ends[1], "x"})
+}
+
+func keeperStopped(_ keeperHere, grace string) string needs c.Foreign {
+	let mut k = keeperNew()
+	let who = keeperStarted(&k, "exec sleep 600", "")
+	keeperSettled(&k, "stop", who.Append(grace))[1]
+}
+
+func keeperLeftAtTheEnd(_ keeperHere) []bool needs c.Foreign {
+	let mut k = keeperNew()
+	let pid = keeperInt(keeperStarted(&k, "sleep 600 & exec sleep 600", "")[0])
+	let before = keeperGroupLeft(pid)
+	keeperEndAll(&k)
+	let after = keeperGroupLeft(pid)
+	if after {
+		let _ = cKill(int32(-pid), keeperSIGKILL)
+	}
+	[]bool{before, after}
+}
+
+func keeperOutcome(_ keeperHere, script string, stdin string) string needs c.Foreign {
+	let mut k = keeperNew()
+	let who = keeperStarted(&k, script, stdin)
+	// Each turn finds room in the pipe, a page or more, so far fewer than
+	// these feed any input of the laws.
+	for _ in 0..1000 {
+		if k.feeds.Len() == 0 {
+			return keeperSettled(&k, "wait", who)[1]
+		}
+		let _ = keeperPoll(&k, []int{}, -1)
+	}
+	keeperEndAll(&k)
+	"not fed"
+}
+
+// keeperOrphan forks a keeper that starts a program and exits, and says
+// whether the program is "gone" after it or "left". The poll's deadline only
+// stops a hung case.
+func keeperLate(_ keeperHere) string needs c.Foreign {
+	let mut k = keeperNew()
+	let who = keeperStarted(&k, "exit 0", "")
+	let spec = []string{"p " + strings.Join(who, " ")}
+	let _ = keeperAnswer(&k, "block", spec)
+	for keeperAlive(&k) > 0 {
+		let _ = keeperAnswer(&k, "block", spec)
+	}
+	keeperAnswer(&k, "block", spec)[0]
+}
+
+func keeperOrphan(_ keeperHere) string needs c.Foreign {
+	let (r, w, bad) = keeperPipe()
+	if bad != 0 {
+		return "no pipe"
+	}
+	let child = cFork()
+	if child == int32(0) {
+		let mut k = keeperNew()
+		let _ = cWrite(w, strings.Join(keeperStarted(&k, "exec sleep 600", ""), " "))
+		cExit(int32(0))
+	}
+	let _ = cClose(w)
+	let (said, _) = keeperReadSome(r, 64)
+	let _ = cClose(r)
+	let who = strings.Split(said, " ")
+	if who.Len() != 2 || keeperInt(who[0]) <= 0 {
+		return "not started"
+	}
+	let pid = keeperInt(who[0])
+	let pidfd = int32(cSyscall(keeperPidfdOpen, int64(pid), int64(0), int64(0), int64(0), int64(0)))
+	let mut st = int32(0)
+	let _ = cWaitpid(child, &st, int32(0))
+	let mut k = keeperNew()
+	if pidfd >= int32(0) {
+		let _ = keeperPoll(&k, []int{keeperPollWord(pidfd, keeperPollIn)}, 30000)
+		let _ = cClose(pidfd)
+	}
+	if !keeperRunning(pid, keeperInt(who[1])) {
+		return "gone"
+	}
+	let _ = cKill(int32(-pid), keeperSIGKILL)
+	"left"
+}
+
+func main() needs Ambient | c.Foreign {
+	keeperServe()
+}

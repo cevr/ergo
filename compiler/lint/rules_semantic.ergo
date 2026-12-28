@@ -2,6 +2,7 @@ import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
 import compiler/check/store
+import compiler/gofacts
 import compiler/syntax
 import dense
 import option
@@ -3274,7 +3275,7 @@ func unitFnImpureMemo(sc mut silentCtx, g ProgramGraph, uIdx int, fnIdx int) boo
 	match dense.Unpack(fd.Extern) {
 	case option.Some{Value: extNode}:
 		let target = externTargetShortName(fp, extNode)
-		let imp = !(target != "" && IsStdRuntimePureOrInert(target))
+		let imp = !(target != "" && gofacts.IsStdRuntimePureOrInert(target))
 		(*sc).fnPureState[uIdx][fnIdx] = if imp { uint8(3) } else { uint8(2) }
 		return imp
 	case option.None:
