@@ -24,6 +24,7 @@ docs/receipts/check-expr-load-law-memory.md	-	the peak memory of the check/expr 
 docs/receipts/check-speed.md	-	delete: DEL-DEAD
 docs/receipts/check-summary-cost.md	-	the measured cost of a body-only dependency edit and the decision it gives
 docs/receipts/checker-maps.md	-	delete: DEL-DEAD
+docs/receipts/cmd-ergo-untwinned-tests.md	-	the classification of every Go test of cmd/ergo before it is deleted: what dies with it, what an Ergo law holds, and the living CLI facts with no Ergo case
 docs/receipts/compile-speed.md	-	delete: DEL-DEAD
 docs/receipts/cutoff-count.md	-	delete: DEL-DEAD
 docs/receipts/dod-floor.md	-	the compiler's data-oriented floor: instructions per byte of fmt and parse per target, measured by internal/opcount
