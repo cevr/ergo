@@ -475,7 +475,7 @@ func emitcCheckDiags(src string) []string {
 	let mut u = load.UnitOf(load.TablesOf("", ""), files, paths)
 	u.Tab.Ext = preExt
 	u.Tab.Foreign = preForeign
-	let t = load.TypeAt(load.LoadAll([]load.Unit{u}, []types.Iface{}, 1), 0)
+	let mut t = load.TypeAt(load.LoadAll([]load.Unit{u}, []types.Iface{}, 1), 0)
 	if t.T.Diags.Len() > 0 {
 		out = out.Append("typer " + strconv.Itoa(t.T.Diags.Len()))
 	}
@@ -488,10 +488,10 @@ func emitcCheckDiags(src string) []string {
 	for d in diag.ExternValues(t.K) {
 		out = out.Append(d.Code + " " + d.Message)
 	}
-	for d in diag.ImportedMembers(t.S, t.K) {
+	for d in diag.ImportedMembers(&t.S, t.K) {
 		out = out.Append(d.Code + " " + d.Message)
 	}
-	for d in diag.EntryNeeds(t.S, t.K) {
+	for d in diag.EntryNeeds(&t.S, t.K) {
 		out = out.Append(d.Code + " " + d.Message)
 	}
 	out

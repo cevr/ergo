@@ -1,0 +1,25 @@
+import io
+
+type Shape = Dot{} | Line{N int} | Box{W int}
+
+func size(s Shape) int {
+	match s {
+	case Dot:
+		0
+	case other:
+		more(other)
+	}
+}
+
+func more(s Shape) int {
+	match s {
+	case Dot:
+		0
+	case Line as l:
+		l.N
+	case Box as b:
+		b.W
+	}
+}
+
+func main() needs Ambient { io.NewHost().Println("\(size(Box{W: 7}))") }

@@ -45624,50 +45624,73 @@ func fs__mkdirAllVia(env *ergo__Env, path string, perm int, exact bool, o fs__wr
 			{
 				t := v_2
 				v_5 := filepath__lastSep(v_2)
-				v_3 = filepath__clean(t[int(0):(v_5 + int(1))])
+
+				{
+					var path_1 string = t[int(0):(v_5 + int(1))]
+					if path_1 == "" {
+						v_3 = "."
+						goto inl_2
+					}
+					b := ((path_1 == "/") || (path_1 == "."))
+					if !b {
+						v_7 := filepath__nativeScan(path_1, int(0))
+						b = (v_7 > int(0))
+					}
+					if b {
+						v_3 = path_1
+						goto inl_2
+					}
+					v_8 := len(path_1)
+					v_9 := ergo.WithCapacity[uint8](v_8)
+					v_10 := ergo.StringsBuilderAppend(slices.Clip(v_9), path_1)
+					v_3 = ergo__filepath__nativeCompactOwned(v_10)
+
+				}
+			inl_2:
+				_ = 0
 
 			}
 
 		}
 		if ((v_2 != "") && (v_3 != v_2)) && (v_3 != ".") {
-			v_7 := fs__mkdirAllVia(env, v_3, perm, exact, o)
-			if v_7 != int(0) {
-				return v_7
+			v_12 := fs__mkdirAllVia(env, v_3, perm, exact, o)
+			if v_12 != int(0) {
+				return v_12
 			}
 		}
 	} else {
-		v_8 := strings__TrimRight(path, "/")
-		v_9 := strings__LastIndex(v_8, "/")
-		if v_9 > int(0) {
-			v_10 := ergo.StringsSlice(path, int(0), v_9)
-			v_11 := fs__mkdirAllVia(env, v_10, perm, exact, o)
-			if v_11 != int(0) {
-				return v_11
+		v_13 := strings__TrimRight(path, "/")
+		v_14 := strings__LastIndex(v_13, "/")
+		if v_14 > int(0) {
+			v_15 := ergo.StringsSlice(path, int(0), v_14)
+			v_16 := fs__mkdirAllVia(env, v_15, perm, exact, o)
+			if v_16 != int(0) {
+				return v_16
 			}
 		}
 	}
-	v_12, err_1 := o.mkdir(env, path, perm)
+	v_17, err_1 := o.mkdir(env, path, perm)
 	_ = err_1
-	if v_12 != int(0) {
+	if v_17 != int(0) {
 		var lmode int
 		var le int
-		v_13, err_2 := o.lstat(env, path)
+		v_18, err_2 := o.lstat(env, path)
 		_ = err_2
-		_, lmode, _, _, le = v_13.F0, v_13.F1, v_13.F2, v_13.F3, v_13.F4
-		b := (le == int(0))
-		if b {
-			v_14 := fs__isDirMode(lmode)
-			b = v_14
+		_, lmode, _, _, le = v_18.F0, v_18.F1, v_18.F2, v_18.F3, v_18.F4
+		b_1 := (le == int(0))
+		if b_1 {
+			v_19 := fs__isDirMode(lmode)
+			b_1 = v_19
 		}
-		if b {
+		if b_1 {
 			return int(0)
 		}
-		return v_12
+		return v_17
 	}
 	if exact {
-		v_15, err_3 := o.chmod(env, path, perm)
+		v_20, err_3 := o.chmod(env, path, perm)
 		_ = err_3
-		return v_15
+		return v_20
 	}
 	return int(0)
 }
@@ -47290,87 +47313,33 @@ func filepath__Dir(path string) string {
 	{
 		t := path
 		v_1 := filepath__lastSep(path)
-		v = filepath__clean(t[int(0):(v_1 + int(1))])
+
+		{
+			var path_1 string = t[int(0):(v_1 + int(1))]
+			if path_1 == "" {
+				v = "."
+				goto inl_1
+			}
+			b := ((path_1 == "/") || (path_1 == "."))
+			if !b {
+				v_3 := filepath__nativeScan(path_1, int(0))
+				b = (v_3 > int(0))
+			}
+			if b {
+				v = path_1
+				goto inl_1
+			}
+			v_4 := len(path_1)
+			v_5 := ergo.WithCapacity[uint8](v_4)
+			v_6 := ergo.StringsBuilderAppend(slices.Clip(v_5), path_1)
+			v = ergo__filepath__nativeCompactOwned(v_6)
+
+		}
+	inl_1:
+		_ = 0
 
 	}
 	return v
-}
-
-func filepath__clean(path string) string {
-	if path == "" {
-		return "."
-	}
-	v := len(path)
-	var rooted bool = (path[int(0)] == uint8(47))
-	v_1 := ergo.WithCapacity[uint8]((v + int(1)))
-	var r int = int(0)
-	var dotdot int = int(0)
-	if rooted {
-		v_1 = ergo__Append[uint8](v_1, uint8(47))
-		r = int(1)
-		dotdot = int(1)
-	}
-	for r < v {
-		if path[r] == uint8(47) {
-			r = (r + int(1))
-		} else {
-			if (path[r] == uint8(46)) && (((r + int(1)) == v) || (path[(r+int(1))] == uint8(47))) {
-				r = (r + int(1))
-			} else {
-				if ((path[r] == uint8(46)) && (path[(r+int(1))] == uint8(46))) && (((r + int(2)) == v) || (path[(r+int(2))] == uint8(47))) {
-					r = (r + int(2))
-					v_3 := len(v_1)
-					if v_3 > dotdot {
-						v_4 := len(v_1)
-						var w int = (v_4 - int(1))
-						for (w > dotdot) && (v_1[w] != uint8(47)) {
-							w = (w - int(1))
-						}
-						v_1 = rt.SliceCut(v_1, int(0), w)
-					} else {
-						if !rooted {
-							v_5 := len(v_1)
-							if v_5 > int(0) {
-								v_1 = ergo__Append[uint8](v_1, uint8(47))
-							}
-							v_7 := ergo__Append[uint8](v_1, uint8(46))
-							v_8 := ergo__Append[uint8](v_7, uint8(46))
-							v_1 = v_8
-							dotdot = len(v_1)
-						}
-					}
-				} else {
-					b_1 := rooted
-					if b_1 {
-						v_10 := len(v_1)
-						b_1 = (v_10 != int(1))
-					}
-					b := b_1
-					if !b {
-						b_2 := (!rooted)
-						if b_2 {
-							v_11 := len(v_1)
-							b_2 = (v_11 != int(0))
-						}
-						b = b_2
-					}
-					if b {
-						v_1 = ergo__Append[uint8](v_1, uint8(47))
-					}
-					for (r < v) && (path[r] != uint8(47)) {
-						v_1 = ergo__Append[uint8](v_1, path[r])
-						r = (r + int(1))
-					}
-				}
-			}
-		}
-	}
-	v_14 := len(v_1)
-	if v_14 == int(0) {
-		return "."
-	}
-	v_15 := ergo.StringsBuilderTextOwned(v_1)
-	return v_15
 }
 
 func filepath__lastSep(path string) int {
@@ -47380,6 +47349,139 @@ func filepath__lastSep(path string) int {
 		i = (i - int(1))
 	}
 	return i
+}
+
+func filepath__nativeScan(part string, before int) int {
+	v := len(part)
+	if part[(v-int(1))] == uint8(47) {
+		return int(-1)
+	}
+	var rooted bool = (part[int(0)] == uint8(47))
+	if rooted && (before != int(0)) {
+		return int(-1)
+	}
+	if part[int(0)] != uint8(46) {
+		b := (!rooted)
+		if b {
+			v_1 := strings__Index(part, "/")
+			b = (v_1 < int(0))
+		}
+		if b {
+			return int(1)
+		}
+		v_2 := strings__Index(part, "//")
+		b_1 := (v_2 < int(0))
+		if b_1 {
+			v_3 := strings__Index(part, "/.")
+			b_1 = (v_3 < int(0))
+		}
+		if b_1 {
+			return int(1)
+		}
+	}
+	var v_4 int
+	if rooted {
+		v_4 = int(1)
+	} else {
+		v_4 = before
+	}
+	var state int = v_4
+	var v_5 int
+	if rooted {
+		v_5 = int(1)
+	} else {
+		v_5 = int(0)
+	}
+	var r int = v_5
+	for {
+		if (r == v) || (part[r] == uint8(47)) {
+			return int(-1)
+		}
+		if (part[r] == uint8(46)) && (((r + int(1)) == v) || (part[(r+int(1))] == uint8(47))) {
+			return int(-1)
+		}
+		if ((part[r] == uint8(46)) && (part[(r+int(1))] == uint8(46))) && (((r + int(2)) == v) || (part[(r+int(2))] == uint8(47))) {
+			if state == int(1) {
+				return int(-1)
+			}
+			state = int(2)
+			r = (r + int(2))
+		} else {
+			state = int(1)
+			for (r < v) && (part[r] != uint8(47)) {
+				r = (r + int(1))
+			}
+		}
+		if r == v {
+			return state
+		}
+		r = (r + int(1))
+	}
+}
+
+func ergo__filepath__nativeCompactOwned(path []uint8) string {
+	var out []uint8 = path
+	v := len(out)
+	var v_1 int
+	if (v > int(0)) && (out[int(0)] == uint8(47)) {
+		v_1 = int(1)
+	} else {
+		v_1 = int(0)
+	}
+	var root int = v_1
+	var r int = root
+	var w int = root
+	var dotdot int = root
+	for r < v {
+		if out[r] == uint8(47) {
+			r = (r + int(1))
+		} else {
+			if (out[r] == uint8(46)) && (((r + int(1)) == v) || (out[(r+int(1))] == uint8(47))) {
+				r = (r + int(1))
+			} else {
+				if ((out[r] == uint8(46)) && (out[(r+int(1))] == uint8(46))) && (((r + int(2)) == v) || (out[(r+int(2))] == uint8(47))) {
+					r = (r + int(2))
+					if w > dotdot {
+						var cut int = (w - int(1))
+						for (cut > dotdot) && (out[cut] != uint8(47)) {
+							cut = (cut - int(1))
+						}
+						w = cut
+					} else {
+						if root == int(0) {
+							if w > int(0) {
+								out[w] = uint8(47)
+								w = (w + int(1))
+							}
+							out[w] = uint8(46)
+							out[(w + int(1))] = uint8(46)
+							w = (w + int(2))
+							dotdot = w
+						}
+					}
+				} else {
+					if w > root {
+						out[w] = uint8(47)
+						w = (w + int(1))
+					}
+					for (r < v) && (out[r] != uint8(47)) {
+						out[w] = out[r]
+						w = (w + int(1))
+						r = (r + int(1))
+					}
+				}
+			}
+		}
+	}
+	if w == int(0) {
+		return "."
+	}
+	v_2 := ergo.StringsBuilderTextOwned(rt.SliceCut(out, int(0), w))
+	return v_2
+}
+
+func filepath__nativeCompact(path []uint8) string {
+	return ergo__filepath__nativeCompactOwned(slices.Clone(path))
 }
 
 type os__Platform struct {
