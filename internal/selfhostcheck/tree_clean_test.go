@@ -12,15 +12,19 @@ import (
 
 // TestCompilerTreeChecksClean holds every package of the compiler tree clean
 // under the tree check: no diagnostic, and every package checked (the
-// lint's own rule, lint.InputOf). A root the tree check leaves unchecked is
-// linted as a second corpus by TestCompilerLintAgrees, which no other gate
-// reads; this names the root and its diagnostics instead. It checks in
-// process and builds no Go program.
+// lint's own rule, lint.InputOf), but those native only, which it logs. A
+// root the tree check leaves unchecked is linted as a second corpus by
+// TestCompilerLintAgrees, which no other gate reads; this names the root
+// and its diagnostics instead. It checks in process and builds no Go
+// program.
 func TestCompilerTreeChecksClean(t *testing.T) {
 	dir := filepath.Join(repoRoot(), "compiler")
-	as, _, err := stage0front.CheckTree(dir)
+	as, left, _, err := stage0front.CheckTree(dir)
 	if err != nil {
 		t.Fatalf("CheckTree(%s): %v", dir, err)
+	}
+	for _, n := range left {
+		t.Log(n.Line())
 	}
 	for _, a := range as {
 		if len(a.Diagnostics) == 0 && a.Checked() != nil {
@@ -80,10 +84,13 @@ func TestTreeCheckReportsADiagnosticAndDoesNotDie(t *testing.T) {
 		}
 	}
 	before := stage0front.WorkDone().Loads
-	as, _, err := stage0front.CheckTree(dir)
+	as, left, _, err := stage0front.CheckTree(dir)
 	loads := stage0front.WorkDone().Loads - before
 	if err != nil {
 		t.Fatalf("CheckTree(%s): %v", dir, err)
+	}
+	for _, n := range left {
+		t.Log(n.Line())
 	}
 	var got []string
 	found := false
