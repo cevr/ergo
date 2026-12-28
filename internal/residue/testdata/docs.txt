@@ -51,6 +51,7 @@ docs/receipts/native-workers.md	-	what multi-worker native ergo-self costs and g
 docs/receipts/native-test-silent.md	-	the twelve packages cut at 600 s under bin/ergo-self test: stopping law, own time or bound, and tier (SWEEP7 N9)
 docs/receipts/native-test-memory.md	-	the law, peak memory and live-heap allocation holder for the four packages that end by memory under bin/ergo-self test, to split each holder into its own fix unit
 docs/receipts/native-test-slowdown.md	-	the bisect between 2460afedb6 and caea483b66 that names the commit which slowed the native test of std/tz/host, with its times
+docs/receipts/native-checked-add.md	-	what stopping on integer overflow would cost native programs: instructions wrapped and checked for the accounting sum, stackvm, jsonparse and checkdump
 docs/receipts/pace-go-route.md	-	the Go route's receipts for std pace: the heap reading's cost, per-frame instructions and holds, against the controls
 docs/receipts/projections.md	-	every operation of every module's Api against its command line, MCP and RPC surfaces, and which program hosts each
 docs/receipts/rc-cost.md	-	the RC cost receipt of NB-4E: its static half
