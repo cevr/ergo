@@ -67,10 +67,10 @@ func nativeRefusedFixture(mem fstest.Memory, operation bool, literal bool) bool 
 	let dev = "extern go github.com/cevr/ergo/runtime/v1/dev.DevOpen func hostOpen() int\n\n" +
 		"type Door {\n\tOpen() int,\n}\n\ntype Host {} implements Door\n\n" +
 		"func Open(_ Host) int { hostOpen() }\n\nfunc OpenOne() int { hostOpen() }\n"
-	let needs = if operation { " needs dev.Door" } else { "" }
+	let row = if operation { " needs dev.Door" } else { "" }
 	let call = if operation { "dev.Door.Open()" } else { "dev.OpenOne()" }
 	let body = if literal {
-		"\tlet open = func() int" + needs + " {\n\t\t" + call + "\n\t}\n\topen()\n"
+		"\tlet open = func() int" + row + " {\n\t\t" + call + "\n\t}\n\topen()\n"
 	} else if operation {
 		"\t" + call + "\n"
 	} else {
@@ -78,7 +78,7 @@ func nativeRefusedFixture(mem fstest.Memory, operation bool, literal bool) bool 
 	}
 	let entered = if operation { "with context { dev.Door: dev.Host } { enter() }" } else { "enter()" }
 	let apply = if operation || literal { "" } else { "\nfunc apply(f func() int) int { f() }\n" }
-	let calls = "func enter() int" + needs + " {\n" + body + "}\n\nfunc main() {\n\tlet _ = " + entered + "\n}\n" + apply
+	let calls = "func enter() int" + row + " {\n" + body + "}\n\nfunc main() {\n\tlet _ = " + entered + "\n}\n" + apply
 	let paths = []string{"/std/dev/dev.ergo", "/std/native.externs", "/ws/ergo.mod", "/ws/app/main.ergo"}
 	let texts = []string{dev, "github.com/cevr/ergo/runtime/v1/dev.DevOpen\tm\t\tint\n", "module sample\n", "import dev\n\n" + calls}
 	for i, path in paths {
@@ -141,7 +141,7 @@ law ARefusedExternNamesItsCallAndItsErgoName(operation bool, literal bool) {
 		return code == 1 && out.Text() == ""
 	}
 	let row = "{\"code\":\"S109\",\"file\":\"app/main.ergo\",\"line\":\(line),\"column\":\(column),\"extern\":\"dev.hostOpen\",\"message\":" + jsonQuote(message) + "}"
-	let want = "{\"ok\":false,\"command\":\"" + (if run { "run" } else { "build" }) + "\",\"exit_code\":1,\"error\":" + jsonQuote("native route refused: "+at+": S109: "+message) + ",\"diagnostics\":["+row+"]}\n"
+	let want = "{\"ok\":false,\"command\":\"" + (if run { "run" } else { "build" }) + "\",\"exit_code\":1,\"error\":" + jsonQuote("native route refused: "+at+": S109: "+message) + ",\"diagnostics\":[" + row + "]}\n"
 	assert out.Text() == want
 	code == 1 && err.Text() == ""
 }
