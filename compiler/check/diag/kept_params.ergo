@@ -944,9 +944,9 @@ let keptForms = []keptForm{
 	keptForm{params: "p own func() int", result: "func() int", body: "p", want: ""},
 }
 
-let keptFormsLib = "type Point { X int }\n\ntype Named { P Point, S string }\n\ntype Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc Id(s string) string { s }\n\nfunc Own[T own](x own T) T { x }\n"
+let keptFormsLib = "type Point { X int }\n\ntype Named { P Point, S string }\n\ntype Res { n int, path string } implements Closer\n\nfunc Close(r Res) {}\n\nfunc Id(s string) string { s }\n\nfunc Own[T own](x own T) T { x }\n"
 
-let keptFormsHead = "type Rec { Name string, N int }\n\ntype Id string\n\ntype Point { X int }\n\ntype Either = Left{S string} | Right{}\n\ntype Ops {\n\tGet() int,\n}\n\ntype Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc id(s string) string { s }\n\nfunc same(r Rec) Rec { r }\n\nfunc run(f func() int) int { f() }\n\nfunc hold(f own func() int) int { f() }\n\n"
+let keptFormsHead = "type Rec { Name string, N int }\n\ntype Id string\n\ntype Point { X int }\n\ntype Either = Left{S string} | Right{}\n\ntype Ops {\n\tGet() int,\n}\n\ntype Res { n int, path string } implements Closer\n\nfunc Close(r Res) {}\n\nfunc id(s string) string { s }\n\nfunc same(r Rec) Rec { r }\n\nfunc run(f func() int) int { f() }\n\nfunc hold(f own func() int) int { f() }\n\n"
 
 // KeptParamsReadEachForm: each way a body uses its parameter p is kept, at
 // the place that keeps it, or not (keptForms), and a parameter that is a
