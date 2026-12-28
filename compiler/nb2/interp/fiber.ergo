@@ -2538,9 +2538,11 @@ func fiberExploreSchedule(m mut Machine, x mut fiberExplorer) {
 		let ended = runSwapped(m, &fb)
 		fiberExploreName(x, m, fb.id)
 		if !ended && m.waited && !m.moved && m.Steps == s0 {
+			// The turn did nothing and is no pick, so a replay of the picks
+			// never makes it: fb keeps the place it was taken from.
 			x.aside = x.aside.Put(fb.id, true)
 			m.Waited = m.Waited + 1
-			m.queue = m.queue.Append(fb)
+			m.queue = m.queue[0:at].Concat([]fiber{fb}).Concat(m.queue[at:m.queue.Len()])
 			continue
 		}
 		x.picks = x.picks.Append(fiberExplorePath(*x, fb.id))
@@ -2983,4 +2985,36 @@ law RunExploredNamesEachPoint() {
 		}
 	}
 	race
+}
+
+// fiberExploreLists is the enabled tasks of each point, a line a point,
+// in their order, each with its step.
+func fiberExploreLists(points []ExplorePoint) string {
+	let mut lines = []string{}
+	for p in points {
+		let mut steps = []string{}
+		for e in p.Enabled {
+			steps = steps.Append("\(e.Task) \(e.Kind) \(e.Handle)")
+		}
+		lines = lines.Append(strings.Join(steps, ", "))
+	}
+	strings.Join(lines, "\n")
+}
+
+// AReplayMeetsTheEnabledListsOfItsRun: a replay of an explored run's picks
+// meets the run's enabled tasks at every point, in the run's order. The
+// seeded picks of the lost update also turn Main while it still waits for
+// a task: that turn does nothing and is no pick, so the replay never makes
+// it, and it must leave the queue as it was.
+law AReplayMeetsTheEnabledListsOfItsRun() {
+	for s in 0..65 {
+		let mut m = New(fiberExploreLostUpdate(), 100000)
+		let run = RunExplored(&m, []V{}, []string{}, uint64(s))
+		let mut n = New(fiberExploreLostUpdate(), 100000)
+		let again = RunExplored(&n, []V{}, run.Picks, uint64(0))
+		if again.Diverged != "" || fiberExploreLists(again.Points) != fiberExploreLists(run.Points) {
+			return false
+		}
+	}
+	true
 }
