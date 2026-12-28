@@ -206,7 +206,8 @@ func keptFixpoint(sinks [][][]keptSink) [][]bool {
 	for at < work.Len() {
 		let (g, slot) = work[at]
 		at = at + 1
-		for (f, i) in waits[base[g]+slot] {
+		for w in waits[base[g]+slot] {
+			let (f, i) = w
 			if !kept[f][i] {
 				kept[f][i] = true
 				work = work.Append((f, i))

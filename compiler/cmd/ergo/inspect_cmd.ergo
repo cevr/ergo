@@ -282,7 +282,8 @@ test InspectPrintsKeptParams {
 		("/ws/other/other.ergo", "type Res { n int } implements Closer\n\nfunc Close(r own Res) {\n\tlet Res{n} = r\n\tassert n == n\n}\n\nfunc Same(s string) string { s }\n"),
 		("/ws/app/app.ergo", "import other\n\nfunc Name(s string) string {\n\tsame(s)\n}\n\nfunc same(s string) string { s }\n\nfunc Size(s string) int { s.Len() }\n\nfunc Far(s string) string { other.Same(s) }\n\nfunc Give(r own other.Res) other.Res { r }\n\nfunc Any[T](x T) T { x }\n\ntype Ops {\n\tGet() int,\n}\n\nfunc Hold(o Ops) Ops { o }\n"),
 	}
-	for (path, text) in files {
+	for file in files {
+		let (path, text) = file
 		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
 	}
 	let tooling = MemoryTooling("process:inspect")
