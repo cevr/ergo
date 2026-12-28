@@ -162,6 +162,10 @@
 #      every line ran to an exit once; each box failure is one BOX-RETRY line,
 #      never a verdict; nb2fixpoint's box is made large; no box and no scratch
 #      ref are left (DRY_BOX_SEEDS picks the seeds: 1 to 6)
+#  44  native-only-packages-are-checked-in-the-verify: a head that touches an
+#      extern c package: with the tools on, no reach line names it to bin/ergo;
+#      the Light verify's one line checks it and its importers, and that line
+#      red lands nothing; a head that touches none has no such line
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -177,7 +181,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -1835,9 +1839,54 @@ case43() {
   report 43 ok "light-verify-runs-in-boxes: with LAND_VERIFY_BOXES=3, seeds ${DRY_BOX_SEEDS:-1 2 3 4 5 6} of green and red caller lines against stand-in boxes that fail creates, fetches and jobs (lost, killed, killed by memory, red by a failed toolchain download) print the verdict and DONE lines of the sequential landing, each line ran to an exit once, each box failure is one BOX-RETRY line, nb2fixpoint's box is large, and no box or scratch ref is left"
 }
 
+case44() {
+  before=$(three)
+  db=modules/sqlite/csqlite
+  h=$(mkhead dry-44 "$(main_of)" "$db/dry44.ergo" 'func dry44() {}' modules/sqlite/dry44/dry44.ergo 'func dry44() {}') ||
+    { report 44 fail 'mkhead'; return; }
+  # The stand-in landreach prints the lines bin/landreach prints for these heads,
+  # so the case needs no built bin/; DRY44_REACH=$PWD/bin/landreach runs the real one.
+  printf '%s\n' 'cd "$REACH_ROOT" || exit 2' 'echo "env CI=1 $REACH_ERGO check modules/sqlite/dry44"' \
+    "git diff --name-only \"\$REACH_DIFF\" | grep -q '^$db/' || exit 0" \
+    "echo 'native only: $db (extern c at $db/csqlite.ergo:1)'" \
+    "echo 'native only: modules/sqlite/native/sqlite (imports $db)'" >"$T/reach-44.sh" ||
+    { report 44 fail 'writing the stand-in landreach'; return; }
+  reach=${DRY44_REACH:-sh $T/reach-44.sh}
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH="$reach" LAND_ERGO= \
+    LAND_ERGO_BUILD='mkdir -p bin && printf "#!/bin/sh\n" >bin/ergo && chmod +x bin/ergo' \
+    sh "$LAND" precheck --head "dry-44=$h" 2>&1)
+  [ $? = 0 ] || { report 44 fail "the pre-check failed: $out"; return; }
+  printf '%s\n' "$out" | grep -q 'bin/ergo check modules/sqlite/dry44$' ||
+    { report 44 fail "the plain package has no reach line: $out"; return; }
+  printf '%s\n' "$out" | grep ' check ' | grep -qF "$db" &&
+    { report 44 fail "a reach line names the native-only package: $out"; return; }
+  printf '%s\n' "$out" | grep -qF -- "-- reach: native only: $db (extern c at $db/" ||
+    { report 44 fail "the pre-check does not name the native-only package: $out"; return; }
+  # The stand-in checker keeps the packages it is given and is red.
+  printf '%s\n' 'printf "%s\n" "$@" >"$LAND_DRY_ROOT/native-44"' 'exit 1' >"$T/native-44.sh" ||
+    { report 44 fail 'writing the red checker'; return; }
+  out=$(LAND_REACH="$reach" LAND_NATIVE_ONLY="sh $T/native-44.sh" \
+    sh "$LAND" run --group d44 --mode ordinary --head "dry-44=$h" 2>&1)
+  [ $? != 0 ] || { report 44 fail "a red native-only package landed: $out"; return; }
+  [ "$(three)" = "$before" ] || { report 44 fail "the hashes moved: $before -> $(three)"; return; }
+  [ -e "$T/native-44" ] || { report 44 fail "the verify never ran the checker: $out"; return; }
+  grep -qx "$db" "$T/native-44" && grep -qx 'modules/sqlite/native/sqlite' "$T/native-44" && ! grep -q 'dry44' "$T/native-44" ||
+    { report 44 fail "the verify line checks $(tr '\n' ' ' <"$T/native-44"), not the package and its importers alone"; return; }
+  grep -q "^  exit 1: the native-only packages' Ergo check: .*$db" "$T/logs/gd44.log" ||
+    { report 44 fail "the red line is not named: $(tail -n 20 "$T/logs/gd44.log")"; return; }
+  rm -f "$T/native-44"
+  h=$(mkhead dry-44-plain "$(main_of)" modules/sqlite/dry44/dry44.ergo 'func dry44() {}') || { report 44 fail 'mkhead plain'; return; }
+  out=$(LAND_REACH="$reach" LAND_NATIVE_ONLY="sh $T/native-44.sh" \
+    sh "$LAND" run --group d44p --mode ordinary --head "dry-44-plain=$h" 2>&1)
+  [ $? = 0 ] || { report 44 fail "the plain head did not land: $out"; return; }
+  [ ! -e "$T/native-44" ] && ! grep -q 'native-only packages' "$T/logs/gd44p.log" ||
+    { report 44 fail 'a landing with no native-only package has the line'; return; }
+  report 44 ok "native-only-packages-are-checked-in-the-verify: no reach line names an extern c package to bin/ergo; the Light verify checks it and its importers on one line, red there lands nothing, and a landing that reaches none has no such line"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done
