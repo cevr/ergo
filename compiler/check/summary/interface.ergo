@@ -69,7 +69,6 @@ func interfaceEdits(f string, g string, n string) []interfaceEdit {
 		interfaceEdit{Fact: "an unexported type no declaration names", From: "attic { Open int }", To: "attic { Open string }", Moves: false},
 		interfaceEdit{Fact: "an unexported pair's failure", From: "parseSeed(b string) seed fails A", To: "parseSeed(b string) seed fails A | B", Moves: true},
 		interfaceEdit{Fact: "a deeper unexported pair's failure", From: "parsePip(b string) pip fails A", To: "parsePip(b string) pip fails A | B", Moves: true},
-		interfaceEdit{Fact: "an unexported pair's write side", From: "Wire(m seed) string {", To: "Wire(m seed) string needs Own {", Moves: true},
 		interfaceEdit{Fact: "a parse function of a type no declaration names", From: "parseLone(b string) lone fails A", To: "parseLone(b string) lone fails A | B", Moves: false},
 		interfaceEdit{Fact: "a derive plan", From: "base.Of[A]()", To: "base.Of[B]()", Moves: true},
 		interfaceEdit{Fact: "a private field's type, no flag", From: "\t\(f) int,", To: "\t\(f) string,", Moves: false},

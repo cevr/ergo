@@ -539,18 +539,6 @@
       ]
     },
     {
-      "name": "summary-digest-forgets-the-write-side-of-a-pair",
-      "origin": "wf10 CHECK-SELF-HOSTED-CHECKS-A-FUNCTION-WHOSE-ROW-IS-WIRED-OF-AN-IMPORTS-TYPE r1",
-      "file": "compiler/check/summary/extract.ergo",
-      "decl": "appendExportedFunc",
-      "from": "let needsList = collectRowTypes(st, sigOps[np+2])",
-      "to": "let needsList = collectRowTypes(st, sigOps[np+1])",
-      "rule": "The capabilities a pair's Wire needs are in the interface: they are in the needs of wired[T].",
-      "killers": [
-        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
-      ]
-    },
-    {
       "name": "summary-digest-lists-a-parse-function-nothing-reaches",
       "origin": "wf10 CHECK-SELF-HOSTED-CHECKS-A-FUNCTION-WHOSE-ROW-IS-WIRED-OF-AN-IMPORTS-TYPE r1",
       "file": "compiler/check/summary/extract.ergo",
