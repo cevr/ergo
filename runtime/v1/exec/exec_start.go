@@ -520,6 +520,14 @@ func ExecHostRunningExited(rd *RunningReader) bool {
 //ergo:wait caller
 func ExecHostRunningWait(t *rt.Task, rd *RunningReader) int { return (*Running)(rd).Wait(t) }
 
+// ExecHostRunningStop is r.Stop(ct) of the Running rd views, the runtime's
+// ergo_exec_running_stop. It goes with the Go route.
+//
+//ergo:host
+//ergo:wait none
+//ergo:release caller
+func ExecHostRunningStop(ct *rt.Task, rd *RunningReader) int { return (*Running)(rd).Stop(ct) }
+
 // timer is r.after(d), or a channel that never fires when r has no clock
 // (the Script's replay, whose program has ended and whose lines are read).
 func (r *Running) timer(d time.Duration) <-chan time.Time {
