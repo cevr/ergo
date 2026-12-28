@@ -84,11 +84,16 @@
 #                     native.laws; none: nothing runs
 #   LAND_STD_LAW_LEDGER the command that holds the std laws' ledger lines (go test -count=1
 #                     -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib). It runs
-#                     in the candidate, and in the pre-check's trial tree when reach emitted no
-#                     such line, whenever the batch changes std, internal/lawledger, the lower
-#                     or stdlib test trees that declare runners, or runtime/v1; a merge that
-#                     only edited internal/lawledger/testdata/runners.txt bypassed both and
-#                     left main 508 red
+#                     in the candidate, and in the pre-check's trial tree when reach runs and
+#                     emitted no such line, whenever the batch changes std, internal/lawledger,
+#                     the lower or stdlib test trees that declare runners, or runtime/v1; a
+#                     merge that only edited internal/lawledger/testdata/runners.txt bypassed
+#                     both and left main 508 red. With reach off the pre-check skips it, since
+#                     the trial is not regenerated and the candidate judges the same ledger
+#   LAND_REACH_CHECKS run: reach_checks regenerates the trial and runs the reach lines (and
+#                     the law ledger pre-check); off or after: reach_checks is skipped whole
+#                     (no trial checkout, regeneration, checker build or law ledger pre-check;
+#                     the old spelling LAND_REACH=true does the same) (run)
 #   LAND_STD_CHECKS   run: the std law suite line runs in the Light verify; after: the
 #                     after-landing run holds the suite and the lander keeps only the std law
 #                     ledger check (run)
@@ -107,8 +112,8 @@
 # every path above and the origin: LAND_TOOLS=skip (tools and Go checks are
 # logged, not run) and LAND_KILL_AT=STEP (the lander kills itself there).
 # Under LAND_TOOLS=skip a command named by LAND_RESIDUE,
-# LAND_BODIES, LAND_STDSNAP, LAND_DODFLOOR, LAND_NATIVE_EXTERNS, LAND_STD_LAW_LEDGER
-# or LAND_SURFACES still runs: each variable is a dry case's seam, as LAND_AFTER is.
+# LAND_LINKED, LAND_BODIES, LAND_STDSNAP, LAND_DODFLOOR, LAND_NATIVE_EXTERNS, LAND_STD_LAW_LEDGER,
+# LAND_NATIVE_ONLY or LAND_SURFACES still runs: each variable is a dry case's seam, as LAND_AFTER is.
 #   LAND_ERGO         the checker the reach importer lines run (empty: bin/ergo
 #                     built in the trial's scratch checkout, never the hub's)
 #   LAND_ERGO_BUILD   the command that builds that bin/ergo, run in the trial
@@ -168,6 +173,8 @@ setup() {
   NATIVE_EXTERNS=${LAND_NATIVE_EXTERNS:-sh -c '[ -x bin/ergo ] || sh scripts/build-ergo.sh --only-stage0; cd compiler && ../bin/ergo run ./nb2/cmd/nb2 -- externs ../std'}
   ERGO_BUILD_DEFAULT='sh scripts/build-ergo.sh --only-stage0'
   STD_LAW_LEDGER=${LAND_STD_LAW_LEDGER:-go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib}
+  REACH_CHECKS=${LAND_REACH_CHECKS:-run}
+  case $REACH_CHECKS in run | off | after) ;; *) fail "LAND_REACH_CHECKS is run, off or after, not $REACH_CHECKS" ;; esac
   STD_CHECKS=${LAND_STD_CHECKS:-run}
   case $STD_CHECKS in run | after) ;; *) fail "LAND_STD_CHECKS is run or after, not $STD_CHECKS" ;; esac
   REGEN=${LAND_DERIVED_REGEN:-go run ./scripts/linked}
@@ -503,7 +510,8 @@ source_counts() {
 
 # reach_checks asks bin/landreach for the checks the trial diff ($1 to
 # $2) reaches: the guard rows of scripts/land/reach.tsv and a bin/ergo check
-# of every touched Ergo package and its importers. reach reads the trial
+# of every touched Ergo package and its importers, but the native-only ones,
+# which it names and the Light verify checks (lander_native_only). reach reads the trial
 # tree, a scratch checkout of $2, so a package a head deletes (or leaves
 # without .ergo files) is not named as one, while its importers at the trial
 # still are. Before the trial's checker is built, a trial diff that touches
@@ -570,7 +578,18 @@ reach_law_ledger() {
   std_law_ledger_check "$1" "$2" "$3" pre-check
 }
 
+# reach_off reports whether the pre-check's reach checks are off: either the
+# caller set LAND_REACH_CHECKS to off/after, or used the old spelling
+# LAND_REACH=true.
+reach_off() {
+  [ "$REACH_CHECKS" != run ] || [ "${LAND_REACH:-}" = true ]
+}
+
 reach_checks() {
+  if reach_off; then
+    echo "-- reach: skipped (off)"
+    return 0
+  fi
   if [ "$TOOLS" = skip ] && [ -z "${LAND_REACH:-}" ]; then
     echo "-- reach: skipped (LAND_TOOLS=skip)"
     return 0
@@ -606,9 +625,19 @@ reach_checks() {
         echo "== regenerate the derived files in the trial (inputs changed: $(printf '%s\n' "$rc_in" | head -n 3 | tr '\n' ' '))"
         if ! rc_gout=$( cd "$rc_tree" && bounded sh -c "$REGEN" </dev/null 2>&1 ); then
           [ -z "$rc_gout" ] || printf '%s\n' "$rc_gout"
-          echo "REFUSED reach: the derived files did not regenerate in $rc_tree"
-          rm -rf "$rc_dir"
-          return 1
+          if printf '%s\n' "$rc_gout" | grep -q -- 'scripts/linked -bootstrap'; then
+            echo "-- scripts/linked asked for two-stage bootstrap; running -bootstrap"
+            if ! rc_gout=$( cd "$rc_tree" && bounded sh -c "$REGEN -bootstrap" </dev/null 2>&1 ); then
+              [ -z "$rc_gout" ] || printf '%s\n' "$rc_gout"
+              echo "REFUSED reach: the derived files did not regenerate in $rc_tree"
+              rm -rf "$rc_dir"
+              return 1
+            fi
+          else
+            echo "REFUSED reach: the derived files did not regenerate in $rc_tree"
+            rm -rf "$rc_dir"
+            return 1
+          fi
         fi
         echo "exit 0 $(now)"
         ;;
@@ -649,6 +678,8 @@ reach_checks() {
     return 1
   fi
   echo "== reach $rc_diff"
+  printf '%s\n' "$rc_out" | sed -n 's/^native only: .*$/-- reach: &: the Light verify checks it/p'
+  rc_out=$(printf '%s\n' "$rc_out" | sed '/^native only: /d')
   if [ -z "$rc_out" ]; then
     echo "-- reach: no check"
     if ! reach_law_ledger "$rc_tree" "$1" "$2"; then
@@ -992,6 +1023,49 @@ vline_end() {
 STD_RUN='TestStdGoShareOnlyFalls|TestStdSnapshotIsCurrent|TestStdExternCallersHoldAuthority|TestStdLawLedger|TestStdHostProvidersHaveAuthority|TestStdCoverageIsTotal|TestStdFSScanLawsRun|TestExternArgumentClauses'
 SEAL_RUN='TestSealingIsTheVisibilityRule'
 
+# lander_native_only checks, with bin/ergo-self, the packages this landing
+# reaches that are native only: bin/ergo refuses one by name (S109), so
+# bin/landreach leaves them out of the reach lines and prints each as
+# "native only: DIR (WHY)". It asks the lane's own bin/landreach over the
+# landing's diff, as the pre-check's answer is not kept (a resumed landing and
+# --drop-bad have none). None named is no line. A red one fails the landing:
+# there is no base arm. Under LAND_TOOLS=skip it asks only the landreach a dry
+# case names (LAND_REACH), and runs only a checker one names (LAND_NATIVE_ONLY).
+lander_native_only() {
+  ln_check=${LAND_NATIVE_ONLY:-env CI=1 bin/ergo-self check}
+  if [ "$TOOLS" = skip ] && [ -z "${LAND_REACH:-}" ]; then
+    echo "-- the native-only packages' Ergo check (skipped: LAND_TOOLS=skip): $ln_check of each package bin/landreach names"
+    return 0
+  fi
+  if ! ln_out=$(REACH_ROOT=. REACH_DIFF=$P..HEAD REACH_TSV=$HERE/reach.tsv REACH_ERGO=bin/ergo \
+    sh -c "${LAND_REACH:-bin/landreach}" 2>&1); then
+    printf '%s\n' "$ln_out"
+    vline "the native-only packages' Ergo check: landreach cannot name them" false
+    return
+  fi
+  ln_pkgs=$(printf '%s\n' "$ln_out" | sed -n 's/^native only: \([^ ]*\) .*$/\1/p' | tr '\n' ' ')
+  ln_pkgs=${ln_pkgs% }
+  [ -n "$ln_pkgs" ] || return 0
+  if [ "$TOOLS" = skip ] && [ -z "${LAND_NATIVE_ONLY:-}" ]; then
+    echo "-- the native-only packages' Ergo check: $ln_check $ln_pkgs (skipped: LAND_TOOLS=skip)"
+    return 0
+  fi
+  # One line for each module, as the reach lines have.
+  ln_mods=$(for p in $ln_pkgs; do
+    m=$p
+    while [ "$m" != . ] && [ ! -f "$m/ergo.mod" ]; do m=$(dirname "$m"); done
+    echo "$m"
+  done | sort -u)
+  for ln_mod in $ln_mods; do
+    ln_batch=$(for p in $ln_pkgs; do
+      m=$p
+      while [ "$m" != . ] && [ ! -f "$m/ergo.mod" ]; do m=$(dirname "$m"); done
+      [ "$m" != "$ln_mod" ] || printf ' %s' "$p"
+    done)
+    vline "the native-only packages' Ergo check: $ln_check$ln_batch" bounded timeout "$VERIFY_TIMEOUT" sh -c "$ln_check$ln_batch" || return 1
+  done
+}
+
 # lander_cheap runs the lander's own checks of under about a minute, before
 # the heads' lines: the hygiene rules, then residue (each its fix pass first,
 # whose fixes are committed and whose exit is recorded; then each alone, a
@@ -1028,6 +1102,7 @@ lander_cheap() {
       echo "-- the std checks (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '$STD_RUN' ./internal/stage0/stdlib ./internal/stage0/stdlib/pkgs"
       echo "-- the std Ergo check (skipped: LAND_TOOLS=skip): bin/ergo-self check ./std/..."
     fi
+    lander_native_only || return 1
     echo "-- the sealing check (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '^$SEAL_RUN$' ./internal/stage0/check"
     return 0
   fi
@@ -1043,6 +1118,7 @@ lander_cheap() {
       -run "$STD_RUN" ./internal/stage0/stdlib ./internal/stage0/stdlib/pkgs || return 1
     vline "the std Ergo check" bounded timeout "$VERIFY_TIMEOUT" bin/ergo-self check ./std/... || return 1
   fi
+  lander_native_only || return 1
   vline "the sealing check" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
     -run "^$SEAL_RUN\$" ./internal/stage0/check
 }
@@ -1824,6 +1900,47 @@ derive_mode() {
   return 0
 }
 
+# linked_make runs scripts/linked in the candidate. When the plain run asks
+# for the two-stage bootstrap (a node-layout change or new syntax that the
+# checked-in linked parser cannot read), it falls back to
+# 'go run ./scripts/linked -bootstrap'. Under LAND_TOOLS=skip only a dry
+# case's seam (LAND_LINKED) runs; else the command is logged.
+linked_make() {
+  [ -z "$PREFLIGHT" ] || PF_STEP="the linked compiler"
+  [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
+  if [ "$TOOLS" = skip ] && [ -z "${LAND_LINKED:-}" ]; then
+    echo "== go run ./scripts/linked"
+    echo "exit 0 $(now) (skipped: LAND_TOOLS=skip)"
+    return 0
+  fi
+  lm_cmd=${LAND_LINKED:-go run ./scripts/linked}
+  PF_STEP=$lm_cmd
+  echo "== $lm_cmd"
+  lm_out=$(mktemp) || { echo "cannot make temp file for scripts/linked"; failed 1; return 1; }
+  bounded sh -c "$lm_cmd" </dev/null >"$lm_out" 2>&1
+  lm_r=$?
+  cat "$lm_out"
+  echo "exit $lm_r $(now)"
+  if [ "$lm_r" = 0 ]; then
+    rm -f "$lm_out"
+    return 0
+  fi
+  if grep -q -- 'scripts/linked -bootstrap' "$lm_out"; then
+    rm -f "$lm_out"
+    echo "-- scripts/linked asked for two-stage bootstrap; running -bootstrap"
+    lm_bs="$lm_cmd -bootstrap"
+    PF_STEP=$lm_bs
+    echo "== $lm_bs"
+    bounded sh -c "$lm_bs" </dev/null
+    lm_r=$?
+    echo "exit $lm_r $(now)"
+    [ "$lm_r" = 0 ] || failed "$lm_r"
+    return 0
+  fi
+  rm -f "$lm_out"
+  failed "$lm_r"
+}
+
 # bodies_make runs exportgen and update-bodies.sh when bodies' closure changed.
 bodies_make() {
   [ -z "$PREFLIGHT" ] || PF_STEP="the runtime body table"
@@ -2054,14 +2171,13 @@ surfaces_make() {
 run_candidate() {
   mark merged
   prebuilt_make
-  bodies_make
   if [ "$MODE" = bump ]; then
-    tool go run ./scripts/linked
-    tool sh scripts/build-ergo.sh
+    linked_make
   fi
+  bodies_make
   stdsnap_make
   if [ "$MODE" = bump ]; then
-    tool go run ./scripts/linked
+    linked_make
     tool sh scripts/build-ergo.sh
   fi
   tool go build ./...
