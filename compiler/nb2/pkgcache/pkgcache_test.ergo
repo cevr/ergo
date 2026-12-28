@@ -217,3 +217,285 @@ law PkgCacheKeyTracksImportInterfaceDigest(seed int) {
 	let bldOk = pkgcacheDecodeBuild(rawBld, kBase).IsSome() && !pkgcacheDecodeBuild(rawBld, kSig).IsSome()
 	kBase == kBody && kBase != kSig && kBase != kAsset && kBase != kPkg && kBase != kTgt && kBase != kStrict && kBase != kDerives && kBase != kExt && kBase != kComp && entOk && bldOk
 }
+
+func pkgcacheTestTreeMkdir(m fstest.Memory, dir string) bool {
+	m.MkdirAll(dir) catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	true
+}
+
+func pkgcacheTestTreeWrite(m fstest.Memory, path string, text string) bool {
+	m.WriteFile(path, text) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	true
+}
+
+func pkgcacheTestTreeRemove(m fstest.Memory, path string) bool {
+	m.Remove(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	true
+}
+
+func pkgcacheTestTreeSetup(pattern string, probe string) (fstest.Memory, bool) {
+	let m = fstest.NewMemory()
+	let dirs = []string{"/std/fs", "/std/embed", "/ws/app/data", "/cache"}
+	for d in dirs {
+		if !pkgcacheTestTreeMkdir(m, d) {
+			return (m, false)
+		}
+	}
+	let fsSrc = "type NotFound { Path string }\n\ntype Denied { Path string }\n\ntype Failed { Path string, Reason string }\n\ntype Info { Name string, Size int, Dir bool, Perm int }\n\ntype Files {\n\tReadFile(path string) string fails NotFound | Denied | Failed,\n\tReadDir(path string) []string fails NotFound | Denied | Failed,\n\tStat(path string) Info fails NotFound | Denied | Failed,\n\tLstat(path string) Info fails NotFound | Denied | Failed,\n}\n"
+	let embedSrc = "import fs\n\nextern go github.com/cevr/ergo/runtime/v1.FS type FS {\n\truntimeOnly(),\n\t..fs.Files,\n}\n\n// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n"
+	let embedNative = "import fs\n\ntype tree { paths []string, data []string }\n\nfunc newTree(paths []string, data []string) tree { tree{paths: paths, data: data} }\n\nfunc readFile(t tree, name string) string fails fs.NotFound | fs.Denied | fs.Failed {\n\tfor i in 0..t.paths.Len() {\n\t\tif t.paths[i] == name {\n\t\t\treturn t.data[i]\n\t\t}\n\t}\n\treturn fs.NotFound{Path: name}\n}\n\nfunc readDir(t tree, name string) []string fails fs.NotFound | fs.Denied | fs.Failed {\n\tlet _ = t\n\treturn fs.NotFound{Path: name}\n}\n\nfunc stat(t tree, name string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {\n\tlet _ = t\n\treturn fs.NotFound{Path: name}\n}\n\nfunc lstat(t tree, name string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {\n\tlet _ = t\n\treturn fs.NotFound{Path: name}\n}\n"
+	let appSrc = "import embed\nimport fs\n\nlet assets = embed.File[embed.FS](\"\(pattern)\")\n\nfunc Main(argc int) int {\n\tlet s = assets.ReadFile(\"\(probe)\") catch {\n\tcase fs.NotFound | fs.Denied | fs.Failed:\n\t\treturn argc\n\t}\n\ts.Len() + argc\n}\n"
+	let paths = []string{
+		"/std/ergo.mod",
+		"/std/builtin.ergo",
+		"/std/prelude.ergo",
+		"/std/native.externs",
+		"/std/fs/fs.ergo",
+		"/std/embed/embed.ergo",
+		"/std/embed/native.ergo",
+		"/ws/ergo.mod",
+		"/ws/app/app.ergo",
+		"/ws/app/a.txt",
+		"/ws/app/b.txt",
+		"/ws/app/note.md",
+		"/ws/app/extra.md",
+		"/ws/app/data/a.txt",
+		"/ws/app/data/b.txt",
+		"/ws/app/data/note.md",
+		"/ws/app/data/extra.md",
+		"/ws/app/data/.dot",
+		"/ws/app/data/.keep",
+	}
+	let bodies = []string{
+		"module github.com/cevr/ergo/std\n",
+		"",
+		"",
+		"github.com/cevr/ergo/runtime/v1.FS\tembed\ttree\n",
+		fsSrc,
+		embedSrc,
+		embedNative,
+		"module sample\n",
+		appSrc,
+		"root-a",
+		"root-b",
+		"root-note",
+		"root-extra",
+		"data-a",
+		"data-b",
+		"data-note",
+		"data-extra",
+		"data-dot",
+		"data-keep",
+	}
+	for i in 0..paths.Len() {
+		if !pkgcacheTestTreeWrite(m, paths[i], bodies[i]) {
+			return (m, false)
+		}
+	}
+	(m, true)
+}
+
+func pkgcacheTestTreeBuild(m fstest.Memory, fresh bool) (bool, BuildResult) {
+	with context {
+		fs.Files:          m,
+		fs.Writes:         m,
+		fs.Entries:        m,
+		fs.Scans:          m,
+		modcheck.Expander: modcheck.NoDerives,
+	} {
+		let res = Build([]string{"./app"}, "/ws", BuildOpts{
+			Root:           "/cache",
+			CompilerID:     "pkgcache-tree-test-v1",
+			Target:         "linux/amd64",
+			Strict:         false,
+			MaxBytes:       DefaultMaxBytes,
+			Fresh:          fresh,
+			FreshFiles:     option.None,
+			StdDir:         "/std",
+			StdFlag:        "",
+			Env:            Map[string, string]{},
+			Exe:            "/bin/ergo-nb2",
+			CheckLocalDeps: false,
+			WithCLinks:     false,
+			Derives:        false,
+			Workers:        1,
+		}) catch {
+		case Unchecked:
+			return (false, BuildResult{
+				Report:  modcheck.Report{Checked: false, Packages: []string{}, WaveCount: uint32(0), Revision: "", Diagnostics: []modcheck.Finding{}, Facts: []string{}},
+				Root:    "",
+				StdDir:  "",
+				Image:   "",
+				Refusal: "",
+				Stats:   Stats{PkgHits: 0, PkgMisses: 0, Diagnosed: 0, BuildHit: false, Checked: []string{}},
+			})
+		}
+		(true, res)
+	}
+}
+
+// AnUnchangedTreePatternHitsTheBuildCache: an in-memory package embedding a
+// tree by a glob ("*.txt", "data/*.txt"), a plain folder ("data"), or an
+// "all:" folder ("all:data") hits the build cache on a second unchanged build
+// (BuildHit true, PkgMisses 0, Diagnosed 0), misses and matches Fresh when a
+// selected file is changed, added or removed, and matches Fresh (hitting when
+// outside a scanned folder) when an unselected file is changed, added or
+// removed.
+// Kills pkgcache-tree-pattern-read-as-a-folder and pkgcache-tree-refs-not-compared.
+law AnUnchangedTreePatternHitsTheBuildCache(p0 bool, p1 bool, e0 bool, e1 bool, sel bool) {
+	let patKind = (if p0 { 2 } else { 0 }) + (if p1 { 1 } else { 0 })
+	let op = (if e0 { 2 } else { 0 }) + (if e1 { 1 } else { 0 })
+	let pattern = if patKind == 0 {
+		"*.txt"
+	} else if patKind == 1 {
+		"data/*.txt"
+	} else if patKind == 2 {
+		"data"
+	} else {
+		"all:data"
+	}
+	let probe = if patKind == 0 {
+		"a.txt"
+	} else if patKind == 3 {
+		"data/.dot"
+	} else {
+		"data/a.txt"
+	}
+	let (m, okSetup) = pkgcacheTestTreeSetup(pattern, probe)
+	if !okSetup {
+		return false
+	}
+
+	let (ok1, r1) = pkgcacheTestTreeBuild(m, false)
+	if !ok1 || !r1.Report.Checked || r1.Refusal != "" || r1.Image == "" || r1.Stats.BuildHit || r1.Stats.PkgMisses == 0 {
+		return false
+	}
+
+	let (ok2, r2) = pkgcacheTestTreeBuild(m, false)
+	if !ok2 || !r2.Report.Checked || r2.Refusal != "" || r2.Image != r1.Image {
+		return false
+	}
+	if !r2.Stats.BuildHit || r2.Stats.PkgMisses != 0 || r2.Stats.Diagnosed != 0 {
+		return false
+	}
+
+	let mut expectHit = !sel
+	let mut okEdit = false
+	if sel {
+		if patKind == 0 {
+			okEdit = if op == 0 {
+				pkgcacheTestTreeWrite(m, "/ws/app/a.txt", "root-a-v2")
+			} else if op == 1 {
+				pkgcacheTestTreeWrite(m, "/ws/app/c.txt", "root-c")
+			} else if op == 2 {
+				pkgcacheTestTreeRemove(m, "/ws/app/b.txt")
+			} else {
+				pkgcacheTestTreeWrite(m, "/ws/app/b.txt", "root-b-v2")
+			}
+		} else if patKind == 1 {
+			okEdit = if op == 0 {
+				pkgcacheTestTreeWrite(m, "/ws/app/data/a.txt", "data-a-v2")
+			} else if op == 1 {
+				pkgcacheTestTreeWrite(m, "/ws/app/data/c.txt", "data-c")
+			} else if op == 2 {
+				pkgcacheTestTreeRemove(m, "/ws/app/data/b.txt")
+			} else {
+				pkgcacheTestTreeWrite(m, "/ws/app/data/b.txt", "data-b-v2")
+			}
+		} else if patKind == 2 {
+			okEdit = if op == 0 {
+				pkgcacheTestTreeWrite(m, "/ws/app/data/a.txt", "data-a-v2")
+			} else if op == 1 {
+				pkgcacheTestTreeWrite(m, "/ws/app/data/c.txt", "data-c")
+			} else if op == 2 {
+				pkgcacheTestTreeRemove(m, "/ws/app/data/b.txt")
+			} else {
+				pkgcacheTestTreeWrite(m, "/ws/app/data/note.md", "data-note-v2")
+			}
+		} else {
+			okEdit = if op == 0 {
+				pkgcacheTestTreeWrite(m, "/ws/app/data/.dot", "data-dot-v2")
+			} else if op == 1 {
+				pkgcacheTestTreeWrite(m, "/ws/app/data/.added", "data-added")
+			} else if op == 2 {
+				pkgcacheTestTreeRemove(m, "/ws/app/data/.keep")
+			} else {
+				pkgcacheTestTreeWrite(m, "/ws/app/data/a.txt", "data-a-v2")
+			}
+		}
+	} else {
+		if patKind == 0 {
+			okEdit = if op == 0 {
+				pkgcacheTestTreeWrite(m, "/ws/app/note.md", "root-note-v2")
+			} else if op == 1 {
+				pkgcacheTestTreeWrite(m, "/ws/app/new.md", "root-new")
+			} else if op == 2 {
+				pkgcacheTestTreeRemove(m, "/ws/app/extra.md")
+			} else {
+				pkgcacheTestTreeWrite(m, "/ws/app/data/a.txt", "data-a-v2")
+			}
+		} else if patKind == 1 {
+			okEdit = if op == 0 {
+				pkgcacheTestTreeWrite(m, "/ws/app/data/note.md", "data-note-v2")
+			} else if op == 1 {
+				pkgcacheTestTreeWrite(m, "/ws/app/data/new.md", "data-new")
+			} else if op == 2 {
+				pkgcacheTestTreeRemove(m, "/ws/app/data/extra.md")
+			} else {
+				pkgcacheTestTreeWrite(m, "/ws/app/data/.dot", "data-dot-v2")
+			}
+		} else if patKind == 2 {
+			if op == 3 {
+				expectHit = false
+				okEdit = pkgcacheTestTreeWrite(m, "/ws/app/data/.dot", "data-dot-v2")
+			} else if op == 0 {
+				okEdit = pkgcacheTestTreeWrite(m, "/ws/app/note.md", "root-note-v2")
+			} else if op == 1 {
+				okEdit = pkgcacheTestTreeWrite(m, "/ws/app/new.md", "root-new")
+			} else {
+				okEdit = pkgcacheTestTreeRemove(m, "/ws/app/extra.md")
+			}
+		} else {
+			okEdit = if op == 0 {
+				pkgcacheTestTreeWrite(m, "/ws/app/note.md", "root-note-v2")
+			} else if op == 1 {
+				pkgcacheTestTreeWrite(m, "/ws/app/new.md", "root-new")
+			} else if op == 2 {
+				pkgcacheTestTreeRemove(m, "/ws/app/extra.md")
+			} else {
+				pkgcacheTestTreeWrite(m, "/ws/app/a.txt", "root-a-v2")
+			}
+		}
+	}
+	if !okEdit {
+		return false
+	}
+
+	let (ok3, r3) = pkgcacheTestTreeBuild(m, false)
+	let (okF, rF) = pkgcacheTestTreeBuild(m, true)
+	if !ok3 || !okF || !r3.Report.Checked || !rF.Report.Checked || r3.Refusal != "" || rF.Refusal != "" {
+		return false
+	}
+	if r3.Image != rF.Image {
+		return false
+	}
+	if sel {
+		return !r3.Stats.BuildHit && r3.Stats.PkgMisses >= 1 && r3.Image != r1.Image
+	}
+	if r3.Image != r1.Image {
+		return false
+	}
+	if expectHit {
+		return r3.Stats.BuildHit && r3.Stats.PkgMisses == 0 && r3.Stats.Diagnosed == 0
+	}
+	true
+}
