@@ -68,10 +68,11 @@ func DefaultMutantBound() MutantBound {
 
 // Wrap is c run under b: /bin/sh sets RLIMIT_DATA (ulimit -d, in KiB) and
 // execs timeout(1) with b's deadline over c's program and arguments, in
-// c's folder and environment.
+// c's folder and environment: PWD, which sh sets by itself, is unset when c
+// sets none.
 func Wrap(b MutantBound, c exec.Command) exec.Command {
 	let data = if b.Memory == uint64(0) { "unlimited" } else { strconv.Itoa(int((b.Memory + uint64(1023)) / uint64(1024))) }
-	let script = "ulimit -d " + data + " && exec timeout -k 10 " + strconv.Itoa(b.DeadlineSecs) + " \"$0\" \"$@\""
+	let script = "ulimit -d " + data + (if c.Env.Get("PWD") == option.None { " && unset PWD" } else { "" }) + " && exec timeout -k 10 " + strconv.Itoa(b.DeadlineSecs) + " \"$0\" \"$@\""
 	exec.Command{..c, Name: "/bin/sh", Args: []string{"-c", script, c.Name}.Concat(c.Args)}
 }
 
@@ -4368,7 +4369,7 @@ law MutantKillerRunIsBoundedAndAKilledRunIsUnjudged(pick uint8, mib uint16, secs
 	case fs.NotFound | fs.Denied | fs.Failed:
 		""
 	}
-	let want = "ulimit -d " + strconv.Itoa(mibs*1024) + " && exec timeout -k 10 " + strconv.Itoa(deadline) + " "
+	let want = "ulimit -d " + strconv.Itoa(mibs*1024) + " && unset PWD && exec timeout -k 10 " + strconv.Itoa(deadline) + " "
 	let mut bounded = logText != ""
 	for line in strings.Split(logText, "\n") {
 		if line != "" && !strings.Contains(line, want) {
