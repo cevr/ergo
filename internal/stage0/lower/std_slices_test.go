@@ -680,7 +680,7 @@ func TestStdSlicesLawsRun(t *testing.T) {
 // NonEmptyArray, so an empty one is a type error there; here it is None.
 // The cases that conformance/effect-cases.json records (sort, map, filter,
 // reduce) print their output after a line "== <case id>", and each is a
-// subtest named after its case id (scripts/conformance: a row's evidence
+// subtest named after its case id (compiler/conformance: a row's evidence
 // test runs the subtest of its case). Effect's index forms (map, filter
 // and reduce with a callback that takes the index) and its Set inputs
 // have no Ergo form: Transform, Filter and Fold take the element only.

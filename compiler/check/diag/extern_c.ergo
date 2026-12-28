@@ -413,7 +413,7 @@ law ExternCProgramIsClean(n int) {
 func externCProgramDiags(src string) []string {
 	let mut u = diag9Unit([]bind.File{bind.File{Name: "prog.ergo", Parsed: syntax.Parse(src)}})
 	u.Tab.Foreign = types.QualifierForeign()
-	let t = load.TypeAt(load.LoadAll([]load.Unit{u}, []types.Iface{}, 1), 0)
+	let mut t = load.TypeAt(load.LoadAll([]load.Unit{u}, []types.Iface{}, 1), 0)
 	let mut out = slices.Repeat([]string{"typer"}, t.T.Diags.Len())
 	for d in t.T.LookupDiags {
 		out = out.Append(d.Message)
@@ -421,7 +421,7 @@ func externCProgramDiags(src string) []string {
 	for d in t.T.ExactDiags {
 		out = out.Append(d.Message)
 	}
-	for d in ImportedMembers(t.S, t.K).Concat(EntryNeeds(t.S, t.K)).Concat(ExternValues(t.K)) {
+	for d in ImportedMembers(&t.S, t.K).Concat(EntryNeeds(&t.S, t.K)).Concat(ExternValues(t.K)) {
 		out = out.Append(d.Message)
 	}
 	out

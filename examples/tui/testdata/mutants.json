@@ -74,8 +74,8 @@
       "name": "picker-visible-case-sensitive",
       "origin": "wf10 T-H-LEDGER-EX-TUI",
       "file": "examples/tui/picker/model.ergo",
-      "from": "\t\tif strings.Contains(strings.ToLower(item), want) {\n",
-      "to": "\t\tif strings.Contains(item, want) {\n",
+      "from": "\t\tif strings.ContainsFold(item, v.Filter) {\n",
+      "to": "\t\tif strings.Contains(item, v.Filter) {\n",
       "rule": "VisibleIsTheMatches: Visible matches items against the filter case-insensitively.",
       "killers": [
         "examples/tui/picker:law:VisibleIsTheMatches"

@@ -126,7 +126,7 @@ func main() needs Console {
 		t.Errorf("exit %d\nstdout %q\nwant   %q\nstderr %s", code, head, want, firstLines(stderr, 10))
 	}
 	// The conformance cases, each a subtest named after its case id in
-	// conformance/effect-cases.json (scripts/conformance: a row's evidence
+	// conformance/effect-cases.json (compiler/conformance: a row's evidence
 	// test runs the subtest of its case).
 	t.Run("effect.string.replace-all", func(t *testing.T) {
 		caseOutput(t, sections, "acacc\n")

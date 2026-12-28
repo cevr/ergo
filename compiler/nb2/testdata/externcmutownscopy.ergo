@@ -1,0 +1,77 @@
+// package prog
+import io
+
+// externcmutownscopy: a slice lent as &b to an extern c "mut []byte"
+// parameter is b's own copy (docs/spec/interop.md, "C interop: extern c"):
+// what C writes there, no other value that shared b's bytes reads. The C
+// functions are the C library's void bzero(void *b, size_t n) and
+// void bcopy(const void *src, void *dst, size_t n), whose results vary by
+// no run and no host.
+
+// ergo:wait none (vouched: bzero writes memory and touches nothing else)
+extern c libc.bzero func cBzero(b mut []byte) needs c.Foreign
+
+// ergo:wait none (vouched: bcopy copies memory and touches nothing else)
+extern c libc.bcopy func cBcopy(src c.CString, dst mut []byte) fails c.InteriorNul needs c.Foreign
+
+type box { buf []byte, n int }
+
+let table = []byte{1, 2, 3, 4}
+
+func show(b []byte) string {
+	let mut s = ""
+	for x in b {
+		s = s + " \(x)"
+	}
+	s
+}
+
+// through lends its own mut parameter on.
+func through(b mut []byte) needs c.Foreign {
+	cBzero(&b)
+}
+
+// reused lends one buffer n times: the first makes it its own.
+func reused(n int) []byte needs c.Foreign {
+	let mut b = table
+	for i in 0..n {
+		b[0] = byte(i)
+		cBzero(&b)
+	}
+	b
+}
+
+func main() needs Ambient | c.Foreign {
+	let a = []byte{1, 2, 3, 4}
+	let mut b = a
+	cBzero(&b)
+	let mut own = []byte{5, 6}
+	cBzero(&own)
+	let mut t = table
+	cBzero(&t)
+	let whole = []byte{1, 2, 3, 4, 5}
+	let mut part = whole[1:3]
+	cBzero(&part)
+	let r = box{buf: a, n: 1}
+	let mut q = r
+	cBzero(&q.buf)
+	let mut p = a
+	through(&p)
+	let mut later = []byte{7, 8}
+	cBzero(&later)
+	let kept = later
+	cBcopy("hi", &later) catch { case c.InteriorNul: }
+	let mut none = a[0:0]
+	cBzero(&none)
+	let last = reused(3)
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("copy\(show(a)) /\(show(b))\n")
+		io.Stdout.Print("own\(show(own))\n")
+		io.Stdout.Print("table\(show(table)) /\(show(t)) /\(show(last))\n")
+		io.Stdout.Print("part\(show(whole)) /\(show(part))\n")
+		io.Stdout.Print("field\(show(r.buf)) /\(show(q.buf))\n")
+		io.Stdout.Print("through\(show(p))\n")
+		io.Stdout.Print("later\(show(kept)) /\(show(later))\n")
+		io.Stdout.Print("none \(none.Len())\n")
+	}
+}
