@@ -15,10 +15,10 @@ Unlisted cases remain **reference-only, unassessed**. A source pointer records w
 
 ```sh
 # Mapping admission, offline
-go run ./scripts/conformance check
+bin/ergo-self run ./compiler/cmd/conformance check
 
 # Execute the evidence tests: one go test per package that holds one
-go run ./scripts/conformance check --run
+bin/ergo-self run ./compiler/cmd/conformance check --run
 
 # Full gate also runs all Go tests, including any evidence tests
 ./scripts/gate.sh
@@ -30,7 +30,7 @@ Evidence may be any Go test in a `*_test.go` file that Git tracks in the reposit
 
 To move the pin:
 
-1. Update `pinnedCommit` in `scripts/conformance/shared.go` and `sourceCommit` in `conformance/effect-cases.json`.
+1. Update `pinnedEffectCommit` in `compiler/conformance/mapping.ergo` and `sourceCommit` in `conformance/effect-cases.json`.
 2. Re-read every mapped case at the new commit and update its file, line and label deliberately.
 3. Update the prose that states the pin: the first paragraph of this page, `conformance/README.md`, and the Effect and Effect Cluster rows of `PRIOR_ART.md`. Other citations of the old commit, such as the source comparison below and those in `docs/research` and `docs/specs`, record what was read at that commit; change one only when its source is re-read at the new pin.
 

@@ -518,9 +518,10 @@ func stepMismatchDecides(s store.Store, k expr.Pkg, t dense.ID[store.TKey], stat
 // StepShapeIsCheckedAsWritten: a step written as a name, a literal or a
 // call is admitted when its type is func(S, E) Decision[S, O], and is one
 // S108 at the entry when it lacks the signal, takes another state or gives
-// another result (stepMismatch; runtime.md, Machines and actors 1).
+// another result, a Decision[S, O] that the package declares itself among
+// them (stepMismatch; runtime.md, Machines and actors 1).
 law StepShapeIsCheckedAsWritten(form int, fault int) {
-	let kind = (fault%4 + 4) % 4
+	let kind = (fault%5 + 5) % 5
 	let (params, result) = match kind {
 	case 0:
 		("s S, e E", "Decision[S, int]")
@@ -528,9 +529,12 @@ law StepShapeIsCheckedAsWritten(form int, fault int) {
 		("s S", "Decision[S, int]")
 	case 2:
 		("s Z, e E", "Decision[S, int]")
-	case _:
+	case 3:
 		("s S, e E", "int")
+	case _:
+		("s S, e E", "Decision[S, int]")
 	}
+	let own = if kind == 4 { "type Decision[S, O] { Next S }\n" } else { "" }
 	let takes = if kind == 1 { "S" } else if kind == 2 { "Z, E" } else { "S, E" }
 	let (step, label) = match (form%3 + 3) % 3 {
 	case 0:
@@ -540,7 +544,7 @@ law StepShapeIsCheckedAsWritten(form int, fault int) {
 	case _:
 		("Mk()", "")
 	}
-	let src = "type S { N int }\ntype Z { N int }\ntype E = Ping | Pong\ntype Ping {}\ntype Pong {}\n\nfunc give() \(result) { give() }\nfunc Step(\(params)) \(result) { give() }\nfunc Mk() func(\(takes)) \(result) { Step }\n\ntype M machine[S, E] {\n\tinitial: S{N: 0},\n\tstep: \(step),\n}\n"
+	let src = "\(own)type S { N int }\ntype Z { N int }\ntype E = Ping | Pong\ntype Ping {}\ntype Pong {}\n\nfunc give() \(result) { give() }\nfunc Step(\(params)) \(result) { give() }\nfunc Mk() func(\(takes)) \(result) { Step }\n\ntype M machine[S, E] {\n\tinitial: S{N: 0},\n\tstep: \(step),\n}\n"
 	let want = if kind == 0 { []string{} } else { []string{"\(strings.Index(src, "\tstep: ") + 7) S108 the step \(label)of machine M must have the type func(S, E) Decision[S, O], with any error and capability rows; it has the type func(\(takes)) \(result) (runtime.md, Machines and actors 1)"} }
 	stepMismatchLines(src) == want
 }
