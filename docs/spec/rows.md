@@ -93,7 +93,7 @@ Status: **implemented**: checked, with inference (rule 6), and lowered as rule 7
 
 ## Footprints
 
-Status: **implemented** (stage 1): the checker records each frame's footprint in `Info.Footprints`, and the lowering reads it to place interruption points ([runtime.md, I1](runtime.md#i1-interruption-points)) and to find the pure functions, which take no hidden argument ([runtime.md, Host and lowering notes](runtime.md#host-and-lowering-notes)). No tool shows it yet: [`ergo inspect`](inspect.md) does not list footprints, and showing them belongs to tooling semantic tooling.
+Status: **implemented** (stage 1): the checker records each frame's footprint in `Info.Footprints`, and the lowering reads it to place interruption points ([runtime.md, I1](runtime.md#i1-interruption-points)) and to find the pure functions, which take no hidden argument ([runtime.md, Host and lowering notes](runtime.md#host-and-lowering-notes)). No tool shows it yet: [`ergo inspect`](inspect.md) does not list footprints, and showing them belongs to tooling semantic tooling. Item 6 is enforced by the self-hosted checker (`compiler/check/pureargs`). The Go checker holds an older, stricter rule: the argument is a named function, or a machine whose step is one, with an empty footprint, and a trailing block is not checked.
 
 1. A function's footprint is every capability its body exercises, including those its own `with` provides, plus each task it starts (`task.Go`). The compiler infers it and never asks for it.
 2. A function is pure when its footprint is empty, not when its `needs` row is empty. `with context { Console: Stdout{} } { Console.Println("x") }` has an empty row and a non-empty footprint, and `func f() needs Probe {}` has a row and an empty footprint.
