@@ -138,7 +138,8 @@ func parseBatchVerdict(text json.Optional[string]) option.Option[BatchVerdict] f
 func VerifyRecord(s Service, req VerifyRecordInput) Verification fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | NoProject | StoreFailed {
 	let key = VerificationKey{Repo: req.Repo, Run: req.Run, ID: req.ID}
 	let cmd = RecordVerification{Key: key, Heads: req.Heads, Units: req.Units, Round: req.Round, Verdict: try parseBatchVerdict(req.Verdict), Findings: json.OptionOf(req.Findings)}
-	let done = try execute(s, envelope(s, req.CommandID, req.Actor, cmd))
+	let env = envelope(s, req.CommandID, req.Actor, cmd)
+	let done = try execute(s, env)
 	for ev in done.Events {
 		match ev {
 		case VerificationRecorded as e:
@@ -146,7 +147,7 @@ func VerifyRecord(s Service, req VerifyRecordInput) Verification fails NotFound 
 		case _:
 		}
 	}
-	match (try s.store.Snapshot()).Verifications.Get(key) {
+	match (try s.store.CommandRows(env)).Verifications.Get(key) {
 	case option.Some[Verification] as v:
 		v.Value
 	case option.None:

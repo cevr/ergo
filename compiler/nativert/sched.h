@@ -141,11 +141,12 @@ typedef struct ErgoSchedConfig {
        runtime C below its limit, so its programs give ergo_stack.c's
        margin). */
     size_t stack_margin;
-    /* Called, on the worker, when every fiber waits and nothing can wake
-       one (no fiber ready, no operation in flight, no timer armed): Go's
+    /* Called once, on one worker, when every fiber on every worker waits
+       and nothing can wake one (no fiber ready, no operation in flight,
+       no timer armed, no signal watched): Go's
        "all goroutines are asleep" end. It does not return; a return is a
        defect, which aborts. NULL: the worker sleeps on, as before (the C
-       tests, the frozen lowering). Seen with one worker only. */
+       tests, the frozen lowering). */
     void (*all_asleep)(void);
     /* A test's run of the native finder's sleep on the fake reactor (not
        the deterministic mode): a wait that nothing can end (no operation

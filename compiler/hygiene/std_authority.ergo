@@ -1098,11 +1098,11 @@ func stdAuthHostProviders(m stdAuthModel) []string {
 	out
 }
 
-// stdAuthHostHandle reports the three std types that are host handles
+// stdAuthHostHandle reports the four std types that are host handles
 // rather than host providers under the rule: only the host makes one, so
 // the function that returns it holds the authority.
 func stdAuthHostHandle(full string) bool {
-	full == "exec.Running" || full == "exec.reader" || full == "net.FD"
+	full == "exec.Running" || full == "exec.hostRunning" || full == "exec.reader" || full == "net.FD"
 }
 
 // stdAuthUnionMap is a fresh map holding a and every key of b.

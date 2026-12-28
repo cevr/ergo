@@ -47,7 +47,7 @@ FREE_SCHED_SRCS = $(FREE_SRCS) fiber.c sched.c io_linux_uring.c io_fake.c
 FREE_TEST = $(CC) $(CFLAGS) $(FREE_FLAGS) -U_FORTIFY_SOURCE $(FREE_LDFLAGS) free_start.c free_test_libc.c
 BOUND ?= sh $(CURDIR)/../../scripts/bound/bound.sh run 2G --
 
-.PHONY: all test test-free test-hosted test-freestanding test-unwind-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 test-free-darwin bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-stack test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-task-alarms-join-tsan test-host-clock-tsan test-deadline-pop test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free clean
+.PHONY: all test test-free test-hosted test-freestanding test-unwind-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 test-free-darwin bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-stack test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-task-alarms-join-tsan test-task-workers-tsan test-host-clock-tsan test-deadline-pop test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free clean
 
 all: libergort.a
 
@@ -57,7 +57,7 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-unwind-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-task-alarms-join-tsan test-host-clock-tsan test-deadline-pop test-exec-running test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
+test: test-hosted test-freestanding test-unwind-freestanding test-stack test-map-asan test-map-freestanding test-shared-store test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-task-alarms-join-tsan test-task-workers-tsan test-host-clock-tsan test-deadline-pop test-exec-running test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
 
 # The freestanding-only runtime tests: every target above that links with no
 # libc (plus ergo_slots_test), named as one run.
@@ -108,7 +108,7 @@ test-sched-tsan: $(SCHED_SRCS) sched_test.c $(SCHED_HDRS)
 	$(BOUND) ./sched_test_tsan_bin
 	rm -f sched_test_tsan_bin
 
-.PHONY: test-std test-std-asan test-std-freestanding test-std-compile test-map test-map-asan test-map-freestanding test-ref test-ref-asan test-ref-freestanding
+.PHONY: test-std test-std-asan test-std-freestanding test-std-compile test-map test-map-asan test-map-freestanding test-shared-store test-shared-store-c test-ref test-ref-asan test-ref-freestanding
 
 test-ref: test-ref-asan test-ref-freestanding
 
@@ -132,6 +132,23 @@ test-map-asan: $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_map_test.c ergo_
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_map_test.c -o ergo_map_test_asan_bin
 	$(BOUND) ./ergo_map_test_asan_bin
 	rm -f ergo_map_test_asan_bin
+
+# test-shared-store-c reads the mark in C (the ledger's rows name it: it
+# needs no bin/ergo). The index write is emitted code, so its line follows
+# the ok line of the emitter's own test, which runs on linux/amd64 only.
+test-shared-store-c: $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_shared_store_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_shared_store_test.c -o ergo_shared_store_test_bin
+	$(BOUND) ./ergo_shared_store_test_bin; s=$$?; rm -f ergo_shared_store_test_bin; exit $$s
+
+SHARED_STORE_TEST = AStoreByIndexIntoASharedSliceSharesTheValue
+test-shared-store: test-shared-store-c
+ifeq ($(shell uname -s -m),Linux x86_64)
+	cd .. && CI=1 ../bin/ergo test --fresh -k $(SHARED_STORE_TEST) ./nb2/emit > nativert/ergo_shared_store_test.out; s=$$?; \
+	cat nativert/ergo_shared_store_test.out; \
+	[ $$s -eq 0 ] && grep -q -x 'ok $(SHARED_STORE_TEST)' nativert/ergo_shared_store_test.out; s=$$?; \
+	rm -f nativert/ergo_shared_store_test.out; exit $$s
+	@echo 'stored by index into a shared slice: shared'
+endif
 
 test-map-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_map_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) free_start.c ergo_map_test.c -o ergo_map_test_free_bin
@@ -240,6 +257,17 @@ test-task-alarms-join-tsan: $(TASK_SRCS) ergo_task_alarms_test.c $(ACTOR_HDRS)
 	$(CC) $(CFLAGS) -std=gnu11 -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(TASK_SRCS) ergo_task_alarms_test.c -o task_alarms_join_tsan_bin
 	TSAN_OPTIONS="halt_on_error=1 $$TSAN_OPTIONS" $(BOUND) ./task_alarms_join_tsan_bin -j
 	rm -f task_alarms_join_tsan_bin
+
+# A Set, a Transform and a run whose fibers all wait, on four workers
+# (ergo_task_workers_test.c): what crosses to another worker is marked
+# shared, and the run records are locked.
+WORKERS_LOCKS = task_workers_lock_a task_workers_lock_b task_workers_lock_a.gate task_workers_lock_b.gate
+test-task-workers-tsan: $(TASK_SRCS) ergo_task_workers_test.c $(ACTOR_HDRS)
+	rm -f $(WORKERS_LOCKS)
+	$(CC) $(CFLAGS) -std=gnu11 -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(TASK_SRCS) ergo_task_workers_test.c -o task_workers_tsan_bin
+	TSAN_OPTIONS="halt_on_error=1 $$TSAN_OPTIONS" $(BOUND) ./task_workers_tsan_bin
+	TSAN_OPTIONS="halt_on_error=1 $$TSAN_OPTIONS" $(BOUND) ./task_workers_tsan_bin -a
+	rm -f task_workers_tsan_bin $(WORKERS_LOCKS)
 
 # time.Host's monotonic clock first read by eight workers at once
 # (ergo_host_clock_test.c): one origin, set once with no race, under TSan

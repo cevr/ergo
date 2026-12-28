@@ -4,7 +4,12 @@ import hex
 import strings
 import time
 
-func exeStamp(exe string) string needs fs.Entries {
+// ExeStamp is what says that the executable at exe is still the one an
+// identity was taken from: its path, device, inode, size and modification
+// time to the nanosecond, as the first bytes of a stamp file. It is ""
+// when exe is not a regular file with bytes in it, and then nothing may be
+// kept for it.
+func ExeStamp(exe string) string needs fs.Entries {
 	let ent = fs.Entries.ReadEntry(exe) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return ""
@@ -221,7 +226,7 @@ func CompilerID(exe string, cacheRoot string) string needs fs.Files | fs.Writes 
 	if exe == "" {
 		return ""
 	}
-	let stamp = exeStamp(exe)
+	let stamp = ExeStamp(exe)
 	if stamp != "" && cacheRoot != "" {
 		let sidecar = filepath.Join([]string{cacheRoot, "nb2", "compiler-id.txt"})
 		let prev = fs.Files.ReadFile(sidecar) catch {
