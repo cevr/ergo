@@ -5,7 +5,7 @@
 // exiting 0 on pass, 1 on a check failure and 2 on a bad command or flag.
 // The fs.Files it reads is the repository viewed at "/": main roots the
 // host filesystem at the checkout, and the law's fstest.Memory mounts the
-// fixture at "/" as well. The law at the foot holds Run to the dispatch,
+// fixture at "/" as well. The laws at the foot hold Run to the dispatch,
 // exit codes and flag validation over that in-memory tree and a scripted
 // runner.
 
@@ -24,8 +24,8 @@ let runMainUsage = "usage: conformance [<command>] [flags]\n" +
 	"commands (check when none is named):\n" +
 	"  check [--mapping FILE] [--run] [--root DIR]\n" +
 	"                                    validate conformance/effect-cases.json; --run executes its Go and Ergo evidence tests\n" +
-	"  foldkit [SOURCE] (--capture | --check | --self-check) [--root DIR]\n" +
-	"                                    capture or verify the pinned Foldkit snapshot\n"
+	"  foldkit --self-check [--root DIR]\n" +
+	"                                    verify the committed Foldkit snapshot offline\n"
 
 let runCheckUsage = "Usage of conformance check:\n" +
 	"  -mapping string\n" +
@@ -35,13 +35,9 @@ let runCheckUsage = "Usage of conformance check:\n" +
 	"  -run\n" +
 	"    \texecute the selected evidence tests\n"
 
-let runFoldkitUsage = "usage: conformance foldkit [SOURCE] (--capture | --check | --self-check) [--root DIR]\n"
+let runFoldkitUsage = "usage: conformance foldkit --self-check [--root DIR]\n"
 
-let runFoldkitFlagsUsage = "usage: conformance foldkit [SOURCE] (--capture | --check | --self-check) [--root DIR]\n" +
-	"  -capture\n" +
-	"    \tcapture the pinned source into this worktree\n" +
-	"  -check\n" +
-	"    \tverify capture against the pinned source checkout\n" +
+let runFoldkitFlagsUsage = "usage: conformance foldkit --self-check [--root DIR]\n" +
 	"  -root string\n" +
 	"    \tErgo repository root (default: the enclosing Go module)\n" +
 	"  -self-check\n" +
@@ -605,8 +601,6 @@ func runCheck(args []string, env []string) int needs exec.Runner | fs.Files | io
 }
 
 func runFoldkit(args []string, env []string) int needs fs.Files | SnapshotLinks | io.Stdout | io.Stderr {
-	let mut capture = false
-	let mut checkMode = false
 	let mut selfCheck = false
 	let mut rootFlag = ""
 	let mut rootSet = false
@@ -651,7 +645,7 @@ func runFoldkit(args []string, env []string) int needs fs.Files | SnapshotLinks 
 			io.Stderr.Eprint(runFoldkitFlagsUsage)
 			return 0
 		}
-		if name == "capture" || name == "check" || name == "self-check" {
+		if name == "self-check" {
 			let mut flagValue = true
 			if hasValue {
 				let (parsed, ok) = runParseBool(value)
@@ -660,13 +654,7 @@ func runFoldkit(args []string, env []string) int needs fs.Files | SnapshotLinks 
 				}
 				flagValue = parsed
 			}
-			if name == "capture" {
-				capture = flagValue
-			} else if name == "check" {
-				checkMode = flagValue
-			} else {
-				selfCheck = flagValue
-			}
+			selfCheck = flagValue
 			continue
 		}
 		if name == "root" {
@@ -688,26 +676,10 @@ func runFoldkit(args []string, env []string) int needs fs.Files | SnapshotLinks 
 		let extra = positional[1:positional.Len()]
 		return runUsageError("conformance foldkit: unrecognized arguments: "+strings.Join(extra, " "), runFoldkitUsage)
 	}
-	let mut modes = 0
-	if capture {
-		modes = modes + 1
-	}
-	if checkMode {
-		modes = modes + 1
-	}
-	if selfCheck {
-		modes = modes + 1
-	}
-	if modes == 0 {
-		return runUsageError("conformance foldkit: one of the arguments --capture --check --self-check is required", runFoldkitUsage)
-	}
-	if modes > 1 {
-		return runUsageError("conformance foldkit: only one of the arguments --capture --check --self-check may be given", runFoldkitUsage)
+	if !selfCheck {
+		return runUsageError("conformance foldkit: --self-check is required", runFoldkitUsage)
 	}
 	let root = if rootSet { purePath(rootFlag) } else { "/" }
-	if capture || checkMode {
-		return runFoldkitFailure("--capture and --check are not supported by the Ergo conformance runner")
-	}
 	if positional.Len() == 1 {
 		return runFoldkitFailure("--self-check does not accept a source checkout")
 	}
@@ -958,6 +930,145 @@ law ConformanceCliDispatchLaw(seed uint64) {
 			Run([]string{"foldkit"}, []string{})
 		}
 		if foldModeCode != 2 {
+			return false
+		}
+	}
+	true
+}
+
+func runFoldkitLawInvoke(mem fstest.Memory, links foldkitMemoryLinks, args []string) (int, string) {
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner:   exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:      mem,
+		SnapshotLinks: links,
+		io.Stdout:     rec,
+		io.Stderr:     rec,
+	} {
+		Run(args, []string{})
+	}
+	(code, rec.Text())
+}
+
+func runFoldkitFlagLineNames(usage string) []string {
+	let mut names = []string{}
+	for line in strings.Split(usage, "\n") {
+		let trimmed = strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "-") {
+			let space = strings.Index(trimmed, " ")
+			let token = if space >= 0 { trimmed[0:space] } else { trimmed }
+			let mut start = 0
+			for start < token.Len() && token[start] == '-' {
+				start = start + 1
+			}
+			if start < token.Len() {
+				names = names.Append(token[start:token.Len()])
+			}
+		}
+	}
+	names
+}
+
+func runFoldkitDashWordNames(text string) []string {
+	let mut names = []string{}
+	for field in strings.Fields(text) {
+		let mut word = field
+		for word.Len() > 0 && (strings.HasPrefix(word, "[") || strings.HasPrefix(word, "(")) {
+			word = word[1:word.Len()]
+		}
+		for word.Len() > 0 && (strings.HasSuffix(word, "]") || strings.HasSuffix(word, ")") || strings.HasSuffix(word, ",") || strings.HasSuffix(word, ";")) {
+			word = word[0 : word.Len()-1]
+		}
+		if strings.HasPrefix(word, "--") && word.Len() > 2 {
+			names = names.Append(word[2:word.Len()])
+		}
+	}
+	names
+}
+
+func runFoldkitFirstLine(usage string) string {
+	let lines = strings.Split(usage, "\n")
+	if lines.Len() == 0 {
+		return ""
+	}
+	lines[0]
+}
+
+func runFoldkitMainFoldkitLine() string {
+	for line in strings.Split(runMainUsage, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "foldkit") {
+			return line
+		}
+	}
+	""
+}
+
+func runFoldkitTakesSpelling(mem fstest.Memory, links foldkitMemoryLinks, spelling string) bool {
+	if spelling == "-root" || spelling == "--root" {
+		let (_, text) = runFoldkitLawInvoke(mem, links, []string{"foldkit", spelling, "/"})
+		return !strings.Contains(text, "flag provided but not defined")
+	}
+	let (code, text) = runFoldkitLawInvoke(mem, links, []string{"foldkit", spelling})
+	code != 2 && !strings.Contains(text, "not supported")
+}
+
+// FoldkitUsageNamesWhatRuns: every flag named by the foldkit usage (each
+// flag line of runFoldkitFlagsUsage and each --word of the usage lines) is
+// one runFoldkit takes, so no mode the usage names answers with exit 2 or
+// with "not supported"; and a drawn flag the usage does not name (capture
+// and check among them) is refused as unknown with exit 2.
+law FoldkitUsageNamesWhatRuns(seed uint64) {
+	let mem = fstest.NewMemory()
+	if !runPut(mem, "/conformance/upstream/foldkit-d21db423/manifest.json", "{}") {
+		return false
+	}
+	let links = foldkitMemoryLinks{Targets: Map[string, string]{}}
+	let flagNames = runFoldkitFlagLineNames(runFoldkitFlagsUsage)
+	let mut named = []string{}
+	for name in flagNames {
+		if !slices.Contains(named, name) {
+			named = named.Append(name)
+		}
+	}
+	let sources = []string{runFoldkitMainFoldkitLine(), runFoldkitUsage, runFoldkitFirstLine(runFoldkitFlagsUsage)}
+	for source in sources {
+		for name in runFoldkitDashWordNames(source) {
+			if !slices.Contains(named, name) {
+				named = named.Append(name)
+			}
+		}
+	}
+	if !slices.Contains(named, "root") || !slices.Contains(named, "self-check") {
+		return false
+	}
+	for name in flagNames {
+		if !runFoldkitTakesSpelling(mem, links, "-"+name) {
+			return false
+		}
+	}
+	for name in named {
+		if !runFoldkitTakesSpelling(mem, links, "--"+name) {
+			return false
+		}
+	}
+	let candidates = []string{"capture", "check", "bogus", "mapping", "run"}
+	let mut unnamed = []string{}
+	for name in candidates {
+		if !slices.Contains(named, name) {
+			unnamed = unnamed.Append(name)
+		}
+	}
+	if unnamed.Len() == 0 {
+		return false
+	}
+	let picked = unnamed[int(seed%uint64(unnamed.Len()))]
+	let (pickedCode, _) = runFoldkitLawInvoke(mem, links, []string{"foldkit", "--" + picked})
+	if pickedCode != 2 {
+		return false
+	}
+	for name in candidates {
+		let (code, _) = runFoldkitLawInvoke(mem, links, []string{"foldkit", "--" + name})
+		if code != 2 {
 			return false
 		}
 	}
