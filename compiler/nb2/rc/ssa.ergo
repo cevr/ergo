@@ -85,6 +85,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir.
 	let w = perceus.BitWords(nl)
 	let counted = countedLocals(t, f)
 	let roots = livenessBorrowRoots(f, counted)
+	let pinned = insertUnwindPinned(f, counted)
 
 	let mut reach = newBoolVec(nb)
 	if nb > 0 {
@@ -364,10 +365,12 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir.
 					}
 				}
 			}
-			emitSSA(&code, &ea, &eb, &outs, ins, []int{}, []int{})
+			let cloneConsumes = ins.Op == mir.OSliceClone && insertCloneConsumes(f.Params, f.MutArgs, counted, pinned, cur, ins.A, ins.D, false)
+			let emitIns = if cloneConsumes { mir.Ins{..ins, K: 1} } else { ins }
+			emitSSA(&code, &ea, &eb, &outs, emitIns, []int{}, []int{})
 			outs[outs.Len()-1] = mir.OutsAt(f, idx)
 			for u in uniqueInts(borrowed, []int{}) {
-				if !liveAt(cur, 0, u) {
+				if !liveAt(cur, 0, u) && !(cloneConsumes && u == ins.A) {
 					emitSSA(&code, &ea, &eb, &outs, mkDrop(u), []int{}, []int{})
 				}
 			}
