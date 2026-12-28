@@ -1,0 +1,8 @@
+// Package size declares Size.
+
+// Size is a count, never negative.
+type Size {
+	Count() int,
+
+	law CountIsNotNegative() { Count() >= 0 },
+}

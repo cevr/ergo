@@ -1,0 +1,9 @@
+import embed
+
+extern c sqlite3 type Db
+
+// Help is one embedded file.
+let Help = embed.File[string]("help.txt")
+
+// Steps is an embedded folder.
+let Steps = embed.File[embed.FS]("steps")

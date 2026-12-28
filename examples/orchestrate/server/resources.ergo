@@ -1,10 +1,8 @@
-import cmp
 import github.com/cevr/ergo/modules/orchestrate/orchestrate
 import json
 import mcp
 import option
 import os/host
-import slices
 import strings
 import sync
 import time
@@ -56,35 +54,13 @@ func RunEventsURIFor(repo string, run string) string {
 	"orchestrate://run/\(repo)/\(run)/events"
 }
 
-// KnownRuns extracts every distinct (repo, run) pair present in store's snapshot, sorted by repo then run.
+// KnownRuns is every distinct (repo, run) pair the store holds a row of, sorted by repo then run.
 func KnownRuns(store orchestrate.Store) []RunRef fails orchestrate.StoreFailed {
-	let snap = try store.Snapshot()
-	let mut seen = Map[string, RunRef]{}
-	for k, _ in snap.RunMetas {
-		seen = seen.Put("\(k.Repo)\u0000\(k.Run)", RunRef{Repo: k.Repo, Run: k.Run})
-	}
-	for k, _ in snap.Units {
-		seen = seen.Put("\(k.Repo)\u0000\(k.Run)", RunRef{Repo: k.Repo, Run: k.Run})
-	}
-	for k, _ in snap.Decisions {
-		seen = seen.Put("\(k.Repo)\u0000\(k.Run)", RunRef{Repo: k.Repo, Run: k.Run})
-	}
-	for k, _ in snap.Landings {
-		seen = seen.Put("\(k.Repo)\u0000\(k.Run)", RunRef{Repo: k.Repo, Run: k.Run})
-	}
-	for ev in snap.EventLog {
-		seen = seen.Put("\(ev.Repo)\u0000\(ev.Run)", RunRef{Repo: ev.Repo, Run: ev.Run})
-	}
 	let mut out = []RunRef{}
-	for _, r in seen {
-		out = out.Append(r)
+	for r in try store.Runs() {
+		out = out.Append(RunRef{Repo: r.Repo, Run: r.Run})
 	}
-	slices.SortFunc(out, func(a RunRef, b RunRef) int {
-		if a.Repo != b.Repo {
-			return cmp.Compare(a.Repo, b.Repo)
-		}
-		cmp.Compare(a.Run, b.Run)
-	})
+	out
 }
 
 // ProbeReadiness steps tracker once against sys at RFC3339 timestamp at, catching probe failures into Unhealthy.

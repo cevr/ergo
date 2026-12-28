@@ -15,6 +15,7 @@
    (ergo_main_on_fiber), so its tasks start after their starter goes on. */
 
 #include "ergo_rt.h"
+#include "ergo_os.h"
 #include "ergo_unwind.h"
 #include "fiber.h"
 
@@ -162,7 +163,8 @@ static void task_node_start(TaskNode *n) {
     n->fiber = self;
     if (n->owed != 0u) {
         /* ergo_fiber_stop's record, without its wake: the fiber runs, in
-           no wait, unmasked (a shielded node is never owed). */
+           no wait, unmasked. Only the end of its Set or Transform owes a
+           shielded node its stop. */
         atomic_store(&self->stop, 1u);
     }
     ergo_unlock(&task_joins_mu);
@@ -282,6 +284,8 @@ void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, 
         ergo_task_run(k, body, tags, poff);
         return k;
     }
+    /* The body and what it captures cross to another worker. */
+    (void)ergo_closure_share(body);
     TaskRun *r = (TaskRun *)ergo_alloc(sizeof(TaskRun));
     r->exits = (ErgoExits){ .stack = NULL, .len = 0u, .cap = 0u, .in_action = 0, .ctx_head = NULL, .boundary = NULL, .unwinding = 0 };
     r->cell = ergo_rc_dup(k);
@@ -290,20 +294,22 @@ void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, 
     r->poff = poff;
     uint64_t limit = task_fiber_parent_limit();
     task_node_link(&r->node);
+    /* Counted first: the task may end before the spawn returns. */
+    atomic_fetch_add(&live_tasks, 1);
     ErgoFiber *f = ergo_spawn_limited(ergo_task_fiber_main, r, limit);
     if (f == NULL) {
         static const uint8_t text[] = "fatal error: nb2: cannot map a task's stack\n";
         ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
     }
-    atomic_fetch_add(&live_tasks, 1);
     *ergo_task_fiber_word(k) = f;
     return k;
 }
 
 /* Main's status once its body returned: the run then ends, as Go's does
-   when main returns, even if a task still waits. */
-static int main_ended;
-static int64_t main_status;
+   when main returns, even if a task still waits. Main's worker writes them,
+   the status first; the worker that sees every fiber asleep reads them. */
+static _Atomic int main_ended;
+static _Atomic int64_t main_status;
 
 /* Every fiber waits and nothing can wake one. When Main has returned, the
    run ends with its status, the tasks still waiting (Go ends with main).
@@ -313,8 +319,8 @@ static int64_t main_status;
 _Noreturn static void all_asleep(void) {
     static const uint8_t text[] = "fatal error: all goroutines are asleep - deadlock!\n";
     ergo_stdout_flush();
-    if (main_ended) {
-        ergo_sys_exit((int32_t)main_status);
+    if (atomic_load(&main_ended)) {
+        ergo_sys_exit((int32_t)atomic_load(&main_status));
     }
     (void)ergo_write(2, text, (int64_t)(sizeof(text) - 1u));
     ergo_sys_exit(2);
@@ -465,11 +471,25 @@ typedef struct MainRun {
     int64_t status;
 } MainRun;
 
-/* Runs root as the root fiber of a one-worker scheduler (its region low
-   and size, or a pooled slot for NULL) until every fiber has ended. */
+/* The workers a program's tasks run on: one, or as many as ERGO_WORKERS
+   names (1 to 4096; any other value is one worker). One is the default
+   until a value stored into a shared slice or map is shared with it: its
+   count is plain, right only while one worker touches it. */
+static uint32_t task_workers(void) {
+    int64_t n = 0;
+    const char *env = ergo_os_env("ERGO_WORKERS");
+    for (; env != NULL && *env >= '0' && *env <= '9' && n <= 4096; env++) {
+        n = n * 10 + (*env - '0');
+    }
+    return env != NULL && *env == '\0' && n >= 1 && n <= 4096 ? (uint32_t)n : 1u;
+}
+
+/* Runs root as the root fiber of a scheduler of task_workers workers (its
+   region low and size, or a pooled slot for NULL) until every fiber has
+   ended. */
 static void task_sched_run(void (*root)(void *), void *arg, uint8_t *low, size_t size) {
     ErgoSchedConfig cfg = { 0 };
-    cfg.workers = 1u;
+    cfg.workers = task_workers();
     cfg.root_stack = low;
     cfg.root_stack_size = size;
     cfg.stack_margin = (size_t)ERGO_STACK_MARGIN;
@@ -482,15 +502,18 @@ static void task_sched_run(void (*root)(void *), void *arg, uint8_t *low, size_t
     }
 }
 
+/* In sched.c: Main returned, so no signal watch keeps the run. */
+void ergo_sched_unheld(void);
+
 static void main_fiber(void *arg) {
     MainRun *m = (MainRun *)arg;
     m->status = m->body(m->argc);
-    main_status = m->status;
-    main_ended = 1;
+    atomic_store(&main_status, m->status);
+    atomic_store(&main_ended, 1);
+    ergo_sched_unheld();
 }
 
-/* One worker (values that cross tasks are not yet counted atomically),
-   the real reactor and clock; the root fiber keeps Main's region and its
+/* The workers task_workers names, the real reactor and clock; the root fiber keeps Main's region and its
    limit (ergo_stack_start), a task's limit sits Main's margin above its
    slot's low end, and its slot is reserved to Main's limit
    (task_stack_reserve). Without a region (a small RLIMIT_AS) the root
@@ -521,19 +544,24 @@ typedef struct SetRun {
     void *body;
     uint64_t tags;
     int64_t id;
-    /* The member's fiber and the next running member of its Set (the
-       Set's members word heads the list). */
-    ErgoFiber *fiber;
+    /* The next running member of its Set (the Set's members word heads the
+       list, under the Set's lock). */
     struct SetRun *next;
 } SetRun;
 
 /* In ergo_task.c: the Set assigns each Go a member id and runs the member's
    policy loop (restart after a decided defect, ending the Set otherwise). */
 int64_t ergo_set_take_id(void *h);
+/* The lock of the Set's words: running, waiters, members, closed, the next
+   id. Members start and end on every worker at once; it is never held
+   across ergo_park. A stop of the members takes task_joins_mu under it. */
+ErgoLock *ergo_set_lock(void *h);
+void ergo_set_waited(void *h, int parked);
 int64_t ergo_set_member_run(void *h, void *body, uint64_t tags, int64_t id);
 
 /* Takes r off its Set's list of running members. */
 static void set_unlist(SetRun *r) {
+    ergo_lock(ergo_set_lock(r->set));
     SetRun **at = (SetRun **)ergo_set_members_word(r->set);
     while (*at != NULL && *at != r) {
         at = &(*at)->next;
@@ -542,19 +570,22 @@ static void set_unlist(SetRun *r) {
         *at = r->next;
     }
     r->next = NULL;
+    ergo_unlock(ergo_set_lock(r->set));
 }
 
 /* Stops every member of the Set still running (runtime/v1/set.go's end:
    the member whose end closed the Set interrupts the others). */
 static void set_stop_members(void *h) {
+    ergo_lock(ergo_set_lock(h));
     ergo_lock(&task_joins_mu);
     task_walks += 1u;
     for (SetRun *o = (SetRun *)*ergo_set_members_word(h); o != NULL; o = o->next) {
-        /* A stop of a member reaches the tasks it started (rt Interrupt). */
-        ergo_fiber_stop(o->fiber);
+        /* The member's fiber, or the stop it is owed when it has not begun
+           (task_node_start), and the tasks it started (rt Interrupt). */
         task_stop_node_locked(&o->node);
     }
     ergo_unlock(&task_joins_mu);
+    ergo_unlock(ergo_set_lock(h));
 }
 
 /* A fiber parked in ergo_set_join, on its own stack, listed in the Set's
@@ -578,6 +609,10 @@ void ergo_set_fiber_main(void *arg) {
         r->exits.ctx_head = NULL;
     }
     ergo_exit_unwind();
+    /* Before the count: a Wait that returned holds the last reference to
+       what the members captured. */
+    ergo_closure_drop(r->body);
+    ergo_lock(ergo_set_lock(r->set));
     int64_t *running = ergo_set_running_word(r->set);
     *running -= 1;
     if (*running == 0) {
@@ -587,11 +622,13 @@ void ergo_set_fiber_main(void *arg) {
         while (n != NULL) {
             SetWaiter *next = n->next;
             n->listed = 0;
+            /* Under the lock: n is on the stack of a fiber that reads the
+               count under it before it goes on. */
             ergo_wake(n->fiber);
             n = next;
         }
     }
-    ergo_closure_drop(r->body);
+    ergo_unlock(ergo_set_lock(r->set));
     ergo_handle_drop(r->set);
     task_node_end(&r->node, ergo_fiber_self());
     ergo_free(r);
@@ -599,12 +636,19 @@ void ergo_set_fiber_main(void *arg) {
 }
 
 int64_t ergo_set_spawn(void *h, void *body, uint64_t tags) {
-    if (ergo_set_closed(h)) {
-        return 1;
-    }
     if (ergo_fiber_self() == NULL) {
         return ergo_set_go(h, body, tags);
     }
+    /* Linked and counted before the spawn, in one step with the read of
+       closed: the member may run, and end, before the spawn returns, and
+       the member that closes the Set stops each one counted. */
+    ergo_lock(ergo_set_lock(h));
+    if (ergo_set_closed(h)) {
+        ergo_unlock(ergo_set_lock(h));
+        return 1;
+    }
+    /* The body and what it captures cross to another worker. */
+    (void)ergo_closure_share(body);
     SetRun *r = (SetRun *)ergo_alloc(sizeof(SetRun));
     r->exits = (ErgoExits){ .stack = NULL, .len = 0u, .cap = 0u, .in_action = 0, .ctx_head = ergo_rc_dup(ergo_task_ctx_get()), .boundary = NULL, .unwinding = 0 };
     r->set = ergo_rc_dup(h);
@@ -612,21 +656,19 @@ int64_t ergo_set_spawn(void *h, void *body, uint64_t tags) {
     r->tags = tags;
     r->id = ergo_set_take_id(h);
     *ergo_set_running_word(h) += 1;
+    r->next = (SetRun *)*ergo_set_members_word(h);
+    *ergo_set_members_word(h) = r;
     task_node_link(&r->node);
+    ergo_unlock(ergo_set_lock(h));
+    atomic_fetch_add(&live_tasks, 1);
     ErgoFiber *f = ergo_spawn(ergo_set_fiber_main, r);
     if (f == NULL) {
         static const uint8_t text[] = "fatal error: nb2: cannot map a task's stack\n";
         ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
     }
-    r->fiber = f;
-    r->next = (SetRun *)*ergo_set_members_word(h);
-    *ergo_set_members_word(h) = r;
-    atomic_fetch_add(&live_tasks, 1);
     ergo_detach(f);
     return 0;
 }
-
-uint32_t *ergo_set_waited_word(void *h);
 
 /* Joins the Set for its Wait and for its Stop, so a stop of the waiter
    ends it only after its members did, and a Wait's stop is raised where
@@ -634,7 +676,8 @@ uint32_t *ergo_set_waited_word(void *h);
 void ergo_set_join(void *h) {
     int64_t *running = ergo_set_running_word(h);
     SetWaiter me = { ergo_fiber_self(), NULL, 0 };
-    uint32_t waited = *running > 0 ? 1u : 0u;
+    ergo_lock(ergo_set_lock(h));
+    int waited = *running > 0;
     while (*running > 0) {
         if (me.listed == 0) {
             void **w = ergo_set_waiters_word(h);
@@ -642,9 +685,12 @@ void ergo_set_join(void *h) {
             me.listed = 1;
             *w = &me;
         }
+        ergo_unlock(ergo_set_lock(h));
         ergo_park();
+        ergo_lock(ergo_set_lock(h));
     }
-    *ergo_set_waited_word(h) = waited;
+    ergo_set_waited(h, waited);
+    ergo_unlock(ergo_set_lock(h));
 }
 
 /* A join in flight: the fiber that waits and the task fiber it waits
@@ -840,6 +886,11 @@ uint8_t *ergo_task_zeroed(uint64_t n);
 typedef struct TransformCall TransformCall;
 
 typedef struct TransformRun {
+    /* Guards running and every word after it: the calls end on every
+       worker at once. Never held across a park or a call of the program's
+       code. A stop of the calls takes task_joins_mu under it. Each call
+       writes its own element of vals and have. */
+    ErgoLock mu;
     const ErgoTypeDesc *a;
     const ErgoTypeDesc *b;
     const ErgoTypeDesc *e;
@@ -873,7 +924,6 @@ struct TransformCall {
     TaskNode node;
     TransformRun *run;
     int64_t i;
-    ErgoFiber *fiber;
     TransformCall *next;
 };
 
@@ -932,19 +982,21 @@ static void transform_unlist(TransformRun *r, TransformCall *c) {
     c->next = NULL;
 }
 
-/* Stops every call still running (MapSpan's Interrupt of each child). */
+/* Stops every call still running (MapSpan's Interrupt of each child), one
+   that has not begun included (it is owed the stop, task_node_start). The
+   run's lock is held. */
 static void transform_stop_calls(TransformRun *r) {
     r->stopped_calls = 1;
     ergo_lock(&task_joins_mu);
     task_walks += 1u;
     for (TransformCall *c = r->calls; c != NULL; c = c->next) {
         /* A stop of a call reaches the tasks it started (rt Interrupt). */
-        ergo_fiber_stop(c->fiber);
         task_stop_node_locked(&c->node);
     }
     ergo_unlock(&task_joins_mu);
 }
 
+/* Under the run's lock, or once no call runs. */
 static int transform_ended(const TransformRun *r) { return r->tag != 0 || r->defect != NULL; }
 
 void ergo_transform_fiber_main(void *arg) {
@@ -955,6 +1007,12 @@ void ergo_transform_fiber_main(void *arg) {
     void *d = NULL;
     int64_t stopped = 0;
     int64_t tag = ergo_transform_call(r->f, r->a, r->xs + (uint64_t)c->i * r->a->size, buf, &d, &stopped);
+    uint8_t *e = NULL;
+    if (d == NULL && stopped == 0 && tag != 0) {
+        e = ergo_task_zeroed(r->fail_size);
+        ergo_transform_fail_as(e, buf, tag, r->tags, r->poff, r->fail_size);
+    }
+    ergo_lock(&r->mu);
     transform_unlist(r, c);
     if (d != NULL) {
         int first = !transform_ended(r);
@@ -962,16 +1020,12 @@ void ergo_transform_fiber_main(void *arg) {
         if (first) {
             transform_stop_calls(r);
         }
-    } else if (stopped == 0 && tag != 0) {
-        uint8_t *e = ergo_task_zeroed(r->fail_size);
-        ergo_transform_fail_as(e, buf, tag, r->tags, r->poff, r->fail_size);
+    } else if (e != NULL) {
         if (!transform_ended(r)) {
             r->tag = tag;
             r->fail = e;
+            e = NULL;
             transform_stop_calls(r);
-        } else {
-            ergo_desc_drop(r->e, e);
-            ergo_free(e);
         }
     } else if (stopped == 0) {
         uint8_t *v = r->vals + (uint64_t)c->i * r->b->size;
@@ -980,18 +1034,27 @@ void ergo_transform_fiber_main(void *arg) {
         }
         r->have[c->i] = 1u;
     }
+    ergo_unlock(&r->mu);
+    if (e != NULL) {
+        /* A failure after the first. */
+        ergo_desc_drop(r->e, e);
+        ergo_free(e);
+    }
     ergo_free(buf);
     if (c->exits.ctx_head != NULL) {
         ergo_handle_drop(c->exits.ctx_head);
         c->exits.ctx_head = NULL;
     }
     ergo_exit_unwind();
+    ergo_lock(&r->mu);
     r->running -= 1;
     if (r->waiter != NULL) {
         ErgoFiber *w = r->waiter;
         r->waiter = NULL;
         ergo_wake(w);
     }
+    /* r is on the starter's stack: nothing reads it after this. */
+    ergo_unlock(&r->mu);
     task_node_end(&c->node, ergo_fiber_self());
     ergo_free(c);
     task_fiber_ended();
@@ -1000,14 +1063,18 @@ void ergo_transform_fiber_main(void *arg) {
 /* Parks the starter until at most below calls run; a stop of the starter
    stops the calls (MapSpan's deferred drain). */
 static void transform_wait(TransformRun *r, int64_t below) {
+    ergo_lock(&r->mu);
     while (r->running > below) {
         if (ergo_fiber_stopping() && r->stopped_calls == 0) {
             transform_stop_calls(r);
         }
         r->waiter = ergo_fiber_self();
+        ergo_unlock(&r->mu);
         ergo_park();
+        ergo_lock(&r->mu);
         r->waiter = NULL;
     }
+    ergo_unlock(&r->mu);
 }
 
 /* The calls of r on fibers, the running fiber the starter. */
@@ -1015,29 +1082,37 @@ static void transform_on_fiber(TransformRun *r) {
     void *ctx = ergo_task_ctx_get();
     for (int64_t i = 0; i < r->n; i++) {
         transform_wait(r, r->limit - 1);
-        if (transform_ended(r) || ergo_fiber_stopping()) {
+        ergo_lock(&r->mu);
+        int ended = transform_ended(r);
+        ergo_unlock(&r->mu);
+        if (ended || ergo_fiber_stopping()) {
             break;
         }
         TransformCall *c = (TransformCall *)ergo_alloc(sizeof(TransformCall));
         c->exits = (ErgoExits){ .stack = NULL, .len = 0u, .cap = 0u, .in_action = 0, .ctx_head = ergo_rc_dup(ctx), .boundary = NULL, .unwinding = 0 };
         c->run = r;
         c->i = i;
+        /* Linked and counted before the spawn: the call may end before
+           the spawn returns. One that ended the run since the read above
+           stopped the calls it found: this one is owed the same stop. */
+        ergo_lock(&r->mu);
         task_node_link(&c->node);
+        c->next = r->calls;
+        r->calls = c;
+        r->running += 1;
+        if (transform_ended(r)) {
+            transform_stop_calls(r);
+        }
+        ergo_unlock(&r->mu);
+        atomic_fetch_add(&live_tasks, 1);
         ErgoFiber *f = ergo_spawn(ergo_transform_fiber_main, c);
         if (f == NULL) {
             static const uint8_t text[] = "fatal error: nb2: cannot map a task's stack\n";
             ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
         }
-        c->fiber = f;
-        c->next = r->calls;
-        r->calls = c;
-        r->running += 1;
-        atomic_fetch_add(&live_tasks, 1);
         ergo_detach(f);
     }
-    if (ergo_fiber_stopping() && r->stopped_calls == 0) {
-        transform_stop_calls(r);
-    }
+    /* A stop of the starter stops the calls there. */
     transform_wait(r, 0);
 }
 
@@ -1050,7 +1125,18 @@ void ergo_tasks_transform_spawn(void *out, const ErgoTypeDesc *a, const ErgoType
         ergo_tasks_transform(out, a, b, xsp, limit, f, s_off, e_off, fail_size, tags, poff);
         return;
     }
+    /* f, what it captures and the elements cross to other workers, which
+       take references of their own (ergo_transform_call); the walk ends at
+       a block already shared. */
+    (void)ergo_closure_share(f);
+    if (ergo_rc_share(xs.ptr) != 0u && a->nrefs != 0u) {
+        uint64_t n = ergo_rc_payload_size(xs.ptr) / a->size;
+        for (uint64_t i = 0; i < n; i++) {
+            (void)ergo_desc_share(a, (uint8_t *)xs.ptr + i * a->size);
+        }
+    }
     TransformRun r;
+    ergo_lock_init(&r.mu);
     r.a = a;
     r.b = b;
     r.e = e;
@@ -1077,6 +1163,7 @@ void ergo_tasks_transform_spawn(void *out, const ErgoTypeDesc *a, const ErgoType
     } else {
         task_sched_run(transform_root, &r, NULL, 0u);
     }
+    ergo_lock_destroy(&r.mu);
     uint8_t *o = (uint8_t *)out;
     int ok = !transform_ended(&r) && !(on_fiber && ergo_fiber_stopping());
     ErgoSlice acc = { NULL, 0, 0 };

@@ -1161,27 +1161,24 @@ func unborrowed(p syntax.Parsed, n dense.ID[syntax.Node]) dense.ID[syntax.Node] 
 }
 
 // codecOwnWireFn is the function of package at named fname whose first
-// parameter is the type name (a type's own WireWrite or WireRead), or -1.
+// parameter is of the package's own type name, borrowed or not (a type's
+// own WireWrite or WireRead), or -1. The checked type decides, as in
+// codecWireIndex: an alias of the type is the type, and another package's
+// type of the same name is not.
 func codecOwnWireFn(pb mut Pb, at int, name string, fname string) int fails Refused {
 	let d = try typedAt(pb, at)
 	for i, f in d.K.Fns {
-		let p = d.K.Parsed[f.File]
-		if !expr.IsOwn(f) || syntax.NameText(p, f.Name) != fname {
+		if !expr.IsOwn(f) || syntax.NameText(d.K.Parsed[f.File], f.Name) != fname {
 			continue
 		}
-		let fd = syntax.FuncDeclOf(p.Tree, f.Decl)
-		let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
-		let params = syntax.FieldListOf(p.Tree, ft.Params).List
-		if syntax.Len(params) == 0 {
+		let ops = store.OperandsOf(d.S, f.Sig)
+		if ops.Len() < 4 {
 			continue
 		}
-		let first = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, params, 0))
-		match dense.Unpack(first.Type) {
-		case option.Some as x:
-			if typeBaseName(p, unborrowed(p, x.Value)) == name {
-				return i
-			}
-		case option.None:
+		let t = if store.KindOfType(d.S, ops[0]) == store.KPointer { store.OperandsOf(d.S, ops[0])[0] } else { ops[0] }
+		let (path, tname) = try codecDeclOf(pb, at, t)
+		if path == pb.paths[at] && tname == name {
+			return i
 		}
 	}
 	-1
