@@ -337,6 +337,42 @@
       "killers": [
         "compiler/nb2/mir:law:AFunctionReadsBackFromItsRows"
       ]
+    },
+    {
+      "name": "flat-insert-forgets-the-position",
+      "origin": "wf10 NB2-MIR-AN-INSERT-INTO-ROWS-EQUALS-AN-INSERT-INTO-THE-LIST-WHERE-FLATINSERTBEFORE-IS-A-STUB r1",
+      "file": "compiler/nb2/mir/flat.ergo",
+      "decl": "FlatInsertBefore",
+      "from": "\tflatOpen(&f.Pos, at, pos)\n",
+      "to": "\tflatOpen(&f.Pos, at, pos*0)\n",
+      "rule": "An inserted row has the position of the row behind it.",
+      "killers": [
+        "compiler/nb2/mir:law:AnInsertIntoRowsEqualsAnInsertIntoTheList"
+      ]
+    },
+    {
+      "name": "flat-insert-shares-a-record",
+      "origin": "wf10 NB2-MIR-AN-INSERT-INTO-ROWS-EQUALS-AN-INSERT-INTO-THE-LIST-WHERE-FLATINSERTBEFORE-IS-A-STUB r1",
+      "file": "compiler/nb2/mir/flat.ergo",
+      "decl": "FlatInsertBefore",
+      "from": "\t\tc = f.Pool.Len()\n",
+      "to": "\t\tc = 0\n",
+      "rule": "An inserted row has a record of its own at the pool's end; it never names another row's.",
+      "killers": [
+        "compiler/nb2/mir:law:AnInsertIntoRowsEqualsAnInsertIntoTheList"
+      ]
+    },
+    {
+      "name": "flat-insert-leaves-the-unwind-sites",
+      "origin": "wf10 NB2-MIR-AN-INSERT-INTO-ROWS-EQUALS-AN-INSERT-INTO-THE-LIST-WHERE-FLATINSERTBEFORE-IS-A-STUB r1",
+      "file": "compiler/nb2/mir/flat.ergo",
+      "decl": "FlatInsertBefore",
+      "from": "flatWord(site + 1)",
+      "to": "flatWord(site)",
+      "rule": "An unwind site behind an insertion moves with its instruction.",
+      "killers": [
+        "compiler/nb2/mir:law:AnInsertIntoRowsEqualsAnInsertIntoTheList"
+      ]
     }
   ]
 }

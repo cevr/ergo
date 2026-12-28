@@ -334,8 +334,60 @@ func Thick(f FlatFunc) Func {
 // FlatInsertBefore puts ins ahead of row at of f (at the end when at is the
 // row count), with the position of that row and no edge arguments; every
 // row behind it moves up by one, its record where it is, and so does the
-// index of each unwind site behind it. A stub, as Flat.
-func FlatInsertBefore(_ mut FlatFunc, _ int, _ Ins) {}
+// index of each unwind site behind it. An at past the row count is a defect,
+// as an index past a slice's end.
+//
+// One insertion costs the length of the function, so no pass may call this in
+// a loop: a pass with many insertions writes new columns in one sweep and
+// keeps the pool.
+func FlatInsertBefore(f mut FlatFunc, at int, ins Ins) {
+	let form = flatForm(ins, false)
+	let mut c = ins.C
+	if form == flatKInC {
+		c = ins.K
+	} else if form != 0 {
+		c = f.Pool.Len()
+		let sym = if ins.S == "" { 0 } else { f.flatSymOf(ins.S) }
+		f.flatPutRecord(Func{..f.Facts, Code: []Ins{ins}}, 0, form, sym)
+	}
+	let pos = if at == f.Pos.Len() { uint32(0) } else { f.Pos[at] }
+	flatOpen(&f.Op, at, ins.Op)
+	flatOpen(&f.Form, at, form)
+	flatOpen(&f.D, at, flatWord(ins.D))
+	flatOpen(&f.A, at, flatWord(ins.A))
+	flatOpen(&f.B, at, flatWord(ins.B))
+	flatOpen(&f.C, at, flatWord(c))
+	flatOpen(&f.Pos, at, pos)
+	for j in 0..f.SiteIns.Len() {
+		let site = flatInt(f.SiteIns[j])
+		if site >= at {
+			f.SiteIns[j] = flatWord(site + 1)
+		}
+	}
+}
+
+// flatOpen puts x at entry at of xs, each entry from there on one further.
+func flatOpen[T](xs mut []T, at int, x T) {
+	*xs = (*xs).Append(x)
+	let mut i = (*xs).Len() - 1
+	for i > at {
+		(*xs)[i] = (*xs)[i-1]
+		i = i - 1
+	}
+	(*xs)[at] = x
+}
+
+// flatSymOf is the entry of s in Syms, a new one at its end when no row has
+// named s: a scan, which an insertion's cost allows.
+func flatSymOf(r mut FlatFunc, s string) int {
+	for i, t in r.Syms {
+		if t == s {
+			return i
+		}
+	}
+	r.Syms = r.Syms.Append(s)
+	r.Syms.Len() - 1
+}
 
 // flatListAt is list i of xss, empty when it has none (a function before its
 // SSA form has no edge arguments).
