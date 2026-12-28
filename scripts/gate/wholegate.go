@@ -309,14 +309,15 @@ func (g *gate) checkoutFacts(now time.Time) (*replay.Facts, error) {
 }
 
 // gateOutputs are the checkout directories the gate's own steps write:
-// bin/, where "build bin/ergo" links the CLI from the sources. What is
+// bin/, where "build bin/ergo" links the CLI from the sources, and
+// .ergo-run/, where ergo run writes the program it starts. What is
 // there is an output of the run, not an input: every step that runs
 // bin/ergo needs that build and keys the file after it (Inputs.Built).
 // So no key holds an ignored path there. Before, a gate started on a
 // stale bin/ergo keyed it, its build rewrote it, and the end key differed:
 // the whole gate and the package steps whose closure covers the checkout
 // recorded nothing (batch-18 verify, "not recorded").
-var gateOutputs = []string{"bin/"}
+var gateOutputs = []string{"bin/", ".ergo-run/"}
 
 // gateOutput reports a path of class class that is a gate output: a
 // directory of gateOutputs or an ignored path under one. A tracked or
@@ -331,17 +332,17 @@ func gateOutput(p string, class replay.Class) bool {
 }
 
 // rebuildOutputs runs, after a whole-gate replay, every step of steps that
-// writes the gate's outputs (Step.Writes), in root, and reports whether
-// each passed. No key holds bin/ (gateOutputs), so a replay of a record
-// may meet a bin/ergo from another tree; the build makes it this tree's
-// again. It is "build bin/ergo", a go build the build cache serves, which
-// renames its output only when the bytes differ (stagedBuild). A failed
-// build fails the gate: the record replays, the checkout's binary is not
-// the tree's.
+// writes bin/ (Step.Writes), in root, and reports whether each passed. A
+// step that writes only .ergo-run/ is a check whose pass the record holds.
+// No key holds bin/ (gateOutputs), so a replay of a record may meet a
+// bin/ergo from another tree; the build makes it this tree's again. It is
+// "build bin/ergo", a go build the build cache serves, which renames its
+// output only when the bytes differ (stagedBuild). A failed build fails the
+// gate: the record replays, the checkout's binary is not the tree's.
 func rebuildOutputs(root string, steps []*Step, out io.Writer) bool {
 	ok := true
 	for _, step := range steps {
-		if len(step.Writes) == 0 {
+		if !slices.Contains(step.Writes, "bin/") {
 			continue
 		}
 		cmd := exec.Command(step.Argv[0], step.Argv[1:]...)
