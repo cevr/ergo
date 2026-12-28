@@ -268,12 +268,60 @@ func archiveKeep(a mut Archive, w walk) []int {
 	nodes
 }
 
+// archiveGrow is the node of a at step, a new one when a has none. A path that
+// steps out of a folder and back in has two nodes in its walk and one here: a
+// second one would hide the first and all that is below it.
 func archiveGrow(a mut Archive, step archiveStep) int {
+	match a.steps.Get(step) {
+	case option.Some[int] as at:
+		return at.Value
+	case option.None:
+	}
 	let n = a.by.Len()
 	a.steps[step] = n
 	a.link = a.link.Append(false)
 	a.by = a.by.Append(-1)
 	n
+}
+
+// ALinkIsRefusedWhereAPathWalked: after a file whose path steps in and out of
+// folders, a link at any folder the path walked through is refused, also at
+// one it left and at one below a folder it left and came back to.
+law ALinkIsRefusedWhereAPathWalked(steps []int) {
+	let mut raw = ""
+	let mut names = []string{}
+	let mut walked = []string{}
+	let mut back = false
+	for v in steps {
+		if v%3 == 0 && names.Len() > 0 {
+			names = names[:names.Len()-1]
+			raw = raw + "../"
+		} else {
+			let name = if v%2 == 0 { "a" } else { "b" }
+			names = names.Append(name)
+			raw = raw + name + "/"
+		}
+		let path = strings.Join(names, "/")
+		back = back || slices.Contains(walked, path)
+		if path != "" {
+			walked = walked.Append(path)
+		}
+	}
+	let mut a = New()
+	AddFile(&a, raw+"f", []byte{}) catch {
+	case Unsafe, ThroughLink:
+		return false
+	}
+	let mut refused = 0
+	for path in walked {
+		Add(&a, Header{Path: path, Kind: Symlink, Mode: 511, ModTime: 0, Link: "z"}, []byte{}) catch {
+		case ThroughLink:
+			refused = refused + 1
+		case Unsafe, UnsafeLink:
+		}
+	}
+	sometimes back
+	refused == walked.Len() && Len(a) == 1
 }
 
 // AWalkKeepsBytesLinearInItsDepth: twice the depth keeps at most twice the
