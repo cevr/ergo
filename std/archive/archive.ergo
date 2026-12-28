@@ -120,11 +120,11 @@ type archiveStep {
 // -1 when none does. Its fields are unexported: only New, Add, Select and Read make one, so
 // every Archive keeps the rules Add states.
 type Archive {
-	rows    []row,
-	data    []byte,
-	steps   Map[archiveStep, int],
-	link    []bool,
-	by      []int,
+	rows  []row,
+	data  []byte,
+	steps Map[archiveStep, int],
+	link  []bool,
+	by    []int,
 }
 
 // walk is a cleaned path: its parts, the nodes it stepped on (steps[0] is the
