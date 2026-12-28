@@ -10,6 +10,9 @@
 // names a Go package, never an Ergo one, so it contributes no edge, and an
 // 'import ( ... )' block contributes one import per entry line.
 
+import compiler/syntax
+import dense
+import option
 import slices
 import strconv
 import strings
@@ -37,9 +40,89 @@ type edgeEntry { Pkg string, Importer string }
 // lgBatch is one module root's packages awaiting a batched check.
 type lgBatch { Key string, Dirs []string }
 
+// lgExtern says that the package folder Dir declares extern c, first at At:
+// "FILE:LINE", FILE relative to the checkout root.
+type lgExtern { Dir string, At string }
+
 // Graph is the Ergo package-import graph: the package folders, the import
-// path of each, the module of each, and the reverse importer edges.
-type Graph { Dirs []string, Names []nameEntry, Mods []modEntry, Importers []edgeEntry }
+// path of each, the module of each, the reverse importer edges, and the
+// packages that declare extern c.
+type Graph { Dirs []string, Names []nameEntry, Mods []modEntry, Importers []edgeEntry, Externs []lgExtern }
+
+// NativeOnly is a package the Go route cannot check, and why: "extern c at
+// FILE:LINE" or "imports DIR".
+type NativeOnly { Dir string, Why string }
+
+// lgNativeLine is the line reach prints for a native-only package, in the
+// form of a walk of the Go route. It is no command: scripts/land/land.sh
+// reads it and checks the package with bin/ergo-self in its Light verify.
+func lgNativeLine(n NativeOnly) string { "native only: " + n.Dir + " (" + n.Why + ")" }
+
+// NativeOnlyPackages is every package of g that is native only: one that
+// declares extern c, or that imports a native-only package, directly or
+// through others. It is this package's one definition of the rule and
+// mirrors NativeOnlyWalk of internal/stage0front/nativeonly.go, which leaves
+// such a package out of bin/ergo's walks; bin/ergo check refuses one it is
+// given by name (S109).
+func NativeOnlyPackages(g Graph) []NativeOnly {
+	let mut out = []NativeOnly{}
+	let mut seen = []string{}
+	for x in g.Externs {
+		seen = seen.Append(x.Dir)
+		out = out.Append(NativeOnly{Dir: x.Dir, Why: "extern c at " + x.At})
+	}
+	let mut head = 0
+	for head < seen.Len() {
+		let p = seen[head]
+		head = head + 1
+		for e in g.Importers {
+			if e.Pkg == p && !containsStr(seen, e.Importer) {
+				seen = seen.Append(e.Importer)
+				out = out.Append(NativeOnly{Dir: e.Importer, Why: "imports " + p})
+			}
+		}
+	}
+	out
+}
+
+// lgExternOf is the extern clause of a top-level declaration, None when it
+// has none.
+func lgExternOf(t syntax.Tree, d dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	let kind = syntax.KindOf(t, d)
+	if kind == syntax.KFuncDecl {
+		return dense.Unpack(syntax.FuncDeclOf(t, d).Extern)
+	}
+	if kind == syntax.KVarDecl {
+		return dense.Unpack(syntax.VarDeclOf(t, d).Extern)
+	}
+	if kind == syntax.KTypeDecl {
+		return dense.Unpack(syntax.TypeDeclOf(t, d).Extern)
+	}
+	option.None
+}
+
+// lgExternLine is the line of the first extern c declaration of a file's
+// text, 0 when it has none or does not parse. A text that never says
+// "extern c" is not parsed.
+func lgExternLine(text string) int {
+	if !strings.Contains(text, "extern c") {
+		return 0
+	}
+	let p = syntax.Parse(text)
+	if p.Failed {
+		return 0
+	}
+	for d in syntax.TopDecls(p) {
+		match lgExternOf(p.Tree, d) {
+		case option.Some{id}:
+			if syntax.ExternIsC(p.Tree, id) {
+				return syntax.PositionOf(syntax.LinesOf(text), syntax.NodePos(p, id)).Line
+			}
+		case option.None:
+		}
+	}
+	0
+}
 
 // sourceRoots are the four scanned roots, as scanGraph walks them.
 func underSourceRoot(dir string) bool {
@@ -318,8 +401,8 @@ func lgResolve(g Graph, importer string, target string) string {
 // compiler/, std/, modules/ and examples/ with no dot or underscore
 // segment are packages, each folder's import path is its module name
 // joined with its path under the module root (its folder itself outside a
-// module), and every resolved import records a reverse edge importing
-// folder.
+// module), every resolved import records a reverse edge importing
+// folder, and a package that declares extern c is recorded with the place.
 func BuildGraph(mods []SourceFile, files []SourceFile) Graph {
 	let mut dirs = []string{}
 	for f in files {
@@ -347,13 +430,22 @@ func BuildGraph(mods []SourceFile, files []SourceFile) Graph {
 			names = names.Append(nameEntry{Name: ip, Dir: d})
 		}
 	}
-	let partial = Graph{Dirs: dirs, Names: names, Mods: modEntries, Importers: []edgeEntry{}}
+	let partial = Graph{Dirs: dirs, Names: names, Mods: modEntries, Importers: []edgeEntry{}, Externs: []lgExtern{}}
 	let mut edges = []edgeEntry{}
+	let mut externs = []lgExtern{}
+	let mut declared = []string{}
 	for f in files {
 		if !graphFileKept(f.Path) {
 			continue
 		}
 		let dir = dirOf(f.Path)
+		if !containsStr(declared, dir) {
+			let line = lgExternLine(f.Text)
+			if line > 0 {
+				declared = declared.Append(dir)
+				externs = externs.Append(lgExtern{Dir: dir, At: f.Path + ":" + strconv.Itoa(line)})
+			}
+		}
 		for target in importsInText(f.Text) {
 			let to = lgResolve(partial, dir, target)
 			if to != "" && to != dir && !lgHasEdge(edges, to, dir) {
@@ -361,7 +453,7 @@ func BuildGraph(mods []SourceFile, files []SourceFile) Graph {
 			}
 		}
 	}
-	Graph{Dirs: dirs, Names: names, Mods: modEntries, Importers: edges}
+	Graph{Dirs: dirs, Names: names, Mods: modEntries, Importers: edges, Externs: externs}
 }
 
 // lgInTestdata reports whether dir or an ancestor of it is a testdata
@@ -450,10 +542,20 @@ func RecheckDirs(g Graph, headPaths []string, landedPaths []string) []string {
 // grouped by their module root (a folder outside any module is its own
 // check), keys and packages sorted, each line the 8G-scoped
 // 'env CI=1 <ergo> check <pkgs...>' of packageChecks, or 24G when a
-// batch names more than graphBigCheck packages.
+// batch names more than graphBigCheck packages. A native-only package is in
+// no check line, as the ergo that runs them refuses it: after the check
+// lines comes one lgNativeLine for each, sorted by folder.
 func PackageChecks(g Graph, dirs []string, ergoBin string) []string {
+	let native = NativeOnlyPackages(g)
+	let mut nativeDirs = []string{}
+	for n in native {
+		nativeDirs = nativeDirs.Append(n.Dir)
+	}
 	let mut batches = []lgBatch{}
 	for d in dirs {
+		if containsStr(nativeDirs, d) {
+			continue
+		}
 		let mut key = lgModRoot(g, d)
 		if key == "" {
 			key = d
@@ -488,7 +590,44 @@ func PackageChecks(g Graph, dirs []string, ergoBin string) []string {
 			}
 		}
 	}
+	for d in slices.Sort(dirs) {
+		for n in native {
+			if n.Dir == d {
+				out = out.Append(lgNativeLine(n))
+			}
+		}
+	}
 	out
+}
+
+// PackageChecksSendANativeOnlyPackageToTheSelfHostedChecker: a package that declares
+// extern c, its importer, and an importer of that one are in no check line
+// and each is named after the lines with why, while the plain packages of
+// the same module keep their one line: one of them says extern c only in a
+// comment and in a raw string, which declares nothing. The declaring file is
+// one of two of its folder, in either order, and the place is its line.
+law PackageChecksSendANativeOnlyPackageToTheSelfHostedChecker(declaresFirst bool) {
+	let mods = []SourceFile{SourceFile{Path: "compiler/ergo.mod", Text: "module compiler\n"}}
+	let decl = SourceFile{Path: "compiler/db/extern.ergo", Text: "import c\n\nextern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n"}
+	let rest = SourceFile{Path: "compiler/db/db.ergo", Text: "func Db() int { 0 }\n"}
+	let mut files = []SourceFile{
+		SourceFile{Path: "compiler/top/top.ergo", Text: "import compiler/store\n\nfunc Top() int { 0 }\n"},
+		SourceFile{Path: "compiler/store/store.ergo", Text: "import compiler/db\nimport compiler/plain\n\nfunc Store() int { 0 }\n"},
+		SourceFile{Path: "compiler/plain/plain.ergo", Text: "func Plain() int { 0 }\n"},
+		SourceFile{Path: "compiler/quote/quote.ergo", Text: "import compiler/plain\n\n// extern c libc.abs is quoted.\nlet Quoted = `\nextern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n`\n"},
+	}
+	if declaresFirst {
+		files = files.Append(decl).Append(rest)
+	} else {
+		files = files.Append(rest).Append(decl)
+	}
+	let got = PackageChecks(BuildGraph(mods, files), []string{"compiler/top", "compiler/store", "compiler/quote", "compiler/plain", "compiler/db"}, "bin/ergo")
+	sameStrings(got, []string{
+		ScopeIn("env CI=1 bin/ergo check compiler/plain compiler/quote", "8G"),
+		"native only: compiler/db (extern c at compiler/db/extern.ergo:3)",
+		"native only: compiler/store (imports compiler/db)",
+		"native only: compiler/top (imports compiler/store)",
+	})
 }
 
 // sameStrings reports whether a and b hold the same strings in order.

@@ -61,8 +61,12 @@ type Fn {
 	// it carries the vouched "// ergo:wait none (vouched: …)" line: what an
 	// importer reads of its callee in place of the declaration
 	// (externc.ergo, externcWalk).
-	ExternC    bool,
-	WaitNone   bool,
+	ExternC  bool,
+	WaitNone bool,
+	// Target is the host function an extern declaration names
+	// (example.com/host.Build, libc.abs), "" for any other: an importer
+	// reads it here, never in the declaration's source.
+	Target     string,
 	SelfBounds []types.SelfBound,
 	SelfArity  int,
 	SelfRole   dense.Opt[store.TKey],
@@ -77,6 +81,17 @@ type Fn {
 	// calls the prelude's (aliasTarget), its body's own name call too.
 	Alias   bool,
 	fromDep int,
+}
+
+// pkgExternTarget is the host function the extern declaration fd names
+// (Fn.Target), "" when it is not extern.
+func pkgExternTarget(p syntax.Parsed, fd syntax.FuncDecl) string {
+	match dense.Unpack(fd.Extern) {
+	case option.Some{Value: x}:
+		syntax.NodeText(p, syntax.ExternSpecOf(p.Tree, x).Target)
+	case option.None:
+		""
+	}
 }
 
 // BuiltinWrappers is the closed list of the declarations a builtin
@@ -357,7 +372,7 @@ func declared(s mut store.Store, env types.Env, p syntax.Parsed, file int, decl 
 	case option.None:
 	}
 	let none = store.TRow(s, []dense.ID[store.TKey]{})
-	Fn{File: file, Decl: decl, Name: name, Params: []string{}, Rows: []bool{}, Kinds: []int{}, Own: []bool{}, Names: names, Sig: store.TSig(s, ts, result, none, none), Body: b, Takes: []bool{}, Pnames: []string{}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: "", Alias: false, IntBits: false, ExternC: false, WaitNone: false, fromDep: -1}
+	Fn{File: file, Decl: decl, Name: name, Params: []string{}, Rows: []bool{}, Kinds: []int{}, Own: []bool{}, Names: names, Sig: store.TSig(s, ts, result, none, none), Body: b, Takes: []bool{}, Pnames: []string{}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: "", Alias: false, IntBits: false, ExternC: false, WaitNone: false, Target: "", fromDep: -1}
 }
 
 // sigFacts is what a function's declaration says of its parameters: the
@@ -576,9 +591,14 @@ func opTypes(s mut store.Store, p syntax.Parsed, parsed []syntax.Parsed, kinds t
 					case syntax.InterfaceType as it:
 						let mut ops = []Field{}
 						let mut any = false
+						let mut included = false
+						let mut terms = false
 						for j in 0..syntax.Len(it.Members) {
 							match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
 							case syntax.Field as fd:
+								if fd.Dots >= 0 {
+									included = true
+								}
 								match dense.Unpack(fd.Type) {
 								case option.Some{Value: ft}:
 									if syntax.KindOf(p.Tree, ft) == syntax.KFuncType && syntax.Len(fd.Names) == 1 {
@@ -587,11 +607,17 @@ func opTypes(s mut store.Store, p syntax.Parsed, parsed []syntax.Parsed, kinds t
 									}
 								case option.None:
 								}
+							case syntax.LawDecl:
+							case syntax.TestDecl:
 							case _:
+								terms = true
 							}
 						}
-						if any {
-							out = out.Append(Rec{Name: types.NameText(p, td.Name), Params: []string{}, Fields: ops, Op: true, Derived: false, Provider: false})
+						// Includes beside laws alone: Load's role pass marks
+						// it an operation type of what it includes, as it
+						// does the same body with no law (a record's).
+						if any || included && !terms {
+							out = out.Append(Rec{Name: types.NameText(p, td.Name), Params: []string{}, Fields: ops, Op: any, Derived: false, Provider: false})
 						}
 					case _:
 					}
@@ -781,7 +807,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 				[]bool{}
 			}
 			let facts = factsOf(*s, p, types.NameText(p, fd.Name), fd.Type, sig, closers)
-			fns = fns.Append(Fn{File: f.File, Decl: f.Decl, Name: fd.Name, Params: f.Params, Rows: rows, Kinds: f.Kinds, Own: own, Names: paramNames(p, fd.Type), Sig: sig, Body: fd.Body, Takes: facts.taken, Pnames: facts.names, Close: facts.close, SelfBounds: bounds, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: wrapperBuiltin(store.PathOf(*s), types.NameText(p, fd.Name), DirectiveBuiltin(p, f.Decl)), Alias: bind.Aliased(p, f.Decl), IntBits: hasIntBitsDirective(p, f.Decl), ExternC: externcIsCDecl(p, fd), WaitNone: externcWaitNone(p, f.Decl), fromDep: -1})
+			fns = fns.Append(Fn{File: f.File, Decl: f.Decl, Name: fd.Name, Params: f.Params, Rows: rows, Kinds: f.Kinds, Own: own, Names: paramNames(p, fd.Type), Sig: sig, Body: fd.Body, Takes: facts.taken, Pnames: facts.names, Close: facts.close, SelfBounds: bounds, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: wrapperBuiltin(store.PathOf(*s), types.NameText(p, fd.Name), DirectiveBuiltin(p, f.Decl)), Alias: bind.Aliased(p, f.Decl), IntBits: hasIntBitsDirective(p, f.Decl), ExternC: externcIsCDecl(p, fd), WaitNone: externcWaitNone(p, f.Decl), Target: pkgExternTarget(p, fd), fromDep: -1})
 		case _:
 		}
 	}
@@ -1061,6 +1087,27 @@ test MemberLawOfEmbeddingTypeIsKept {
 	assert fnOfName(k, "L") >= 0
 }
 
+// IncludeOnlyOperationTypeIsListed: an operation type that declares only an
+// include, with a law or with none, is in Recs as an operation type
+// holding what it includes, as one that declares an operation of its own
+// is, whether its include is the operations' type or a type that includes
+// it (deep). A body with a type set beside its include, or whose include is
+// a type set, is a constraint and no operation type.
+//
+// Kills mutant 'expr-optypes-drops-an-include-only-type'.
+law IncludeOnlyOperationTypeIsListed(shape uint8, deep bool, set bool) {
+	let form = int(shape % uint8(4))
+	let base = if set { "type Near { ~int | ~string }\n" } else { "type Near {\n\tGet() int,\n}\n" }
+	let mid = if deep { "type Mid {\n\t..Near,\n\n\tlaw M() { true },\n}\n" } else { "" }
+	let inc = if deep { "Mid" } else { "Near" }
+	let body = []string{"\t..\(inc),\n\n\tlaw L() { true },\n", "\t..\(inc),\n\tOwn() int,\n", "\t..\(inc),\n", "\tcomparable,\n\t..\(inc),\n"}[form]
+	let (s, k) = loadSrc(base + mid + "type Top {\n" + body + "}\n")
+	let r = recOf(s, k, "Top")
+	let listed = r >= 0 && k.Recs[r].Op
+	let want = if form == 1 { []string{"Own"} } else { []string{"Get"} }
+	!k.Parsed[0].Failed && (if form == 3 || form != 1 && set { !listed } else { listed && namesOf(k.Recs[r].Fields) == want })
+}
+
 // Exported is k with only the tables an importer reads: file names
 // without duplicate syntax trees, signatures, records, parses,
 // interface identities, foreign types, roles and node index.
@@ -1084,7 +1131,7 @@ func Reached(k Pkg) Pkg { Pkg{..Exported(k), Roles: k.Roles} }
 func parseFn(k Pkg, at dense.ID[store.PNode]) option.Option[Fn] {
 	for o in k.Parses {
 		if bind.PNodeOf(k.Ps, o.File, o.Name) == at {
-			return option.Some[Fn]{Value: Fn{File: o.File, Decl: o.Name, Name: o.Name, Params: []string{}, Rows: []bool{}, Kinds: []int{}, Own: []bool{}, Names: []dense.Opt[syntax.Node]{dense.NoID[syntax.Node]()}, Sig: o.T, Body: dense.NoID[syntax.Node](), Takes: []bool{false}, Pnames: []string{""}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: "", Alias: false, IntBits: false, ExternC: false, WaitNone: false, fromDep: -1}}
+			return option.Some[Fn]{Value: Fn{File: o.File, Decl: o.Name, Name: o.Name, Params: []string{}, Rows: []bool{}, Kinds: []int{}, Own: []bool{}, Names: []dense.Opt[syntax.Node]{dense.NoID[syntax.Node]()}, Sig: o.T, Body: dense.NoID[syntax.Node](), Takes: []bool{false}, Pnames: []string{""}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: "", Alias: false, IntBits: false, ExternC: false, WaitNone: false, Target: "", fromDep: -1}}
 		}
 	}
 	option.None
