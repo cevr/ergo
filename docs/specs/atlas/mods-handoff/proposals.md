@@ -71,9 +71,12 @@ Sources: the riffs' proposals file (folded in whole), the daily and weekly riffs
 | Dec 25 daily #1 | A cold worker folds from 60k tokens, not 100k | built and installed at 64k (`35bed0c3`, pair-1225a); 43 folds, 3.33M became 0.95M | filed Dec 25 (25 whole rewrites of 60k to 100k prompts, 1.96M written) |
 | Dec 25 daily #2 | A start held on a stale usage reading makes the pool read it | not built (two rounds failed verification; split) | filed Dec 25 (held two days running at 102 and 101 minutes; two retries, no new reading) |
 | Dec 25 daily #3 | A worker moved to another provider's model starts from its fold | built and installed (`4cf567c8`, pair-1225a); not yet met by real work | filed Dec 25 (26 moves, 2.09M written) |
-| Dec 26 daily #1 | The rest holds alarms and job ends as it holds monitors | not built | filed Dec 26 (4 idle roots started turns in the rest, 315k written) |
-| Dec 26 daily #2 | A root resumed on an expired cache starts from its derived checkpoint | not built | filed Dec 26 (38 whole root rewrites in 8 days, 3.67M; 7 since Dec 20, 0.77M) |
-| Dec 26 daily #3 | A list of wakes says it covers this session only | not built | filed Dec 26 (one riff started twice) |
+| Dec 26 daily #1 | The rest holds alarms and job ends as it holds monitors | built, not landed (held at round 5: two order cases left) | filed Dec 26 (4 idle roots started turns in the rest, 315k written) |
+| Dec 26 daily #2 | A root resumed on an expired cache starts from its derived checkpoint | built, not landed (held at round 4: needs a change in the fork) | filed Dec 26 (38 whole root rewrites in 8 days, 3.67M; 7 since Dec 20, 0.77M) |
+| Dec 26 daily #3 | A list of wakes says it covers this session only | landed, not installed (`d65056db`) | filed Dec 26 (one riff started twice) |
+| Dec 27 daily #1 | Round 3 of a unit starts with a ruling, and shows its rounds and tokens | not built | filed Dec 27 (188.5M tokens on two units in rounds 4 and 5) |
+| Dec 27 daily #2 | A round that passes 250 requests tells its orchestrator once | not built | filed Dec 27 (one round of 733 requests, 91.3M, reverted) |
+| Dec 27 daily #3 | A background shell with no new output for 30 minutes sends one notice | not built | filed Dec 27 (a loop of 2 h 49 min beside an idle verifier) |
 
 ## For Atlas
 

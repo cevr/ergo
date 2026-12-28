@@ -127,6 +127,19 @@ type checkedPkg {
 	diagKeys []string,
 }
 
+// deriveZeroForm is the zero expression of a type: text, none when it is empty; an
+// Option's is named by the file that asks (deriveZeroAt).
+type deriveZeroForm {
+	known  bool,
+	option bool,
+	text   string,
+}
+
+type deriveZeroFacts {
+	zeros    dense.Side[store.TKey, deriveZeroForm],
+	variants dense.Side[store.TKey, []dense.ID[store.TKey]],
+}
+
 type deriveCtx {
 	file           int,
 	filePath       string,
@@ -143,6 +156,7 @@ type deriveCtx {
 	failsRow       []dense.ID[store.TKey],
 	optionAlias    string,
 	checked        checkedPkg,
+	facts          deriveZeroFacts,
 	out            []rawCandidate,
 }
 
@@ -159,6 +173,7 @@ func DeriveFiles(files []SourceFile, inputs CheckInputs) []DerivedMutant {
 		return []DerivedMutant{}
 	}
 	let baseChecked = checkFiles(files, inputs)
+	let facts = baseChecked.deriveZeroFactsOf()
 	let mut baseNorms = slices.WithCapacity[string](files.Len())
 	for sf in files {
 		baseNorms = baseNorms.Append(CheckText(sf.Src))
@@ -173,7 +188,7 @@ func DeriveFiles(files []SourceFile, inputs CheckInputs) []DerivedMutant {
 		if p.Failed {
 			continue
 		}
-		let cands = collectFileCandidates(fi, sf.Path, sf.Src, p, baseChecked)
+		let cands = collectFileCandidates(fi, sf.Path, sf.Src, p, baseChecked, facts)
 		for c in cands {
 			all = all.Append(c)
 		}
@@ -367,29 +382,36 @@ func baseName(path string) string {
 }
 
 func checkFiles(files []SourceFile, inputs CheckInputs) checkedPkg {
+	// Read through a let: a parameter whose fields expr.Load takes over is
+	// owned, and each caller would copy the whole record.
+	let lent = inputs
 	let mut bfiles = slices.WithCapacity[bind.File](files.Len())
 	let mut srcs = slices.WithCapacity[string](files.Len())
 	for sf in files {
 		bfiles = bfiles.Append(bind.File{Name: baseName(sf.Path), Parsed: syntax.Parse(sf.Src)})
 		srcs = srcs.Append(sf.Src)
 	}
-	let pkgPath = if inputs.PkgPath == "" { "main" } else { inputs.PkgPath }
+	let pkgPath = if lent.PkgPath == "" { "main" } else { lent.PkgPath }
 	let s0 = bind.Collect(pkgPath, bfiles)
 	let ps = bind.BuildParents(bfiles)
-	let (s1, u) = bind.Bind(s0, inputs.Frozen, ps, bfiles, 1)
+	let (s1, u) = bind.Bind(s0, lent.Frozen, ps, bfiles, 1)
 	let mut s = s1
-	let k0 = expr.Load(&s, bfiles, u, ps, inputs.Ext, inputs.Foreign, inputs.Ifaces, inputs.Prelude)
-	let k = expr.WithDeps(k0, inputs.Deps)
+	let k0 = expr.Load(&s, bfiles, u, ps, lent.Ext, lent.Foreign, lent.Ifaces, lent.Prelude)
+	let k = expr.WithDeps(k0, lent.Deps)
 	let t = expr.Check(&s, k)
 	let mut side = dense.NewSide[store.PNode, dense.Opt[store.TKey]](dense.NoID[store.TKey]())
 	for e in t.Entries {
 		dense.SideSet(&side, e.At, dense.OptOf(e.T))
 	}
-	let keys = collectDiagKeys(&s, k, t, srcs)
+	// providing.Check and facts.Diags alone write the store. They run first, so
+	// no write follows the reads below and collectDiagKeys reads it in place.
+	let provided = providing.Check(&s, k)
+	let refined = facts.Diags(&s, k)
+	let keys = collectDiagKeys(s, k, t, srcs, provided, refined)
 	checkedPkg{s: s, k: k, t: t, typesByP: side, diagKeys: keys}
 }
 
-func collectDiagKeys(s mut store.Store, k expr.Pkg, t expr.Typer, srcs []string) []string {
+func collectDiagKeys(s store.Store, k expr.Pkg, t expr.Typer, srcs []string, provided []diag.Diag, refined []diag.Diag) []string {
 	let mut keys = []string{}
 	for fi in 0..k.Parsed.Len() {
 		let p = k.Parsed[fi]
@@ -398,24 +420,24 @@ func collectDiagKeys(s mut store.Store, k expr.Pkg, t expr.Typer, srcs []string)
 		}
 	}
 	let emptyDeps = Map[string, Map[string, bool]]{}
-	let held = diag.Held(*s, k, t, emptyDeps)
-	let mut ds = diag.UnusedWithImports(k.Files, *s, k.U, k.Ps, []string{}, providing.Quiet(*s, k, held), t.UsedImports)
+	let held = diag.Held(s, k, t, emptyDeps)
+	let mut ds = diag.UnusedWithImports(k.Files, s, k.U, k.Ps, []string{}, providing.Quiet(s, k, held), t.UsedImports)
 	for g in diag.NeverReassigned(k.Files, k.U, k.Ps) {
 		ds = ds.Append(g)
 	}
 	for g in diag.UnusedValues(k.Parsed) {
 		ds = ds.Append(g)
 	}
-	for g in diag.EscapingParams(k.Files, k.U, k.Ps, *s, t) {
+	for g in diag.EscapingParams(k.Files, k.U, k.Ps, s, t) {
 		ds = ds.Append(g)
 	}
 	for g in diag.Shadowed(k.Files, k.U, k.Ps) {
 		ds = ds.Append(g)
 	}
-	for g in diag.Flow(*s, k, t, srcs, emptyDeps) {
+	for g in diag.Flow(s, k, t, srcs, emptyDeps) {
 		ds = ds.Append(g)
 	}
-	for g in diag.OwnMarks(*s, k, t) {
+	for g in diag.OwnMarks(s, k, t) {
 		ds = ds.Append(g)
 	}
 	for g in diag.Harnesses(k) {
@@ -427,16 +449,16 @@ func collectDiagKeys(s mut store.Store, k expr.Pkg, t expr.Typer, srcs []string)
 	for g in diag.MachineTuples(k.Parsed) {
 		ds = ds.Append(g)
 	}
-	for g in rows.Rows(*s, k, t) {
+	for g in rows.Rows(s, k, t) {
 		ds = ds.Append(g)
 	}
-	for g in providing.Check(s, k) {
+	for g in provided {
 		ds = ds.Append(g)
 	}
-	for g in diag.Dropped(*s, k, t, footprint.Of(*s, k, t), emptyDeps) {
+	for g in diag.Dropped(s, k, t, footprint.Of(s, k, t), emptyDeps) {
 		ds = ds.Append(g)
 	}
-	for g in facts.Diags(s, k) {
+	for g in refined {
 		ds = ds.Append(g)
 	}
 	for d in ds {
@@ -531,7 +553,7 @@ func nodeText(p syntax.Parsed, src string, id dense.ID[syntax.Node]) string {
 	if s >= 0 && e >= s && e <= src.Len() { src[s:e] } else { "" }
 }
 
-func collectFileCandidates(fileIdx int, path string, src string, p syntax.Parsed, cp checkedPkg) []rawCandidate {
+func collectFileCandidates(fileIdx int, path string, src string, p syntax.Parsed, cp checkedPkg, facts deriveZeroFacts) []rawCandidate {
 	let tr = p.Tree
 	let f = syntax.FileOf(tr, syntax.Root(tr))
 	let lines = syntax.LinesOf(src)
@@ -552,6 +574,7 @@ func collectFileCandidates(fileIdx int, path string, src string, p syntax.Parsed
 		failsRow:       []dense.ID[store.TKey]{},
 		optionAlias:    optAlias,
 		checked:        cp,
+		facts:          facts,
 		out:            []rawCandidate{},
 	}
 	let isTestFile = strings.HasSuffix(baseName(path), "_test.ergo")
@@ -665,22 +688,39 @@ func setFnSignatureInfo(ctx mut deriveCtx, ftNode dense.ID[syntax.Node]) {
 				ctx.normalRetCount = 1
 				ctx.normalRet = option.Some{resT}
 			}
-			let mut frow = []dense.ID[store.TKey]{}
-			collectRowTypes(ctx.checked.s, ops[ops.Len()-2], 0, &frow)
-			ctx.failsRow = frow
+			ctx.failsRow = collectRowTypes(ctx.checked.s, ops[ops.Len()-2])
 		}
 	}
 }
 
-func collectRowTypes(s store.Store, r dense.ID[store.TKey], depth int, out mut []dense.ID[store.TKey]) {
+// collectRowTypes is the types of the row r in order, each row inside it
+// opened in place, eight levels deep. It is a loop, not a recursion, so a
+// caller lends s: the copy analysis takes a recursive call to keep it.
+func collectRowTypes(s store.Store, r dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let mut out = []dense.ID[store.TKey]{}
 	for e in store.OperandsOf(s, r) {
-		let ek = store.KindOfType(s, e)
-		if (ek == store.KRow || ek == store.KRowValue) && depth < 8 {
-			collectRowTypes(s, e, depth+1, out)
-		} else {
-			*out = (*out).Append(e)
-		}
+		out = out.Append(e)
 	}
+	for _ in 0..8 {
+		let mut next = []dense.ID[store.TKey]{}
+		let mut opened = false
+		for e in out {
+			let ek = store.KindOfType(s, e)
+			if ek == store.KRow || ek == store.KRowValue {
+				opened = true
+				for x in store.OperandsOf(s, e) {
+					next = next.Append(x)
+				}
+			} else {
+				next = next.Append(e)
+			}
+		}
+		if !opened {
+			break
+		}
+		out = next
+	}
+	out
 }
 
 func addCandidate(ctx mut deriveCtx, op string, offset int, end int, to string, rule string) {
@@ -747,7 +787,7 @@ func collectReturnZero(ctx mut deriveCtx, bodyNode dense.ID[syntax.Node]) {
 	}
 	match ctx.normalRet {
 	case option.Some{Value: rt}:
-		match zeroExprForType(ctx.checked.s, ctx.checked.k, ctx.optionAlias, rt) {
+		match ctx.deriveZeroAt(rt) {
 		case option.Some{Value: z}:
 			let repl = "{\n\t\(z)\n}"
 			if CheckText(orig) != CheckText(repl) && CheckText(orig) != CheckText("{\n\treturn \(z)\n}") {
@@ -871,9 +911,8 @@ func isInFailsRow(ctx deriveCtx, ty dense.ID[store.TKey]) bool {
 	false
 }
 
-func isUnionVariant(s store.Store, k expr.Pkg, rt dense.ID[store.TKey], ty dense.ID[store.TKey]) bool {
-	let mut ms = s
-	let vars = infer.VariantsOf(&ms, k.Unions, rt)
+func isUnionVariant(facts deriveZeroFacts, rt dense.ID[store.TKey], ty dense.ID[store.TKey]) bool {
+	let vars = dense.SideOf(facts.variants, rt)
 	for v in vars {
 		if v == ty {
 			return true
@@ -894,7 +933,7 @@ func isErrorReturnValue(ctx deriveCtx, x dense.ID[syntax.Node]) bool {
 	}
 	match ctx.normalRet {
 	case option.Some{Value: rt}:
-		if ty == rt || isUnionVariant(ctx.checked.s, ctx.checked.k, rt, ty) {
+		if ty == rt || ctx.facts.isUnionVariant(rt, ty) {
 			return false
 		}
 	case option.None:
@@ -1029,9 +1068,7 @@ func isFallibleTailExpr(ctx deriveCtx, st dense.ID[syntax.Node]) bool {
 		if c.Call == pnode {
 			let ops = store.OperandsOf(ctx.checked.s, c.Callee.Sig)
 			if ops.Len() >= 3 {
-				let mut frow = []dense.ID[store.TKey]{}
-				collectRowTypes(ctx.checked.s, ops[ops.Len()-2], 0, &frow)
-				return frow.Len() > 0
+				return collectRowTypes(ctx.checked.s, ops[ops.Len()-2]).Len() > 0
 			}
 			return false
 		}
@@ -1042,9 +1079,7 @@ func isFallibleTailExpr(ctx deriveCtx, st dense.ID[syntax.Node]) bool {
 		if store.KindOfType(ctx.checked.s, ft) == store.KSig {
 			let ops = store.OperandsOf(ctx.checked.s, ft)
 			if ops.Len() >= 3 {
-				let mut frow = []dense.ID[store.TKey]{}
-				collectRowTypes(ctx.checked.s, ops[ops.Len()-2], 0, &frow)
-				return frow.Len() > 0
+				return collectRowTypes(ctx.checked.s, ops[ops.Len()-2]).Len() > 0
 			}
 		}
 		false
@@ -1468,7 +1503,7 @@ func emitMatchArmsWithTail(ctx mut deriveCtx, switchNode dense.ID[syntax.Node], 
 			if blen > 0 {
 				match armType {
 				case option.Some[dense.ID[store.TKey]] as ty:
-					match zeroExprForType(ctx.checked.s, ctx.checked.k, ctx.optionAlias, ty.Value) {
+					match ctx.deriveZeroAt(ty.Value) {
 					case option.Some[string] as z:
 						let first = syntax.Item(tr, cc.Body, 0)
 						let last = syntax.Item(tr, cc.Body, blen-1)
@@ -1533,7 +1568,7 @@ func tryEmitFlipSomeNone(ctx mut deriveCtx, id dense.ID[syntax.Node]) {
 			let ops = store.OperandsOf(ctx.checked.s, ot.Value)
 			if ops.Len() >= 1 {
 				let inner = ops[0]
-				match zeroExprForType(ctx.checked.s, ctx.checked.k, ctx.optionAlias, inner) {
+				match ctx.deriveZeroAt(inner) {
 				case option.Some[string] as z:
 					let tText = basicOrLocalTypeName(ctx.checked.s, ctx.checked.k, inner)
 					let repl = if tText != "" { "\(prefix)Some[\(tText)]{Value: \(z.Value)}" } else { "\(prefix)Some{Value: \(z.Value)}" }
@@ -1648,57 +1683,108 @@ func basicName(ord int) string {
 	""
 }
 
-func zeroExprForType(s store.Store, k expr.Pkg, optAlias string, t dense.ID[store.TKey]) option.Option[string] {
-	let kind = store.KindOfType(s, t)
+// deriveBasicZero is the zero literal of the basic type of ordinal ord.
+func deriveBasicZero(ord int) option.Option[string] {
+	if ord == 1 {
+		return option.Some{"false"}
+	}
+	if ord == 2 {
+		return option.Some{"\"\""}
+	}
+	if ord >= 3 && ord <= 13 {
+		return option.Some{"0"}
+	}
+	if ord == 14 || ord == 15 {
+		return option.Some{"0.0"}
+	}
+	if ord == 18 {
+		return option.Some{"0ns"}
+	}
+	option.None
+}
+
+// deriveZeroFactsOf answers, before any walk, each question a walk asks that interns
+// types: the zero expression of every type an expression or a function result
+// has (and of its first operand, an Option's element), and the variants of
+// every function result. A walk that interned would write a store its own
+// context reads, and each read of the package would copy it.
+func deriveZeroFactsOf(cp checkedPkg) deriveZeroFacts {
+	let mut s = cp.s
+	let mut facts = deriveZeroFacts{
+		zeros:    dense.NewSide[store.TKey, deriveZeroForm](deriveZeroForm{known: false, option: false, text: ""}),
+		variants: dense.NewSide[store.TKey, []dense.ID[store.TKey]]([]dense.ID[store.TKey]{}),
+	}
+	for e in cp.t.Entries {
+		(&facts).deriveNoteZero(&s, cp.k, e.T)
+		let ops = store.OperandsOf(cp.s, e.T)
+		if ops.Len() >= 1 {
+			(&facts).deriveNoteZero(&s, cp.k, ops[0])
+		}
+	}
+	for fn in cp.k.Fns {
+		let ops = store.OperandsOf(cp.s, fn.Sig)
+		if ops.Len() >= 3 {
+			let rt = ops[ops.Len()-3]
+			(&facts).deriveNoteZero(&s, cp.k, rt)
+			dense.SideSet(&facts.variants, rt, infer.VariantsOf(&s, cp.k.Unions, rt))
+		}
+	}
+	facts
+}
+
+func deriveNoteZero(facts mut deriveZeroFacts, s mut store.Store, k expr.Pkg, t dense.ID[store.TKey]) {
+	if dense.SideOf(facts.zeros, t).known {
+		return
+	}
+	let isOption = store.KindOfType(*s, t) == store.KInstance && strings.HasPrefix(store.Canon(*s, []store.Frozen{}, t), "option.Option[")
+	let text = match zeroExprForType(s, k, t) {
+	case option.Some{Value: z}:
+		z
+	case option.None:
+		""
+	}
+	dense.SideSet(&facts.zeros, t, deriveZeroForm{known: true, option: isOption, text: text})
+}
+
+// deriveZeroAt is the zero expression of t in the file ctx walks, which names the
+// option package by its own alias.
+func deriveZeroAt(ctx deriveCtx, t dense.ID[store.TKey]) option.Option[string] {
+	let z = dense.SideOf(ctx.facts.zeros, t)
+	if z.option {
+		let nm = if ctx.optionAlias != "" { ctx.optionAlias + ".None" } else { "None" }
+		return option.Some{nm}
+	}
+	if z.text == "" { option.None } else { option.Some{z.text} }
+}
+
+// zeroExprForType is the zero expression of t, none for an Option, whose text
+// is the file's (deriveZeroAt).
+func zeroExprForType(s mut store.Store, k expr.Pkg, t dense.ID[store.TKey]) option.Option[string] {
+	let kind = store.KindOfType(*s, t)
 	if kind == store.KBasic {
-		let ord = store.ArgOf(s, t)
-		if ord == 1 {
-			return option.Some{"false"}
-		}
-		if ord == 2 {
-			return option.Some{"\"\""}
-		}
-		if ord >= 3 && ord <= 13 {
-			return option.Some{"0"}
-		}
-		if ord == 14 || ord == 15 {
-			return option.Some{"0.0"}
-		}
-		if ord == 18 {
-			return option.Some{"0ns"}
-		}
-		return option.None
+		return deriveBasicZero(store.ArgOf(*s, t))
 	}
 	if kind == store.KSlice {
-		let ops = store.OperandsOf(s, t)
+		let ops = store.OperandsOf(*s, t)
 		if ops.Len() == 1 {
-			let elem = basicOrLocalTypeName(s, k, ops[0])
+			let elem = basicOrLocalTypeName(*s, k, ops[0])
 			if elem != "" {
 				return option.Some{"[]" + elem + "{}"}
 			}
 		}
 		return option.None
 	}
-	if kind == store.KInstance {
-		let canon = store.Canon(s, []store.Frozen{}, t)
-		if strings.HasPrefix(canon, "option.Option[") {
-			let nm = if optAlias != "" { optAlias + ".None" } else { "None" }
-			return option.Some{nm}
-		}
-		return option.None
-	}
 	if kind == store.KNamed {
-		let nm = store.TypeNameText(s, store.ArgOf(s, t))
+		let nm = store.TypeNameText(*s, store.ArgOf(*s, t))
 		if nm == "" {
 			return option.None
 		}
-		let mut ms = s
-		let vars = infer.VariantsOf(&ms, k.Unions, t)
+		let vars = infer.VariantsOf(s, k.Unions, t)
 		if vars.Len() > 0 {
 			for v in vars {
-				let vk = store.KindOfType(s, v)
+				let vk = store.KindOfType(*s, v)
 				if vk == store.KNamed {
-					let vnm = store.TypeNameText(s, store.ArgOf(s, v))
+					let vnm = store.TypeNameText(*s, store.ArgOf(*s, v))
 					for vrec in k.Recs {
 						if vrec.Name == vnm && !vrec.Op && vrec.Params.Len() == 0 && vrec.Fields.Len() == 0 {
 							return option.Some{vrec.Name}
@@ -1708,10 +1794,10 @@ func zeroExprForType(s store.Store, k expr.Pkg, optAlias string, t dense.ID[stor
 			}
 			return option.None
 		}
-		match expr.Underlying(&ms, k, t) {
+		match expr.Underlying(s, k, t) {
 		case option.Some{Value: under}:
-			if store.KindOfType(s, under) == store.KBasic {
-				match zeroExprForType(s, k, optAlias, under) {
+			if store.KindOfType(*s, under) == store.KBasic {
+				match deriveBasicZero(store.ArgOf(*s, under)) {
 				case option.Some{Value: z}:
 					return option.Some{"\(nm)(\(z))"}
 				case option.None:
