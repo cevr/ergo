@@ -14,9 +14,11 @@
 import fs
 import option
 import os
+import scope
 import slices
 import strings
 import sync
+import task
 
 // The system calls the bodies make, each answering the host's errno (0
 // for none); an address is the kernel's sockaddr bytes.
@@ -2099,7 +2101,8 @@ func listenUnixVia(path string, o sockOps) UnixListenerBody fails ListenFailed {
 
 // dialUnixVia is net.Dial("unix", path): a socket connected to path, its
 // ends named by getsockname and getpeername (the path when the peer has
-// none).
+// none). A dial that gives no connection, by a failure or by a stop, closes
+// its socket.
 func dialUnixVia(path string, o sockOps) UnixConnBody fails DialFailed {
 	if path == "" {
 		fail DialFailed{Addr: path, Reason: "missing address"}
@@ -2108,14 +2111,20 @@ func dialUnixVia(path string, o sockOps) UnixConnBody fails DialFailed {
 	if se != 0 {
 		fail DialFailed{Addr: path, Reason: "socket: " + os.ErrnoText(se)}
 	}
+	let mut connected = false
+	scope.OnExit() {
+		if !connected {
+			let _ = o.close(fd)
+		}
+	}
 	let (sa, ok) = unixSockaddr(path)
 	let e = if ok { o.connect(fd, sa) } else { 22 }
 	if e != 0 {
-		let _ = o.close(fd)
 		fail DialFailed{Addr: path, Reason: "connect: " + os.ErrnoText(e)}
 	}
 	let (l, _) = o.sockname(fd)
 	let (r, re) = o.peername(fd)
+	connected = true
 	UnixConnBody{fd: fd, local: formatUnixSockaddr(l), remote: if re == 0 { formatUnixSockaddr(r) } else { path }, unlink: false, ops: o, arm: liveSock}
 }
 
@@ -2543,19 +2552,80 @@ func dialVia(addr string, o sockOps) ConnBody fails DialFailed {
 }
 
 // dialOn connects a socket of e's family to e:port (an unspecified or
-// missing address is the local system's, as the kernel takes it).
+// missing address is the local system's, as the kernel takes it). A dial
+// that gives no connection, by a failure or by a stop, closes its socket.
 func dialOn(e endpoint, port int, o sockOps) (ConnBody, string, int) {
 	let (fd, step, errno) = e.openSocket(o)
 	if errno != 0 {
 		return (ConnBody{fd: -1, local: "", remote: "", ops: o, arm: liveSock}, step, errno)
 	}
+	let mut connected = false
+	scope.OnExit() {
+		if !connected {
+			let _ = o.close(fd)
+		}
+	}
 	let r = o.connect(fd, e.sockaddr(port))
 	if r != 0 {
-		let _ = o.close(fd)
 		return (ConnBody{fd: -1, local: "", remote: "", ops: o, arm: liveSock}, "connect", r)
 	}
 	tcpOptions(fd, o)
-	(connOf(fd, o), "", 0)
+	let c = connOf(fd, o)
+	connected = true
+	(c, "", 0)
+}
+
+// nativeDials reports whether a dial over o gave a connection.
+func nativeDials(unix bool, o sockOps) bool {
+	if unix {
+		let _ = dialUnixVia("/nonexistent/socket", o) catch { case DialFailed: return false }
+	} else {
+		let _ = dialVia("127.0.0.1:9", o) catch { case DialFailed: return false }
+	}
+	true
+}
+
+// AStoppedDialClosesItsSocket: a task stopped while its dial waits in
+// connect ends there, and the socket the dial made is closed once, for a
+// TCP dial (an address with no name to look up) and for a Unix one.
+law AStoppedDialClosesItsSocket() {
+	for unix in []bool{false, true} {
+		let closed = sync.NewRef([]int{})
+		let connecting = sync.NewLatch()
+		let never = sync.NewLatch()
+		let o = sockOps{
+			socket:     func(_ int, _ int) (int, int) { (7, 0) },
+			setsockopt: func(_ int, _ int, _ int, _ int) int { 0 },
+			bind:       func(_ int, _ string) int { 0 },
+			listen:     func(_ int, _ int) int { 0 },
+			accept:     func(_ int) (int, int) { (-1, 22) },
+			connect:    func(_ int, _ string) int {
+				let _ = connecting.Open()
+				never.Await()
+				0
+			},
+			read:  func(_ int, _ int) (string, int) { ("", 0) },
+			write: func(_ int, d string) (int, int) { (d.Len(), 0) },
+			close: func(fd int) int {
+				closed.Update(func(xs []int) []int { xs.Append(fd) })
+				0
+			},
+			sockname: func(_ int) (string, int) { ("", 0) },
+			peername: func(_ int) (string, int) { ("", 0) },
+			adopt:    func(_ int) FD fails Failed | Unsupported { fail Unsupported{Reason: "no descriptors here"} },
+			sendFDs:  func(_ int, _ string, _ string) (int, int) { (-1, 22) },
+			recvFDs:  func(_ int, _ int, _ int) (string, string, int, int) { ("", "", 0, 22) },
+			dup:      func(_ int) (int, int) { (-1, 22) },
+			kind:     func(_ int) (int, int) { (-1, 22) },
+			openFile: func(_ string) (int, int, int) { (-1, 2, 0) },
+			remove:   func(_ string) {},
+		}
+		let dial = task.Go() { nativeDials(unix, o) }
+		connecting.Await()
+		dial.Stop()
+		assert closed.Get() == []int{7}
+	}
+	true
 }
 
 // tcpOptions are the options Go's newTCPConn sets on each connection:
