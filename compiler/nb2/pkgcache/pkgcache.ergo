@@ -31,6 +31,7 @@ import compiler/driver
 import compiler/nb2/backend
 import compiler/nb2/emit
 import compiler/nb2/laws
+import compiler/objfmt
 import compiler/syntax
 import filepath
 import fs
@@ -45,7 +46,7 @@ import time
 
 let pkgcacheMagic = "NB2P"
 let pkgcacheBuildMagic = "NB2B"
-let pkgcacheVersion uint32 = uint32(2)
+let pkgcacheVersion uint32 = uint32(3)
 
 // DefaultMaxBytes is the default 10 GiB byte cap on the package cache store
 // (docs/decisions.md:167).
@@ -207,9 +208,7 @@ func pkgcachePutU32(b mut []byte, v uint32) {
 
 func pkgcachePutStr(b mut []byte, s string) {
 	pkgcachePutU32(b, uint32(s.Len()))
-	for i in 0..s.Len() {
-		*b = (*b).Append(s[i])
-	}
+	*b = (*b).AppendString(s)
 }
 
 func pkgcacheReadU32(raw string, off mut int, end int) (uint32, bool) {
@@ -373,18 +372,58 @@ func pkgcacheDecodeEntry(raw string, wantKey string) option.Option[pkgcacheEntry
 	}}
 }
 
+// pkgcacheEncodeBuild is the build record of image under buildKey: a
+// header (magic, version, key, the image's length, its guard and where the
+// guard stands), the header's SHA-256, then the image whole. The guard of an
+// image objfmt linked with a GNU build id is that id, which the linker took
+// from every other byte of the image, so the record hashes none of them
+// again; any other image's guard is its SHA-256.
 func pkgcacheEncodeBuild(buildKey string, image string) string {
-	let mut b = slices.WithCapacity[byte](16 + buildKey.Len() + image.Len())
-	for i in 0..4 {
-		b = b.Append(pkgcacheBuildMagic[i])
-	}
-	pkgcachePutU32(&b, pkgcacheVersion)
-	pkgcachePutStr(&b, buildKey)
-	pkgcachePutStr(&b, image)
-	let body = b.Text()
-	body + sha256Sum(body)
+	let (record, _) = pkgcacheEncodeBuildCounted(buildKey, image)
+	record
 }
 
+// pkgcacheEncodeBuildCounted is pkgcacheEncodeBuild's record and the number
+// of bytes it hashed.
+func pkgcacheEncodeBuildCounted(buildKey string, image string) (string, int) {
+	let mut hashed = 0
+	let at = pkgcacheBuildIdAt(image)
+	let guard = if at >= 0 { image[at : at+20] } else { pkgcacheCountedSum(image, &hashed) }
+	let mut b = slices.WithCapacity[byte](64 + buildKey.Len())
+	b = b.AppendString(pkgcacheBuildMagic)
+	pkgcachePutU32(&b, pkgcacheVersion)
+	pkgcachePutStr(&b, buildKey)
+	pkgcachePutU32(&b, uint32(image.Len()))
+	pkgcachePutU32(&b, uint32(if at >= 0 { at } else { 0 }))
+	pkgcachePutStr(&b, guard)
+	let head = b.Text()
+	(head + pkgcacheCountedSum(head, &hashed) + image, hashed)
+}
+
+// pkgcacheCountedSum is sha256Sum(s), with s's length added to hashed.
+func pkgcacheCountedSum(s string, hashed mut int) string {
+	*hashed = *hashed + s.Len()
+	sha256Sum(s)
+}
+
+// pkgcacheBuildIdAt is where the 20 bytes of image's GNU build id stand, or
+// -1 for an image with no such id.
+func pkgcacheBuildIdAt(image string) int {
+	let digits = strings.TrimPrefix(ElfBuildID(image), "elf-build-id:")
+	if digits.Len() != 40 {
+		return -1
+	}
+	let id = hex.Decode(digits) catch {
+	case hex.Malformed:
+		return -1
+	}
+	strings.Index(image, id)
+}
+
+// pkgcacheDecodeBuild is the image of a record pkgcacheEncodeBuild wrote
+// under wantKey, or None for any other bytes: the header must be its own
+// digest's, and the image its guard's (a build id is checked with
+// objfmt.LinkBuildId).
 func pkgcacheDecodeBuild(raw string, wantKey string) option.Option[string] {
 	if raw.Len() < 4+4+32 {
 		return option.None
@@ -392,21 +431,96 @@ func pkgcacheDecodeBuild(raw string, wantKey string) option.Option[string] {
 	if raw[0:4] != pkgcacheBuildMagic {
 		return option.None
 	}
-	let bodyEnd = raw.Len() - 32
-	if sha256Sum(raw[0:bodyEnd]) != raw[bodyEnd:raw.Len()] {
-		return option.None
-	}
 	let mut off = 4
-	let (ver, okVer) = pkgcacheReadU32(raw, &off, bodyEnd)
+	let (ver, okVer) = pkgcacheReadU32(raw, &off, raw.Len())
 	if !okVer || ver != pkgcacheVersion {
 		return option.None
 	}
-	let (storedKey, okK) = pkgcacheReadStr(raw, &off, bodyEnd)
-	let (image, okI) = pkgcacheReadStr(raw, &off, bodyEnd)
-	if !okK || !okI || off != bodyEnd || storedKey != wantKey {
+	let (storedKey, okK) = pkgcacheReadStr(raw, &off, raw.Len())
+	let (size, okS) = pkgcacheReadU32(raw, &off, raw.Len())
+	let (idAt, okA) = pkgcacheReadU32(raw, &off, raw.Len())
+	let (guard, okG) = pkgcacheReadStr(raw, &off, raw.Len())
+	let start = off + 32
+	if !okK || !okS || !okA || !okG || storedKey != wantKey || start+int(size) != raw.Len() {
 		return option.None
 	}
-	option.Some{image}
+	if sha256Sum(raw[0:off]) != raw[off:start] {
+		return option.None
+	}
+	let image = raw[start:raw.Len()]
+	let at = int(idAt)
+	let whole = if guard.Len() == 20 {
+		at+20 <= image.Len() && image[at:at+20] == guard && objfmt.LinkBuildId(strings.Bytes(image), at).Text() == guard
+	} else {
+		sha256Sum(image) == guard
+	}
+	if whole { option.Some{image} } else { option.None }
+}
+
+// ABuildRecordHashesNoByteOfALinkedImage: the record of an image objfmt
+// linked hashes its header alone, however long the image; the record of an
+// image with no build id hashes the image once too. Each reads back.
+law ABuildRecordHashesNoByteOfALinkedImage(seed uint32) {
+	let short = pkgcacheLinkedSample(seed, 1)
+	let long = pkgcacheLinkedSample(seed, 1000)
+	let plain = "image \(seed)"
+	let (shortRec, shortHashed) = pkgcacheEncodeBuildCounted("key", short)
+	let (longRec, longHashed) = pkgcacheEncodeBuildCounted("key", long)
+	let (plainRec, plainHashed) = pkgcacheEncodeBuildCounted("key", plain)
+	let counts = shortHashed == shortRec.Len()-32-short.Len() && longHashed == shortHashed && plainHashed == plainRec.Len()-32
+	let reads = pkgcacheDecodeBuild(shortRec, "key") == option.Some{short} && pkgcacheDecodeBuild(longRec, "key") == option.Some{long} && pkgcacheDecodeBuild(plainRec, "key") == option.Some{plain}
+	short.Len() > 0 && long.Len() > short.Len() && counts && reads
+}
+
+// ABuildRecordChangedOrCutAtAnyByteIsAMiss: a record, of a linked image or
+// not, with one byte changed or cut before it reads as None: at every byte
+// before the image, at a seeded byte of the image, in its build id and at
+// its last byte.
+law ABuildRecordChangedOrCutAtAnyByteIsAMiss(seed uint32) {
+	for image in []string{pkgcacheLinkedSample(seed, 1), "image \(seed)"} {
+		if image == "" {
+			return false
+		}
+		let rec = pkgcacheEncodeBuild("key", image)
+		let start = rec.Len() - image.Len()
+		let idAt = pkgcacheBuildIdAt(image)
+		let mut at = []int{start + int(seed)%image.Len(), start + (if idAt >= 0 { idAt } else { 0 }), rec.Len() - 1}
+		for i in 0..start {
+			at = at.Append(i)
+		}
+		for i in at {
+			let changed = rec[0:i] + []byte{rec[i] ^ byte(0x40)}.Text() + rec[i+1:rec.Len()]
+			if pkgcacheDecodeBuild(changed, "key").IsSome() || pkgcacheDecodeBuild(rec[0:i], "key").IsSome() {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// pkgcacheLinkedSample is a static ELF64 executable objfmt links from one
+// seeded function of moves instructions, or "" when it does not link.
+func pkgcacheLinkedSample(seed uint32, moves int) string {
+	let mut a = objfmt.NewAmd64Asm()
+	a.Prologue(uint32(0))
+	for _ in 0..moves {
+		a.MovImm64(objfmt.X64Rax, uint64(seed))
+	}
+	a.Epilogue(uint32(0))
+	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
+	let _ = objfmt.EmitAmd64Func(&o, objfmt.DevStartSym, objfmt.BindGlobal, &a) catch {
+	case objfmt.UndefinedLabel:
+		return ""
+	}
+	let obj = objfmt.WriteELF64(o) catch {
+	case objfmt.ObjError:
+		return ""
+	}
+	let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{obj}, objfmt.DevStartSym) catch {
+	case objfmt.NotLinked:
+		return ""
+	}
+	l.Image.Text()
 }
 
 func pkgcacheWriteAtomic(dir string, dst string, tag string, data string) bool needs fs.Writes {
