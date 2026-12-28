@@ -133,7 +133,7 @@ func Dock(s Service, req DockInput) []DockRow fails InvalidInput | NoProject | S
 	let _ = try optTextFilter("repo", req.Repo)
 	let repo = try readProject(s, req.Repo)
 	let run = try optTextFilter("run", req.Run)
-	let state = try s.store.Snapshot()
+	let state = try s.store.Standing(option.Some{SessionScope{Repo: repo, Run: run}})
 	let now = try unixAt(s.clock.Now().Format(time.RFC3339))
 	slices.Concat(LeftoverDockRows(state, now, repo, run), DockRows(state, repo, run))
 }
