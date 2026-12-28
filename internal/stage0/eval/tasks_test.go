@@ -145,7 +145,7 @@ func TestEvalPushEndedBeforeStop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rep.Results) != 1 || rep.Results[0].Name != "ARefusedPushIsClosed" || rep.Results[0].Status != Passed {
+	if len(rep.Results) != 1 || rep.Results[0].Name != "law ARefusedPushIsClosed" || rep.Results[0].Status != Passed {
 		t.Fatalf("ARefusedPushIsClosed did not pass: %+v", rep.Results)
 	}
 }
