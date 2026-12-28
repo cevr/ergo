@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -460,6 +461,49 @@ static void files_main(void *arg) {
     ErgoIoResult sl = ergo_sleep_until(ergo_now() - 1u);
     CHECK(sl.status == ERGO_IO_OK && sl.res == 0);
 }
+
+/* ---- a wait for readiness ---- */
+
+#if defined(__linux__)
+typedef struct Polled {
+    int fd;
+    uint32_t events;
+    ErgoIoResult r;
+} Polled;
+
+static void poll_body(void *arg) {
+    Polled *p = (Polled *)arg;
+    p->r = ergo_io_poll(p->fd, p->events);
+}
+
+/* Each side of an empty pipe by its own events; a poll that waits is
+   woken by a write and ended by a stop, and takes no byte. */
+static void poll_main(void *arg) {
+    (void)arg;
+    int p[2];
+    CHECK(cloexec_pipe(p) == 0);
+    ErgoIoResult w = ergo_io_poll(p[1], POLLOUT);
+    CHECK(w.status == ERGO_IO_OK && w.res == POLLOUT);
+    Polled a = { p[0], POLLIN, { 0, 0, 0 } }, b = a;
+    ErgoFiber *fa = ergo_spawn(poll_body, &a);
+    ErgoFiber *fb = ergo_spawn(poll_body, &b);
+    ergo_yield();
+    ergo_fiber_stop(fb);
+    CHECK(ergo_join(fb).status == ERGO_FIBER_STOPPED && b.r.status == ERGO_IO_CANCELED);
+    CHECK(ergo_io_write(p[1], "x", 1u, -1).res == 1);
+    ergo_join(fa);
+    CHECK(a.r.status == ERGO_IO_OK && a.r.res == POLLIN);
+    char x = 0;
+    CHECK(ergo_io_read(p[0], &x, 1u, -1).res == 1 && x == 'x');
+    ergo_io_close(p[0]);
+    ergo_io_close(p[1]);
+}
+
+static void test_poll(uint32_t workers) {
+    ErgoSchedConfig c = config(workers);
+    CHECK(ergo_sched_run(&c, poll_main, NULL, NULL) == 0);
+}
+#endif
 
 static int signal_fd;
 
@@ -941,6 +985,12 @@ int main(int argc, char **argv) {
     test_relay(4u);
     phase("files and signals");
     test_files_and_signals(2u);
+#if defined(__linux__)
+    phase("poll 1");
+    test_poll(1u);
+    phase("poll 3");
+    test_poll(3u);
+#endif
     phase("I1 1");
     test_I1StopCancelsBlockedSocketRead(1u);
     phase("I1 3");
