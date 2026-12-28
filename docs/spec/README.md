@@ -43,38 +43,38 @@ Checked by `ergo verify hygiene`; written by `ergo verify hygiene --write`.
 | Productions (grammar.md) | 94 |  |
 | Signature clause kinds | 5 | `defects`, `fact`, `fails`, `given`, `needs` |
 | Diagnostic rule bullets (diagnostics.md) | 113 |  |
-| Spec words (docs/spec) | 276971 |  |
+| Spec words (docs/spec) | 276993 |  |
 
 Uses count tokens, so neither a comment nor a string, in the 2850 `.ergo` files under `examples/`, `std/` and `modules/` (testdata left out; 0 that do not parse are not counted). A contextual word the syntax tree keeps as a name counts under Names, not as a use. A built form under 10 uses at two counts in a row is for the owner: delete or teach.
 
 | Form | Kind | Uses | Names | Previous | Note |
 | --- | --- | --- | --- | --- | --- |
 | `break` | keyword | 600 |  | 600 |  |
-| `case` | keyword | 78968 |  | 78959 |  |
-| `continue` | keyword | 1449 |  | 1447 |  |
-| `else` | keyword | 11069 |  | 11062 |  |
-| `for` | keyword | 15401 |  | 15390 |  |
-| `func` | keyword | 48804 |  | 48788 |  |
-| `if` | keyword | 39630 |  | 39616 |  |
+| `case` | keyword | 78968 |  | 78968 |  |
+| `continue` | keyword | 1449 |  | 1449 |  |
+| `else` | keyword | 11069 |  | 11069 |  |
+| `for` | keyword | 15401 |  | 15401 |  |
+| `func` | keyword | 48804 |  | 48804 |  |
+| `if` | keyword | 39630 |  | 39630 |  |
 | `import` | keyword | 12830 |  | 12830 |  |
-| `return` | keyword | 46772 |  | 46765 |  |
-| `type` | keyword | 12210 |  | 12209 |  |
+| `return` | keyword | 46772 |  | 46772 |  |
+| `type` | keyword | 12210 |  | 12210 |  |
 | `try` | keyword | 26146 |  | 26146 |  |
-| `catch` | keyword | 14230 |  | 14224 |  |
+| `catch` | keyword | 14230 |  | 14230 |  |
 | `needs` | keyword | 9992 |  | 9992 |  |
 | `context` | keyword | 2024 |  | 2024 |  |
 | `machine` | keyword | 258 |  | 258 |  |
-| `let` | keyword | 96443 |  | 96392 |  |
-| `mut` | keyword | 21536 |  | 21513 |  |
-| `in` | keyword | 13002 |  | 12993 |  |
-| `match` | keyword | 15984 |  | 15983 |  |
-| `fails` | keyword | 15527 |  | 15525 |  |
+| `let` | keyword | 96443 |  | 96443 |  |
+| `mut` | keyword | 21536 |  | 21536 |  |
+| `in` | keyword | 13002 |  | 13002 |  |
+| `match` | keyword | 15984 |  | 15984 |  |
+| `fails` | keyword | 15527 |  | 15527 |  |
 | `test` | keyword | 525 |  | 525 |  |
-| `law` | keyword | 5386 |  | 5383 |  |
+| `law` | keyword | 5386 |  | 5386 |  |
 | `assert` | keyword | 2957 |  | 2957 |  |
 | `extern` | keyword | 10235 |  | 10235 |  |
 | `with` | keyword | 1975 |  | 1975 |  |
-| `as` | keyword | 33068 |  | 33067 |  |
+| `as` | keyword | 33068 |  | 33068 |  |
 | `after` | word | 21 | 916 | 21 |  |
 | `always` | word | 496 | 9 | 496 |  |
 | `c` | word | 33 | 21044 | 33 |  |
@@ -102,7 +102,7 @@ Uses count tokens, so neither a comment nor a string, in the 2850 `.ergo` files 
 | `reaches` | word | 7 | 27 | 7 | for the owner: delete or teach |
 | `replace` | word | 16 | 14 | 16 |  |
 | `skip` | word | 0 | 108 | 0 | for the owner: delete or teach |
-| `sometimes` | word | 487 | 0 | 485 |  |
+| `sometimes` | word | 487 | 0 | 487 |  |
 | `source` | word | 0 | 704 | 0 | for the owner: delete or teach |
 | `step` | word | 258 | 847 | 258 |  |
 | `strong` | word | 0 | 0 | 0 | for the owner: delete or teach |
