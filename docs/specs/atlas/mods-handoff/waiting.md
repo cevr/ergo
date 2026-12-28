@@ -71,3 +71,8 @@ Atlas documents: `docs/specs/atlas/kernel/spec.md` and `docs/specs/atlas/machine
 - **What we measured:** over a 24-hour rest, monitors were held and released together at its end. Two alarms and two job ends were not: each started a turn in an idle root session, 315k tokens written.
 - **What failed:** the rule holds a wake when the session is idle. The likely reason (inferred, not proved) is that an alarm or a job end is claimed by a row that runs in the session itself, which makes it look busy.
 - **For Atlas:** decide a hold from the clock and the kind of input, before anything runs in the session. Only a person's message passes.
+
+## Added Dec 27: a stuck background run that nobody heard of
+
+- **What we measured:** a verifier's test program looped at full speed for 2 h 49 min. Its session was idle, waiting for the program's end, and no notice went out; the orchestrator found it by looking.
+- **For Atlas:** a background command with no new output for a set time sends its session one notice. It kills nothing.

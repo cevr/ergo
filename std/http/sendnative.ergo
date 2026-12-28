@@ -224,7 +224,7 @@ func readResponseBody(head Head, method string, limits Limits, read func() strin
 	}
 	match Header(head.Fields, "Transfer-Encoding") {
 	case option.Some as te:
-		if strings.Contains(strings.ToLower(te.Value), "chunked") {
+		if strings.ContainsFold(te.Value, "chunked") {
 			return readBody(read, 0, true, limits.MaxBodyBytes)
 		}
 		return readCloseDelimited(read, limits.MaxBodyBytes)
