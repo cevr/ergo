@@ -1,0 +1,14 @@
+import task
+
+test WaitAfterStop {
+	let t = task.Go() { 1 }
+	t.Stop()
+	assert t.Wait() == 1
+}
+
+test StopTwice {
+	let t = task.Go() { 1 }
+	t.Stop()
+	t.Stop()
+	assert true
+}
