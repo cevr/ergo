@@ -279,8 +279,8 @@ test InspectPrintsKeptParams {
 		("/ws/std/ergo.mod", "module github.com/cevr/ergo/std\n"),
 		("/ws/std/builtin.ergo", ""),
 		("/ws/std/prelude.ergo", inspectTestPrelude),
-		("/ws/other/other.ergo", "type Res { n int } implements Closer\n\nfunc Close(r own Res) {\n\tlet Res{n} = r\n\tassert n == n\n}\n\nfunc Same(s string) string { s }\n"),
-		("/ws/app/app.ergo", "import other\n\nfunc Name(s string) string {\n\tsame(s)\n}\n\nfunc same(s string) string { s }\n\nfunc Size(s string) int { s.Len() }\n\nfunc Far(s string) string { other.Same(s) }\n\nfunc Give(r own other.Res) other.Res { r }\n\nfunc Any[T](x T) T { x }\n\ntype Ops {\n\tGet() int,\n}\n\nfunc Hold(o Ops) Ops { o }\n"),
+		("/ws/other/other.ergo", "type Res { path string } implements Closer\n\nfunc Close(r own Res) {\n\tlet Res{path} = r\n\tassert path == path\n}\n\nfunc Same(s string) string { s }\n"),
+		("/ws/app/app.ergo", "import sample/other\n\nfunc Name(s string) string {\n\tsame(s)\n}\n\nfunc same(s string) string { s }\n\nfunc Same(s string) bool { s == \"x\" }\n\nfunc Far(s string) string { other.Same(s) }\n\nfunc Give(r own other.Res) other.Res { r }\n\nfunc Any[T](x T) T { x }\n\ntype Ops {\n\tGet() int,\n}\n\nfunc Hold(o Ops) Ops { o }\n"),
 	}
 	for file in files {
 		let (path, text) = file

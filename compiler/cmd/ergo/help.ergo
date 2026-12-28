@@ -271,7 +271,7 @@ test HelpGroupedNoGoLeakage {
 		"Verify & Inspect:",
 		"Packages & Workspace:",
 		"verify mutants|explore|hygiene|conform|cases",
-		"inspect [api|machine|deps|facts|copies|forms|rewrites|graph]",
+		"inspect [api|machine|deps|facts|keeps|copies|forms|rewrites|graph]",
 		"--help-all",
 	}
 	for w in wants {
