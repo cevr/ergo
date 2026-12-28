@@ -12,7 +12,8 @@ import strings
 // KeptParam is a parameter its function keeps past the call: parameter
 // Param of the function Fn of the package (expr.Pkg's Fns), its name node
 // in the file File and its type's text. Generic is a parameter typed by a
-// bare type parameter, listed and not counted, and Marked one whose
+// bare type parameter, listed and not counted, Handle one whose type is an
+// operation type (keptHandle), a capability handle, and Marked one whose
 // header says that the function keeps it. How is what keeps it and At the
 // offset in File where that happens, the first of them in the text.
 type KeptParam {
@@ -22,6 +23,7 @@ type KeptParam {
 	Name    dense.ID[syntax.Node],
 	Type    string,
 	Generic bool,
+	Handle  bool,
 	Marked  bool,
 	How     string,
 	At      int,
@@ -95,7 +97,7 @@ func KeptParams(s mut store.Store, k expr.Pkg, t expr.Typer, deps Map[string, Ma
 			let at = keptFirst(places, kept)
 			match dense.Unpack(fn.Names[i]) {
 			case option.Some{Value: name}:
-				out = out.Append(KeptParam{Fn: f, Param: i, File: fn.File, Name: name, Type: types.Text(*s, text, ty), Generic: generic, Marked: keptMarkedOf(*s, fn, i), How: places[at].how, At: places[at].at})
+				out = out.Append(KeptParam{Fn: f, Param: i, File: fn.File, Name: name, Type: types.Text(*s, text, ty), Generic: generic, Handle: keptHandle(*s, k, ty), Marked: keptMarkedOf(*s, fn, i), How: places[at].how, At: places[at].at})
 			case option.None:
 			}
 		}
@@ -738,6 +740,23 @@ func keptDeclCounted(s mut store.Store, k expr.Pkg, u dense.ID[store.TKey], decl
 	}
 }
 
+// keptHandle is whether the type t is an operation type, of the package or
+// of an import, by its declaration's own record of it (expr.Rec's Op): a
+// parameter of one is a capability handle. A value that only holds one, a
+// record or an Option, is not.
+func keptHandle(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) bool {
+	let (from, name, _) = expr.ImportedRec(s, k, t)
+	if name != "" {
+		return slices.Any(k.Deps, func(d expr.Dep) bool { d.Path == from && slices.Any(d.K.Recs, func(r expr.Rec) bool { r.Op && r.Name == name }) })
+	}
+	let kind = store.KindOfType(s, t)
+	if kind != store.KNamed && kind != store.KInstance {
+		return false
+	}
+	let decl = if kind == store.KNamed { store.TypeNameText(s, store.ArgOf(s, t)) } else { store.DeclText(s, int(store.OriginOfType(s, t).Decl)) }
+	slices.Any(k.Recs, func(r expr.Rec) bool { r.Op && r.Name == decl })
+}
+
 // keptImported is keptCounted of the type name of the import path, read in
 // its own package (k.Deps; an import's K holds none of its own).
 func keptImported(k expr.Pkg, path string, name string, memo mut Map[string, int]) bool {
@@ -850,7 +869,7 @@ law KeptParamsAgreeWithAReferenceWalk(n int) {
 
 // keptLinesOf is KeptParams on the one-file package src, which imports the
 // package lib (libSrc) unless that is empty: "FUNCTION PARAMETER TYPE" and
-// "generic" and "marked" where they hold, then ": HOW @ TEXT", TEXT the
+// "generic", "handle" and "marked" where they hold, then ": HOW @ TEXT", TEXT the
 // source from the keeping place to the end of its line.
 func keptLinesOf(libSrc string, src string) []string {
 	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse(libSrc)}}
@@ -872,7 +891,7 @@ func keptLinesOf(libSrc string, src string) []string {
 	let mut out = []string{}
 	for q in KeptParams(&s, k, t, deps) {
 		let rest = text[q.At:text.Len()]
-		out = out.Append(syntax.NodeText(p, k.Fns[q.Fn].Name) + " " + syntax.NodeText(p, q.Name) + " " + q.Type + (if q.Generic { " generic" } else { "" }) + (if q.Marked { " marked" } else { "" }) + ": " + q.How + " @ " + strings.TrimSpace(rest[0:strings.Index(rest, "\n")]))
+		out = out.Append(syntax.NodeText(p, k.Fns[q.Fn].Name) + " " + syntax.NodeText(p, q.Name) + " " + q.Type + (if q.Generic { " generic" } else { "" }) + (if q.Handle { " handle" } else { "" }) + (if q.Marked { " marked" } else { "" }) + ": " + q.How + " @ " + strings.TrimSpace(rest[0:strings.Index(rest, "\n")]))
 	}
 	out
 }
@@ -946,4 +965,13 @@ law KeptParamsReadEachForm(n int) {
 test KeptParamsSayGenericAndMarked {
 	let got = keptLinesOf("", "func f[T](a T) T { a }\n\nfunc g[T own](a own T) T { a }\n\nfunc h[T](a []T) []T { a }\n")
 	assert got == []string{"f a T generic: returned @ a }", "g a T generic marked: returned @ a }", "h a []T: returned @ a }"}
+}
+
+// KeptParamsSayHandles: a kept parameter whose type is an operation type,
+// the package's or an import's, generic or not, is listed as a handle; a
+// record that holds one is not.
+test KeptParamsSayHandles {
+	let lib = "type Ops {\n\tGet() int,\n}\n\ntype Cell[T] {\n\tRead() T,\n}\n\ntype Rec { S string }\n"
+	let got = keptLinesOf(lib, "type Own {\n\tGet() int,\n}\n\ntype Slot[T] {\n\tRead() T,\n}\n\ntype Holds { O Own }\n\nfunc a(p Own) Own { p }\n\nfunc b(p Slot[int]) Slot[int] { p }\n\nfunc c(p lib.Ops) lib.Ops { p }\n\nfunc d(p lib.Cell[int]) lib.Cell[int] { p }\n\nfunc e(p Holds) Holds { p }\n\nfunc g(p lib.Rec) lib.Rec { p }\n")
+	assert got == []string{"a p Own handle: returned @ p }", "b p Slot[int] handle: returned @ p }", "c p lib.Ops handle: returned @ p }", "d p lib.Cell[int] handle: returned @ p }", "e p Holds: returned @ p }", "g p lib.Rec: returned @ p }"}
 }

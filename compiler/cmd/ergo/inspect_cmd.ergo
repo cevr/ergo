@@ -189,13 +189,15 @@ func runInspectSub(sub string, args []string, workDir string, environ []string, 
 // inspectKeep is one parameter its function keeps past the call
 // (diag.KeptParams), as keeps prints it: At is FILE:LINE:COLUMN of the
 // place that keeps it. A Generic one is typed by a bare type parameter: it
-// is listed, and a count leaves it out.
+// is listed, and a count leaves it out. A Handle is a capability handle, a
+// value of an operation type.
 type inspectKeep {
 	Package   string,
 	Function  string,
 	Parameter string,
 	Type      string,
 	Generic   bool,
+	Handle    bool,
 	Exported  bool,
 	Marked    bool,
 	How       string,
@@ -240,6 +242,7 @@ func inspectKeeps(prog load.Program, path string) []inspectKeep {
 			Parameter: syntax.NodeText(p, kept.Name),
 			Type:      kept.Type,
 			Generic:   kept.Generic,
+			Handle:    kept.Handle,
 			Exported:  inspectExported(name),
 			Marked:    kept.Marked,
 			How:       kept.How,
@@ -250,14 +253,14 @@ func inspectKeeps(prog load.Program, path string) []inspectKeep {
 }
 
 // inspectKeepsText is one line per parameter: PACKAGE FUNCTION PARAMETER
-// TYPE [generic] exported|private marked|unmarked FILE:LINE:COLUMN HOW,
+// TYPE [generic|handle] exported|private marked|unmarked FILE:LINE:COLUMN HOW,
 // two spaces between them.
 func inspectKeepsText(keeps []inspectKeep) string {
 	let mut b = strings.NewBuilder()
 	for q in keeps {
 		let scope = if q.Exported { "exported" } else { "private" }
 		let mark = if q.Marked { "marked" } else { "unmarked" }
-		b.WriteString("\(q.Package)  \(q.Function)  \(q.Parameter)  \(q.Type)  " + (if q.Generic { "generic  " } else { "" }) + "\(scope)  \(mark)  \(q.At)  \(q.How)\n")
+		b.WriteString("\(q.Package)  \(q.Function)  \(q.Parameter)  \(q.Type)  " + (if q.Generic { "generic  " } else if q.Handle { "handle  " } else { "" }) + "\(scope)  \(mark)  \(q.At)  \(q.How)\n")
 	}
 	b.String()
 }
@@ -277,7 +280,7 @@ test InspectPrintsKeptParams {
 		("/ws/std/builtin.ergo", ""),
 		("/ws/std/prelude.ergo", inspectTestPrelude),
 		("/ws/other/other.ergo", "type Res { n int } implements Closer\n\nfunc Close(r own Res) {\n\tlet Res{n} = r\n\tassert n == n\n}\n\nfunc Same(s string) string { s }\n"),
-		("/ws/app/app.ergo", "import other\n\nfunc Name(s string) string {\n\tsame(s)\n}\n\nfunc same(s string) string { s }\n\nfunc Size(s string) int { s.Len() }\n\nfunc Far(s string) string { other.Same(s) }\n\nfunc Give(r own other.Res) other.Res { r }\n\nfunc Any[T](x T) T { x }\n"),
+		("/ws/app/app.ergo", "import other\n\nfunc Name(s string) string {\n\tsame(s)\n}\n\nfunc same(s string) string { s }\n\nfunc Size(s string) int { s.Len() }\n\nfunc Far(s string) string { other.Same(s) }\n\nfunc Give(r own other.Res) other.Res { r }\n\nfunc Any[T](x T) T { x }\n\ntype Ops {\n\tGet() int,\n}\n\nfunc Hold(o Ops) Ops { o }\n"),
 	}
 	for (path, text) in files {
 		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
@@ -287,7 +290,7 @@ test InspectPrintsKeptParams {
 	let code = with context { fs.Files: mem, io.Stdout: rec, io.Stderr: rec } {
 		RunInspect([]string{"keeps", "."}, "/ws/app", []string{}, tooling)
 	}
-	assert rec.Text() == "sample/app  Name  s  string  exported  unmarked  app.ergo:4:7  passed to same, which keeps it\nsample/app  same  s  string  private  unmarked  app.ergo:7:30  returned\nsample/app  Any  x  T  generic  exported  unmarked  app.ergo:15:22  returned\n"
+	assert rec.Text() == "sample/app  Name  s  string  exported  unmarked  app.ergo:4:7  passed to same, which keeps it\nsample/app  same  s  string  private  unmarked  app.ergo:7:30  returned\nsample/app  Any  x  T  generic  exported  unmarked  app.ergo:15:22  returned\nsample/app  Hold  o  Ops  handle  exported  unmarked  app.ergo:21:24  returned\n"
 	assert code == 0
 	let recJson = io.NewRecorder()
 	let _ = with context { fs.Files: mem, io.Stdout: recJson, io.Stderr: recJson } {
