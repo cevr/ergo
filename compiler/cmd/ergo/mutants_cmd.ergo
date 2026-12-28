@@ -2499,9 +2499,9 @@ func mutantEvaluateInCopy(item mutants.WorkItem, row mutants.MutantRow, lp loade
 // whose text holds BROKEN is refused hosted; one that holds OLDERR is
 // refused freestanding, mutated or not) and a killer that names a row
 // ("killer-NAME", or make's target) from Clean, or from Mutated when the
-// row's file in the copy holds MUT. A killer that runs outside the copy,
-// whose memory nothing bounds, or that is not given the caller's go (Go),
-// passes.
+// row's file in the copy holds MUT. A killer whose memory nothing bounds,
+// or that is not given the caller's go (Go), passes. Any other command, a
+// killer that runs outside the copy included, is not found.
 type mutantCopyRunner {
 	Mem     fstest.Memory,
 	Clean   Map[string, exec.Result],
@@ -2511,6 +2511,9 @@ type mutantCopyRunner {
 } implements exec.Runner
 
 func Run(r mutantCopyRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	if c.Args.Len() < 2 {
+		return exec.NotFound{Name: c.Name}
+	}
 	let pass = exec.Result{Status: 0, Stdout: "", Stderr: ""}
 	let last = c.Args[c.Args.Len()-1]
 	if slices.Contains(c.Args, mutantCommandStage) {
@@ -2522,16 +2525,19 @@ func Run(r mutantCopyRunner, c exec.Command) exec.Result fails exec.NotFound | e
 		let free = if strings.Contains(text, "OLDERR") { "free add.c\tadd.c:2:1: error: old\n" } else { "" }
 		return exec.Result{Status: 0, Stdout: free + hosted, Stderr: ""}
 	}
+	if c.Dir != "/copy/tree" {
+		return exec.NotFound{Name: c.Name}
+	}
 	let name = strings.TrimPrefix(last, "killer-")
 	let boundedByMake = slices.Contains(c.Args, mutantMakeRun) && slices.Contains(c.Args, "8589934592")
-	if c.Dir != "/copy/tree" || maps.GetOr(c.Env, "ERGO_GO", "") != r.Go || (!boundedByMake && !strings.HasPrefix(c.Args[1], "ulimit -d 8388608 ")) {
+	if maps.GetOr(c.Env, "ERGO_GO", "") != r.Go || (!boundedByMake && !strings.HasPrefix(c.Args[1], "ulimit -d 8388608 ")) {
 		return pass
 	}
 	let file = match r.Files.Get(name) {
 	case option.Some{Value: f}:
 		f
 	case option.None:
-		return exec.NotFound{Name: name}
+		return exec.NotFound{Name: c.Name}
 	}
 	let answers = if strings.Contains(mutantsScratchRead(r.Mem, "/copy/tree/"+file), "MUT") { r.Mutated } else { r.Clean }
 	match answers.Get(name) {
@@ -2542,8 +2548,16 @@ func Run(r mutantCopyRunner, c exec.Command) exec.Result fails exec.NotFound | e
 	}
 }
 
-func Start(_ mutantCopyRunner, c exec.Command, _ exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
-	exec.NotFound{Name: c.Name}
+func Start(r mutantCopyRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	let res = r.Run(c) catch {
+	case exec.NotFound as nf:
+		return exec.NotFound{Name: nf.Name}
+	case exec.Denied as dn:
+		return exec.Denied{Name: dn.Name}
+	case exec.Failed as ff:
+		return exec.Failed{Name: ff.Name, Reason: ff.Reason}
+	}
+	exec.Ended(res, s)
 }
 
 func Env(_ mutantCopyRunner) Map[string, string] { Map[string, string]{"ERGO_CACHE": "/cache"} }

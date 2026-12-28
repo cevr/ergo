@@ -27,7 +27,7 @@ var declared = map[string][]allowance{
 		{"internal/stage0", listing, "walks"},
 		{"examples/x/*", files, "copies"},
 	},
-	"scripts/conformance": {
+	"scripts/tracked": {
 		{".git", members, "git ls-files"},
 	},
 }
@@ -51,7 +51,7 @@ func TestParseDeclared(t *testing.T) {
 		},
 		"internal/testinputs":   {{"internal/testinputs/a.go", GrantFile}, {"internal/testinputs/b.go", GrantFile}},
 		"internal/stage0/lower": {{"cmd/ergo", GrantProgram}, {"internal/stage0", GrantListing}, {"examples/x/*", GrantFiles}},
-		"scripts/conformance":   {{".git", GrantMembers}},
+		"scripts/tracked":       {{".git", GrantMembers}},
 	}
 	if len(table) != len(want) {
 		t.Fatalf("table has %d packages, want %d: %v", len(table), len(want), table)
