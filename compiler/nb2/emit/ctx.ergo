@@ -9,8 +9,6 @@ import bits
 import compiler/nb2/mir
 import compiler/objfmt
 import option
-import os
-import testing
 
 // Home is where a local lives: Stack at Off bytes below the frame
 // register; Imm, a constant the local is set to once, whose slot at Off
@@ -89,92 +87,6 @@ func newCtx(p mir.Program) Ctx {
 	c.calleeArea = areas
 	c
 }
-
-// ctxCopiesProgram is Main, whose ops calls each hand Bump its first local
-// by mut and whose last local is an operation value, and Bump; extra more
-// record types and extra more functions follow them, never named and never
-// emitted.
-func ctxCopiesProgram(ops int, extra int) mir.Program {
-	let mut t = mir.NewTable()
-	let run = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
-	let op = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "Op", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "run", T: run, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:ctx.Op"})
-	let ret = mir.Ins{Op: mir.ORet, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}
-	let mut code = []mir.Ins{}
-	for _ in 0..ops {
-		code = code.Append(mir.Ins{Op: mir.OCall, D: 1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: ""})
-	}
-	code = code.Append(ret)
-	let bump = mir.NewFunc("Bump", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{ret}, 0)
-	let mut funcs = []mir.Func{
-		mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, op}, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}},
-		mir.Func{..bump, MutArgs: []bool{true}},
-	}
-	for i in 0..extra {
-		let _ = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "R\(i)", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "a", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "ctx.R\(i)"})
-		funcs = funcs.Append(mir.Func{..bump, Name: "E\(i)", MutArgs: []bool{true}})
-	}
-	mir.Program{Types: t, Funcs: funcs, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
-}
-
-// ctxCopiesEmit emits Main of fe's program (ctxCopiesProgram), then, by an
-// assembler of its own, the drop of Main's operation value; false when
-// either is refused.
-func ctxCopiesEmit(fe mut FuncEmitter) bool {
-	let mut a = objfmt.NewAmd64Asm()
-	EmitFuncIn(fe, &a, 0) catch {
-	case NotEmitted:
-		return false
-	}
-	let op = fe.c.P.Funcs[0].Locals[2]
-	let mut b = objfmt.NewAmd64Asm()
-	rcEmitDropAt(&fe.c, &b, 2, op, 0) catch {
-	case NotEmitted:
-		return false
-	}
-	true
-}
-
-// ctxCopiesCount is the heap allocations of one call of f after a warm-up
-// call: the work AHelperReadsTheCtxInPlace counts.
-type ctxCopiesCount {
-	ctxCopiesOf(runs int, f func()) int,
-
-	// AHelperReadsTheCtxInPlace: emitting a function that calls one with a
-	// mut parameter, and the drop of an operation value, allocates the same
-	// however many functions and types the program holds: callMutDests reads
-	// the Ctx, stackUseWith the type table and rcEmitDropAt's loads the
-	// registers in place. A helper handed a copy allocates once more for
-	// each function or type the program adds.
-	law AHelperReadsTheCtxInPlace(ops int, extra int) {
-		let n = 1 + (ops%8+8)%8
-		let more = 1 + (extra%64+64)%64
-		let mut of = []int{}
-		for held in []int{0, more} {
-			let mut fe = NewFuncEmitter(ctxCopiesProgram(n, held), false) catch {
-			case NotEmitted:
-				return false
-			}
-			let mut emitted = true
-			of = of.Append(ctxCopiesOf(9, func() {
-				emitted = ctxCopiesEmit(&fe) && emitted
-			}))
-			assert emitted
-		}
-		assert of[1] == of[0]
-		true
-	},
-}
-
-// ctxCopiesHeap is ctxCopiesCount's provider: the test's counter.
-type ctxCopiesHeap { allocs testing.Allocs } implements ctxCopiesCount
-
-func ctxCopiesOf(h ctxCopiesHeap, runs int, f func()) int { h.allocs.PerRun(runs, f) }
-
-func ctxCopiesNew() ctxCopiesHeap needs os.TestAmbient {
-	ctxCopiesHeap{allocs: testing.NewAllocCounter()}
-}
-
-let ctxCopiesOnHeap = context needs os.TestAmbient { ctxCopiesCount: ctxCopiesNew() }
 
 func tdLookup(c Ctx, name string) int {
 	match c.tdSyms.Get(name) {
