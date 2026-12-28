@@ -1,0 +1,51 @@
+// Package twofailures holds a deadline over a body that can fail in two ways:
+// it ends the body as it ends one that fails in one way, and every end of the
+// body reaches the caller.
+
+import testing
+import time
+import timeout
+
+type Odd {}
+
+type Even {}
+
+// work sleeps ticks ns and then ends by kind: a value, Odd or Even.
+func work(kind uint8, ticks int) int fails Odd | Even needs time.Scheduler {
+	time.Scheduler.Sleep(time.Times(1ns, ticks))
+	if kind == 1 {
+		return Odd
+	}
+	if kind == 2 {
+		return Even
+	}
+	7
+}
+
+// said is what After gives of work under a deadline of limit ns, on a virtual clock.
+func said(kind uint8, ticks int, limit int) string {
+	with context { time.Scheduler: testing.NewVirtualClock(0) } {
+		let n = timeout.After(time.Times(1ns, limit)) { try work(kind, ticks) } catch {
+		case timeout.Expired:
+			return "expired"
+		case Odd:
+			return "odd"
+		case Even:
+			return "even"
+		}
+		"value \(n)"
+	}
+}
+
+// ADeadlineEndsABodyOfTwoFailures: the body's own end is given when it comes
+// before the deadline, and Expired when the deadline comes first.
+law ADeadlineEndsABodyOfTwoFailures(k uint8, a uint8, b uint8) {
+	let kind = k % 3
+	let ticks = 1 + int(a%8)
+	let drawn = 1 + int(b%8)
+	let limit = if drawn == ticks { drawn + 1 } else { drawn }
+	let want = if ticks > limit { "expired" } else if kind == 1 { "odd" } else if kind == 2 { "even" } else { "value 7" }
+	said(kind, ticks, limit) == want
+}
+
+func main() needs Console { Console.Println(said(0, 9, 1)) }

@@ -16,7 +16,9 @@ computation	47
 # host 166 -> 167 (2026-12-18, the root's ruling on round 2): exec.sessionsnativeMemCarrierEmit (STD-EXEC-MEMORY-INTERACTIVE-RUN-PASSES-STDIN-TO-ITS-OUTPUT): the ordered emit into a live memory Running's output stream, which no Ergo body reaches (the stream is the Go Running's) and no existing extern does (rawUnread prepends for Lines put-back); one more of the ExecHostMemCarrier family, deleted with the Go route (NB-7b).
 # host 167 -> 169 (2026-12-22): exec.waitforbody{Exited,End} (NATIVE-WAITFOR-KEEPS-ITS-DEADLINE-BY-A-NON-BLOCKING-RUNNING-EXITED-ON-BOTH-NATIVE-TIERS): a look at a Running's end and its Wait through its reader view, the Go route twins of ergo_exec.c's c rows under WaitFor's native body; deleted with the Go route (NB-7b).
 # host 169 -> 171 (2026-12-23): profile.rawHost{Read,Sample} (STD-NATIVE-EXTERNS-THE-SIX-MODEL-ROWS-CMD-ERGO-REACHES-HAVE-COMPILED-BODIES-WHERE-ITS-NATIVE-BUILD-IS-REFUSED): the Go-route twins of the two native rows ProfileHostRead and ProfileHostSample (ergo_profile.c's c rows under ProfileRead's and ProfileSample's native bodies), so HostBodiesAgreeWithGo runs on stage 0's route; deleted with the Go route (NB-7b).
-host	171
+# host 171 -> 172 (2026-12-24): exec.execHostStop (STD-EXEC-A-MEMORY-PROCESS-IS-CARRIED-AND-DETACHED-NATIVELY-WHERE-ITS-EXTERN-ROWS-ARE-MODEL-ROWS): one call, Running.Stop of the view a Running's Stop reads its host side through, the Go route twin of the row ergo_exec_running_stop; deleted with the Go route (NB-7b).
+# host 172 -> 168, provider 113 -> 110 (2026-12-24): a memory run's carrier is Ergo (std/exec/memcarrier_native.ergo), so exec.sessionsnativeMemCarrier{,Complete,Detach,Emit,IsDetached,State,Token} are gone (STD-EXEC-A-MEMORY-PROCESS-IS-CARRIED-AND-DETACHED-NATIVELY-WHERE-ITS-EXTERN-ROWS-ARE-MODEL-ROWS).
+host	168
 language	12
 # library 76 -> 75 (2026-12-18): strconv.goParseFloat leaves (STD-STRCONV-FLOATS-USE-STD-MATH-AND-BITS-WITHOUT-IMPORT-GO): ParseFloat and FormatFloat are Ergo over std math and bits, and the law that used Go as its oracle holds recorded vectors.
 library	75
@@ -28,7 +30,7 @@ oracle	24
 # provider 109 -> 111 (2026-12-17): pace.hostReading and pace.hostGiveBack (PACE-NATIVE-ALLOCATOR-GIVES-BACK-AT-AN-EDGE): the heap's reading and give-back at an edge, the Go-route twins of the native runtime's ergo_alloc_reading and ergo_alloc_give_back (on Go: HeapAlloc and a collection); runtime primitives with no Ergo body to move to, deleted with the Go route.
 # provider 111 -> 112 (2026-12-17): supervise.supervisedSetPolicy (STD-TASKS-SUPERVISED-SET-IS-A-NATIVE-SET-POLICY) binds runtime/v1.TasksNewSetPolicy, the Set policy constructor tasks.newSetPolicy binds too, for supervisedBody, the native body of newSupervisedSet: a runtime primitive, as tasks.newSetPolicy is.
 # provider 112 -> 113 (2026-12-17): pace.atedgesStart (PACE-NATIVE-ATEDGES-READS-THROUGH-A-HEAP-SEAM): NewAtEdges's setup on the Go route (runtime/v1.PaceAtEdgesStart sets the collector's soft limit and turns its own pacing off); its native row is a no-op, since the native allocator has no collector to pace
-provider	113
+provider	110
 type	130
 # host 153 -> 154 (2026-12-16): os/host.rawGetfsstat (STD-OS-HOST-GETFSSTAT-HAS-A-DARWIN-C-ROW): getfsstat(2)'s packed kernel words, the Go route twin of ergo_os_darwin.c's c row (ENOSYS off Darwin), as rawStatfs is statfs's; hostfs.Getfsstat's shaping is the Ergo body getfsstatBody now. It leaves with the Go route.
 # host 154 -> 156, type 125 -> 126 (2026-12-16): exec.ptynativeGo{Pipe type,OpenPipe,ReattachPipe host} (STD-EXEC-PIPE-OPEN-AND-REATTACH-HAVE-NATIVE-ROWS) are the Go-route twins of the native rows kept for the row tables while std/exec's Pipe is an Ergo body (STD-EXEC-SESSIONS-TYPES-HAVE-ERGO-BODIES-AND-NATIVE-ROWS); deleted with the Go route (NB-7b).

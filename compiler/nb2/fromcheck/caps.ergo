@@ -2009,7 +2009,8 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 // (rand.Stream is rand's stream) has no row per operation: each is a
 // wrapper over that type's own function (capHandleSlotErgo). An unexported
 // operation nothing implements (the marker runtimeOnly) is a slot no
-// program calls (capHandleSlotTrap).
+// program calls (capHandleSlotTrap). A task set's operations have no rows
+// either: each is the emission of a direct call (capHandleSlotTask).
 func capHandleSlotProvide(pb mut Pb, fb mut Fb, c capRef, prov int, ct int) int fails Refused {
 	let pt = fb.locals[prov]
 	let ops = try capOps(pb, c)
@@ -2020,6 +2021,8 @@ func capHandleSlotProvide(pb mut Pb, fb mut Fb, c capRef, prov int, ct int) int 
 			try capHandleSlotOp(pb, fb, pt, c, op, ct, k)
 		} else if capHandleSlotIsMarker(pb, hd, op.Name) {
 			try capHandleSlotTrap(pb, fb, hd, pt, op.Name, ct, k)
+		} else if strings.HasPrefix(pb.tab.Types[pt].Name, "taskset:") {
+			try capHandleSlotTask(pb, fb, hd, pt, op.Name, pb.tab.Types[ct].Fields[k].T)
 		} else if hd.ergoAt >= 0 {
 			try capHandleSlotErgo(pb, fb, hd, pt, op.Name, pb.tab.Types[ct].Fields[k].T)
 		} else {
@@ -2151,6 +2154,61 @@ func capHandleSlotErgo(pb mut Pb, fb mut Fb, hd handleDecl, pt int, op string, f
 	}
 	emit(&af, ins(mir.ORet, -1, if fty.Elem == mir.TUnit { -1 } else { d }, -1, -1))
 	capHandleSlotAdd(pb, af, key)
+}
+
+// capHandleSlotTask is the function value for operation op of the task set
+// type pt, at the capability operation's type ft: Wait's is the function a
+// direct Wait calls (taskWaitFn), the others a function of one direct
+// operation (taskPlainOp).
+func capHandleSlotTask(pb mut Pb, fb mut Fb, hd handleDecl, pt int, op string, ft int) int fails Refused {
+	let fty = pb.tab.Types[ft]
+	let what = "capability: handle operation \(op) of \(pb.tab.Types[pt].Name)"
+	if op == "Wait" {
+		let (fi, result, failset) = try taskWaitFn(pb, fb, pt)
+		if fty.Params.Len() > 0 || fty.Elem != result || fty.Variants != failset {
+			return refuse("\(what) does not match its set's")
+		}
+		return fi
+	}
+	if fty.Params.Len() > 0 || fty.Variants.Len() > 0 {
+		return refuse("\(what) does not match its set's")
+	}
+	let key = "nb2.captask." + op + "[" + pb.tab.Types[pt].Key + "|" + pb.tab.Types[ft].Key + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let mut af = try capHandleSlotFrame(pb, fb, hd, pt, ft)
+	let d = try taskPlainOp(pb, &af, 0, pt, op)
+	if af.locals[d] != fty.Elem {
+		return refuse("\(what) does not match its set's")
+	}
+	emit(&af, ins(mir.ORet, -1, if fty.Elem == mir.TUnit { -1 } else { d }, -1, -1))
+	capHandleSlotAdd(pb, af, key)
+}
+
+// capHandleSlotTaskSrc is a program with a set of PARKED members on an
+// empty queue's Pop and, with FAILAT above 0, one that fails with it:
+// direct reads Len and calls Stop where no member fails (one that fails may
+// have ended the others by then), then Wait, Stop and Len on a set, held
+// the same on a set that provides Set[Fail], and Main gives both answers.
+let capHandleSlotTaskSrc = "import queue\n\ntype Closed {}\n\ntype Fail { At int }\n\nextern go github.com/cevr/ergo/runtime/v1.Set type Set[E] {\n\truntimeOnly(),\n\town Close(),\n\tWait() fails E,\n\tStop(),\n\tLen() int,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.TasksNewSetPolicy func newSetPolicy[E](kind int, limit int, decide own func(id int) duration) Set[E]\n\nextern go github.com/cevr/ergo/runtime/v1.TasksGo func Go[E](set Set[E], body own func() fails E defects) fails Closed\n\nfunc made() Set[Fail] {\n\tlet q = queue.New[int](1)\n\tlet set = newSetPolicy[Fail](0, 0, func(id int) duration { 0ns })\n\tfor _ in 0..PARKED {\n\t\tGo(set, func() {\n\t\t\tlet _ = q.Pop() catch {\n\t\t\tcase queue.Closed:\n\t\t\t\t0\n\t\t\t}\n\t\t}) catch {\n\t\tcase Closed:\n\t\t}\n\t}\n\tif FAILAT > 0 {\n\t\tGo(set, func() fails Fail { fail Fail{At: FAILAT} }) catch {\n\t\tcase Closed:\n\t\t}\n\t}\n\tset\n}\n\nfunc waited(set Set[Fail]) int {\n\tset.Wait() catch {\n\tcase Fail as f:\n\t\treturn f.At\n\t}\n\t0\n}\n\nfunc direct() int {\n\tlet set = made()\n\tlet mut before = 0\n\tif FAILAT == 0 {\n\t\tbefore = set.Len()\n\t\tset.Stop()\n\t}\n\tlet end = waited(set)\n\tset.Stop()\n\tbefore*10000 + end*10 + set.Len()\n}\n\nfunc heldWaited() int needs Set[Fail] {\n\tSet[Fail].Wait() catch {\n\tcase Fail as f:\n\t\treturn f.At\n\t}\n\t0\n}\n\nfunc held() int needs Set[Fail] {\n\tlet mut before = 0\n\tif FAILAT == 0 {\n\t\tbefore = Set[Fail].Len()\n\t\tSet[Fail].Stop()\n\t}\n\tlet end = heldWaited()\n\tSet[Fail].Stop()\n\tbefore*10000 + end*10 + Set[Fail].Len()\n}\n\nlet onSet = context { Set[Fail]: made() }\n\nfunc Main(argc int) int {\n\tlet d = direct()\n\tlet h = with onSet { held() }\n\td*1000000 + h\n}\n"
+
+// ASetProvidesItsOperationsAsItsDirectCalls: a tasks.Set provided as
+// its own capability answers Len, Stop and Wait as direct calls on such a
+// set do: Len counts the parked members, Wait after a Stop returns, a Wait
+// of a set a member failed gives that failure, and Stop leaves no member. The model is the drawn counts.
+//
+// Kills mutant 'fromcheck-cap-taskset-needs-a-row' (the slot is looked up
+// in native.externs, which holds no operation of a Set).
+law ASetProvidesItsOperationsAsItsDirectCalls(p uint8, f uint8) {
+	let parked = int(p % 4)
+	let at = int(f % 5)
+	let src = strings.ReplaceAll(strings.ReplaceAll(capHandleSlotTaskSrc, "PARKED", "\(parked)"), "FAILAT", "\(at)")
+	let one = if at > 0 { at * 10 } else { parked * 10000 }
+	assert controlFrameRun(src) == "\(one*1000000 + one)"
+	true
 }
 
 // capHandleSlotFrame is the empty function of a slot of type ft on the
