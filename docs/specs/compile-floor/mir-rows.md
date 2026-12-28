@@ -40,7 +40,7 @@ Three ops carry a mark beside the words above: a checked `OConv` has B, K and S,
 - `A` and `B` alone hold 47 of the 67 ops. `C` holds seven more, and those seven are the arithmetic, the branch and the stores. A two-column row would send each of them to the pool, so a pass that renames operands would write the pool for them.
 - The price of `C` is 4 bytes on every row. This decision counts ops, not the instructions of real programs. Reverse it by a count over the compiler's own MIR that shows fewer than one row in ten using `C`.
 - `Form` makes the encoding total: it says which parts the row's record holds, so any `Ins` reads back, whatever its op. A reader does not need a table per op, and a new op needs no change here.
-- A word is an `int32`. Locals, labels, functions, types and pool offsets are indexes, and -1 stays "none". An index past 2^31 - 1 is a defect of the checked conversion, never a cut value.
+- A word is a `uint32`, as the repository's `dense-uint32-ids` rule asks of a compiler table. A field of `Ins` is written as the bits of its `int32`, so -1, "none", is 4294967295 and reads back as -1. A length, an offset and an index are below 2^31. A value outside `int32` is a defect of the checked conversion, never a cut value.
 
 ## Decision 2: constants, floats, texts, positions and the record
 

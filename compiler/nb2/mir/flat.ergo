@@ -14,6 +14,9 @@ import math
 // position, an index into Poses plus one, 0 for a row with none (InsPos).
 // Syms is the texts the rows name (Ins.S).
 //
+// A word of an int is the uint32 with its int32's bits, so Ins's -1 (none) is
+// 4294967295; an int past int32 is a defect, never a cut value.
+//
 // LabelAt, LabelPool are LabelParams: label l's are the words from
 // LabelAt[l] to LabelAt[l+1]. SiteBlock, SiteIns, SiteAt and SitePool are
 // UnwindSites in the same form.
@@ -21,25 +24,25 @@ type FlatFunc {
 	Facts     Func,
 	Op        []uint8,
 	Form      []uint8,
-	D         []int32,
-	A         []int32,
-	B         []int32,
-	C         []int32,
-	Pos       []int32,
-	Pool      []int32,
+	D         []uint32,
+	A         []uint32,
+	B         []uint32,
+	C         []uint32,
+	Pos       []uint32,
+	Pool      []uint32,
 	Poses     []Pos,
 	Syms      []string,
-	LabelAt   []int32,
-	LabelPool []int32,
-	SiteBlock []int32,
-	SiteIns   []int32,
-	SiteAt    []int32,
-	SitePool  []int32,
+	LabelAt   []uint32,
+	LabelPool []uint32,
+	SiteBlock []uint32,
+	SiteIns   []uint32,
+	SiteAt    []uint32,
+	SitePool  []uint32,
 }
 
 // Flat is f as rows. A stub: NB2-MIR-FLAT-ROWS-READ-BACK-EVERY-OP writes it.
 func Flat(_ Func) FlatFunc {
-	FlatFunc{Facts: NewFunc("", 0, []int{}, TUnit, []int{}, []Ins{}, 0), Op: []uint8{}, Form: []uint8{}, D: []int32{}, A: []int32{}, B: []int32{}, C: []int32{}, Pos: []int32{}, Pool: []int32{}, Poses: []Pos{}, Syms: []string{}, LabelAt: []int32{}, LabelPool: []int32{}, SiteBlock: []int32{}, SiteIns: []int32{}, SiteAt: []int32{}, SitePool: []int32{}}
+	FlatFunc{Facts: NewFunc("", 0, []int{}, TUnit, []int{}, []Ins{}, 0), Op: []uint8{}, Form: []uint8{}, D: []uint32{}, A: []uint32{}, B: []uint32{}, C: []uint32{}, Pos: []uint32{}, Pool: []uint32{}, Poses: []Pos{}, Syms: []string{}, LabelAt: []uint32{}, LabelPool: []uint32{}, SiteBlock: []uint32{}, SiteIns: []uint32{}, SiteAt: []uint32{}, SitePool: []uint32{}}
 }
 
 // Thick is the function f's rows stand for. It lives until no pass reads a
