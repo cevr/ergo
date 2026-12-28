@@ -1,0 +1,202 @@
+{
+  "about": "lease-sync's client mutants (the program forms of models/replica's mutants, RPO1, RP3's loops and RPX1): each is killed by the law or test its killers name, run by bin/ergo-self; examples:lease-sync is a second killer where a recorded case fails too.",
+  "commands": {
+    "want-source-not-wire": [
+      "sh",
+      "-c",
+      "set -eu\ntmp=$(mktemp -d)\ntrap 'rm -r \"$tmp\"' EXIT\nexport ERGO_CACHE=\"$tmp/cache\" ERGO_GO=system\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\ncd {root}\n\"$tmp/self\" check --want examples/lease-sync/testdata/diagnostics/source-not-wire\n"
+    ]
+  },
+  "mutants": [
+    {
+      "name": "rpo1-step-drops-snapshot-refusals",
+      "origin": "wf10/fate RPO1 (model m13)",
+      "file": "examples/lease-sync/replica/client.ergo",
+      "from": "\t\t\t\trefused = tell(st.Pending, refused, t.ID, t.Why)\n",
+      "to": "\t\t\t\tlet empty = []domain.Envelope[C]{}\n\t\t\t\trefused = tell(empty, refused, t.ID, t.Why)\n",
+      "rule": "After a snapshot every refused own command it skips is in Refused: RefusalIsTold (replica and replicatest ProtocolHolds).",
+      "killers": [
+        "examples/lease-sync/replica:law:RefusalIsTold"
+      ]
+    },
+    {
+      "name": "rp1-delta-drops-refusals",
+      "origin": "wf10/sync RP1",
+      "file": "examples/lease-sync/replica/client.ergo",
+      "from": "\t\t\t\trefused = tell(st.Pending, refused, r.ID, x.Why)\n",
+      "to": "\t\t\t\tlet empty = []domain.Envelope[C]{}\n\t\t\t\trefused = tell(empty, refused, r.ID, x.Why)\n",
+      "rule": "A refused own command in a delta joins Refused: RefusalIsTold.",
+      "anchor": {
+        "tests": [
+          "examples:lease-sync"
+        ]
+      },
+      "killers": [
+        "examples/lease-sync/replica:law:RefusalIsTold",
+        "examples:lease-sync"
+      ]
+    },
+    {
+      "name": "rp1-keep-confirmed",
+      "origin": "wf10/sync RP1 (model m3)",
+      "file": "examples/lease-sync/replica/client.ergo",
+      "from": "\t\tPending: above(st.Pending, known, st.id),\n",
+      "to": "\t\tPending: st.Pending,\n",
+      "rule": "A delta that confirms a command takes it out of Pending: ViewIsCommittedPlusPending, ProtocolHolds.",
+      "anchor": {
+        "tests": [
+          "examples:lease-sync"
+        ]
+      },
+      "killers": [
+        "examples/lease-sync/replica:law:ViewIsCommittedPlusPending",
+        "examples:lease-sync"
+      ]
+    },
+    {
+      "name": "rp1-snapshot-no-lastseq",
+      "origin": "wf10/sync RP1 (model m4)",
+      "file": "examples/lease-sync/replica/client.ergo",
+      "from": "\t\t\t\tPending: above(st.Pending, s.LastSeq, st.id),\n",
+      "to": "\t\t\t\tPending: st.Pending,\n",
+      "rule": "A snapshot's LastSeq prunes the commands it holds: ViewIsCommittedPlusPending, ProtocolHolds.",
+      "killers": [
+        "examples/lease-sync/replica:law:ViewIsCommittedPlusPending"
+      ]
+    },
+    {
+      "name": "rp1-accept-gap",
+      "origin": "wf10/sync RP1 (model m5)",
+      "file": "examples/lease-sync/replica/client.ergo",
+      "from": "\t\t\tif d.From > st.cursor || st.cursor >= d.From+d.Records.Len() {\n",
+      "to": "\t\t\tif st.cursor >= d.From+d.Records.Len() {\n",
+      "rule": "A delta that starts past the cursor is ignored: the base stays the replay of a log prefix (ViewIsCommittedPlusPending, ProtocolHolds).",
+      "killers": [
+        "examples/lease-sync/replica:law:ViewIsCommittedPlusPending"
+      ]
+    },
+    {
+      "name": "rp1-accept-old-snapshot",
+      "origin": "wf10/sync RP1 (model m6)",
+      "file": "examples/lease-sync/replica/client.ergo",
+      "from": "\t\t\tif s.At <= st.cursor {\n",
+      "to": "\t\t\tif s.At < 0 {\n",
+      "rule": "A snapshot at or behind the cursor is ignored: replicatest OldFrameIsIgnored (no other law reaches an old snapshot).",
+      "killers": [
+        "examples/lease-sync/replica/replicatest:law:OldFrameIsIgnored"
+      ]
+    },
+    {
+      "name": "rp1-no-floor",
+      "origin": "wf10/sync RP1 (model m7)",
+      "file": "examples/lease-sync/replica/client.ergo",
+      "from": "\tif st.cursor < st.floor {\n",
+      "to": "\tif false {\n",
+      "rule": "Below its floor the replica is Loading: ViewIsCommittedPlusPending.",
+      "anchor": {
+        "tests": [
+          "examples:lease-sync"
+        ]
+      },
+      "killers": [
+        "examples/lease-sync/replica:law:ViewIsCommittedPlusPending",
+        "examples:lease-sync"
+      ]
+    },
+    {
+      "name": "rp1-ids-reset-on-dropcache",
+      "origin": "wf10/sync RP1 (model m8)",
+      "file": "examples/lease-sync/replica/client.ergo",
+      "from": "\t\tstay(settle(src, State[S, C, F]{..st, base: src.Initial, cursor: 0}))\n",
+      "to": "\t\tstay(settle(src, State[S, C, F]{..st, base: src.Initial, cursor: 0, next: 1}))\n",
+      "rule": "A dropped cache keeps the next command number, so no id is reused: ViewIsCommittedPlusPending.",
+      "anchor": {
+        "tests": [
+          "examples:lease-sync"
+        ]
+      },
+      "killers": [
+        "examples/lease-sync/replica:law:ViewIsCommittedPlusPending",
+        "examples:lease-sync"
+      ]
+    },
+    {
+      "name": "rp1-drop-on-unlink",
+      "origin": "wf10/sync RP1 (model m9)",
+      "file": "examples/lease-sync/replica/client.ergo",
+      "from": "\t\tstay(State[S, C, F]{..st, Conn: l.Conn, now: l.At})\n",
+      "to": "\t\tstay(State[S, C, F]{..st, Conn: l.Conn, now: l.At, Pending: []domain.Envelope[C]{}})\n",
+      "rule": "A link change never changes Pending: ViewIsCommittedPlusPending, ProtocolHolds, the offline case.",
+      "anchor": {
+        "tests": [
+          "examples:lease-sync"
+        ]
+      },
+      "killers": [
+        "examples/lease-sync/replica:law:ViewIsCommittedPlusPending",
+        "examples:lease-sync"
+      ]
+    },
+    {
+      "name": "rp1-submit-waits",
+      "origin": "wf10/sync RP1 (law C8)",
+      "file": "examples/lease-sync/replica/client.ergo",
+      "from": "\t\tstay(settle(src, State[S, C, F]{..st, Pending: st.Pending.Append(env), next: st.next + 1}))\n",
+      "to": "\t\tstay(State[S, C, F]{..st, Pending: st.Pending.Append(env), next: st.next + 1})\n",
+      "rule": "A press shows at once: the view is the base plus a rerun of Pending after every signal (ViewIsCommittedPlusPending).",
+      "anchor": {
+        "tests": [
+          "examples:lease-sync"
+        ]
+      },
+      "killers": [
+        "examples/lease-sync/replica:law:ViewIsCommittedPlusPending",
+        "examples:lease-sync"
+      ]
+    },
+    {
+      "name": "rp3-retry-changes-id",
+      "origin": "wf10/sync RP3 (plan §6 RP3 mutant 1)",
+      "file": "examples/lease-sync/replica/loop.ergo",
+      "from": "\t\t\ta.Push(m) catch {\n",
+      "to": "\t\t\ta.Push(domain.Envelope[C]{..m, ID: domain.CommandID(\"\\(m.ID)/\\(tries)\")}) catch {\n",
+      "rule": "A retry sends the same envelope, so the authority answers it by its id: replica/rpc RetryResendsTheSameID.",
+      "killers": [
+        "examples/lease-sync/replica/rpc:law:RetryResendsTheSameID"
+      ]
+    },
+    {
+      "name": "rp3-unavailable-not-retried",
+      "origin": "wf10/sync RP3",
+      "file": "examples/lease-sync/replica/loop.ergo",
+      "from": "\t\t\tcase Unavailable as u:\n\t\t\t\treturn u\n",
+      "to": "\t\t\tcase Unavailable as u:\n\t\t\t\treturn ConnOf(u, tries)\n",
+      "rule": "A push the network drops is retried as the Schedule decides: replica/rpc RetryResendsTheSameID.",
+      "killers": [
+        "examples/lease-sync/replica/rpc:law:RetryResendsTheSameID"
+      ]
+    },
+    {
+      "name": "rp3-unauthorized-offline",
+      "origin": "wf10/sync RP3 (plan §6 RP3 mutant 2)",
+      "file": "examples/lease-sync/replica/loop.ergo",
+      "from": "\tcase Unauthorized:\n\t\tNeedsAuth\n",
+      "to": "\tcase Unauthorized:\n\t\tOffline{Attempt: attempt}\n",
+      "rule": "A refused client shows as needing a sign-in, never as offline: replica/rpc RefusedClientNeedsSignIn.",
+      "killers": [
+        "examples/lease-sync/replica/rpc:RefusedClientNeedsSignIn"
+      ]
+    },
+    {
+      "name": "rpx1-source-without-codec",
+      "origin": "wf10 RPX1",
+      "file": "examples/lease-sync/replica/frame.ergo",
+      "from": "type Source[S wire, C, E, R] {",
+      "to": "type Source[S, C, E, R] {",
+      "rule": "A sync source's state has a codec, so a state with a part that has none (a server handle) is refused at the Source and the diagnostic names the part.",
+      "killers": [
+        "command:want-source-not-wire"
+      ]
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/types
 import compiler/cmd/ergo/stdroot
+import compiler/contentmap
 import compiler/driver
 import compiler/evict
 import compiler/gen
@@ -848,12 +849,19 @@ func loadLintWorkspace(
 		slices.Repeat([]option.Option[load.Typed]{option.None}, nUser)
 	} else {
 		let checkedEnd = bootstrapCount + nUser
+		// The packages the imported data files map to, as ergo check maps
+		// them, and the packages those import: loaded, and not linted.
+		let assets = with context { modcheck.Expander: contentmap.Expanding } {
+			modcheck.AssetUnits(userUnits, slices.Transform(built, func(b lintPackageBuilt) []string { b.srcs }), workDir, stdDir, load.Tables{Ext: pext, Foreign: pforeign, PkgName: "", PkgPath: ""})
+		}
+		let mapped = slices.Concat(units, assets)
+		let whole = if assets.Len() > 0 { slices.Concat(mapped, load.OutsideUnits(mapped, stdDir)) } else { mapped }
 		let mut known = Map[string, bool]{}
-		for i in 0..units.Len() {
-			known = known.Put(units[i].Path, true)
+		for u in whole {
+			known = known.Put(u.Path, true)
 		}
 		let threads = if opts.Jobs > 0 { opts.Jobs } else { 1 }
-		let prog = load.LoadAll(units, []types.Iface{}, threads)
+		let prog = load.LoadAll(whole, []types.Iface{}, threads)
 		let mut deps = Map[string, Map[string, bool]]{}
 		for e in prog.Loaded {
 			let r = diag.Resources(e.S, e.K, deps)
@@ -955,6 +963,48 @@ func loadLintWorkspace(
 		AnyParseErr: anyParseErr,
 		Parses:      slices.Fold(read, 0, func(n int, r lintPackageRead) int { n + r.Parses }),
 	}
+}
+
+// lintMapperText is a mapper of any file to func Size.
+let lintMapperText = "import content\n\nfunc Map(input content.ContentInput) content.MappedErgo {\n\tcontent.MappedErgo{Source: \"func Size() int { 3 }\\n\", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}\n}\n"
+
+// lintContentText is std content's declarations a mapper reads.
+let lintContentText = "type AssetOrigin =\n\t| FileAsset{Path string, Package string}\n\t| InlineDerive{Package string, File string, Target string, Line uint32, Col uint32}\n\ntype CompanionAsset { Path string, Bytes []byte }\n\ntype ContentInput { Target string, Origin AssetOrigin, MediaKind string, Bytes []byte, Companions []CompanionAsset }\n\ntype SourceSpan { Start uint32, End uint32 }\n\ntype SpanMapping { Generated SourceSpan, Companion Option[uint32], Source SourceSpan, Label string }\n\ntype SourceSpanMap { Entries []SpanMapping }\n\ntype DiagSeverity = Error{} | Warning{}\n\ntype MapperDiag { Severity DiagSeverity, Companion Option[uint32], Span SourceSpan, Code string, Message string, Hint string }\n\ntype MappedErgo { Source string, Spans SourceSpanMap, Diags []MapperDiag, Digest []byte }\n"
+
+// LintKnowsTheFilesAPackageImports: a lint of the whole tree reads a
+// package that imports a data file its module maps as ergo check does,
+// the module at the root or below it: no diagnostic when the file is
+// there, and the one unknown package at the import when it is absent (the
+// bug: every data file import of examples/datafiles was S104).
+law LintKnowsTheFilesAPackageImports(below bool, present bool) {
+	let dir = if below { "/ws/sub" } else { "/ws" }
+	let mut files = Map[string, string]{
+		"/std/ergo.mod":             "module github.com/cevr/ergo/std\n",
+		"/std/builtin.ergo":         "",
+		"/std/prelude.ergo":         "",
+		"/std/content/content.ergo": lintContentText,
+		"/ws/ergo.mod":              "module root\n",
+	}
+	files[dir+"/ergo.mod"] = "module app\n\nmap data/*.txt app/mapper.Map\n"
+	files[dir+"/mapper/mapper.ergo"] = lintMapperText
+	files[dir+"/use/use.ergo"] = "import ../data/names.txt\n\nfunc Count() int { names.Size() }\n"
+	if present {
+		files[dir+"/data/names.txt"] = "ada"
+	}
+	let mem = memoryOf(files)
+	let opts = ParseLintOptions([]string{}) catch { case FlagError: return false }
+	let loaded = with context { fs.Files: mem, fs.Writes: mem } {
+		loadLintWorkspace(opts, "/ws", []string{"ERGO_STD=/std"}, Map[string, string]{}, true, true, false, copystore.None(), Map[string, lintPackageRead]{}) catch {
+		case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	// The mapper and its reader were both read: a module the run never
+	// entered has no diagnostic either.
+	assert loaded.Input.Units.Len() == 2
+	let use = if below { "sub/use/use.ergo" } else { "use/use.ergo" }
+	let want = if present { []string{} } else { []string{"S104 " + use + ":1"} }
+	slices.Transform(loaded.CheckDiags, func(d CheckFinding) string { d.Code + " " + d.File + ":" + strconv.Itoa(d.Line) }) == want
 }
 
 // lintPackageBuilt is package uid as a lint run reads it, built from

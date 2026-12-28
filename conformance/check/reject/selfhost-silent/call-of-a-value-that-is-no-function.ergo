@@ -1,0 +1,10 @@
+type R { v int }
+func a(n int) int { n() } // want S108
+func b(r R) int { r(1) } // want S108
+func c(r R) int { r.v() } // want S108
+func val() string { "g" }
+func d() string {
+	let val = "l"
+	val() // want S108
+}
+func ok(g func() int) int { g() }

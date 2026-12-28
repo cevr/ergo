@@ -261,127 +261,14 @@ test UnusedImportedResourceIsHeld {
 }
 
 // typeInfos is each type declaration of the package by its name, and the
-// names in declaration order.
+// names in declaration order, as Load recorded them (expr.TypeHead): the
+// package's trees are not read.
 func typeInfos(k expr.Pkg) (Map[string, typeInfo], []string) {
 	let mut out = Map[string, typeInfo]{}
 	let mut names = []string{}
-	let mut spread = []string{}
-	for p in k.Parsed {
-		if p.Failed {
-			continue
-		}
-		for d in syntax.TopDecls(p) {
-			match syntax.ViewOf(p.Tree, d) {
-			case syntax.TypeDecl as td:
-				let mut closer = false
-				for j in 0..syntax.Len(td.Implements) {
-					closer = closer || headName(p, syntax.Item(p.Tree, td.Implements, j)) == "Closer"
-				}
-				let mut variants = []string{}
-				let mut embeds = []string{}
-				let mut op = false
-				match dense.Unpack(td.Spec) {
-				case option.Some[dense.ID[syntax.Node]] as sp:
-					match syntax.ViewOf(p.Tree, sp.Value) {
-					case syntax.InterfaceType as it:
-						op = true
-						for j in 0..syntax.Len(it.Members) {
-							match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
-							case syntax.VariantSpec as vs:
-								op = false
-								variants = variants.Append(syntax.NodeText(p, vs.Name))
-							case syntax.Field as fd:
-								// An operation type that embeds Closer
-								// (..Closer) has its Close (implementsCloser).
-								match dense.Unpack(fd.Type) {
-								case option.Some[dense.ID[syntax.Node]] as ft:
-									if fd.Dots >= 0 {
-										let head = headName(p, ft.Value)
-										closer = closer || head == "Closer"
-										embeds = embeds.Append(head)
-									}
-								case option.None:
-								}
-							case syntax.LawDecl:
-							case syntax.TestDecl:
-							case _:
-								// A union's member named by its type
-								// (`Res | Empty`).
-								op = false
-								let m = syntax.Item(p.Tree, it.Members, j)
-								variants = variants.Append(headName(p, m))
-							}
-						}
-					case syntax.StructType as st:
-						// Braces of embeddings only (`{ ..Closer }`): an
-						// operation type when what it embeds is one (read
-						// below, once every declaration is known).
-						match syntax.ViewOf(p.Tree, st.Fields) {
-						case syntax.FieldList as fl:
-							let mut all = syntax.Len(fl.List) > 0
-							for j in 0..syntax.Len(fl.List) {
-								match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, j)) {
-								case syntax.Field as fd:
-									match (dense.Unpack(fd.Type), fd.Dots >= 0) {
-									case (option.Some[dense.ID[syntax.Node]] as ft, true):
-										embeds = embeds.Append(headName(p, ft.Value))
-									case _:
-										all = false
-									}
-								case _:
-									all = false
-								}
-							}
-							if all {
-								spread = spread.Append(syntax.NodeText(p, td.Name))
-							} else {
-								embeds = []string{}
-							}
-						case _:
-						}
-					case _:
-					}
-				case option.None:
-				}
-				let (params, own) = match dense.Unpack(td.TypeParams) {
-				case option.Some[dense.ID[syntax.Node]] as tp:
-					(bracketNames(p, tp.Value), expr.BracketOwn(p, tp.Value))
-				case option.None:
-					([]string{}, []bool{})
-				}
-				out[syntax.NodeText(p, td.Name)] = typeInfo{closer: closer, variants: variants, params: params, own: own, embeds: embeds, op: op}
-				names = names.Append(syntax.NodeText(p, td.Name))
-			case _:
-			}
-		}
-	}
-	// A type of embeddings only is an operation type when each embedded
-	// type is one (Closer, the prelude's, is), and has Close when one has.
-	for name in spread {
-		match out.Get(name) {
-		case option.Some[typeInfo] as ti:
-			let mut info = ti.Value
-			let mut op = true
-			for e in info.embeds {
-				if e == "Closer" {
-					info.closer = true
-					continue
-				}
-				match out.Get(e) {
-				case option.Some[typeInfo] as et:
-					op = op && et.Value.op
-				case option.None:
-					op = false
-				}
-			}
-			info.op = op
-			if !op {
-				info.closer = false
-				info.embeds = []string{}
-			}
-			out[name] = info
-		case option.None:
-		}
+	for h in k.Heads {
+		out[h.Name] = typeInfo{closer: h.Closer, variants: h.Variants, params: h.Params, own: h.Own, embeds: h.Embeds, op: h.Op}
+		names = names.Append(h.Name)
 	}
 	(out, names)
 }
@@ -721,12 +608,7 @@ type span { from int, to int, params []string, own []bool, keys []bool }
 
 // headName is the name an implements item writes: a name, or a
 // selector's.
-func headName(p syntax.Parsed, x dense.ID[syntax.Node]) string {
-	if syntax.KindOf(p.Tree, x) == syntax.KSelectorExpr {
-		return syntax.NodeText(p, syntax.SelectorExprOf(p.Tree, x).Sel)
-	}
-	syntax.NodeText(p, x)
-}
+func headName(p syntax.Parsed, x dense.ID[syntax.Node]) string { expr.TypeHeadName(p, x) }
 
 // bracketNames is the names of the bracket list l, in order.
 // bracketKeys is whether each name of the bracket list l may key a Map:

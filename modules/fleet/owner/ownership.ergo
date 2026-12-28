@@ -180,7 +180,7 @@ type Ownership {
 
 	// RenewalDeposes: after a renewal, the node holds no cell whose
 	// record is not its own (the model's Read while it holds).
-	law RenewalDeposes(seed int) { try Explore(seed, renewalDeposes) == objstore.Held },
+	law RenewalDeposes(seed int) { try renewalDeposes(seed) },
 
 	// SegmentsInSlotOrder: Prefix gives an epoch's segments in the order
 	// of their slots, past nine of them too, so a restore lays each page
@@ -235,13 +235,35 @@ func staleOwnerNeverAcks(w walk, _ int, _ int) bool fails objstore.Unavailable n
 
 func epochOnlyRises(w walk, _ int, _ int) bool fails objstore.Unavailable needs Ownership | time.Clock { !w.Fell }
 
-func renewalDeposes(w walk, k int, i int) bool fails objstore.Unavailable needs Ownership | time.Clock {
-	if k != kRenew {
-		return true
+// renewalDeposes checks a renewal by a holder whose cell another node
+// took while the holder's own lease was still live, as clocks that
+// disagree let happen. The walk's one clock cannot draw it: a takeover
+// there needs the holder's lease past its deadline, and RenewLease then
+// fences before it rereads the cell's record.
+func renewalDeposes(seed int) bool fails objstore.Unavailable needs Ownership {
+	let clock = time.NewManual(0)
+	with context { time.Clock: clock } {
+		let cell = ParseCell("deposed\((seed%7 + 7) % 7)") catch {
+		case core.Unsatisfied:
+			return false
+		}
+		let cfg = Config{TTL: 3s, Skew: 1s}
+		let h = try Start("deposed", cfg) catch {
+		case StillLeased:
+			return false
+		}
+		let reading = try Read(h, cell)
+		let holding = try Claim(reading, cell)
+		let taken = try Ownership.Record(cell)
+		if !try Ownership.Claim(cell, Record{Owner: "taker", Inc: 0, Epoch: 2}, taken) {
+			return false
+		}
+		let after = try Renew(holding) catch {
+		case LeaseExpired:
+			return false
+		}
+		!Holds(after, cell)
 	}
-	let s = try Ownership.Record(w.Cell)
-	let n = w.Nodes[i]
-	!(n.Up && Holds(n.H, w.Cell) && !mine(n.H, w.Cell, s))
 }
 
 // segmentsInSlotOrder puts 10 to 29 segments, as n picks, into one epoch

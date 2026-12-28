@@ -211,7 +211,8 @@ func emitCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, at int) fails N
 	} else if op == mir.OCCall && (c.arch == objfmt.ArchX86_64 || c.target == LinuxArm64) {
 		try externCCall(c, e, ins)
 	} else if op == mir.OCCall && c.target == DarwinArm64 {
-		return refuse(*c, "ccall", "darwin/arm64's C call is not emitted yet: Apple's arm64 ABI packs stack arguments and passes variadic ones on the stack")
+		try externCRefuseVariadic(*c, ins)
+		try externCCall(c, e, ins)
 	} else {
 		return refuse(*c, opName(op), "not emitted yet (E3: calls)")
 	}
@@ -689,8 +690,8 @@ func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 	let fFails = c.P.Funcs[ins.A].Fails
 	let ft = c.P.Funcs[c.fn].Locals[ins.D]
 	if fFails.Len() > 0 || c.P.Types.Types[ft].Variants.Len() > 0 || strings.HasSuffix(c.P.Types.Types[ft].Key, "!") {
-		let (want, ok) = valueFails(c.P, ft, fFails)
-		if !ok || calledThrough(c.P, ft) && (!adapts(fFails, want) || thunkFails(c.P, ins.A) != want) {
+		let (want, ok) = callCtxValueFails(c, ft, fFails)
+		if !ok || callCtxCalledThrough(c, ft) && (!adapts(fFails, want) || callCtxThunkFails(c, ins.A) != want) {
 			return refuse(*c, "closure", "function failset differs from the value's type")
 		}
 	}
@@ -867,7 +868,7 @@ func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 		}
 	}
 	e.Call(c.fnSyms[fi])
-	let want = thunkFails(c.P, fi)
+	let want = callCtxThunkFails(c, fi)
 	let ws = shapeOf(tab, c.P.Funcs[fi].Result, want)
 	// touched for CALL: share failset/shape return adaptation with ifaceMethodThunk.
 	emitAdaptReturn[E](*c, e, s, ws, fFails, want, outArea, inArea)
@@ -932,7 +933,8 @@ func boxedOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitt
 	let tab = c.P.Types
 	let own = c.P.Funcs[fi].Params-n == 1
 	let pts = if own { []int{c.P.Funcs[fi].Locals[c.P.Funcs[fi].Params-1]} } else { []int{} }
-	let s = shapeOf(tab, c.P.Funcs[fi].Result, thunkFails(c.P, fi))
+	let want = callCtxThunkFails(c, fi)
+	let s = shapeOf(tab, c.P.Funcs[fi].Result, want)
 	let (slots, area) = planOf(tab, pts, 1, c.regs.args.Len())
 	let shape = objfmt.FrameShape{Bytes: uint32(48), Calls: true}
 	let fr = c.regs.frame
@@ -1094,6 +1096,453 @@ func thunkFails(p mir.Program, fi int) []int {
 	}
 	if seenCalled { called } else { first }
 }
+
+// callCloSite is what the single walk over p.Funcs recorded for all
+// OCallClo instructions through a local of function type ft: whether
+// any OCallClo called through ft, whether every such site agreed on its
+// handler union's variants, and the first handler variants seen.
+type callCloSite {
+	called bool,
+	ok     bool,
+	want   []int,
+}
+
+// callThunkTable holds the closure call-site and thunk-failset tables
+// built in one walk of a mir.Program's instructions: byType[ft] answers
+// calledThrough and callsExpect in O(1), and fnState[fi]/byFunc[fi]
+// answer thunkFails in O(1) without re-walking p.Funcs.
+// fnState[fi]: 0 = no binding seen, 1 = uncalled binding (byFunc[fi]),
+// 2 = called binding (byFunc[fi]), 3 = conflicting called bindings (own).
+type callThunkTable {
+	built   bool,
+	byType  []callCloSite,
+	fnState []uint8,
+	byFunc  [][]int,
+}
+
+// callCopyInts copies xs into a fresh slice so callBuildThunkTable keeps
+// no reference into p.
+func callCopyInts(xs []int) []int {
+	let mut out = []int{}
+	for x in xs {
+		out = out.Append(x)
+	}
+	out
+}
+
+// callBuildThunkTable walks every instruction of p.Funcs once and builds
+// the single table that answers calledThrough, callsExpect, valueFails
+// and thunkFails in O(1), returning the table and the number of
+// instructions read.
+func callBuildThunkTable(p mir.Program) (callThunkTable, int) {
+	let nTypes = p.Types.Types.Len()
+	let nFuncs = p.Funcs.Len()
+	let mut byType = []callCloSite{callCloSite{called: false, ok: true, want: []int{}}}.Repeat(nTypes)
+	let mut bindFn = []int{}
+	let mut bindFt = []int{}
+	let mut insReads = 0
+	for fi in 0..nFuncs {
+		let nIns = p.Funcs[fi].Code.Len()
+		for ii in 0..nIns {
+			insReads = insReads + 1
+			let op = p.Funcs[fi].Code[ii].Op
+			if op == mir.OCallClo {
+				let a = p.Funcs[fi].Code[ii].A
+				let cIdx = p.Funcs[fi].Code[ii].C
+				if a >= 0 && a < p.Funcs[fi].Locals.Len() {
+					let ft = p.Funcs[fi].Locals[a]
+					if ft >= 0 && ft < nTypes {
+						let got = if cIdx >= 0 && cIdx < p.Funcs[fi].Locals.Len() {
+							p.Types.Types[p.Funcs[fi].Locals[cIdx]].Variants
+						} else {
+							[]int{}
+						}
+						if !byType[ft].called {
+							byType[ft] = callCloSite{called: true, ok: true, want: callCopyInts(got)}
+						} else if byType[ft].ok && got != byType[ft].want {
+							byType[ft] = callCloSite{called: true, ok: false, want: byType[ft].want}
+						}
+					}
+				}
+			} else if op == mir.OClosure || op == mir.OFuncRef {
+				let d = p.Funcs[fi].Code[ii].D
+				let target = p.Funcs[fi].Code[ii].A
+				if d >= 0 && d < p.Funcs[fi].Locals.Len() && target >= 0 && target < nFuncs {
+					bindFn = bindFn.Append(target)
+					bindFt = bindFt.Append(p.Funcs[fi].Locals[d])
+				}
+			}
+		}
+	}
+	let mut fnState = []uint8{uint8(0)}.Repeat(nFuncs)
+	let mut byFunc = [][]int{[]int{}}.Repeat(nFuncs)
+	for k in 0..bindFn.Len() {
+		let fi = bindFn[k]
+		let st = fnState[fi]
+		if st == uint8(3) {
+			continue
+		}
+		let ft = bindFt[k]
+		if ft < 0 || ft >= nTypes {
+			continue
+		}
+		let own = p.Funcs[fi].Fails
+		let vs = p.Types.Types[ft].Variants
+		let (want, ok) = if vs.Len() > 0 {
+			(vs, true)
+		} else if byType[ft].called {
+			(byType[ft].want, byType[ft].ok)
+		} else {
+			(own, true)
+		}
+		let w = if ok && adapts(own, want) { want } else { own }
+		let isCalled = byType[ft].called
+		if st == uint8(0) {
+			byFunc[fi] = callCopyInts(w)
+			fnState[fi] = if isCalled { uint8(2) } else { uint8(1) }
+		} else if st == uint8(1) {
+			if isCalled {
+				byFunc[fi] = callCopyInts(w)
+				fnState[fi] = uint8(2)
+			}
+		} else if isCalled && w != byFunc[fi] {
+			byFunc[fi] = []int{}
+			fnState[fi] = uint8(3)
+		}
+	}
+	(callThunkTable{built: true, byType: byType, fnState: fnState, byFunc: byFunc}, insReads)
+}
+
+// callEnsureThunkTable ensures c.thunkTab matches c.P: newCtx builds it
+// once in one walk of p.Funcs, so emission hits this guard false and
+// reads zero further instructions. Synthetic capture tuples appended to
+// c.P.Types.Types during emission (capDesc) never invalidate the table.
+func callEnsureThunkTable(c mut Ctx) {
+	if !c.thunkTab.built || c.thunkTab.byFunc.Len() != c.P.Funcs.Len() {
+		let (tab, reads) = callBuildThunkTable(c.P)
+		c.thunkTab = tab
+		c.thunkInsReads = c.thunkInsReads + reads
+	}
+}
+
+// callCtxCallsExpect answers callsExpect for ft from c.thunkTab in O(1).
+func callCtxCallsExpect(c mut Ctx, ft int, own []int) ([]int, bool) {
+	callEnsureThunkTable(c)
+	if ft >= 0 && ft < c.thunkTab.byType.Len() && c.thunkTab.byType[ft].called {
+		return (c.thunkTab.byType[ft].want, c.thunkTab.byType[ft].ok)
+	}
+	let vs = c.P.Types.Types[ft].Variants
+	(if vs.Len() > 0 { vs } else { own }, true)
+}
+
+// callCtxCalledThrough answers calledThrough for ft from c.thunkTab in O(1).
+func callCtxCalledThrough(c mut Ctx, ft int) bool {
+	callEnsureThunkTable(c)
+	ft >= 0 && ft < c.thunkTab.byType.Len() && c.thunkTab.byType[ft].called
+}
+
+// callCtxValueFails answers valueFails for ft from c.thunkTab in O(1).
+func callCtxValueFails(c mut Ctx, ft int, own []int) ([]int, bool) {
+	let vs = c.P.Types.Types[ft].Variants
+	if vs.Len() > 0 {
+		return (vs, true)
+	}
+	callCtxCallsExpect(c, ft, own)
+}
+
+// callCtxThunkFails answers thunkFails for fi from c.thunkTab in O(1).
+func callCtxThunkFails(c mut Ctx, fi int) []int {
+	callEnsureThunkTable(c)
+	let st = c.thunkTab.fnState[fi]
+	if st == uint8(1) || st == uint8(2) {
+		return c.thunkTab.byFunc[fi]
+	}
+	c.P.Funcs[fi].Fails
+}
+
+// callThunkIns builds a mir.Ins with zeroed K, F and S fields for
+// ThunksReadTheProgramOnce.
+func callThunkIns(op uint8, d int, a int, b int, c int, xs []int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: xs, S: ""}
+}
+
+// callThunkFunc builds a mir.Func with non-mut parameters for
+// ThunksReadTheProgramOnce.
+func callThunkFunc(name string, params int, locals []int, result int, failset []int, labels int, code []mir.Ins) mir.Func {
+	let mut muts = []bool{}
+	for _ in 0..params {
+		muts = muts.Append(false)
+	}
+	mir.Func{..mir.NewFunc(name, params, locals, result, failset, code, labels), MutArgs: muts}
+}
+
+// callThunkInsCount is the total number of MIR instructions across p.Funcs.
+func callThunkInsCount(p mir.Program) int {
+	let mut total = 0
+	for fi in 0..p.Funcs.Len() {
+		total = total + p.Funcs[fi].Code.Len()
+	}
+	total
+}
+
+// callThunkDrawProg builds an emittable program of size n with n
+// closure/thunk targets (mixing OClosure/OFuncRef, FuncOf/FuncFails,
+// infallible at fallible, reordered failsets, and uncalled closure
+// types), n extra functions, and a Main creating and calling them.
+func callThunkDrawProg(n int, seed int) mir.Program {
+	let mut t = mir.NewTable()
+	let errA = mkRecType(&t, "CallErrA", []mir.Field{mir.Field{Name: "Code", T: mir.TInt, Off: 0}})
+	let errB = mkRecType(&t, "CallErrB", []mir.Field{mir.Field{Name: "Code", T: mir.TInt, Off: 0}, mir.Field{Name: "Extra", T: mir.TInt, Off: 0}})
+	let uAB = mkUnionType(&t, "callFailsAB", []int{errA, errB})
+	let uBA = mkUnionType(&t, "callFailsBA", []int{errB, errA})
+	let ftOf = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, true)
+	let ftAB = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{errA, errB})
+	let ftBA = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{errB, errA})
+	let ftUncalled = mir.FuncOf(&t, []int{mir.TInt, mir.TInt}, mir.TInt, true)
+	let mut funcs = []mir.Func{}
+	for i in 0..n {
+		let kind = (seed + i) % 4
+		if kind == 0 {
+			let code = []mir.Ins{
+				callThunkIns(mir.OBin, 2, 0, 1, mir.BAdd, []int{}),
+				callThunkIns(mir.ORet, -1, 2, -1, -1, []int{}),
+			}
+			funcs = funcs.Append(callThunkFunc("clo_of_\(i)", 2, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{errA}, 0, code))
+		} else if kind == 1 {
+			let code = []mir.Ins{
+				callThunkIns(mir.ORet, -1, 0, -1, -1, []int{}),
+			}
+			funcs = funcs.Append(callThunkFunc("clo_ab_\(i)", 1, []int{mir.TInt}, mir.TInt, []int{errB, errA}, 0, code))
+		} else if kind == 2 {
+			let code = []mir.Ins{
+				callThunkIns(mir.ORet, -1, 0, -1, -1, []int{}),
+			}
+			funcs = funcs.Append(callThunkFunc("clo_inf_\(i)", 1, []int{mir.TInt}, mir.TInt, []int{}, 0, code))
+		} else {
+			let code = []mir.Ins{
+				callThunkIns(mir.OBin, 2, 0, 1, mir.BAdd, []int{}),
+				callThunkIns(mir.ORet, -1, 2, -1, -1, []int{}),
+			}
+			funcs = funcs.Append(callThunkFunc("clo_unc_\(i)", 2, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{errA}, 0, code))
+		}
+	}
+	for i in 0..n {
+		let code = []mir.Ins{
+			callThunkIns(mir.OBin, 2, 0, 1, mir.BAdd, []int{}),
+			callThunkIns(mir.OBin, 2, 2, 0, mir.BAdd, []int{}),
+			callThunkIns(mir.ORet, -1, 2, -1, -1, []int{}),
+		}
+		funcs = funcs.Append(callThunkFunc("extra_\(i)", 2, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, 0, code))
+	}
+	let mut locals = []int{mir.TInt, mir.TInt, mir.TInt}
+	let mut code = []mir.Ins{
+		mir.Ins{..callThunkIns(mir.OConst, 1, -1, -1, -1, []int{}), K: 7},
+		mir.Ins{..callThunkIns(mir.OConst, 2, -1, -1, -1, []int{}), K: 0},
+	}
+	let mut nextLbl = 0
+	for i in 0..n {
+		let kind = (seed + i) % 4
+		if kind == 0 {
+			let cLoc = locals.Len()
+			let rLoc = cLoc + 1
+			let hLoc = cLoc + 2
+			locals = locals.Concat([]int{ftOf, mir.TInt, uAB})
+			let lb = nextLbl
+			nextLbl = nextLbl + 1
+			code = code.Concat([]mir.Ins{
+				callThunkIns(mir.OClosure, cLoc, i, -1, -1, []int{1}),
+				callThunkIns(mir.OCallClo, rLoc, cLoc, lb, hLoc, []int{0}),
+				callThunkIns(mir.OBin, 2, 2, rLoc, mir.BAdd, []int{}),
+				callThunkIns(mir.OLabel, -1, lb, -1, -1, []int{}),
+			})
+		} else if kind == 1 {
+			let cLoc = locals.Len()
+			let rLoc = cLoc + 1
+			let hLoc = cLoc + 2
+			locals = locals.Concat([]int{ftAB, mir.TInt, uAB})
+			let lb = nextLbl
+			nextLbl = nextLbl + 1
+			code = code.Concat([]mir.Ins{
+				callThunkIns(mir.OFuncRef, cLoc, i, -1, -1, []int{}),
+				callThunkIns(mir.OCallClo, rLoc, cLoc, lb, hLoc, []int{0}),
+				callThunkIns(mir.OBin, 2, 2, rLoc, mir.BAdd, []int{}),
+				callThunkIns(mir.OLabel, -1, lb, -1, -1, []int{}),
+			})
+		} else if kind == 2 {
+			let cLoc = locals.Len()
+			let rLoc = cLoc + 1
+			let hLoc = cLoc + 2
+			locals = locals.Concat([]int{ftBA, mir.TInt, uBA})
+			let lb = nextLbl
+			nextLbl = nextLbl + 1
+			code = code.Concat([]mir.Ins{
+				callThunkIns(mir.OFuncRef, cLoc, i, -1, -1, []int{}),
+				callThunkIns(mir.OCallClo, rLoc, cLoc, lb, hLoc, []int{0}),
+				callThunkIns(mir.OBin, 2, 2, rLoc, mir.BAdd, []int{}),
+				callThunkIns(mir.OLabel, -1, lb, -1, -1, []int{}),
+			})
+		} else {
+			let cLoc = locals.Len()
+			locals = locals.Append(ftUncalled)
+			code = code.Append(callThunkIns(mir.OFuncRef, cLoc, i, -1, -1, []int{}))
+		}
+	}
+	code = code.Append(callThunkIns(mir.ORet, -1, 2, -1, -1, []int{}))
+	funcs = funcs.Append(callThunkFunc("Main", 1, locals, mir.TInt, []int{}, nextLbl, code))
+	mir.Program{Types: t, Funcs: funcs, Strs: []string{}, Entry: funcs.Len() - 1, Globals: []int{}, Inits: []int{}}
+}
+
+// callThunkEmitCount emits p's Main (all makeClosure sites), every
+// thunk (thunkOf) and every boxed entry (boxedOf) in one Ctx and
+// returns (c.thunkInsReads, totalInstructions, ok).
+func callThunkEmitCount(p mir.Program) (int, int, bool) {
+	let mut c = newCtx(p)
+	c.fnSyms = []uint32{uint32(1)}.Repeat(3 * p.Funcs.Len())
+	let caps = capturesOf(c, p) catch {
+	case NotEmitted:
+		return (0, 0, false)
+	}
+	let mut em = objfmt.NewAmd64Asm()
+	emitFunc(&c, &em, p.Entry) catch {
+	case NotEmitted:
+		return (0, 0, false)
+	}
+	for fi, n in caps {
+		if n >= 0 {
+			c.fn = fi
+			let mut a = objfmt.NewAmd64Asm()
+			thunkOf(&c, &a, fi, n) catch {
+			case NotEmitted:
+				return (0, 0, false)
+			}
+		}
+		if boxable(p.Funcs[fi], n) {
+			c.fn = fi
+			let mut b = objfmt.NewAmd64Asm()
+			boxedOf(&c, &b, fi, n) catch {
+			case NotEmitted:
+				return (0, 0, false)
+			}
+		}
+	}
+	(c.thunkInsReads, callThunkInsCount(p), true)
+}
+
+// callThunkEquivCheck verifies that callThunkTable agrees with direct
+// calledThrough, callsExpect, valueFails and thunkFails on every state
+// transition (uncalled, called, agreeing multi-site, conflicting handler
+// sites, uncalled-then-called, conflicting called bindings, non-adapting
+// failures, infallible at fallible, and no-handler OCallClo) while
+// reading p's instructions only once.
+func callThunkEquivCheck(seed int) bool {
+	let mut t = mir.NewTable()
+	let errA = mkRecType(&t, "EqErrA", []mir.Field{mir.Field{Name: "Code", T: mir.TInt, Off: 0}})
+	let errB = mkRecType(&t, "EqErrB", []mir.Field{mir.Field{Name: "Code", T: mir.TInt, Off: 0}, mir.Field{Name: "Extra", T: mir.TInt, Off: 0}})
+	let errC = mkRecType(&t, "EqErrC", []mir.Field{mir.Field{Name: "Tag", T: mir.TInt, Off: 0}})
+	let uA = mkUnionType(&t, "eqFailsA", []int{errA})
+	let uAB = mkUnionType(&t, "eqFailsAB", []int{errA, errB})
+	let uBA = mkUnionType(&t, "eqFailsBA", []int{errB, errA})
+	let ftOfOk = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, true)
+	let ftOfConflict = mir.FuncOf(&t, []int{mir.TInt, mir.TInt}, mir.TInt, true)
+	let ftOfUncalled = mir.FuncOf(&t, []int{mir.TBool}, mir.TInt, true)
+	let ftOfInfallible = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let ftFailsAB = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{errA, errB})
+	let ftFailsBA = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{errB, errA})
+	let ftFailsUnc1 = mir.FuncFails(&t, []int{mir.TBool}, mir.TInt, []int{errA, errB})
+	let ftFailsUnc2 = mir.FuncFails(&t, []int{mir.TBool}, mir.TInt, []int{errB, errA})
+	let ret0 = []mir.Ins{callThunkIns(mir.ORet, -1, 0, -1, -1, []int{})}
+	let f0 = callThunkFunc("f0_unbound", 1, []int{mir.TInt}, mir.TInt, []int{errA}, 0, ret0)
+	let f1 = callThunkFunc("f1_uncalled", 1, []int{mir.TInt}, mir.TInt, []int{errA}, 0, ret0)
+	let f2 = callThunkFunc("f2_unc_then_call", 1, []int{mir.TInt}, mir.TInt, []int{errA}, 0, ret0)
+	let f3 = callThunkFunc("f3_called_agree", 1, []int{mir.TInt}, mir.TInt, []int{errA}, 0, ret0)
+	let f4 = callThunkFunc("f4_called_conflict", 1, []int{mir.TInt}, mir.TInt, []int{errA}, 0, ret0)
+	let f5 = callThunkFunc("f5_no_adapt", 1, []int{mir.TInt}, mir.TInt, []int{errC}, 0, ret0)
+	let f6 = callThunkFunc("f6_infallible", 1, []int{mir.TInt}, mir.TInt, []int{}, 0, ret0)
+	// Main locals:
+	// 0: int arg, 1: uA, 2: uAB, 3: uBA, 4: ftOfOk, 5: ftOfConflict,
+	// 6: ftOfUncalled, 7: ftOfInfallible, 8: ftFailsAB, 9: ftFailsBA,
+	// 10: ftFailsUnc1, 11: ftFailsUnc2, 12: res int
+	let locals = []int{mir.TInt, uA, uAB, uBA, ftOfOk, ftOfConflict, ftOfUncalled, ftOfInfallible, ftFailsAB, ftFailsBA, ftFailsUnc1, ftFailsUnc2, mir.TInt}
+	let code = []mir.Ins{
+		// OCallClo sites covering agreeing, conflicting, FuncFails-with-differing-handlers, and no-handler (-1)
+		callThunkIns(mir.OCallClo, 12, 4, 0, 2, []int{0}),
+		callThunkIns(mir.OCallClo, 12, 4, 0, 2, []int{0}),
+		callThunkIns(mir.OCallClo, 12, 5, 0, if seed%2 == 0 { 2 } else { 1 }, []int{0, 0}),
+		callThunkIns(mir.OCallClo, 12, 5, 0, if seed%2 == 0 { 1 } else { 2 }, []int{0, 0}),
+		callThunkIns(mir.OCallClo, 12, 7, -1, -1, []int{0}),
+		callThunkIns(mir.OCallClo, 12, 8, 0, 3, []int{0}),
+		callThunkIns(mir.OCallClo, 12, 8, 0, 2, []int{0}),
+		callThunkIns(mir.OCallClo, 12, 9, 0, 3, []int{0}),
+		// Bindings exercising every fnState transition (0, 0->1->1, 0->1->2, 0->2->2, 0->2->3->3)
+		callThunkIns(mir.OFuncRef, if seed%2 == 0 { 10 } else { 11 }, 1, -1, -1, []int{}),
+		callThunkIns(mir.OFuncRef, if seed%2 == 0 { 11 } else { 10 }, 1, -1, -1, []int{}),
+		callThunkIns(mir.OFuncRef, 10, 2, -1, -1, []int{}),
+		callThunkIns(mir.OClosure, 9, 2, -1, -1, []int{0}),
+		callThunkIns(mir.OFuncRef, 8, 3, -1, -1, []int{}),
+		callThunkIns(mir.OFuncRef, 8, 3, -1, -1, []int{}),
+		callThunkIns(mir.OFuncRef, 11, 3, -1, -1, []int{}),
+		callThunkIns(mir.OFuncRef, 8, 4, -1, -1, []int{}),
+		callThunkIns(mir.OFuncRef, 9, 4, -1, -1, []int{}),
+		callThunkIns(mir.OFuncRef, 8, 4, -1, -1, []int{}),
+		callThunkIns(mir.OFuncRef, 8, 5, -1, -1, []int{}),
+		callThunkIns(mir.OFuncRef, 5, 5, -1, -1, []int{}),
+		callThunkIns(mir.OFuncRef, 4, 6, -1, -1, []int{}),
+		callThunkIns(mir.OLabel, -1, 0, -1, -1, []int{}),
+		callThunkIns(mir.ORet, -1, 12, -1, -1, []int{}),
+	}
+	let main = callThunkFunc("Main", 1, locals, mir.TInt, []int{}, 1, code)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f0, f1, f2, f3, f4, f5, f6, main}, Strs: []string{}, Entry: 7, Globals: []int{}, Inits: []int{}}
+	let mut c = newCtx(p)
+	let owns = [][]int{[]int{}, []int{errA}, []int{errB, errA}, []int{errC}}
+	for ft in 0..p.Types.Types.Len() {
+		if p.Types.Types[ft].Kind != mir.KFunc {
+			continue
+		}
+		if callCtxCalledThrough(&c, ft) != calledThrough(p, ft) {
+			return false
+		}
+		for own in owns {
+			let (cw, co) = callCtxCallsExpect(&c, ft, own)
+			let (rw, ro) = callsExpect(p, ft, own)
+			if cw != rw || co != ro {
+				return false
+			}
+			let (vw, vo) = callCtxValueFails(&c, ft, own)
+			let (rv, rvo) = valueFails(p, ft, own)
+			if vw != rv || vo != rvo {
+				return false
+			}
+		}
+	}
+	for fi in 0..p.Funcs.Len() {
+		if callCtxThunkFails(&c, fi) != thunkFails(p, fi) {
+			return false
+		}
+	}
+	c.thunkInsReads == callThunkInsCount(p)
+}
+
+// ThunksReadTheProgramOnce: emitting Main (every closure site), every
+// thunk and every boxed entry of drawn programs at two small sizes (n1
+// and 2*n1 closures) reads the program's instructions once in total
+// (linear in program size, never re-walking p.Funcs per closure or
+// thunk), and the single table answers calledThrough, callsExpect,
+// valueFails and thunkFails identically to the direct scans across every
+// binding and conflict case.
+law ThunksReadTheProgramOnce(seed int) {
+	let s0 = ((seed % 2147483647) + 2147483647) % 2147483647
+	let n1 = 2 + (s0 % 2)
+	let n2 = 2 * n1
+	let p1 = callThunkDrawProg(n1, s0)
+	let p2 = callThunkDrawProg(n2, s0)
+	let (reads1, ins1, ok1) = callThunkEmitCount(p1)
+	let (reads2, ins2, ok2) = callThunkEmitCount(p2)
+	if !ok1 || !ok2 || ins1 <= 0 || ins2 <= ins1 {
+		return false
+	}
+	reads1 == ins1 && reads2 == ins2 && reads2*ins1 == reads1*ins2 && callThunkEquivCheck(s0)
+}
+
 // moveKeepsFails is whether OMove ins keeps a function value's failure
 // convention: a value moved into a function type of another failset
 // (mir.FailsWithin, fromcheck's widening) would answer by its own set's
@@ -1418,6 +1867,9 @@ func refLoad[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 		e.Load(t, p, off, w, false)
 		storeFrom(*c, e, ins.D, off, t, w)
 		off = off + w
+	}
+	if mir.LentLocal(c.P.Funcs[c.fn], ins.D) {
+		return
 	}
 	if c.rcMode {
 		try rcEmitDupAt(c, e, ins.D, rt.Elem, 0)

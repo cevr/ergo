@@ -83,7 +83,7 @@ func mapFind(mp V, k V) option.Option[V] {
 	option.None
 }
 
-func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
+func stepSeq(m mut Machine, f mir.Func, ls mut []V, ins mir.Ins) V fails Defect {
 	let op = ins.Op
 	if op == mir.ODup || op == mir.ODrop || op == mir.OShare {
 		return unit()
@@ -95,14 +95,14 @@ func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		let mut mp = V{..unit(), Xs: []V{}}
 		let mut i = 0
 		for i+1 < ins.Xs.Len() {
-			mp = mapPutV(mp, interpMaterialize(*m, ls[ins.Xs[i]]), ls[ins.Xs[i+1]])
+			mp = mapPutV(mp, m.interpMaterializeMut((*ls)[ins.Xs[i]]), (*ls)[ins.Xs[i+1]])
 			i = i + 2
 		}
 		return mp
 	}
 	if op == mir.OMapHas {
-		let mp = ls[ins.A]
-		let k = interpMaterialize(*m, ls[ins.B])
+		let mp = (*ls)[ins.A]
+		let k = m.interpMaterializeMut((*ls)[ins.B])
 		for e in xsOf(mp) {
 			if deepEq(xsOf(e)[0], k) {
 				return boolV(true)
@@ -111,14 +111,14 @@ func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		return boolV(false)
 	}
 	if op == mir.OMapPut {
-		return mapPutV(ls[ins.A], interpMaterialize(*m, ls[ins.B]), ls[ins.C])
+		return mapPutV((*ls)[ins.A], m.interpMaterializeMut((*ls)[ins.B]), (*ls)[ins.C])
 	}
 	if op == mir.OMapDelete {
-		return mapDeleteV(ls[ins.A], interpMaterialize(*m, ls[ins.B]))
+		return mapDeleteV((*ls)[ins.A], m.interpMaterializeMut((*ls)[ins.B]))
 	}
 	if op == mir.OMapNext {
-		let mp = ls[ins.A]
-		let i = ls[ins.B].N
+		let mp = (*ls)[ins.A]
+		let i = (*ls)[ins.B].N
 		let start = if i < 0 { 0 } else { i }
 		if start >= xsOf(mp).Len() {
 			return IntV(-1)
@@ -126,24 +126,24 @@ func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		return IntV(start)
 	}
 	if op == mir.OMapKeyAt {
-		let mp = ls[ins.A]
-		let i = ls[ins.B].N
+		let mp = (*ls)[ins.A]
+		let i = (*ls)[ins.B].N
 		if i < 0 || i >= xsOf(mp).Len() {
 			return Defect{Msg: indexDefect(i, xsOf(mp).Len())}
 		}
 		return xsOf(xsOf(mp)[i])[0]
 	}
 	if op == mir.OMapValAt {
-		let mp = ls[ins.A]
-		let i = ls[ins.B].N
+		let mp = (*ls)[ins.A]
+		let i = (*ls)[ins.B].N
 		if i < 0 || i >= xsOf(mp).Len() {
 			return Defect{Msg: indexDefect(i, xsOf(mp).Len())}
 		}
 		return xsOf(xsOf(mp)[i])[1]
 	}
 	if op == mir.OSliceRepeat {
-		let xs = interpSliceElems(*m, ls[ins.A])
-		let n = ls[ins.B].N
+		let xs = interpSliceElems(*m, (*ls)[ins.A])
+		let n = (*ls)[ins.B].N
 		if n < 0 {
 			return Defect{Msg: "panic: slices.Repeat: count cannot be negative"}
 		}
@@ -154,18 +154,18 @@ func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		return sharedV(out, 0)
 	}
 	if op == mir.OSliceClone {
-		return sharedV(slices.Clone(interpSliceElems(*m, ls[ins.A])), 0)
+		return sharedV(slices.Clone(interpSliceElems(*m, (*ls)[ins.A])), 0)
 	}
 	if op == mir.OSliceMake {
-		let n = ls[ins.A].N
+		let n = (*ls)[ins.A].N
 		if n < 0 {
 			return Defect{Msg: "panic: runtime error: makeslice: cap out of range"}
 		}
 		return interpNewSliceBuf(m, []V{}, n)
 	}
 	if op == mir.OSliceTakeAt {
-		let xs = interpSliceElems(*m, ls[ins.A])
-		let i = ls[ins.B].N
+		let xs = interpSliceElems(*m, (*ls)[ins.A])
+		let i = (*ls)[ins.B].N
 		if i < 0 || i >= xs.Len() {
 			return Defect{Msg: indexDefect(i, xs.Len())}
 		}
@@ -173,7 +173,7 @@ func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		return V{..unit(), Xs: []V{xs[i], sharedV(rest, 0)}}
 	}
 	if op == mir.OStringBytes {
-		let s = ls[ins.A].S
+		let s = (*ls)[ins.A].S
 		let mut out = MakeSlice[V](s.Len())
 		for i in 0..s.Len() {
 			out = out.Append(IntV(int(s[i])))
@@ -181,20 +181,20 @@ func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		return interpNewSliceBuf(m, out, 0)
 	}
 	if op == mir.OBytesText {
-		return interpBytesText(*m, ls[ins.A])
+		return interpBytesText(*m, (*ls)[ins.A])
 	}
 	if op == mir.OBytesAppendStr {
-		return interpBytesAppendStr(m, ls[ins.A], ls[ins.B].S)
+		return interpBytesAppendStr(m, (*ls)[ins.A], (*ls)[ins.B].S)
 	}
 	if op == mir.OBytesAppendFrom {
-		return try interpBytesAppendFrom(m, ls[ins.A], ls[ins.B].N, ls[ins.C].N)
+		return try interpBytesAppendFrom(m, (*ls)[ins.A], (*ls)[ins.B].N, (*ls)[ins.C].N)
 	}
 	if op == mir.OSliceGrow {
-		let n = ls[ins.B].N
+		let n = (*ls)[ins.B].N
 		if n < 0 {
 			return Defect{Msg: "panic: strings.Builder.Grow: negative count"}
 		}
-		return ls[ins.A]
+		return (*ls)[ins.A]
 	}
 	Defect{Msg: "nb2 interp: unknown seq op \(op)"}
 }
@@ -789,7 +789,16 @@ func strOfRC(h mut rcHeap, v rv, ctx string) string {
 	if !checkCellLive(h, v.cell, ctx) {
 		return ""
 	}
-	h.cells[v.cell].str
+	let c = h.cells[v.cell]
+	if c.kind == rcKindSlice {
+		let n = if v.slen < c.elems.Len() { v.slen } else { c.elems.Len() }
+		let mut raw = MakeSlice[uint8](n)
+		for i in 0..n {
+			raw = raw.Append(uint8(c.elems[i].n))
+		}
+		return raw.Text()
+	}
+	c.str
 }
 
 func deepEqRC(h mut rcHeap, ty int, a rv, b rv) bool {
@@ -1746,6 +1755,8 @@ func enterRC(h mut rcHeap, f mir.Func, ls mut []rv, counted []bool, lrefs mut []
 					(*lrefs)[a] = -1
 				}
 			}
+		} else if mir.LentLocal(f, a) || mir.LentParam(f, a) {
+			checkValLive(h, f.Locals[a], (*ls)[a], ctx)
 		}
 		vs = vs.Append((*ls)[a])
 	}
@@ -1781,7 +1792,7 @@ func takeRC(h mut rcHeap, f mir.Func, fi int, ins mir.Ins, at int, k0 int, kfn i
 	if k0 == kIns && ins.Op == mir.OCall {
 		writeMutOuts(h.p.Funcs[ins.A], ins, mir.OutsAt(f, at), ls, counted, lrefs, r.muts)
 	}
-	if k0 == kIns && ins.Op == mir.OIfaceCall && mutRecv(h.p.Funcs, kfn) && r.muts.Len() > 0 {
+	if k0 == kIns && ins.Op == mir.OIfaceCall && mutRecv(&h.p.Funcs, kfn) && r.muts.Len() > 0 {
 		// The receiver the callee ended with goes back into the interface
 		// value's cell (calleeRC moved it out).
 		let c = (*ls)[ins.A].cell
@@ -1801,7 +1812,7 @@ func takeRC(h mut rcHeap, f mir.Func, fi int, ins mir.Ins, at int, k0 int, kfn i
 		let tag = if ins.Op == mir.OCall {
 			r.fail
 		} else {
-			failTag(h.p, f, ins, kfn, r.fail) catch { case Defect as d: return rcDefect(d.Msg) }
+			failTag(&h.p, f, ins, kfn, r.fail) catch { case Defect as d: return rcDefect(d.Msg) }
 		}
 		(*ls)[ins.C] = rv{..rvZero(), n: tag, xs: []rv{r.v}}
 		if counted[ins.C] {
@@ -1835,8 +1846,8 @@ func countsOf(p mir.Program) [][]bool {
 	for f in p.Funcs {
 		let mut c = []bool{}
 		for i, ty in f.Locals {
-			// A lent parameter is its caller's: counted there.
-			c = c.Append(ty >= 0 && ty < p.Types.Types.Len() && p.Types.Types[ty].Desc.Drop && !mir.LentParam(f, i))
+			// A lent parameter or borrowed projection local is counted at its owner.
+			c = c.Append(ty >= 0 && ty < p.Types.Types.Len() && p.Types.Types[ty].Desc.Drop && !mir.LentParam(f, i) && !mir.LentLocal(f, i))
 		}
 		out = out.Append(c)
 	}
@@ -1975,7 +1986,7 @@ func calleeRC(h mut rcHeap, f mir.Func, ins mir.Ins, ls mut []rv, counted []bool
 		fnIdx = cc.elems[methodIdx+1].n
 		// A cell receiver (mut, takesCell) moves to the callee, which
 		// writes it back (takeRC); any other is lent a count.
-		vs = vs.Append(if mutRecv(h.p.Funcs, fnIdx) { cc.elems[0] } else { dupVal(h, cc.elemTy, cc.elems[0], ctx) })
+		vs = vs.Append(if mutRecv(&h.p.Funcs, fnIdx) { cc.elems[0] } else { dupVal(h, cc.elemTy, cc.elems[0], ctx) })
 	}
 	for x in ins.Xs {
 		if counted[x] {
@@ -2037,6 +2048,85 @@ func resumeRC(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, pin
 	callRCFrame(h, fb, fi, ls, lrefs, pinned, pc, mark, em)
 }
 
+func seqCheckLentLoc(h mut rcHeap, f mir.Func, ls []rv, u int, ctx string) {
+	if u >= 0 && u < ls.Len() && (mir.LentLocal(f, u) || mir.LentParam(f, u)) {
+		checkValLive(h, f.Locals[u], ls[u], ctx)
+	}
+}
+
+// seqCheckLentReads verifies that every borrowed local or lent parameter read
+// by ins still points to live cells before ins executes.
+func seqCheckLentReads(h mut rcHeap, f mir.Func, ins mir.Ins, ls []rv, ctx string) {
+	let op = ins.Op
+	if op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OConst || op == mir.OStr || op == mir.OFuncRef || op == mir.OZero || op == mir.OTypeDesc || op == mir.OGlobal || op == mir.OLocalRef || op == mir.ODup || op == mir.ODrop || op == mir.OShare || op == mir.OIsUnique {
+		return
+	}
+	if op == mir.ORet || op == mir.OFail {
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		for x in ins.Xs {
+			seqCheckLentLoc(h, f, ls, x, ctx)
+		}
+		return
+	}
+	if op == mir.OSetGlobal {
+		seqCheckLentLoc(h, f, ls, ins.B, ctx)
+		return
+	}
+	if op == mir.ORefLoad || op == mir.ORefField {
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		return
+	}
+	if op == mir.ORefStore {
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		seqCheckLentLoc(h, f, ls, ins.B, ctx)
+		return
+	}
+	if op == mir.OBranch || op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OCap || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText || op == mir.OIsFail || op == mir.OIfaceIs || op == mir.OIfaceData || op == mir.OIfaceRef {
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		return
+	}
+	if op == mir.OBin || op == mir.OIndex || op == mir.OAppend || op == mir.OMapHas || op == mir.OMapGet || op == mir.OMapDelete || op == mir.OMapNext || op == mir.OMapKeyAt || op == mir.OMapValAt || op == mir.OSliceRepeat || op == mir.OSliceTakeAt || op == mir.OBytesAppendStr || op == mir.OSliceGrow {
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		seqCheckLentLoc(h, f, ls, ins.B, ctx)
+		return
+	}
+	if op == mir.OSub || op == mir.OMapPut || op == mir.OBytesAppendFrom {
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		seqCheckLentLoc(h, f, ls, ins.B, ctx)
+		seqCheckLentLoc(h, f, ls, ins.C, ctx)
+		return
+	}
+	if op == mir.OSetField {
+		seqCheckLentLoc(h, f, ls, if ins.C >= 0 { ins.C } else { ins.D }, ctx)
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		return
+	}
+	if op == mir.OSetIndex {
+		seqCheckLentLoc(h, f, ls, if ins.C >= 0 { ins.C } else { ins.D }, ctx)
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		seqCheckLentLoc(h, f, ls, ins.B, ctx)
+		return
+	}
+	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OClosure {
+		for x in ins.Xs {
+			seqCheckLentLoc(h, f, ls, x, ctx)
+		}
+		return
+	}
+	if op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceMake || op == mir.OIfaceCall {
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		for x in ins.Xs {
+			seqCheckLentLoc(h, f, ls, x, ctx)
+		}
+		return
+	}
+	if op == mir.OCCall {
+		for x in mir.CCallArgLocals(ins) {
+			seqCheckLentLoc(h, f, ls, x, ctx)
+		}
+	}
+}
+
 // callRCFrame runs frame fi of rcFiber fb from pc at0 (its locals, their
 // counts and its pinned slots handed over): its end, or rPushed when
 // control left for the trampoline. A call runs inline up to HostDepth
@@ -2059,6 +2149,7 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 		pc = pc + 1
 		let op = ins.Op
 		let ctx = "\(f.Name)@\(at)"
+		seqCheckLentReads(h, f, ins, ls, ctx)
 
 		if op == mir.OLabel {
 			continue
@@ -2075,6 +2166,9 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 		}
 		if op == mir.ODup {
 			let a = ins.A
+			if mir.LentLocal(f, a) {
+				rcErr(h, "dup of lent local \(a) in \(ctx)")
+			}
 			if a >= 0 && a < nl && counted[a] {
 				if lrefs[a] < 0 {
 					rcErr(h, "dup-after-drop local \(a) in \(ctx)")
@@ -2089,6 +2183,9 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			let a = ins.A
 			if mir.LentParam(f, a) {
 				rcErr(h, "drop of lent parameter \(a) in \(ctx)")
+			}
+			if mir.LentLocal(f, a) {
+				rcErr(h, "drop of lent local \(a) in \(ctx)")
 			}
 			if a >= 0 && a < nl && counted[a] {
 				if lrefs[a] < 0 {
@@ -2178,6 +2275,10 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			let rty = if rc >= 0 { h.cells[rc].elemTy } else { h.slotTys[r.n] }
 			let rheld = if rc >= 0 { h.cells[rc].elems[0] } else { h.slots[r.n] }
 			if op == mir.ORefLoad {
+				if mir.LentLocal(f, ins.D) {
+					ls[ins.D] = rcPartAt(h.p.Types, rty, rheld, r.xs, 0)
+					continue
+				}
 				if counted[ins.D] && lrefs[ins.D] > 0 {
 					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 				}
@@ -2410,6 +2511,10 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 				if lrefs[ins.A] < 0 { rcErr(h, "field-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
 			let held = if mir.Boxed(h.p.Types, f.Locals[ins.A], ins.B) { boxHeld(h, f.Locals[ins.D], ls[ins.A].xs[ins.B], ctx) } else { ls[ins.A].xs[ins.B] }
+			if mir.LentLocal(f, ins.D) {
+				ls[ins.D] = held
+				continue
+			}
 			let fv = dupVal(h, f.Locals[ins.D], held, ctx)
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
@@ -2515,6 +2620,10 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 				if lrefs[ins.A] < 0 { rcErr(h, "payload-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
 			let held = if mir.VariantBoxed(h.p.Types, f.Locals[ins.A], ls[ins.A].n) { boxHeld(h, f.Locals[ins.D], ls[ins.A].xs[0], ctx) } else { ls[ins.A].xs[0] }
+			if mir.LentLocal(f, ins.D) {
+				ls[ins.D] = held
+				continue
+			}
 			let pv = dupVal(h, f.Locals[ins.D], held, ctx)
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
@@ -2567,6 +2676,10 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			} else {
 				if i < 0 || i >= x.slen {
 					return rcDefect(indexDefect(i, x.slen))
+				}
+				if mir.LentLocal(f, ins.D) {
+					ls[ins.D] = h.cells[x.cell].elems[i]
+					continue
 				}
 				let ev = dupVal(h, f.Locals[ins.D], h.cells[x.cell].elems[i], ctx)
 				if counted[ins.D] && lrefs[ins.D] > 0 {
@@ -3064,16 +3177,41 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			continue
 		}
 		if op == mir.OSliceClone {
-			if counted[ins.A] {
+			if ins.K == 1 {
+				if !counted[ins.A] {
+					rcErr(h, "clone-consume uncounted local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] < 0 {
+					rcErr(h, "clone-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 {
+						lrefs[ins.A] = -1
+					}
+				}
+			} else if counted[ins.A] {
 				if lrefs[ins.A] < 0 { rcErr(h, "clone-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
 			let s = ls[ins.A]
 			let elemTy = h.p.Types.Types[f.Locals[ins.D]].Elem
+			if ins.K == 1 && s.cell != 0 && s.slen > 0 && checkCellLive(h, s.cell, ctx) && isUniqueCell(*h, s.cell) && h.cells[s.cell].elems.Len() == s.slen {
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = rv{..s, n: 0}
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
+				continue
+			}
 			let mut out = []rv{}
 			if s.cell != 0 && s.slen > 0 && checkCellLive(h, s.cell, ctx) {
 				for i in 0..s.slen {
 					out = out.Append(dupVal(h, elemTy, h.cells[s.cell].elems[i], ctx))
 				}
+			}
+			if ins.K == 1 && counted[ins.A] {
+				dropVal(h, f.Locals[ins.A], s, ctx)
 			}
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
@@ -3171,8 +3309,27 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			continue
 		}
 		if op == mir.OBytesText {
+			if mir.LentLocal(f, ins.D) {
+				if counted[ins.A] {
+					if lrefs[ins.A] < 0 { rcErr(h, "bytestext-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+				}
+				let bs = ls[ins.A]
+				if bs.slen == 0 {
+					ls[ins.D] = rvZero()
+				} else {
+					let _ = checkCellLive(h, bs.cell, ctx)
+					ls[ins.D] = rv{..rvZero(), cell: bs.cell, slen: bs.slen}
+				}
+				continue
+			}
 			if counted[ins.A] {
-				if lrefs[ins.A] < 0 { rcErr(h, "bytestext-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
+				if lrefs[ins.A] < 0 {
+					rcErr(h, "bytestext-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 { lrefs[ins.A] = -1 }
+				}
 			}
 			let bs = ls[ins.A]
 			let mut raw = MakeSlice[uint8](bs.slen)
@@ -3184,7 +3341,21 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
-			ls[ins.D] = allocStr(h, raw.Text())
+			if bs.slen == 0 {
+				if bs.cell != 0 {
+					dropCell(h, bs.cell, ctx)
+				}
+				ls[ins.D] = rvZero()
+			} else if bs.cell != 0 && isUniqueCell(*h, bs.cell) {
+				h.cells[bs.cell] = rcCell{..h.cells[bs.cell], kind: rcKindStr, str: raw.Text(), elems: []rv{}, elemTy: -1}
+				h.inPlace = h.inPlace + 1
+				ls[ins.D] = rv{..rvZero(), cell: bs.cell}
+			} else {
+				ls[ins.D] = allocStr(h, raw.Text())
+				if bs.cell != 0 {
+					dropCell(h, bs.cell, ctx)
+				}
+			}
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}

@@ -5,6 +5,7 @@
 
 import math
 import strconv
+import testing/allocs
 import utf8
 
 let hexDigits = "0123456789abcdef"
@@ -140,10 +141,10 @@ let swarLsb uint64 = 0x0101010101010101
 
 let swarMsb uint64 = 0x8080808080808080
 
-// swarLoad is the eight bytes of s from i as one little-endian word.
+// swarLoad is the eight bytes of s from i as one little-endian word, read
+// in place without slicing s.
 func swarLoad(s string, i int) uint64 {
-	let b = s.Slice(i, i+8)
-	uint64(b[0]) | uint64(b[1])<<uint64(8) | uint64(b[2])<<uint64(16) | uint64(b[3])<<uint64(24) | uint64(b[4])<<uint64(32) | uint64(b[5])<<uint64(40) | uint64(b[6])<<uint64(48) | uint64(b[7])<<uint64(56)
+	uint64(s[i]) | uint64(s[i+1])<<uint64(8) | uint64(s[i+2])<<uint64(16) | uint64(s[i+3])<<uint64(24) | uint64(s[i+4])<<uint64(32) | uint64(s[i+5])<<uint64(40) | uint64(s[i+6])<<uint64(48) | uint64(s[i+7])<<uint64(56)
 }
 
 // swarZeroMask has the high bit set exactly of the zero bytes of x:
@@ -236,9 +237,14 @@ func wsByteEnd(s string, i0 int) int {
 // wsWordEnd is wsByteEnd word-at-a-time: a word whose eight bytes are
 // all white space (every lane matches one of the four) advances eight
 // at once, any other word and the short tail go byte by byte. The
-// second result counts the steps as strInteriorWordEnd does.
+// second result counts the steps as strInteriorWordEnd does. A skip that
+// starts at the end or at no white space (each token of compact JSON)
+// answers i0 in no step, before it loads a word.
 func wsWordEnd(s string, i0 int) (int, int) {
 	let n = s.Len()
+	if i0 >= n || !jsonWsByte(s[i0]) {
+		return (i0, 0)
+	}
 	let mut i = i0
 	let mut steps = 0
 	for i+8 <= n {
@@ -392,6 +398,65 @@ law WordSkipReducesLoopIterations() {
 	assert wsteps > 0
 	true
 }
+
+// ASkipOfNoSpaceTakesNoStep: a white space skip that starts at the end, or
+// at a byte that is none of the four spaces, answers where it stands and
+// takes no step, so it loads no word, however long the text after it is;
+// from each of the four spaces it goes on to the scalar reference's end.
+// Compact JSON has such a skip before each token.
+law ASkipOfNoSpaceTakesNoStep() {
+	for cv in 0..256 {
+		for tail in 0..18 {
+			let s = swarTextWith(0, byte(' '), byte(cv), 0) + swarWsText(tail, byte('x'), 0)
+			let (j, steps) = wsWordEnd(s, 0)
+			assert j == wsByteEnd(s, 0)
+			assert (steps == 0) == !jsonWsByte(byte(cv))
+			let (ej, esteps) = wsWordEnd(s, s.Len())
+			assert ej == s.Len()
+			assert esteps == 0
+		}
+	}
+	true
+}
+
+// nativeWordAllocs counts the heap allocations of the word scans, over std
+// testing/allocs' counter.
+type nativeWordAllocs {
+	// nativeWordPerRun is allocs.Allocs.PerRun: the mean heap allocations of
+	// one call of f, over runs calls after one warm-up call.
+	nativeWordPerRun(runs int, f func()) int,
+
+	// AWordLoadAllocatesNothing: swarLoad reads its eight bytes in place, at
+	// every offset within a word, so neither it nor a scan that loads a word
+	// at each step makes a heap block.
+	law AWordLoadAllocatesNothing(k uint8) {
+		let off = int(k) % 8
+		let text = swarTextWith(off+32, byte('a'), byte('"'), 9)
+		let space = swarWsText(off+32, byte('x'), 9)
+		let mut word = uint64(0)
+		let mut textEnd = 0
+		let mut spaceEnd = 0
+		let aLoad = nativeWordPerRun(10, func() { word = swarLoad(text, off) })
+		let aText = nativeWordPerRun(10, func() {
+			let (j, _) = strInteriorWordEnd(text, off)
+			textEnd = j
+		})
+		let aSpace = nativeWordPerRun(10, func() { spaceEnd = wsWordSkip(space, off) })
+		assert word == uint64(0x6161616161616161)
+		assert textEnd == off+32
+		assert spaceEnd == off+32
+		assert "load \(aLoad), text \(aText), space \(aSpace)" == "load 0, text 0, space 0"
+		true
+	},
+}
+
+type nativeWordAllocCounter { c allocs.Counter } implements nativeWordAllocs
+
+func nativeWordPerRun(h nativeWordAllocCounter, runs int, f func()) int { allocs.PerRun(h.c, runs, f) }
+
+// nativeWordCounts is the context nativeWordAllocs' law runs under: only the
+// test's ambient makes the counter.
+let nativeWordCounts = context needs TestAmbient { nativeWordAllocs: nativeWordAllocCounter{c: allocs.New()} }
 
 // jsonPieces are texts at each appender and number branch: the escaped
 // ASCII bytes, the HTML bytes, U+2028, U+2029, an invalid byte, a

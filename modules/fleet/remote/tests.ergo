@@ -8,8 +8,9 @@
 // outcome each path must give:
 //   - httpRefused: the owner p published an address nothing accepts:
 //     every carry is NotSent, as a connection nothing accepted is;
-//   - httpDropping: p accepts each connection, reads the call and closes
-//     it with no reply: every carry is Lost, as p may have run it.
+//   - httpDropping: p accepts each connection, reads the call, answers
+//     with the head of a reply whose body never arrives, and closes the
+//     connection: every carry is Lost, as p may have run it.
 // The answered path at HTTP is the real-process case remote-call of
 // examples/fleet: two node processes and a kill between the send and the
 // reply.
@@ -108,8 +109,9 @@ func owned(st objstore.Store, addr string) fails objstore.Unavailable {
 	try route.Publish(st, "p", addr)
 }
 
-// hangUp accepts each connection, reads what the caller sent and closes
-// it with no reply.
+// hangUp accepts each connection, reads what the caller sent, answers
+// with the head of a reply that promises more body than follows, and
+// closes the connection in the middle of it.
 func hangUp(l net.Listener) {
 	for {
 		let c = l.Accept() catch {
@@ -119,6 +121,10 @@ func hangUp(l net.Listener) {
 		let _ = c.Read() catch {
 		case net.Failed:
 			""
+		}
+		c.Write("HTTP/1.1 200 OK\r\nContent-Length: 64\r\n\r\npartial") catch {
+		case net.Failed:
+			return
 		}
 		c.Close()
 	}

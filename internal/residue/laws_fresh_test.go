@@ -46,9 +46,12 @@ func TestTrackedLawsFilesAreCurrent(t *testing.T) {
 	}
 	digest := regexp.MustCompile(`h1:[A-Za-z0-9+/=]+`)
 	for _, name := range ledgers {
-		as, _, err := stage0front.CheckTree(filepath.Join(repo, filepath.Dir(name)))
+		as, left, _, err := stage0front.CheckTree(filepath.Join(repo, filepath.Dir(name)))
 		if err != nil {
 			t.Fatalf("%s: check the module: %v", name, err)
+		}
+		for _, n := range left {
+			t.Log(n.Line())
 		}
 		path := filepath.Join(repo, name)
 		for _, p := range lawsNotCurrent(t, as, path) {

@@ -1,12 +1,15 @@
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/load
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import os
 import slices
 import strings
+import testing
 
 // EscapingParams is S108 at a use of a function's or a law's non-escaping parameter
 // (a function type written without own) that keeps it past the call: a
@@ -23,6 +26,9 @@ import strings
 // does not decide.
 func EscapingParams(files []bind.File, u bind.Uses, ps bind.Parents, s store.Store, t expr.Typer) []Diag {
 	let own = capturesValueOperands(files, ps, s, t)
+	// The marks are the whole package's, so they are read once, not in each
+	// file of the loop.
+	let marks = escapingConversionMarks(files, ps, t, own)
 	let mut out = []Diag{}
 	for f, file in files {
 		let p = file.Parsed
@@ -30,7 +36,7 @@ func EscapingParams(files []bind.File, u bind.Uses, ps bind.Parents, s store.Sto
 			continue
 		}
 		// capturesOwnOperand reads only the file's context and the marks.
-		let w = capturesWalk{cf: capFile{c: overlapCtx{p: p, f: f, u: u, ps: ps, files: files}, uses: Map[int, []dense.ID[syntax.Node]]{}}, own: own}
+		let w = capturesWalk{cf: capFile{c: overlapCtx{p: p, f: f, u: u, ps: ps, files: files}, uses: Map[int, []dense.ID[syntax.Node]]{}}, own: marks}
 		for d in syntax.TopDecls(p) {
 			// A law's parameters are drawn for each run as a function's
 			// are passed (laws.md); its body's value is its verdict, never
@@ -80,6 +86,75 @@ func EscapingParams(files []bind.File, u bind.Uses, ps bind.Parents, s store.Sto
 		}
 	}
 	out
+}
+
+// escapingSample is a typed package of one file of conversions functions,
+// each of which converts its non-escaping parameter to a function type,
+// and of files more files that hold no conversion.
+func escapingSample(conversions int, files int) load.Typed {
+	let mut src = "type Hook func()\n"
+	for i in 0..conversions {
+		src = src + "\nfunc use\(i)(f func()) {\n\tlet _ = Hook(f)\n}\n"
+	}
+	let mut all = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	for i in 0..files {
+		all = all.Append(bind.File{Name: "e\(i).ergo", Parsed: syntax.Parse("type Empty\(i) {}\n")})
+	}
+	diag9Typed(all)
+}
+
+// escapingAllocs is the heap allocation counter read by
+// EscapingReadsItsMarksOncePerPackage, provided under os.TestAmbient.
+type escapingAllocs {
+	escapingPerRun(runs int, f func()) int,
+
+	// EscapingReadsItsMarksOncePerPackage: EscapingParams reads the
+	// package's conversion marks once, not once for each file. The
+	// allocations that 16 more files with no conversion add (1 -> 17) do
+	// not grow with the conversions another file holds (2 and 32), and
+	// each conversion is refused.
+	law EscapingReadsItsMarksOncePerPackage() {
+		let _ = escapingPerRun(1, func() {})
+		let mut ok = true
+		let mut added = []int{}
+		for conversions in []int{2, 32} {
+			let few = escapingSample(conversions, 1)
+			let many = escapingSample(conversions, 17)
+			let mut least = 1000000
+			for _ in 0..3 {
+				let a = escapingPerRun(3, func() {
+					if EscapingParams(few.K.Files, few.K.U, few.K.Ps, few.S, few.T).Len() != conversions {
+						ok = false
+					}
+				})
+				let b = escapingPerRun(3, func() {
+					if EscapingParams(many.K.Files, many.K.U, many.K.Ps, many.S, many.T).Len() != conversions {
+						ok = false
+					}
+				})
+				if b-a < least {
+					least = b - a
+				}
+			}
+			added = added.Append(least)
+		}
+		assert ok
+		added[1] <= added[0]+16
+	},
+}
+
+type escapingAllocHost { allocs testing.Allocs } implements escapingAllocs
+
+func escapingPerRun(h escapingAllocHost, runs int, f func()) int {
+	h.allocs.PerRun(runs, f)
+}
+
+func escapingNewAllocHost() escapingAllocHost needs os.TestAmbient {
+	escapingAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+let escapingOnAllocs = context needs os.TestAmbient {
+	escapingAllocs: escapingNewAllocHost(),
 }
 
 // escDiagsOf is the EscapingParams lines of the one-file package src, typed.
@@ -386,6 +461,88 @@ law NonEscapingToAFunctionValueRefused(n int) {
 	let ds = escDiagsOf(src)
 	if calleeOwn && !outerOwn {
 		ds.Len() == 1 && ds[0].Offset == strings.Index(src, pre+"f)")+pre.Len() && ds[0].Length == 1 && ds[0].Code == CodeType && strings.HasPrefix(ds[0].Message, "f is a non-escaping function value: it may be called")
+	} else {
+		ds.Len() == 0
+	}
+}
+
+// escapingConversionMarks is own with the operand of each conversion
+// marked: a conversion gives its operand's value back at the type it names,
+// so it keeps the value as a parameter marked own does (types.md, Function
+// values 2; the Go checker's ParamNonEscaping, where a CallConversion has
+// no signature whose parameter could be non-escaping). A conversion's callee
+// names a type, a local, a generic, an imported or a prelude one, and the
+// typer (t) records that type at the callee and at the call. A call of a
+// value whose type is a function type that returns itself (k(f), k a Self,
+// type Self func(f func()) Self) has its callee's type too and is none, so
+// the calls the typer records as a value's are left out: they keep the marks
+// own gives them.
+func escapingConversionMarks(files []bind.File, ps bind.Parents, t expr.Typer, own Map[int, []bool]) Map[int, []bool] {
+	let mut rows = 0
+	for file in files {
+		rows = rows + syntax.NumNodes(file.Parsed.Tree)
+	}
+	let mut ts = dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](rows)
+	for _ in 0..rows {
+		dense.Push(&ts, dense.NoID[store.TKey]())
+	}
+	for e in t.Entries {
+		if dense.In(ts, e.At) {
+			dense.SetOf(&ts, e.At, dense.OptOf(e.T))
+		}
+	}
+	for at in expr.ValueCalls(t) {
+		if dense.In(ts, at) {
+			dense.SetOf(&ts, at, dense.NoID[store.TKey]())
+		}
+	}
+	let mut out = own
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			match syntax.ViewOf(p.Tree, x) {
+			case syntax.CallExpr as ce:
+				let call = bind.PNodeOf(ps, f, x)
+				let callee = bind.PNodeOf(ps, f, ce.Fun)
+				if syntax.Len(ce.Args) != 1 || !dense.In(ts, call) || !dense.In(ts, callee) {
+					continue
+				}
+				let named = dense.Of(ts, callee)
+				if named != dense.NoID[store.TKey]() && dense.Of(ts, call) == named {
+					out[dense.Index(call)] = []bool{true}
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// NonEscapingInAConversionRefused: a conversion keeps its operand, and a
+// call of a function value reads its parameter's own mark. The callee is a
+// type of the package or a generic one at its argument, or a parameter or a
+// package let of a named function type whose result is that type (second);
+// the call is returned, passed on, bound by a let or in a function literal;
+// its operand is in parentheses or not and the parameter own or not. The
+// pass refuses f at the operand exactly where the Go checker does: in a
+// conversion of a parameter that is not own.
+law NonEscapingInAConversionRefused(conversion bool, second bool, tail bool, inner bool, paren bool, own bool) {
+	let callee = if conversion { if second { "Gen[int]" } else { "Hook" } } else { if second { "rec" } else { "k" } }
+	let types = if !conversion { "type Self func(f func()) Self\n\nfunc selfOf(f func()) Self { selfOf }\n\nlet rec Self = selfOf\n\n" } else if second { "type Gen[T] func(T)\n\n" } else { "type Hook func()\n\n" }
+	let used = if tail && inner { "func take[T](x T) {}\n\n" } else { "" }
+	let params = (if conversion { "f " } else { "k Self, f " }) + (if own { "own " } else { "" }) + (if conversion && second { "func(int)" } else { "func()" })
+	let result = if !tail || inner { "" } else if conversion { " " + callee } else { " Self" }
+	let pre = callee + (if paren { "((" } else { "(" })
+	let call = pre + (if paren { "f))" } else { "f)" })
+	let body = if tail && inner { "take(" + call + ")" } else if tail { call } else if inner { "let q = func() { let _ = " + call + " }\n\tq()" } else { "let _ = " + call }
+	let src = types + used + "func use(" + params + ")" + result + " {\n\t" + body + "\n}\n"
+	let ds = escDiagsOf(src)
+	if conversion && !own {
+		ds.Len() == 1 && ds[0].Offset == strings.Index(src, pre+"f")+pre.Len() && ds[0].Length == 1 && ds[0].Code == CodeType && strings.HasPrefix(ds[0].Message, "f is a non-escaping function value: it may be called")
 	} else {
 		ds.Len() == 0
 	}

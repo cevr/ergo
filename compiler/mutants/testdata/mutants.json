@@ -362,6 +362,58 @@
       "anchor": {
         "tests": ["compiler/mutants:law:ExploredKillerRunsUnderItsSearch"]
       }
+    },
+    {
+      "name": "mutants-plan-drops-the-gap-rows-it-counts",
+      "origin": "verify-mutants-counts-and-names-the-gap-rows-it-leaves-out-where-its-summary-says-0-gap",
+      "file": "compiler/mutants/plan.ergo",
+      "decl": "BuildExecutionPlan",
+      "from": "\t\t\t\t\tgaps = gaps.Append(PlanGapRow{Pkg: t.Pkg, Name: r.Name, File: r.File, Decl: r.Decl, Rule: r.Rule, Killers: r.Killers, Gap: r.Gap})\n",
+      "to": "\t\t\t\t\tgaps = gaps[0:0]\n",
+      "rule": "The plan hands each row it leaves out for its gap text on to the report: without it the summary says 0 gap for rows no run judged.",
+      "killers": ["compiler/mutants:law:GapRowsAreCountedInTheSummary"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:GapRowsAreCountedInTheSummary"]
+      }
+    },
+    {
+      "name": "mutants-select-plan-keeps-every-gap-row",
+      "origin": "verify-mutants-counts-and-names-the-gap-rows-it-leaves-out-where-its-summary-says-0-gap",
+      "file": "compiler/mutants/plan.ergo",
+      "decl": "SelectPlan",
+      "from": "\t\tif selects(g.Pkg, g.Name, g.File, g.Decl, g.Rule) {\n",
+      "to": "\t\tif true {\n",
+      "rule": "-k and --skip select a gap row by the rule that selects a scheduled row, so the summary counts only the selected gap rows.",
+      "killers": ["compiler/mutants:law:SelectionHoldsForGapRows"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:SelectionHoldsForGapRows"]
+      }
+    },
+    {
+      "name": "mutants-check-touched-keeps-every-gap-row",
+      "origin": "verify-mutants-counts-and-names-the-gap-rows-it-leaves-out-where-its-summary-says-0-gap",
+      "file": "compiler/mutants/plan.ergo",
+      "decl": "FilterTouchedPlan",
+      "from": "\t\tif changed.Get(g.File) == (option.Some[bool]{Value: true}) {\n",
+      "to": "\t\tif true {\n",
+      "rule": "--check-touched counts only the gap rows whose file changed since BASE.",
+      "killers": ["compiler/mutants:law:SelectionHoldsForGapRows"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:SelectionHoldsForGapRows"]
+      }
+    },
+    {
+      "name": "mutants-plan-of-only-gap-rows-is-empty",
+      "origin": "verify-mutants-counts-and-names-the-gap-rows-it-leaves-out-where-its-summary-says-0-gap",
+      "file": "compiler/mutants/plan.ergo",
+      "decl": "PlanIsEmpty",
+      "from": "\tplan.TotalMutants == 0 && plan.SkippedGap == 0\n",
+      "to": "\tplan.TotalMutants == 0\n",
+      "rule": "A plan that holds only gap rows is not empty: a run that leaves them out names them instead of saying that no row was touched.",
+      "killers": ["compiler/mutants:law:SelectionHoldsForGapRows"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:SelectionHoldsForGapRows"]
+      }
     }
   ]
 }

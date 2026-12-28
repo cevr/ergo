@@ -1045,7 +1045,6 @@ types	types / defects	6
 types	types / defects	7
 types	types / defined types	2
 types	types / defined types	3
-types	types / defined types	4
 types	types / defined types	5
 types	types / error types	3
 types	types / function values	1

@@ -1,5 +1,4 @@
-// Effect conformance mapping validation, the Ergo twin of
-// scripts/conformance/mapping.go's validateMapping. The mapping is checked
+// Effect conformance mapping validation. The mapping is checked
 // against the pinned Effect commit, a closed schema, unique case ids, the
 // status/evidence rules, and tracked Go or Ergo evidence declarations read
 // through fs.Files. Valid claims are returned sorted by (evidenceKey,
@@ -303,8 +302,112 @@ func ergoDeclaredName(text string, name string) bool {
 	false
 }
 
+// mappingGoKind is the kind of one Go token as goRunsCase reads it.
+type mappingGoKind = mappingGoWord{} | mappingGoString{} | mappingGoMark{}
+
+// mappingGoToken is one token of Go source: a word (a name, keyword or
+// number), a string literal with its quotes, or one byte of punctuation.
+type mappingGoToken { Kind mappingGoKind, Text string }
+
+// mappingGoQuoteEnd is the index past the literal that text opens at at with
+// quote: a backslash escapes the next byte, but not in a raw string.
+func mappingGoQuoteEnd(text string, at int, quote byte) int {
+	let mut end = at + 1
+	for end < text.Len() && text[end] != quote {
+		end = end + if text[end] == '\\' && quote != '`' { 2 } else { 1 }
+	}
+	if end >= text.Len() { text.Len() } else { end + 1 }
+}
+
+// mappingGoTokens are the tokens of the Go source text, without its
+// comments and rune literals.
+func mappingGoTokens(text string) []mappingGoToken {
+	let mut tokens = []mappingGoToken{}
+	let mut at = 0
+	for at < text.Len() {
+		let c = text[at]
+		if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
+			at = at + 1
+			continue
+		}
+		let rest = text[at:text.Len()]
+		if strings.HasPrefix(rest, "//") {
+			let end = strings.Index(rest, "\n")
+			at = if end < 0 { text.Len() } else { at + end }
+			continue
+		}
+		if strings.HasPrefix(rest, "/*") {
+			let end = strings.Index(rest, "*/")
+			at = if end < 0 { text.Len() } else { at + end + 2 }
+			continue
+		}
+		if c == '"' || c == '`' || c == '\'' {
+			let end = mappingGoQuoteEnd(text, at, c)
+			if c != '\'' {
+				tokens = tokens.Append(mappingGoToken{Kind: mappingGoString, Text: text[at:end]})
+			}
+			at = end
+			continue
+		}
+		let mut end = at
+		for end < text.Len() && (int(text[end]) >= 0x80 || isNameRune(rune(text[end]))) {
+			end = end + 1
+		}
+		if end > at {
+			tokens = tokens.Append(mappingGoToken{Kind: mappingGoWord, Text: text[at:end]})
+			at = end
+			continue
+		}
+		tokens = tokens.Append(mappingGoToken{Kind: mappingGoMark, Text: text[at : at+1]})
+		at = at + 1
+	}
+	tokens
+}
+
+// mappingGoTextAt is the text of the token at at, or "" past the end.
+func mappingGoTextAt(tokens []mappingGoToken, at int) string {
+	if at < tokens.Len() { tokens[at].Text } else { "" }
+}
+
+// goRunsCase reports whether the top-level function testName of the Go
+// source text calls <x>.Run with the string literal caseID as its whole
+// first argument anywhere in its body. Comments, other strings and other
+// functions do not count.
 func goRunsCase(text string, testName string, caseID string) bool {
-	strings.Contains(text, "func "+testName+"(") && strings.Contains(text, ".Run(\""+caseID+"\"")
+	let tokens = mappingGoTokens(text)
+	let mut depth = 0
+	let mut parens = 0
+	let mut named = false
+	for i, token in tokens {
+		match token.Kind {
+		case mappingGoMark:
+			if token.Text == "{" {
+				depth = depth + 1
+			} else if token.Text == "}" {
+				depth = depth - 1
+				if depth == 0 && parens == 0 {
+					named = false
+				}
+			} else if token.Text == "(" {
+				parens = parens + 1
+			} else if token.Text == ")" {
+				parens = parens - 1
+			}
+		case mappingGoWord:
+			if token.Text == "func" && depth == 0 && parens == 0 {
+				named = mappingGoTextAt(tokens, i+1) == testName && mappingGoTextAt(tokens, i+2) == "("
+			}
+			if named && depth > 0 && token.Text == "Run" && i > 0 && tokens[i-1].Text == "." && mappingGoTextAt(tokens, i+1) == "(" {
+				let literal = mappingGoTextAt(tokens, i+2)
+				let after = mappingGoTextAt(tokens, i+3)
+				if (literal == "\""+caseID+"\"" || literal == "`"+caseID+"`") && (after == "," || after == ")") {
+					return true
+				}
+			}
+		case mappingGoString:
+		}
+	}
+	false
 }
 
 func claimPresent(claims []EvidenceClaim, claim EvidenceClaim) bool {
@@ -372,7 +475,7 @@ func ValidateMapping(mapping ConfValue, tracked Map[string, bool]) []EvidenceCla
 			return MappingError{"invalid status for " + identity}
 		}
 		for key in []string{"behavior", "limits"} {
-			if !confIsString(confField(caseValue, key)) || strings.TrimSpace(confStringField(caseValue, key)) == "" {
+			if !confIsString(confField(caseValue, key)) || pyBlank(confStringField(caseValue, key)) {
 				return MappingError{"behavior and limits are required for " + identity}
 			}
 		}
@@ -384,7 +487,7 @@ func ValidateMapping(mapping ConfValue, tracked Map[string, bool]) []EvidenceCla
 		case ConfError as e:
 			return MappingError{e.Message}
 		}
-		if !isUpstreamTestFile(upstreamPath) || !isPositiveLine(confField(upstream, "line")) || !confIsString(confField(upstream, "label")) || strings.TrimSpace(confStringField(upstream, "label")) == "" {
+		if !isUpstreamTestFile(upstreamPath) || !isPositiveLine(confField(upstream, "line")) || !confIsString(confField(upstream, "label")) || pyBlank(confStringField(upstream, "label")) {
 			return MappingError{"upstream target is invalid for " + identity}
 		}
 		let lineText = match confField(upstream, "line") {
@@ -535,6 +638,26 @@ func mappingLawChecks(tracked Map[string, bool]) bool needs fs.Files {
 	if extraOk {
 		return false
 	}
+	let otherFunction = mappingText(mappingCaseJSON("effect.alpha", "covered", "10", goEvidence))
+	let (_, otherFunctionOk) = mappingClaims(otherFunction, tracked)
+	if otherFunctionOk {
+		return false
+	}
+	let pending = mappingCaseJSON("effect.alpha", "pending", "10", "[]")
+	let refused = []string{
+		mappingCaseJSON("effect.zeta", "covered", "10", "[{\"file\":\"alpha/untracked_test.go\",\"test\":\"TestOne\",\"targets\":[\"go\"]}]"),
+		mappingCaseJSON("effect.zeta", "covered", "10", "[{\"file\":\"alpha/one_test.go\",\"test\":\"TestOne\",\"targets\":[\"go\",\"ergo\"]}]"),
+		mappingCaseJSON("effect.zeta", "pending", "10", goEvidence),
+		mappingCaseJSON("effect.zeta", "covered", "10", "[]"),
+		pending + "," + mappingCaseJSON("effect.beta", "pending", "10", "[]"),
+		strings.ReplaceAll(pending, "\"label\":\"label\"", "\"label\":\"\\u001f\""),
+	}
+	for cases in refused {
+		let (_, refusedOk) = mappingClaims(mappingText(cases), tracked)
+		if refusedOk {
+			return false
+		}
+	}
 	let missingEvidence = "[{\"file\":\"pkg/missing.ergo\",\"test\":\"Thing.ThingCheck\",\"targets\":[\"ergo\"]}]"
 	let missingText = mappingText(mappingCaseJSON("effect.mid", "covered", "10", missingEvidence))
 	let (_, missingOk) = mappingClaims(missingText, tracked)
@@ -549,6 +672,7 @@ func conformanceMappingOk(seed uint64) bool {
 	mem.MkdirAll("/alpha") catch { case fs.Denied | fs.Failed: return false }
 	mem.MkdirAll("/pkg") catch { case fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/alpha/one_test.go", "package alpha\n\nfunc TestOne(t *testing.T) { t.Run(\"effect.zeta\", func(t *testing.T) {}) }\nfunc TestTwo(t *testing.T) { t.Run(\"effect.alpha\", func(t *testing.T) {}) }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/alpha/untracked_test.go", "package alpha\n\nfunc TestOne(t *testing.T) { t.Run(\"effect.zeta\", func(t *testing.T) {}) }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/pkg/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/pkg/thing.ergo", "law ThingCheck(seed uint64) { true }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/pkg/missing.ergo", "law OtherCheck(seed uint64) { true }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
@@ -568,8 +692,10 @@ func conformanceMappingOk(seed uint64) bool {
 
 // ConformanceMappingValidationLaw: valid Go and Ergo evidence claims are
 // accepted and sorted ascending by (evidenceKey, caseID), while duplicate
-// case ids, extra undocumented case keys, and Ergo evidence naming an
-// undeclared law are refused.
+// case ids and upstream lines, extra undocumented case keys, Go evidence
+// whose case another function of the file runs, untracked evidence, an extra
+// target, a status that its evidence contradicts, a label Python reads as
+// blank, and Ergo evidence naming an undeclared law are refused.
 law ConformanceMappingValidationLaw(seed uint64) {
 	conformanceMappingOk(seed)
 }
