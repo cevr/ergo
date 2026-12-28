@@ -359,16 +359,12 @@ func abbrevTable() []byte {
 	objfmt.Bytes(w)
 }
 
-// infoTable is o's .debug_info: one DWARF 5 compile unit naming its line
-// table and a subprogram per function that has rows, named by the
-// definition id obs gives its symbol (else the symbol). The abbrev and
-// stmt_list offsets relocate against the extras abbrevK and lineK.
-func infoTable(o objfmt.Object, obs Obs, resolved bool, textAddr uint64, abbrevK uint32, lineK uint32) ([]byte, relocs) {
+func lineInfoTable(o objfmt.Object, obs Obs, resolved bool, textAddr uint64, abbrevK uint32, lineK uint32) ([]byte, relocs, int) {
 	let mut w = objfmt.NewBuf()
 	let mut rs = newRelocs()
 	let files = fileNames(o)
 	if files.Len() == 0 {
-		return ([]byte{}, rs)
+		return ([]byte{}, rs, 0)
 	}
 	objfmt.U32(&w, uint32(0))
 	objfmt.U16(&w, uint32(5))
@@ -383,6 +379,8 @@ func infoTable(o objfmt.Object, obs Obs, resolved bool, textAddr uint64, abbrevK
 	objfmt.U64(&w, uint64(o.Text.Len()))
 	let fns = objFuncs(o)
 	let split = lineSplitRows(o.LinePc, fns)
+	let defs = obs.obsNewDefIndex()
+	let mut reads = defs.reads
 	for fi in 0..fns.Len() {
 		if split.start[fi] == split.end[fi] {
 			continue
@@ -390,7 +388,8 @@ func infoTable(o objfmt.Object, obs Obs, resolved bool, textAddr uint64, abbrevK
 		let fn = fns[fi]
 		let sym = objfmt.SymName(o, fn.sym)
 		let mut name = sym
-		let (d, ok) = DefOf(obs, sym)
+		let (d, ok, step) = defs.obsLookup(sym)
+		reads = reads + step
 		if ok {
 			name = obs.DefId[int(d)]
 		}
@@ -401,7 +400,16 @@ func infoTable(o objfmt.Object, obs Obs, resolved bool, textAddr uint64, abbrevK
 	}
 	objfmt.U8(&w, uint32(0))
 	objfmt.Put32(&w, 0, uint32(objfmt.Size(w)-4))
-	(objfmt.Bytes(w), rs)
+	(objfmt.Bytes(w), rs, reads)
+}
+
+// infoTable is o's .debug_info: one DWARF 5 compile unit naming its line
+// table and a subprogram per function that has rows, named by the
+// definition id obs gives its symbol (else the symbol). The abbrev and
+// stmt_list offsets relocate against the extras abbrevK and lineK.
+func infoTable(o objfmt.Object, obs Obs, resolved bool, textAddr uint64, abbrevK uint32, lineK uint32) ([]byte, relocs) {
+	let (data, rs, _) = lineInfoTable(o, obs, resolved, textAddr, abbrevK, lineK)
+	(data, rs)
 }
 
 func formValue(c mut cursor, form uint32) (string, uint64) fails BadTable {
@@ -879,4 +887,168 @@ law LineRowsAreReadOnce(seed uint32, unsorted bool) {
 	let (gotAInfo, gotAInfoRs) = infoTable(oAlias, obs, resolved, textAddr, abbrevK, lineK)
 	let (wantAInfo, wantAInfoRs) = lineNaiveInfoTable(oAlias, obs, resolved, textAddr, abbrevK, lineK)
 	gotAInfo == wantAInfo && gotAInfoRs == wantAInfoRs
+}
+
+func lineDef(sym string, id string, line uint32) Def {
+	Def{Sym: sym, Id: id, Hash: "h", Rev: "r1", File: "a.ergo", Line: line, Col: uint32(1), EndLine: line + uint32(5), EndCol: uint32(1)}
+}
+
+func lineDrawDefScale(seed uint32, nf int) (objfmt.Object, Obs, bool, uint64) {
+	let mut r = newGen(seed)
+	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
+	let mut obs = NewObs()
+	let files = []string{"p/a.ergo", "p/b.ergo", "p/c.ergo"}
+	let mut starts = []uint32{}
+	let mut sizes = []uint32{}
+	let mut syms = []string{}
+	let mut pc = uint32(r.intn(8))
+	for k in 0..nf {
+		let sz = uint32(8 + r.intn(32))
+		starts = starts.Append(pc)
+		sizes = sizes.Append(sz)
+		syms = syms.Append("f\(k)")
+		pc = pc + sz + uint32(r.intn(8))
+	}
+	let totalText = int(pc) + 16
+	let mut text = ([]byte{}).Grow(totalText)
+	for _ in 0..totalText {
+		text = text.Append(byte(0x90))
+	}
+	o.Text = text
+	let mut defOrder = []int{}
+	for k in 0..nf {
+		defOrder = defOrder.Append(k)
+		let _ = o.AddGlobalFunc(syms[k], uint64(starts[k]), uint64(sizes[k]))
+		o.AddLine(starts[k], files[k%files.Len()], uint32(1+k), uint32(1), true)
+	}
+	for k in 0..nf {
+		let j = k + r.intn(nf-k)
+		let tmp = defOrder[k]
+		defOrder[k] = defOrder[j]
+		defOrder[j] = tmp
+	}
+	for idx in defOrder {
+		let _ = obs.AddDef(Def{Sym: syms[idx], Id: "pkg.F\(idx)", Hash: "h\(idx)", Rev: "r1", File: files[idx%files.Len()], Line: uint32(1 + idx), Col: uint32(1), EndLine: uint32(10 + idx), EndCol: uint32(80)})
+	}
+	let resolved = (seed & uint32(1)) == uint32(1)
+	let textAddr = uint64(0x400000) + uint64(r.intn(256))*uint64(16)
+	(o, obs, resolved, textAddr)
+}
+
+func lineDrawDefCollisions(seed uint32) (Obs, []string, string, uint32, string, uint32, string, uint32) {
+	let mut r = newGen(seed)
+	let mut obs = NewObs()
+	let prefix = r.intn(4)
+	for i in 0..prefix {
+		let _ = obs.AddDef(lineDef("pre_s_\(i)", "pre_id_\(i)", uint32(1+i)))
+	}
+	let crossIdFirst = "cross_id_\(seed)"
+	let crossIdRow = obs.AddDef(lineDef("first_s_for_cross_id", crossIdFirst, uint32(10)))
+	let _ = obs.AddDef(lineDef(crossIdFirst, "later_id_for_cross_id", uint32(11)))
+	let crossSymFirst = "cross_sym_\(seed)"
+	let crossSymRow = obs.AddDef(lineDef(crossSymFirst, "first_id_for_cross_sym", uint32(12)))
+	let _ = obs.AddDef(lineDef("later_s_for_cross_sym", crossSymFirst, uint32(13)))
+	let dupName = "dup_name_\(seed)"
+	let dupRow = obs.AddDef(lineDef(dupName, "dup_id_0", uint32(14)))
+	let _ = obs.AddDef(lineDef(dupName, "dup_id_1", uint32(15)))
+	let _ = obs.AddDef(lineDef("dup_id_s_0", "dup_id_only_\(seed)", uint32(16)))
+	let _ = obs.AddDef(lineDef("dup_id_s_1", "dup_id_only_\(seed)", uint32(17)))
+	let _ = obs.AddDef(lineDef("same_both_\(seed)", "same_both_\(seed)", uint32(18)))
+	let _ = obs.AddDef(lineDef("same_both_\(seed)", "same_both_later", uint32(19)))
+	let pool = []string{
+		"alpha_\(r.intn(4))",
+		"beta_\(r.intn(4))",
+		"gamma_\(r.intn(4))",
+		"delta_\(r.intn(4))",
+	}
+	let extra = 2 + r.intn(6)
+	for i in 0..extra {
+		let s = pool[r.intn(pool.Len())]
+		let id = pool[r.intn(pool.Len())]
+		let _ = obs.AddDef(lineDef(s, id, uint32(20+i)))
+	}
+	let absent = []string{"neither_\(seed)", "", "absent_other_\(r.intn(100))"}
+	(obs, absent, crossIdFirst, crossIdRow, crossSymFirst, crossSymRow, dupName, dupRow)
+}
+
+// ADefinitionIsFoundWithoutAScan: on drawn tables of n and 2n functions each
+// with a definition, the definition rows read to write .debug_info grow at
+// most linearly (at most twice at 2n what they are at n, plus a constant),
+// .debug_info bytes and relocations match scanning with DefOf, and the
+// definition index returns DefOf's row for every symbol, every id, and any
+// absent name, including cross-column and duplicate-name collisions where the
+// first matching row wins.
+law ADefinitionIsFoundWithoutAScan(seed uint32) {
+	let mut r = newGen(seed)
+	let n = 12 + r.intn(13)
+	let (o1, obs1, resolved1, textAddr1) = lineDrawDefScale(seed, n)
+	let (o2, obs2, resolved2, textAddr2) = lineDrawDefScale(seed^uint32(0x9e3779b9), 2*n)
+	let abbrevK = objfmt.ExtraBase
+	let lineK = objfmt.ExtraBase + uint32(2)
+	let (got1, rs1, reads1) = lineInfoTable(o1, obs1, resolved1, textAddr1, abbrevK, lineK)
+	let (want1, wantRs1) = lineNaiveInfoTable(o1, obs1, resolved1, textAddr1, abbrevK, lineK)
+	if got1 != want1 || rs1 != wantRs1 {
+		return false
+	}
+	let (pub1, pubRs1) = infoTable(o1, obs1, resolved1, textAddr1, abbrevK, lineK)
+	if pub1 != want1 || pubRs1 != wantRs1 {
+		return false
+	}
+	let (got2, rs2, reads2) = lineInfoTable(o2, obs2, resolved2, textAddr2, abbrevK, lineK)
+	let (want2, wantRs2) = lineNaiveInfoTable(o2, obs2, resolved2, textAddr2, abbrevK, lineK)
+	if got2 != want2 || rs2 != wantRs2 {
+		return false
+	}
+	if reads1 <= 0 || reads2 > 2*reads1+8 {
+		return false
+	}
+	let (obsVal, absent, crossIdFirst, crossIdRow, crossSymFirst, crossSymRow, dupName, dupRow) = lineDrawDefCollisions(seed)
+	let idx = obsVal.obsNewDefIndex()
+	for i in 0..obsVal.DefSym.Len() {
+		let sym = obsVal.DefSym[i]
+		let (gr, gok, _) = idx.obsLookup(sym)
+		let (wr, wok) = DefOf(obsVal, sym)
+		if gok != wok || gr != wr {
+			return false
+		}
+		let id = obsVal.DefId[i]
+		let (idr, idok, _) = idx.obsLookup(id)
+		let (widr, widok) = DefOf(obsVal, id)
+		if idok != widok || idr != widr {
+			return false
+		}
+	}
+	for name in absent {
+		let (gr, gok, _) = idx.obsLookup(name)
+		let (wr, wok) = DefOf(obsVal, name)
+		if gok != wok || gr != wr {
+			return false
+		}
+	}
+	let (rCrossId, okCrossId, _) = idx.obsLookup(crossIdFirst)
+	let (rCrossSym, okCrossSym, _) = idx.obsLookup(crossSymFirst)
+	let (rDup, okDup, _) = idx.obsLookup(dupName)
+	if !okCrossId || rCrossId != crossIdRow || !okCrossSym || rCrossSym != crossSymRow || !okDup || rDup != dupRow {
+		return false
+	}
+	let emptyIdx = NewObs().obsNewDefIndex()
+	let (er, eok, _) = emptyIdx.obsLookup("absent")
+	let (wer, weok) = DefOf(NewObs(), "absent")
+	if eok != weok || er != wer {
+		return false
+	}
+	let mut oCol = objfmt.NewObject(objfmt.ArchX86_64)
+	oCol.Text = ([]byte{}).Grow(64)
+	for _ in 0..64 {
+		oCol.Text = oCol.Text.Append(byte(0x90))
+	}
+	let _ = oCol.AddGlobalFunc(crossIdFirst, uint64(0), uint64(16))
+	let _ = oCol.AddGlobalFunc(dupName, uint64(16), uint64(16))
+	let _ = oCol.AddGlobalFunc(absent[0], uint64(32), uint64(16))
+	oCol.AddLine(uint32(0), "a.ergo", uint32(1), uint32(1), true)
+	oCol.AddLine(uint32(16), "a.ergo", uint32(2), uint32(1), true)
+	oCol.AddLine(uint32(32), "a.ergo", uint32(3), uint32(1), true)
+	let (gotCol, rsCol, _) = lineInfoTable(oCol, obsVal, resolved1, textAddr1, abbrevK, lineK)
+	let (wantCol, wantRsCol) = lineNaiveInfoTable(oCol, obsVal, resolved1, textAddr1, abbrevK, lineK)
+	gotCol == wantCol && rsCol == wantRsCol
 }
