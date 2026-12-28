@@ -67,6 +67,7 @@ docs/receipts/projections.md	-	every operation of every module's Api against its
 docs/receipts/rc-cost.md	-	the RC cost receipt of NB-4E: its static half
 docs/receipts/retire-ef.md	-	delete: DEL-DEAD
 docs/receipts/runtime-199.md	-	delete: DEL-DEAD
+docs/receipts/runtime-untwinned-tests.md	-	the 462 Go runtime/v1 and runtime/rt tests classified A, B or C, with quoted assertions for B and the living fact and 90 drafted C fixture rows
 docs/receipts/rust-rivals.md	-	the std-count cases counted against Go and a Rust rival in one run (benchmarks/rivals/rust/count.sh)
 docs/receipts/self-host.md	-	delete: DEL-DEAD
 docs/receipts/self-layout.md	-	delete: DEL-DEAD
