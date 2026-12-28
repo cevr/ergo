@@ -12,6 +12,7 @@ import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/objfmt
+import compiler/objfmt/debug
 import compiler/syntax
 import compiler/testexec
 import compiler/testplan
@@ -836,7 +837,10 @@ func backendRefusedCalls(prog load.Program, root string, mp mir.Program) ([]Refu
 	(called.Concat(kept), held)
 }
 
-// backendCallTo is the call that reaches function fi of mp by steps.
+// backendCallTo is the call that reaches function fi of mp by steps: the
+// last one that stands in a package of the program. A step whose place is
+// its function's own declaration is one the lowering made (the wrapper of a
+// function taken as a value), so the way to it is read further out.
 func backendCallTo(prog load.Program, root string, mp mir.Program, steps []backendStep, fi int) RefusedCall {
 	let def = mp.Funcs[fi].Pos.Def
 	let name = def[strings.LastIndex(def, "/")+1 : def.Len()]
@@ -846,7 +850,8 @@ func backendCallTo(prog load.Program, root string, mp mir.Program, steps []backe
 	for steps[at].From >= 0 {
 		let step = steps[at]
 		let pos = mir.InsPos(mp.Funcs[step.From], step.At)
-		if backendOwnPackage(prog, root, pos.Def) {
+		let own = backendOwnPackage(prog, root, pos.Def)
+		if own && pos != mp.Funcs[step.From].Pos {
 			let by = match near {
 			case option.Some as n:
 				" (called at \(backendFileOf(prog, root, n.Value)):\(n.Value.Line):\(n.Value.Col))"
@@ -855,7 +860,7 @@ func backendCallTo(prog load.Program, root string, mp mir.Program, steps []backe
 			}
 			return RefusedCall{File: backendFileOf(prog, root, pos), Line: pos.Line, Column: pos.Col, Code: backendCallCode, Extern: name, Message: message + by}
 		}
-		if near == option.None {
+		if near == option.None && !own {
 			near = option.Some{pos}
 		}
 		at = step.From
@@ -956,6 +961,25 @@ func backendPackageOf(prog load.Program, def string) int {
 		}
 	}
 	best
+}
+
+// ALiteralsStatementsKeepTheirLines: the image's line table names the line
+// of each statement in a function literal's body, not only the declaration
+// the literal stands in.
+//
+// Kills backend-literal-body-drops-its-positions.
+law ALiteralsStatementsKeepTheirLines() {
+	let src = "func Main(argc int) int {\n\tlet f = func(a int) int {\n\t\tlet b = a * argc\n\t\tb + 7\n\t}\n\tf(argc)\n}\n"
+	let text = cacheFresh(emit.LinuxAmd64, cacheTestProg(src)) catch { case Refused: return false }
+	let img = debug.ReadImage(text.Bytes()) catch { case debug.BadTable: return false }
+	let mut body = Map[int, bool]{}
+	for r, line in img.Lines.Line {
+		if img.Lines.File[r] == "p.ergo" {
+			body[int(line)] = true
+		}
+	}
+	assert body.Get(3) == option.Some{true}
+	body.Get(4) == option.Some{true}
 }
 
 // backendOwnPackage is whether def is declared in a package of the program
