@@ -965,11 +965,12 @@ func backendPackageOf(prog load.Program, def string) int {
 
 // ALiteralsStatementsKeepTheirLines: the image's line table names the line
 // of each statement in a function literal's body, not only the declaration
-// the literal stands in.
+// the literal stands in, whatever that declaration does before the literal.
 //
-// Kills backend-literal-body-drops-its-positions.
+// Kills backend-literal-body-drops-its-positions and
+// backend-literal-body-takes-the-positions-before-it.
 law ALiteralsStatementsKeepTheirLines() {
-	let src = "func Main(argc int) int {\n\tlet f = func(a int) int {\n\t\tlet b = a * argc\n\t\tb + 7\n\t}\n\tf(argc)\n}\n"
+	let src = "func Main(argc int) int {\n\tlet k = argc * 3 + argc * 5 + argc * 7 + argc * 11 + argc * 13\n\tlet f = func(a int) int {\n\t\tlet b = a * argc\n\t\tb + 7\n\t}\n\tf(k)\n}\n"
 	let text = cacheFresh(emit.LinuxAmd64, cacheTestProg(src)) catch { case Refused: return false }
 	let img = debug.ReadImage(text.Bytes()) catch { case debug.BadTable: return false }
 	let mut body = Map[int, bool]{}
@@ -978,8 +979,8 @@ law ALiteralsStatementsKeepTheirLines() {
 			body[int(line)] = true
 		}
 	}
-	assert body.Get(3) == option.Some{true}
-	body.Get(4) == option.Some{true}
+	assert body.Get(4) == option.Some{true}
+	body.Get(5) == option.Some{true}
 }
 
 // backendOwnPackage is whether def is declared in a package of the program
