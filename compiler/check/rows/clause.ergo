@@ -339,6 +339,11 @@ func reportLaw(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag {
 	let names = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 	let mut out = []diag.Diag{}
 	for st in w.sites {
+		if st.kind == kInfallible {
+			let at = syntax.NodePos(p, st.at)
+			out = out.Append(infallible(f.File, at, spanLen(p, at, syntax.NodeEnd(p, st.at)), st.what))
+			continue
+		}
 		if isUnhandled(st.kind) {
 			let at = syntax.NodePos(p, st.at)
 			out = out.Append(unhandledSite(s, names, w.caughtBy, p, f.File, at, spanLen(p, at, syntax.NodeEnd(p, st.at)), st))
@@ -372,6 +377,23 @@ func reportLaw(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag {
 		}
 	}
 	out
+}
+
+// ReportLawTryFindings: inside a law's body a try on a call that cannot
+// fail and a try over a catch that handles every failure are S108
+// (rows.md, Error rows 6; stage 0 handlers.go try). reportLaw reports
+// neither before its kInfallible branch.
+law ReportLawTryFindings(n int) {
+	let pad = if (n%2+2)%2 == 0 { "" } else { "\n" }
+	let head = "type Er {}\nfunc f(n int) int fails Er { if n > 0 { fail Er }; n }\nfunc ok(n int) int { n }\n"
+	let a = "law A(n int) { (try ok(n)) == n }\n"
+	let b = "law B(n int) { (try f(n) catch { case Er: n }) == n }\n"
+	let src = head + a + b + pad
+	let want = []string{
+		"\(strings.Index(src, "try ok(n)")) S108 try on an expression that cannot fail (rows.md, Error rows 6)",
+		"\(strings.Index(src, "try f(n)")) S108 try over a catch that handles every failure: nothing is left to propagate; drop the try (rows.md, Error rows 6)",
+	}
+	rowsLines(src) == want
 }
 
 // clauseNeeds is what the header of a law says of the harness its body

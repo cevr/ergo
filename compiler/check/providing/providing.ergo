@@ -454,8 +454,9 @@ func provBuiltF(src string, foreign []types.Foreign) (store.Store, expr.Pkg) {
 
 // provDiags is Check's diagnostics for src as package "p".
 func provDiags(src string) []diag.Diag {
-	let (s, k) = provBuilt(src)
-	Check(s, k)
+	let (made, k) = provBuilt(src)
+	let mut s = made
+	Check(&s, k)
 }
 
 // provHas is whether ds holds a diagnostic of code whose message
@@ -475,8 +476,9 @@ func provHas(ds []diag.Diag, code string, sub string) bool {
 // fallibility is read at the bound row, not at its written slots.
 law OpenRowOmittedProviderAccepted() {
 	let src = "type Transport[C, O, F] {\n\tCarry(c C, answer own func(c C) O) O fails F,\n}\n\ntype Echo {} implements Transport[string, int]\n\nfunc Carry(t Echo, c string, answer own func(c string) int) int { answer(c) }\n"
-	let (s, k) = provBuilt(src)
-	k.Claims.Len() == 1 && !provHas(Check(s, k), "S106", "")
+	let (made, k) = provBuilt(src)
+	let mut s = made
+	k.Claims.Len() == 1 && !provHas(Check(&s, k), "S106", "")
 }
 
 // shapeText is a signature's parameters and result as the Go checker's
@@ -694,8 +696,9 @@ law ProviderOwnConstraintMismatchRefused() {
 // MatchingErrorRowProviderAccepted: a providing function failing
 // with exactly the operation's error row is accepted at the clause.
 law MatchingErrorRowProviderAccepted() {
-	let (s, k) = provBuilt("type Bad {}\n\ntype R {\n\tOp(x int) int fails Bad,\n}\n\ntype C {} implements R\n\nfunc Op(c C, x int) int fails Bad { Bad }\n")
-	k.Claims.Len() == 1 && !provHas(Check(s, k), "S106", "")
+	let (made, k) = provBuilt("type Bad {}\n\ntype R {\n\tOp(x int) int fails Bad,\n}\n\ntype C {} implements R\n\nfunc Op(c C, x int) int fails Bad { Bad }\n")
+	let mut s = made
+	k.Claims.Len() == 1 && !provHas(Check(&s, k), "S106", "")
 }
 
 // ProviderExtraCapabilityRefused: a providing function needing a
@@ -794,8 +797,9 @@ func builtHeld(s store.Store, k expr.Pkg, more []dense.ID[store.TKey]) bool {
 // alone: the provider's build site holds it.
 law BuiltHeldCapabilityProviderAccepted() {
 	let src = "type R {\n\tOp(x int) int,\n}\n\ntype C {} implements R\n\nfunc Op(c C, x int) int needs go.Foreign { 0 }\n"
-	let (s, k) = provBuiltF(src, []types.Foreign{types.Foreign{Qual: "go", Name: "Foreign", Arity: 0, Path: "go", Print: "go.Foreign", Key: "go.Foreign", Variants: []int{}, VarArgs: [][]int{}}})
-	k.Claims.Len() == 1 && !provHas(Check(s, k), "S106", "")
+	let (made, k) = provBuiltF(src, []types.Foreign{types.Foreign{Qual: "go", Name: "Foreign", Arity: 0, Path: "go", Print: "go.Foreign", Key: "go.Foreign", Variants: []int{}, VarArgs: [][]int{}}})
+	let mut s = made
+	k.Claims.Len() == 1 && !provHas(Check(&s, k), "S106", "")
 }
 
 // clauses checks each implements clause of the package that names a
@@ -885,7 +889,7 @@ func provPairDiags(libSrc string, mainSrc string) []diag.Diag {
 	let mut sMain = mainBound
 	let k0 = expr.Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), []types.Foreign{}, []types.Iface{ifcLib}, false)
 	let kMain = expr.WithDeps(k0, []expr.Dep{libDep})
-	Check(sMain, kMain)
+	Check(&sMain, kMain)
 }
 
 // ImportedOperationClaimStillChecked: an imported operation type
@@ -1388,9 +1392,10 @@ func refusedLets(out mut []dense.ID[store.PNode], k expr.Pkg, decls Map[string, 
 	}
 }
 
-// Check is the providing check's diagnostics of the package.
-func Check(s store.Store, k expr.Pkg) []diag.Diag {
-	let decls = typeDecls(s, k)
+// Check is the providing check's diagnostics of the package, whose claims'
+// types it makes in s.
+func Check(s mut store.Store, k expr.Pkg) []diag.Diag {
+	let decls = typeDecls(*s, k)
 	let mut order = []string{}
 	for p in k.Parsed {
 		if p.Failed {
@@ -1404,15 +1409,14 @@ func Check(s store.Store, k expr.Pkg) []diag.Diag {
 			}
 		}
 	}
-	let mut pool = s
-	let mut out = clauses(&pool, k, decls, order)
+	let mut out = clauses(s, k, decls, order)
 	for issue in k.FunctionClaimIssues {
 		out = out.Append(at(k, issue.File, issue.At, issue.Code, issue.Message))
 	}
 	for g in entries(k, decls) {
 		out = out.Append(g)
 	}
-	for g in valueTypes(s, k, decls) {
+	for g in valueTypes(*s, k, decls) {
 		out = out.Append(g)
 	}
 	out
@@ -1432,7 +1436,7 @@ law MatchingProviderHasNoS106(reversed bool) {
 	if parsed.Failed || k.Claims.Len() != 1 || k.Fns.Len() != 2 {
 		return false
 	}
-	for g in Check(s, k) {
+	for g in Check(&s, k) {
 		if g.Code == "S106" {
 			return false
 		}

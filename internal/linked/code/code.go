@@ -36156,111 +36156,124 @@ func ergo__strconv__ftoaOwned(dst []uint8, f float64, fmt uint8, prec int) []uin
 				v_11 := ergo__strconv__fmtXOwned(dst, prec, fmt, neg, mant, exp)
 				return v_11
 			} else {
-				if prec < int(0) {
-					v_12 := ergo__strconv__shortestOwned(dst, neg, mant, exp, int(52), int(-1085), fmt)
-					return v_12
-				} else {
-					var fprec int = prec
-					var digits_1 int = prec
-					if fmt == uint8(102) {
-						if exp >= int(0) {
-							v_13 := strconv__log10Pow2((int(1) + exp))
-							digits_1 = ((int(1) + v_13) + prec)
-						} else {
-							t_1 := (int(1) + prec)
-							v_14 := strconv__log10Pow2((-exp))
-							digits_1 = (t_1 - v_14)
-						}
+				if ((((prec < int(0)) && (fmt == uint8(102))) && (exp >= int(0))) && (exp <= int(52))) && ((mant << ergo.Narrow[uint64, int]((int(12)+exp), "uint64", "std/strconv/ftoa.ergo:125:69")) == uint64(0)) {
+					var n int64 = ergo.Narrow[int64, uint64]((mant >> ergo.Narrow[uint64, int]((int(52)-exp), "uint64", "std/strconv/ftoa.ergo:129:25")), "int64", "std/strconv/ftoa.ergo:129:11")
+					t_1 := dst
+					var v_12 int64
+					if neg {
+						v_12 = (-n)
 					} else {
-						if (fmt == uint8(101)) || (fmt == uint8(69)) {
-							digits_1 = (digits_1 + int(1))
-						} else {
-							if (fmt == uint8(103)) || (fmt == uint8(71)) {
-								if fprec == int(0) {
-									fprec = int(1)
-								}
-								digits_1 = fprec
-							} else {
-								digits_1 = int(1)
-							}
-						}
+						v_12 = n
 					}
-					if (mant != uint64(0)) && (digits_1 > int(18)) {
-						var v_15 []uint8
-						{
-							var exp_2 int = (exp - int(52))
-							var prec0 int = fprec
-							var d strconv__decimal = strconv__decimal{d: [800]uint8{}, nd: int(0), dp: int(0), neg: false, trunc: false}
-							(&d).assignDecimal(mant)
-							(&d).shiftDecimal(exp_2)
-							var prec_1 int = prec0
-							if (fmt == uint8(101)) || (fmt == uint8(69)) {
-								(&d).roundDecimal((prec_1 + int(1)))
-							} else {
-								if fmt == uint8(102) {
-									(&d).roundDecimal((d.dp + prec_1))
-								} else {
-									if (fmt == uint8(103)) || (fmt == uint8(71)) {
-										if prec_1 == int(0) {
-											prec_1 = int(1)
-										}
-										(&d).roundDecimal(prec_1)
-									}
-								}
-							}
-							v_15 = ergo__strconv__fmtEFGOwned(dst, neg, d.d[int(0):int(800)], d.dp, d.nd, prec_1, fmt, false)
-
-						}
-						return v_15
+					v_13 := ergo__strconv__AppendIntOwned(t_1, v_12, strconv__Base(10))
+					return v_13
+				} else {
+					if prec < int(0) {
+						v_14 := ergo__strconv__shortestOwned(dst, neg, mant, exp, int(52), int(-1085), fmt)
+						return v_14
 					} else {
-						var buf [32]uint8 = [32]uint8{}
-						var dp int = int(0)
-						var nd int = int(0)
-						if (mant != uint64(0)) && (digits_1 > int(0)) {
-							var v_17 int
+						var fprec int = prec
+						var digits_1 int = prec
+						if fmt == uint8(102) {
+							if exp >= int(0) {
+								v_15 := strconv__log10Pow2((int(1) + exp))
+								digits_1 = ((int(1) + v_15) + prec)
+							} else {
+								t_2 := (int(1) + prec)
+								v_16 := strconv__log10Pow2((-exp))
+								digits_1 = (t_2 - v_16)
+							}
+						} else {
+							if (fmt == uint8(101)) || (fmt == uint8(69)) {
+								digits_1 = (digits_1 + int(1))
+							} else {
+								if (fmt == uint8(103)) || (fmt == uint8(71)) {
+									if fprec == int(0) {
+										fprec = int(1)
+									}
+									digits_1 = fprec
+								} else {
+									digits_1 = int(1)
+								}
+							}
+						}
+						if (mant != uint64(0)) && (digits_1 > int(18)) {
+							var v_17 []uint8
 							{
-								v_17 = bits__len64(mant)
+								var exp_2 int = (exp - int(52))
+								var prec0 int = fprec
+								var d strconv__decimal = strconv__decimal{d: [800]uint8{}, nd: int(0), dp: int(0), neg: false, trunc: false}
+								(&d).assignDecimal(mant)
+								(&d).shiftDecimal(exp_2)
+								var prec_1 int = prec0
+								if (fmt == uint8(101)) || (fmt == uint8(69)) {
+									(&d).roundDecimal((prec_1 + int(1)))
+								} else {
+									if fmt == uint8(102) {
+										(&d).roundDecimal((d.dp + prec_1))
+									} else {
+										if (fmt == uint8(103)) || (fmt == uint8(71)) {
+											if prec_1 == int(0) {
+												prec_1 = int(1)
+											}
+											(&d).roundDecimal(prec_1)
+										}
+									}
+								}
+								v_17 = ergo__strconv__fmtEFGOwned(dst, neg, d.d[int(0):int(800)], d.dp, d.nd, prec_1, fmt, false)
 
 							}
-							var s int = (int(64) - v_17)
-							var d_1 uint64
-							var p int
-							v_19 := strconv__fixedWidthFloat((mant << ergo.Narrow[uint64, int](s, "uint64", "std/strconv/ftoa.ergo:156:40")), ((exp - s) - int(52)), digits_1, fprec, fmt)
-							d_1, p = v_19.F0, v_19.F1
-							if d_1 != uint64(0) {
-								var v_20 int
+							return v_17
+						} else {
+							var buf [32]uint8 = [32]uint8{}
+							var dp int = int(0)
+							var nd int = int(0)
+							if (mant != uint64(0)) && (digits_1 > int(0)) {
+								var v_19 int
 								{
-									var v_21 int
-									{
-										v_21 = bits__len64(d_1)
-
-									}
-									v_20 = strconv__log10Pow2(v_21)
-									if d_1 >= strconv__uint64pow10[v_20] {
-										v_20 = (v_20 + int(1))
-										goto inl_3
-									}
+									v_19 = bits__len64(mant)
 
 								}
-							inl_3:
-								_ = 0
-								nd = strconv__putDigits((&buf), d_1, v_20)
-								dp = (v_20 + p)
+								var s int = (int(64) - v_19)
+								var d_1 uint64
+								var p int
+								v_21 := strconv__fixedWidthFloat((mant << ergo.Narrow[uint64, int](s, "uint64", "std/strconv/ftoa.ergo:162:40")), ((exp - s) - int(52)), digits_1, fprec, fmt)
+								d_1, p = v_21.F0, v_21.F1
+								if d_1 != uint64(0) {
+									var v_22 int
+									{
+										var v_23 int
+										{
+											v_23 = bits__len64(d_1)
+
+										}
+										v_22 = strconv__log10Pow2(v_23)
+										if d_1 >= strconv__uint64pow10[v_22] {
+											v_22 = (v_22 + int(1))
+											goto inl_3
+										}
+
+									}
+								inl_3:
+									_ = 0
+									nd = strconv__putDigits((&buf), d_1, v_22)
+									dp = (v_22 + p)
+								}
 							}
+							t_3 := dst
+							t_4 := neg
+							t_5 := buf[int(0):int(32)]
+							t_6 := dp
+							t_7 := nd
+							var v_27 int
+							if mant == uint64(0) {
+								v_27 = prec
+							} else {
+								v_27 = fprec
+							}
+							v_28 := ergo__strconv__fmtEFGOwned(t_3, t_4, t_5, t_6, t_7, v_27, fmt, false)
+							return v_28
 						}
-						t_2 := dst
-						t_3 := neg
-						t_4 := buf[int(0):int(32)]
-						t_5 := dp
-						t_6 := nd
-						var v_25 int
-						if mant == uint64(0) {
-							v_25 = prec
-						} else {
-							v_25 = fprec
-						}
-						v_26 := ergo__strconv__fmtEFGOwned(t_2, t_3, t_4, t_5, t_6, v_25, fmt, false)
-						return v_26
 					}
 				}
 			}
@@ -41939,7 +41952,7 @@ func ergo__strconv__fmtXOwned(dst0 []uint8, prec int, fmt uint8, neg bool, mant0
 		exp = (exp - int(1))
 	}
 	if (prec >= int(0)) && (prec < int(15)) {
-		var shift uint64 = ergo.Narrow[uint64, int]((prec * int(4)), "uint64", "std/strconv/ftoa.ergo:302:15")
+		var shift uint64 = ergo.Narrow[uint64, int]((prec * int(4)), "uint64", "std/strconv/ftoa.ergo:308:15")
 		var extra uint64 = ((mant << shift) & uint64(1152921504606846975))
 		mant = (mant >> (uint64(60) - shift))
 		if (extra | (mant & uint64(1))) > uint64(576460752303423488) {
@@ -41999,20 +42012,20 @@ func ergo__strconv__fmtXOwned(dst0 []uint8, prec int, fmt uint8, neg bool, mant0
 		dst = ergo__Append[uint8](dst, uint8(43))
 	}
 	if exp < int(100) {
-		v_14 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(10)), "byte", "std/strconv/ftoa.ergo:342:21") + uint8(48)))
-		v_15 := ergo__Append[uint8](v_14, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:342:48") + uint8(48)))
+		v_14 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(10)), "byte", "std/strconv/ftoa.ergo:348:21") + uint8(48)))
+		v_15 := ergo__Append[uint8](v_14, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:348:48") + uint8(48)))
 		return v_15
 	}
 	if exp < int(1000) {
-		v_16 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(100)), "byte", "std/strconv/ftoa.ergo:345:21") + uint8(48)))
-		v_17 := ergo__Append[uint8](v_16, (ergo.Narrow[uint8, int](((exp/int(10))%int(10)), "byte", "std/strconv/ftoa.ergo:345:49") + uint8(48)))
-		v_18 := ergo__Append[uint8](v_17, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:345:81") + uint8(48)))
+		v_16 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(100)), "byte", "std/strconv/ftoa.ergo:351:21") + uint8(48)))
+		v_17 := ergo__Append[uint8](v_16, (ergo.Narrow[uint8, int](((exp/int(10))%int(10)), "byte", "std/strconv/ftoa.ergo:351:49") + uint8(48)))
+		v_18 := ergo__Append[uint8](v_17, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:351:81") + uint8(48)))
 		return v_18
 	}
-	v_19 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(1000)), "byte", "std/strconv/ftoa.ergo:347:13") + uint8(48)))
-	v_20 := ergo__Append[uint8](v_19, ((ergo.Narrow[uint8, int]((exp/int(100)), "byte", "std/strconv/ftoa.ergo:347:42") % uint8(10)) + uint8(48)))
-	v_21 := ergo__Append[uint8](v_20, (ergo.Narrow[uint8, int](((exp/int(10))%int(10)), "byte", "std/strconv/ftoa.ergo:347:79") + uint8(48)))
-	v_22 := ergo__Append[uint8](v_21, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:347:111") + uint8(48)))
+	v_19 := ergo__Append[uint8](dst, (ergo.Narrow[uint8, int]((exp/int(1000)), "byte", "std/strconv/ftoa.ergo:353:13") + uint8(48)))
+	v_20 := ergo__Append[uint8](v_19, ((ergo.Narrow[uint8, int]((exp/int(100)), "byte", "std/strconv/ftoa.ergo:353:42") % uint8(10)) + uint8(48)))
+	v_21 := ergo__Append[uint8](v_20, (ergo.Narrow[uint8, int](((exp/int(10))%int(10)), "byte", "std/strconv/ftoa.ergo:353:79") + uint8(48)))
+	v_22 := ergo__Append[uint8](v_21, (ergo.Narrow[uint8, int]((exp%int(10)), "byte", "std/strconv/ftoa.ergo:353:111") + uint8(48)))
 	return v_22
 }
 
@@ -42252,12 +42265,12 @@ func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd in
 			dst = ergo__Append[uint8](dst, uint8(43))
 		}
 		if exp_1 < int(10) {
-			dst = append(dst, []uint8{uint8(48), (ergo.Narrow[uint8, int](exp_1, "byte", "std/strconv/ftoa.ergo:233:44") + uint8(48))}...)
+			dst = append(dst, []uint8{uint8(48), (ergo.Narrow[uint8, int](exp_1, "byte", "std/strconv/ftoa.ergo:239:44") + uint8(48))}...)
 		} else {
 			if exp_1 < int(100) {
-				dst = append(dst, []uint8{(ergo.Narrow[uint8, int]((exp_1/int(10)), "byte", "std/strconv/ftoa.ergo:235:39") + uint8(48)), (ergo.Narrow[uint8, int]((exp_1%int(10)), "byte", "std/strconv/ftoa.ergo:235:59") + uint8(48))}...)
+				dst = append(dst, []uint8{(ergo.Narrow[uint8, int]((exp_1/int(10)), "byte", "std/strconv/ftoa.ergo:241:39") + uint8(48)), (ergo.Narrow[uint8, int]((exp_1%int(10)), "byte", "std/strconv/ftoa.ergo:241:59") + uint8(48))}...)
 			} else {
-				dst = append(dst, []uint8{(ergo.Narrow[uint8, int]((exp_1/int(100)), "byte", "std/strconv/ftoa.ergo:237:39") + uint8(48)), ((ergo.Narrow[uint8, int]((exp_1/int(10)), "byte", "std/strconv/ftoa.ergo:237:60") % uint8(10)) + uint8(48)), (ergo.Narrow[uint8, int]((exp_1%int(10)), "byte", "std/strconv/ftoa.ergo:237:89") + uint8(48))}...)
+				dst = append(dst, []uint8{(ergo.Narrow[uint8, int]((exp_1/int(100)), "byte", "std/strconv/ftoa.ergo:243:39") + uint8(48)), ((ergo.Narrow[uint8, int]((exp_1/int(10)), "byte", "std/strconv/ftoa.ergo:243:60") % uint8(10)) + uint8(48)), (ergo.Narrow[uint8, int]((exp_1%int(10)), "byte", "std/strconv/ftoa.ergo:243:89") + uint8(48))}...)
 			}
 		}
 	} else {
@@ -45611,50 +45624,73 @@ func fs__mkdirAllVia(env *ergo__Env, path string, perm int, exact bool, o fs__wr
 			{
 				t := v_2
 				v_5 := filepath__lastSep(v_2)
-				v_3 = filepath__clean(t[int(0):(v_5 + int(1))])
+
+				{
+					var path_1 string = t[int(0):(v_5 + int(1))]
+					if path_1 == "" {
+						v_3 = "."
+						goto inl_2
+					}
+					b := ((path_1 == "/") || (path_1 == "."))
+					if !b {
+						v_7 := filepath__nativeScan(path_1, int(0))
+						b = (v_7 > int(0))
+					}
+					if b {
+						v_3 = path_1
+						goto inl_2
+					}
+					v_8 := len(path_1)
+					v_9 := ergo.WithCapacity[uint8](v_8)
+					v_10 := ergo.StringsBuilderAppend(slices.Clip(v_9), path_1)
+					v_3 = ergo__filepath__nativeCompactOwned(v_10)
+
+				}
+			inl_2:
+				_ = 0
 
 			}
 
 		}
 		if ((v_2 != "") && (v_3 != v_2)) && (v_3 != ".") {
-			v_7 := fs__mkdirAllVia(env, v_3, perm, exact, o)
-			if v_7 != int(0) {
-				return v_7
+			v_12 := fs__mkdirAllVia(env, v_3, perm, exact, o)
+			if v_12 != int(0) {
+				return v_12
 			}
 		}
 	} else {
-		v_8 := strings__TrimRight(path, "/")
-		v_9 := strings__LastIndex(v_8, "/")
-		if v_9 > int(0) {
-			v_10 := ergo.StringsSlice(path, int(0), v_9)
-			v_11 := fs__mkdirAllVia(env, v_10, perm, exact, o)
-			if v_11 != int(0) {
-				return v_11
+		v_13 := strings__TrimRight(path, "/")
+		v_14 := strings__LastIndex(v_13, "/")
+		if v_14 > int(0) {
+			v_15 := ergo.StringsSlice(path, int(0), v_14)
+			v_16 := fs__mkdirAllVia(env, v_15, perm, exact, o)
+			if v_16 != int(0) {
+				return v_16
 			}
 		}
 	}
-	v_12, err_1 := o.mkdir(env, path, perm)
+	v_17, err_1 := o.mkdir(env, path, perm)
 	_ = err_1
-	if v_12 != int(0) {
+	if v_17 != int(0) {
 		var lmode int
 		var le int
-		v_13, err_2 := o.lstat(env, path)
+		v_18, err_2 := o.lstat(env, path)
 		_ = err_2
-		_, lmode, _, _, le = v_13.F0, v_13.F1, v_13.F2, v_13.F3, v_13.F4
-		b := (le == int(0))
-		if b {
-			v_14 := fs__isDirMode(lmode)
-			b = v_14
+		_, lmode, _, _, le = v_18.F0, v_18.F1, v_18.F2, v_18.F3, v_18.F4
+		b_1 := (le == int(0))
+		if b_1 {
+			v_19 := fs__isDirMode(lmode)
+			b_1 = v_19
 		}
-		if b {
+		if b_1 {
 			return int(0)
 		}
-		return v_12
+		return v_17
 	}
 	if exact {
-		v_15, err_3 := o.chmod(env, path, perm)
+		v_20, err_3 := o.chmod(env, path, perm)
 		_ = err_3
-		return v_15
+		return v_20
 	}
 	return int(0)
 }
@@ -47277,87 +47313,33 @@ func filepath__Dir(path string) string {
 	{
 		t := path
 		v_1 := filepath__lastSep(path)
-		v = filepath__clean(t[int(0):(v_1 + int(1))])
+
+		{
+			var path_1 string = t[int(0):(v_1 + int(1))]
+			if path_1 == "" {
+				v = "."
+				goto inl_1
+			}
+			b := ((path_1 == "/") || (path_1 == "."))
+			if !b {
+				v_3 := filepath__nativeScan(path_1, int(0))
+				b = (v_3 > int(0))
+			}
+			if b {
+				v = path_1
+				goto inl_1
+			}
+			v_4 := len(path_1)
+			v_5 := ergo.WithCapacity[uint8](v_4)
+			v_6 := ergo.StringsBuilderAppend(slices.Clip(v_5), path_1)
+			v = ergo__filepath__nativeCompactOwned(v_6)
+
+		}
+	inl_1:
+		_ = 0
 
 	}
 	return v
-}
-
-func filepath__clean(path string) string {
-	if path == "" {
-		return "."
-	}
-	v := len(path)
-	var rooted bool = (path[int(0)] == uint8(47))
-	v_1 := ergo.WithCapacity[uint8]((v + int(1)))
-	var r int = int(0)
-	var dotdot int = int(0)
-	if rooted {
-		v_1 = ergo__Append[uint8](v_1, uint8(47))
-		r = int(1)
-		dotdot = int(1)
-	}
-	for r < v {
-		if path[r] == uint8(47) {
-			r = (r + int(1))
-		} else {
-			if (path[r] == uint8(46)) && (((r + int(1)) == v) || (path[(r+int(1))] == uint8(47))) {
-				r = (r + int(1))
-			} else {
-				if ((path[r] == uint8(46)) && (path[(r+int(1))] == uint8(46))) && (((r + int(2)) == v) || (path[(r+int(2))] == uint8(47))) {
-					r = (r + int(2))
-					v_3 := len(v_1)
-					if v_3 > dotdot {
-						v_4 := len(v_1)
-						var w int = (v_4 - int(1))
-						for (w > dotdot) && (v_1[w] != uint8(47)) {
-							w = (w - int(1))
-						}
-						v_1 = rt.SliceCut(v_1, int(0), w)
-					} else {
-						if !rooted {
-							v_5 := len(v_1)
-							if v_5 > int(0) {
-								v_1 = ergo__Append[uint8](v_1, uint8(47))
-							}
-							v_7 := ergo__Append[uint8](v_1, uint8(46))
-							v_8 := ergo__Append[uint8](v_7, uint8(46))
-							v_1 = v_8
-							dotdot = len(v_1)
-						}
-					}
-				} else {
-					b_1 := rooted
-					if b_1 {
-						v_10 := len(v_1)
-						b_1 = (v_10 != int(1))
-					}
-					b := b_1
-					if !b {
-						b_2 := (!rooted)
-						if b_2 {
-							v_11 := len(v_1)
-							b_2 = (v_11 != int(0))
-						}
-						b = b_2
-					}
-					if b {
-						v_1 = ergo__Append[uint8](v_1, uint8(47))
-					}
-					for (r < v) && (path[r] != uint8(47)) {
-						v_1 = ergo__Append[uint8](v_1, path[r])
-						r = (r + int(1))
-					}
-				}
-			}
-		}
-	}
-	v_14 := len(v_1)
-	if v_14 == int(0) {
-		return "."
-	}
-	v_15 := ergo.StringsBuilderTextOwned(v_1)
-	return v_15
 }
 
 func filepath__lastSep(path string) int {
@@ -47367,6 +47349,139 @@ func filepath__lastSep(path string) int {
 		i = (i - int(1))
 	}
 	return i
+}
+
+func filepath__nativeScan(part string, before int) int {
+	v := len(part)
+	if part[(v-int(1))] == uint8(47) {
+		return int(-1)
+	}
+	var rooted bool = (part[int(0)] == uint8(47))
+	if rooted && (before != int(0)) {
+		return int(-1)
+	}
+	if part[int(0)] != uint8(46) {
+		b := (!rooted)
+		if b {
+			v_1 := strings__Index(part, "/")
+			b = (v_1 < int(0))
+		}
+		if b {
+			return int(1)
+		}
+		v_2 := strings__Index(part, "//")
+		b_1 := (v_2 < int(0))
+		if b_1 {
+			v_3 := strings__Index(part, "/.")
+			b_1 = (v_3 < int(0))
+		}
+		if b_1 {
+			return int(1)
+		}
+	}
+	var v_4 int
+	if rooted {
+		v_4 = int(1)
+	} else {
+		v_4 = before
+	}
+	var state int = v_4
+	var v_5 int
+	if rooted {
+		v_5 = int(1)
+	} else {
+		v_5 = int(0)
+	}
+	var r int = v_5
+	for {
+		if (r == v) || (part[r] == uint8(47)) {
+			return int(-1)
+		}
+		if (part[r] == uint8(46)) && (((r + int(1)) == v) || (part[(r+int(1))] == uint8(47))) {
+			return int(-1)
+		}
+		if ((part[r] == uint8(46)) && (part[(r+int(1))] == uint8(46))) && (((r + int(2)) == v) || (part[(r+int(2))] == uint8(47))) {
+			if state == int(1) {
+				return int(-1)
+			}
+			state = int(2)
+			r = (r + int(2))
+		} else {
+			state = int(1)
+			for (r < v) && (part[r] != uint8(47)) {
+				r = (r + int(1))
+			}
+		}
+		if r == v {
+			return state
+		}
+		r = (r + int(1))
+	}
+}
+
+func ergo__filepath__nativeCompactOwned(path []uint8) string {
+	var out []uint8 = path
+	v := len(out)
+	var v_1 int
+	if (v > int(0)) && (out[int(0)] == uint8(47)) {
+		v_1 = int(1)
+	} else {
+		v_1 = int(0)
+	}
+	var root int = v_1
+	var r int = root
+	var w int = root
+	var dotdot int = root
+	for r < v {
+		if out[r] == uint8(47) {
+			r = (r + int(1))
+		} else {
+			if (out[r] == uint8(46)) && (((r + int(1)) == v) || (out[(r+int(1))] == uint8(47))) {
+				r = (r + int(1))
+			} else {
+				if ((out[r] == uint8(46)) && (out[(r+int(1))] == uint8(46))) && (((r + int(2)) == v) || (out[(r+int(2))] == uint8(47))) {
+					r = (r + int(2))
+					if w > dotdot {
+						var cut int = (w - int(1))
+						for (cut > dotdot) && (out[cut] != uint8(47)) {
+							cut = (cut - int(1))
+						}
+						w = cut
+					} else {
+						if root == int(0) {
+							if w > int(0) {
+								out[w] = uint8(47)
+								w = (w + int(1))
+							}
+							out[w] = uint8(46)
+							out[(w + int(1))] = uint8(46)
+							w = (w + int(2))
+							dotdot = w
+						}
+					}
+				} else {
+					if w > root {
+						out[w] = uint8(47)
+						w = (w + int(1))
+					}
+					for (r < v) && (out[r] != uint8(47)) {
+						out[w] = out[r]
+						w = (w + int(1))
+						r = (r + int(1))
+					}
+				}
+			}
+		}
+	}
+	if w == int(0) {
+		return "."
+	}
+	v_2 := ergo.StringsBuilderTextOwned(rt.SliceCut(out, int(0), w))
+	return v_2
+}
+
+func filepath__nativeCompact(path []uint8) string {
+	return ergo__filepath__nativeCompactOwned(slices.Clone(path))
 }
 
 type os__Platform struct {

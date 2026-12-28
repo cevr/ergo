@@ -567,6 +567,22 @@ func exempt(p mir.Program, f mir.Func) bool {
 	16+frame <= leafLimit
 }
 
+// frameTrapCall calls the runtime routine trap, which keeps every
+// register, where the frame that saves the return address may not be open
+// yet: amd64's call pushes that address, arm64's bl overwrites the link
+// register, so there scratch 0 keeps it. Scratch 0 holds nothing here.
+func frameTrapCall[E objfmt.Emitter](c mut Ctx, e mut E, trap string) {
+	let sym = rtSym(c, trap)
+	if c.arch == objfmt.ArchX86_64 {
+		e.Call(sym)
+		return
+	}
+	let keep = c.regs.tmps[0]
+	e.Move(keep, objfmt.A64Lr)
+	e.Call(sym)
+	e.Move(objfmt.A64Lr, keep)
+}
+
 // stackGuard is the limit compare at the head of a routine that takes
 // use bytes below the sp it was called with: when sp - use is below
 // the running thread's stack limit (limitInto) the run ends with the stack-overflow
@@ -599,7 +615,7 @@ func stackGuard[E objfmt.Emitter](c mut Ctx, e mut E, use int) {
 	e.Compare(t0, t1)
 	e.JumpIf(objfmt.CondHs, ok)
 	if c.steps {
-		e.Call(rtSym(c, "ergo_stack_grow_trap"))
+		frameTrapCall(c, e, "ergo_stack_grow_trap")
 		e.Jump(again)
 	} else {
 		e.ArithImm(objfmt.ArithSub, stackOf(*e), 8)
@@ -663,7 +679,7 @@ func frameHostedCountStep[E objfmt.Emitter](c mut Ctx, e mut E) {
 	let skip = e.Label()
 	e.CompareImm(t0, 0)
 	e.JumpIf(objfmt.CondGe, skip)
-	e.Call(rtSym(c, nativeabi.StepsTrapSymbol))
+	frameTrapCall(c, e, nativeabi.StepsTrapSymbol)
 	e.Place(skip)
 }
 

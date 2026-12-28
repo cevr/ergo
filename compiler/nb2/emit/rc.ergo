@@ -1,4 +1,5 @@
 import bits
+import compiler/nativert
 import compiler/nb2/mir
 import compiler/objfmt
 import compiler/objfmt/amd64model
@@ -428,44 +429,6 @@ func rcEmitExitGlobalsAndLeakCheck[E objfmt.Emitter](c mut Ctx, e mut E, checkLe
 // rcLeakRows is how many live blocks the leak report names.
 let rcLeakRows = 4
 
-// The words of the runtime's allocator the leak report reads, by byte
-// offset: ErgoThreadBlock and its ErgoHeap (compiler/nativert/ergo_os.h),
-// and Chunk (ergo_alloc.c). A field moved there moves here.
-let rcTbNext = 48
-
-let rcTbAvail = 64
-
-let rcTbAvailEnd = 352
-
-let rcTbSegNext = 360
-
-let rcTbSegEnd = 368
-
-let rcSegBytes = 4194304
-
-let rcChunkBytes = 65536
-
-let rcChunkHead = 64
-
-let rcChunkFree = 16
-
-let rcChunkRemote = 32
-
-let rcChunkClass = 48
-
-let rcChunkCarved = 56
-
-let rcClassCount = 36
-
-// rcClassBytes is the block size of the allocator's size class cls
-// (ergo_alloc.c, class_size).
-func rcClassBytes(cls int) uint64 {
-	if cls < 8 {
-		return uint64((cls + 1) * 16)
-	}
-	uint64(5+(cls-8)%4) << uint64(5+(cls-8)/4)
-}
-
 // The frame words the leak report keeps its place in, across its writes:
 // the entry's stats buffer and its result words, all dead by then, above
 // them the 32 bytes writeInt builds its digits in.
@@ -495,8 +458,8 @@ func rcLeakReport[E objfmt.Emitter](c mut Ctx, e mut E) {
 	let r = c.regs
 	let write = c.Obj.EnsureUndefSym("write")
 	let mut table = []byte{}
-	for cls in 0..rcClassCount {
-		table = tdPutU64(table, rcClassBytes(cls))
+	for size in nativert.LeakLayout.Classes {
+		table = tdPutU64(table, size)
 	}
 	let classes = c.Obj.AddLocalRodata(".L.rc.classes", uint64(c.Obj.AppendRodataBytes(table, uint32(8))), uint64(table.Len()))
 	writeText(c, e, 2, "fatal error: rc: live blocks at exit: ", write)
@@ -515,13 +478,13 @@ func rcLeakReport[E objfmt.Emitter](c mut Ctx, e mut E) {
 	rcLeakNextChunk(c, e, end)
 	let (at, stop, step, u) = (r.args[0], r.args[1], r.args[2], r.args[3])
 	e.Load(t, r.frame, rcAtChunk, 8, false)
-	e.AddrOf(at, t, rcChunkHead)
+	e.AddrOf(at, t, nativert.LeakLayout.ChunkHead)
 	e.Store(at, r.frame, rcAtBlock, 8)
-	e.Load(u, t, rcChunkClass, 4, false)
+	e.Load(u, t, nativert.LeakLayout.ChunkClass, 4, false)
 	e.AddrSym(step, classes, uint64(0))
 	e.LoadIndex(step, step, u, 8)
 	e.Store(step, r.frame, rcAtStep, 8)
-	e.Load(stop, t, rcChunkCarved, 2, false)
+	e.Load(stop, t, nativert.LeakLayout.ChunkCarved, 2, false)
 	e.Arith(objfmt.ArithMul, stop, step)
 	e.Arith(objfmt.ArithAdd, stop, at)
 	e.Store(stop, r.frame, rcAtEnd, 8)
@@ -575,26 +538,26 @@ func rcLeakNextChunk[E objfmt.Emitter](c mut Ctx, e mut E, none uint32) {
 	// The current segment: its first chunk, or the one after last.
 	let lists = e.Label()
 	let first = e.Label()
-	e.Load(x, tb, rcTbSegEnd, 8, false)
+	e.Load(x, tb, nativert.LeakLayout.SegEnd, 8, false)
 	e.CompareImm(x, 0)
 	e.JumpIf(objfmt.CondEq, lists)
-	e.MoveImm(t, uint64(rcSegBytes))
+	e.MoveImm(t, uint64(nativert.LeakLayout.SegBytes))
 	e.Arith(objfmt.ArithSub, x, t)
 	e.Compare(x, last)
 	e.JumpIf(objfmt.CondHi, first)
 	e.Move(x, last)
-	e.MoveImm(t, uint64(rcChunkBytes))
+	e.MoveImm(t, uint64(nativert.LeakLayout.ChunkBytes))
 	e.Arith(objfmt.ArithAdd, x, t)
 	e.Place(first)
-	e.Load(t, tb, rcTbSegNext, 8, false)
+	e.Load(t, tb, nativert.LeakLayout.SegNext, 8, false)
 	e.Compare(x, t)
 	e.JumpIf(objfmt.CondHs, lists)
 	e.Compare(x, best)
 	e.JumpIf(objfmt.CondHs, lists)
 	e.Move(best, x)
 	e.Place(lists)
-	e.AddrOf(at, tb, rcTbAvail)
-	e.AddrOf(stop, tb, rcTbAvailEnd)
+	e.AddrOf(at, tb, nativert.LeakLayout.Avail)
+	e.AddrOf(stop, tb, nativert.LeakLayout.AvailEnd)
 	let list = e.Label()
 	let walk = e.Label()
 	let on = e.Label()
@@ -616,7 +579,7 @@ func rcLeakNextChunk[E objfmt.Emitter](c mut Ctx, e mut E, none uint32) {
 	e.ArithImm(objfmt.ArithAdd, at, 8)
 	e.Compare(at, stop)
 	e.JumpIf(objfmt.CondLo, list)
-	e.Load(tb, tb, rcTbNext, 8, false)
+	e.Load(tb, tb, nativert.LeakLayout.ThreadNext, 8, false)
 	e.Jump(thread)
 	e.Place(found)
 	e.MoveImm(t, ^uint64(0))
@@ -632,7 +595,7 @@ func rcLeakNextChunk[E objfmt.Emitter](c mut Ctx, e mut E, none uint32) {
 func rcLeakSkipDead[E objfmt.Emitter](c Ctx, e mut E, at uint8, dead uint32) {
 	let r = c.regs
 	let (x, y, t) = (r.args[1], r.args[2], r.tmps[0])
-	for head in []int{rcChunkFree, rcChunkRemote} {
+	for head in []int{nativert.LeakLayout.ChunkFree, nativert.LeakLayout.ChunkRemote} {
 		let walk = e.Label()
 		let done = e.Label()
 		e.Load(x, r.frame, rcAtChunk, 8, false)

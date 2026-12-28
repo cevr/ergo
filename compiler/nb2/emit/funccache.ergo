@@ -1594,8 +1594,8 @@ func objectWithCached[E objfmt.Emitter](t Target, p mir.Program, fresh func() E,
 			reused = reused + 1
 			continue
 		}
+		let rf = if rcMode { rc.InsertFuncIn(pWork.Types, pWork.Funcs, pWork.Funcs[fi]) } else { pWork.Funcs[fi] }
 		if rcMode {
-			let rf = rc.InsertFuncIn(c.P.Types, pWork.Funcs, c.P.Funcs[fi])
 			c.P.Funcs[fi] = rf
 		}
 		c.recActive = cacheOn
@@ -1604,16 +1604,17 @@ func objectWithCached[E objfmt.Emitter](t Target, p mir.Program, fresh func() E,
 		c.recActions = []cacheAction{}
 		c.recSyms = []uint32{}
 		let mut a = fresh()
-		try emitFunc(&c, &a, fi)
+		try funcEmit(&c, &a, pWork, rf, fi)
 		c.recActive = false
 		let (code, rels, dbg) = try funccacheFinished(c, &a)
 		placeFinished(&c, code, rels, dbg, c.fnSyms[fi])
 		let mut uwSlots = []cachedUnwindSlot{}
 		let mut uwSites = []cachedUnwindSite{}
 		if c.rcMode && !c.probing && c.P.Funcs[fi].UnwindSlots.Len() > 0 && c.P.Funcs[fi].UnwindSites.Len() > 0 {
-			for l in c.P.Funcs[fi].UnwindSlots {
+			let f = rf
+			for l in f.UnwindSlots {
 				let fpOff = slotOff(c.homes[l])
-				let (dk, tk) = unwindCachedSlotMeta(c.P.Types, c.P.Funcs[fi].Locals[l])
+				let (dk, tk) = unwindCachedSlotMeta(c.P.Types, f.Locals[l])
 				uwSlots = uwSlots.Append(cachedUnwindSlot{FpOff: fpOff, DropKind: dk, DescTypeKey: tk})
 			}
 			match try unwindFinishFunc(&c, fi, c.fnSyms[fi]) {
