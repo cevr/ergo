@@ -48,6 +48,42 @@
       "killers": [
         "compiler/cmd/ergo-nb2:law:WarmCheckedPackageCacheMatchesFreshOutput"
       ]
+    },
+    {
+      "name": "nb2-pkgcache-build-record-hashes-a-linked-image",
+      "origin": "NB2-PKGCACHE-A-BUILD-RECORD-TAKES-THE-IMAGES-DIGEST-FROM-THE-LINKER r1",
+      "file": "compiler/nb2/pkgcache/pkgcache.ergo",
+      "decl": "pkgcacheEncodeBuildCounted",
+      "from": "\tlet at = pkgcacheBuildIdAt(image)\n",
+      "to": "\tlet at = -1\n",
+      "rule": "A build record of an image with a GNU build id is guarded by that id: it hashes no byte of the image.",
+      "killers": [
+        "compiler/nb2/pkgcache:law:ABuildRecordHashesNoByteOfALinkedImage"
+      ]
+    },
+    {
+      "name": "nb2-pkgcache-build-record-trusts-the-stored-id",
+      "origin": "NB2-PKGCACHE-A-BUILD-RECORD-TAKES-THE-IMAGES-DIGEST-FROM-THE-LINKER r1",
+      "file": "compiler/nb2/pkgcache/pkgcache.ergo",
+      "decl": "pkgcacheDecodeBuild",
+      "from": " && objfmt.LinkBuildId(strings.Bytes(image), at).Text() == guard\n",
+      "to": "\n",
+      "rule": "A build record whose image changed at any byte is a miss: its build id is checked against the image's bytes, not only against the image's own note.",
+      "killers": [
+        "compiler/nb2/pkgcache:law:ABuildRecordChangedOrCutAtAnyByteIsAMiss"
+      ]
+    },
+    {
+      "name": "nb2-pkgcache-build-record-ignores-its-header-digest",
+      "origin": "NB2-PKGCACHE-A-BUILD-RECORD-TAKES-THE-IMAGES-DIGEST-FROM-THE-LINKER r1",
+      "file": "compiler/nb2/pkgcache/pkgcache.ergo",
+      "decl": "pkgcacheDecodeBuild",
+      "from": "\tif sha256Sum(raw[0:off]) != raw[off:start] {\n",
+      "to": "\tif false {\n",
+      "rule": "A build record whose header or header digest changed at any byte is a miss.",
+      "killers": [
+        "compiler/nb2/pkgcache:law:ABuildRecordChangedOrCutAtAnyByteIsAMiss"
+      ]
     }
   ]
 }
