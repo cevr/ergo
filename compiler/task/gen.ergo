@@ -670,10 +670,19 @@ let genReceipt = "ergo.gen"
 // its files are not its receipt's: ergo gen writes three at most (rpc).
 let genReceiptMost = 3
 
+// UnreadableFolder is the folder, relative to the root, that OwnedFolders
+// could not read, and why: Reason names the path that failed, which may lie
+// below Folder.
+type UnreadableFolder {
+	Folder string,
+	Reason string,
+}
+
 // OwnedFolders are the folders below root, ergo.work's skips left out, that
 // a generator owns: each holds the receipt ergo.gen and no hand-written
-// test (genMixed). A gen line declares no folder, so it owns none.
-func OwnedFolders(root string, skips []string) ([]string, string) needs fs.Files {
+// test (genMixed). A gen line declares no folder, so it owns none. A folder
+// that cannot be read fails: the folders found so far are not the answer.
+func OwnedFolders(root string, skips []string) []string fails UnreadableFolder needs fs.Files {
 	let mut out = []string{}
 	let mut pending = []string{"."}
 	for pending.Len() > 0 {
@@ -686,12 +695,12 @@ func OwnedFolders(root string, skips []string) ([]string, string) needs fs.Files
 		let abs = membergenAbs(root, rel)
 		let (receipt, rerr) = membergenRead(filepath.Join([]string{abs, genReceipt}))
 		if rerr != "" {
-			return ([]string{}, rerr)
+			return UnreadableFolder{Folder: rel, Reason: rerr}
 		}
 		if receipt != option.None {
 			let (files, ferr) = genFilesIn(root, rel)
 			if ferr != "" {
-				return ([]string{}, ferr)
+				return UnreadableFolder{Folder: rel, Reason: ferr}
 			}
 			if !genMixed(files) {
 				out = out.Append(rel)
@@ -700,13 +709,13 @@ func OwnedFolders(root string, skips []string) ([]string, string) needs fs.Files
 		}
 		let (subs, serr) = membergenFolders(abs)
 		if serr != "" {
-			return ([]string{}, serr)
+			return UnreadableFolder{Folder: rel, Reason: serr}
 		}
 		for s in subs {
 			pending = pending.Append(membergenChild(rel, s))
 		}
 	}
-	(slices.Sort(out), "")
+	slices.Sort(out)
 }
 
 // genMixed reports whether files, the paths in a generated folder, hold a
@@ -950,14 +959,17 @@ func Gen(storeRoot string, cache string, nodes []Node, owned []string, env Child
 	(rep, err)
 }
 
-// genStrayLawRunner is CheckNamesAStrayFile's exec.Runner: its command
-// writes Texts, by path, below the folder it runs in.
+// genStrayLawRunner is CheckNamesAStrayFile's exec.Runner: it holds one
+// program, tool, which writes Texts, by path, below the folder it runs in.
 type genStrayLawRunner {
 	Mem   fstest.Memory,
 	Texts Map[string, string],
 } implements exec.Runner
 
 func Run(r genStrayLawRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	if c.Name != "tool" {
+		return exec.NotFound{Name: c.Name}
+	}
 	for path, text in r.Texts {
 		if !membergenLawWrite(r.Mem, filepath.Join([]string{c.Dir, path}), text) {
 			return exec.Failed{Name: c.Name, Reason: path + ": not written"}
@@ -972,12 +984,39 @@ func Start(r genStrayLawRunner, c exec.Command, s exec.Streams) exec.Running fai
 
 func Env(_ genStrayLawRunner) Map[string, string] { Map[string, string]{} }
 
+// genStrayLawShut is mem with one folder, Shut, that cannot be listed.
+type genStrayLawShut { Mem fstest.Memory, Shut string } implements fs.Files
+
+func ReadFile(s genStrayLawShut, path string) string fails fs.NotFound | fs.Denied | fs.Failed { try s.Mem.ReadFile(path) }
+
+func ReadDir(s genStrayLawShut, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	if path == s.Shut {
+		return fs.Denied{Path: path}
+	}
+	try s.Mem.ReadDir(path)
+}
+
+func Stat(s genStrayLawShut, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed { try s.Mem.Stat(path) }
+
+func Lstat(s genStrayLawShut, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed { try s.Mem.Lstat(path) }
+
+// genStrayLawOwned is what OwnedFolders answers for /ws, as one text.
+func genStrayLawOwned(skips []string) string needs fs.Files {
+	let owned = OwnedFolders("/ws", skips) catch {
+	case UnreadableFolder as u:
+		return u.Folder + " unreadable: " + u.Reason
+	}
+	"owned: " + strings.Join(owned, " ")
+}
+
 // CheckNamesAStrayFile: in a tree whose generator writes one to four files
 // and their receipt into p/api, --check names exactly the files put beside
 // them, in p/api or below it, also when the generated files are stale. It
 // names the receipt when more files are generated than it searches for, and
 // nothing when the folder also holds a hand-written test, when ergo.work
-// skips it, or without --check.
+// skips it, or without --check. When p or p/api cannot be listed, the search
+// for owned folders fails with that folder and the reason, unless ergo.work
+// skips it.
 law CheckNamesAStrayFile(seed uint8, strays uint8, stale bool, hand uint8) {
 	let files = int(seed)%4 + 1
 	let mut names = []string{}
@@ -1025,11 +1064,18 @@ law CheckNamesAStrayFile(seed uint8, strays uint8, stale bool, hand uint8) {
 		fs.Files:    mem,
 		fs.Writes:   mem,
 	} {
-		let (owned, oerr) = OwnedFolders("/ws", skips)
+		let owned = OwnedFolders("/ws", skips) catch {
+		case UnreadableFolder:
+			return false
+		}
 		let (c, cerr) = Gen("/ws", "", []Node{node}, owned, env, true, false)
 		let (p, perr) = Gen("/ws", "", []Node{node}, owned, env, false, false)
-		ok = ok && oerr == "" && cerr == "" && perr == ""
+		ok = ok && cerr == "" && perr == ""
 		(c, p)
+	}
+	for shut in []string{"p", "p/api"} {
+		let got = with context { fs.Files: genStrayLawShut{Mem: mem, Shut: "/ws/" + shut} } { genStrayLawOwned(skips) }
+		ok = ok && got == if mix == 3 { "owned: " } else { shut + " unreadable: /ws/" + shut + ": permission denied" }
 	}
 	ok && slices.Equal(checked.Strays, want) && (checked.Stale.Len() > 0) == stale && plain.Strays.Len() == 0
 }
