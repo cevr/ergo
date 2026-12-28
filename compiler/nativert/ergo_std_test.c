@@ -15,6 +15,7 @@ typedef struct ErgoU64Pair {
 } ErgoU64Pair;
 
 ErgoStr ergo_std_str_slice(const uint8_t *p, int64_t n, int64_t i, int64_t j);
+ErgoStr ergo_str_sub(const uint8_t *p, int64_t n, int64_t i, int64_t j);
 ErgoBytes ergo_std_str_bytes(const uint8_t *p, int64_t n);
 ErgoStr ergo_std_bytes_text(const uint8_t *p, int64_t len, int64_t cap);
 ErgoBytes ergo_std_append_str(uint8_t *p, int64_t len, int64_t cap, const uint8_t *s, int64_t n);
@@ -476,8 +477,68 @@ static void law_grown(void) {
     LAW("slices.TextPrimitivesAgree", k + 2, ergo_std_grown((int64_t)1 << 62, ((int64_t)1 << 62) + 1) == ((int64_t)1 << 62) + 1);
 }
 
+/* One-byte string slices (ergo_str_sub with j - i == 1) return read-only
+   static blocks with zero heap allocations, outlive their source buffer,
+   report non-unique/static RC metadata, survive dup/share/drop, and copy
+   into a fresh buffer when converted to []byte and appended to. */
+static void law_str_sub_one_byte_static(void) {
+    uint64_t live0 = ergo_alloc_stats().live_blocks;
+    uint8_t all[256];
+    for (int b = 0; b < 256; b++) {
+        all[b] = (uint8_t)b;
+    }
+    ErgoStr src = ergo_std_bytes_text(all, 256, 256);
+    ErgoStr subs[256];
+    uint64_t before = ergo_alloc_stats().allocs;
+    for (int b = 0; b < 256; b++) {
+        subs[b] = ergo_str_sub(src.ptr, src.len, b, b + 1);
+    }
+    uint64_t after = ergo_alloc_stats().allocs;
+    LAW("StrSubOneByteStatic", 0, after == before);
+    /* Drop the heap source before reading any one-byte substring. */
+    drop(src.ptr);
+    for (int b = 0; b < 256; b++) {
+        ErgoStr s = subs[b];
+        bool ok = s.ptr != NULL && s.len == 1 && s.ptr[0] == (uint8_t)b &&
+                  !ergo_rc_is_unique(s.ptr) &&
+                  (ergo_rc_flags(s.ptr) & ERGO_RC_FLAG_STATIC) != 0u &&
+                  ergo_rc_payload_size(s.ptr) == 1u;
+        LAW("StrSubOneByteStatic", b + 1, ok);
+        uint64_t a0 = ergo_alloc_stats().allocs;
+        void *d = ergo_rc_dup((void *)s.ptr);
+        uint32_t sh = ergo_rc_share((void *)s.ptr);
+        drop(d);
+        drop(s.ptr);
+        LAW("StrSubOneByteStatic", b + 257, d == (const void *)s.ptr && sh == 0u && s.ptr[0] == (uint8_t)b && ergo_alloc_stats().allocs == a0);
+    }
+    for (int k = 0; k < 64; k++) {
+        int64_t n = 1 + (int64_t)(next() % 64u);
+        uint8_t buf[64];
+        for (int64_t i = 0; i < n; i++) {
+            buf[i] = (uint8_t)next();
+        }
+        int64_t at = (int64_t)(next() % (uint64_t)n);
+        uint64_t a0 = ergo_alloc_stats().allocs;
+        ErgoStr s = ergo_str_sub(buf, n, at, at + 1);
+        LAW("StrSubOneByteStatic", 600 + k, ergo_alloc_stats().allocs == a0 && s.len == 1 && s.ptr[0] == buf[at]);
+        ErgoBytes cp = ergo_std_str_bytes(s.ptr, s.len);
+        LAW("StrSubOneByteStatic", 700 + k, cp.ptr != s.ptr && cp.len == 1 && cp.ptr[0] == buf[at]);
+        cp.ptr[0] = (uint8_t)(buf[at] ^ 0xffu);
+        uint8_t tail[2] = {0x21u, 0x3fu};
+        ErgoBytes ap = ergo_std_append_str(cp.ptr, cp.len, cp.cap, tail, 2);
+        if (ap.ptr != cp.ptr) {
+            drop(cp.ptr);
+        }
+        LAW("StrSubOneByteStatic", 800 + k, ap.len == 3 && ap.ptr[0] == (uint8_t)(buf[at] ^ 0xffu) && s.ptr[0] == buf[at]);
+        drop(ap.ptr);
+        drop(s.ptr);
+    }
+    LAW("StrSubOneByteStatic", 900, ergo_alloc_stats().live_blocks == live0);
+}
+
 int main(void) {
     g_state = g_seed;
+    law_str_sub_one_byte_static();
     law_grown();
     law_rune_edges();
     law_counts();
