@@ -164,7 +164,7 @@ func readAt(w World, i int) Plain {
 	let mut xs = w.Own[i]
 	if hasList(form) {
 		for j in 0..w.word(w.listAt(i)) {
-			xs = xs.Append(w.word(w.listAt(i)+1+j))
+			xs = xs.Append(w.word(w.listAt(i) + 1 + j))
 		}
 	}
 	Plain{Xs: xs, K: k, Pos: w.Pos[i]}
@@ -267,7 +267,7 @@ func compacted(fault int, w0 World) World {
 		if w0.Form[i] != InCell && !(fault == CompactFault && i == w0.Form.Len()-1) {
 			w.Cell[i] = w.Pool.Len()
 			for j in 0..w0.sizeAt(i) {
-				w.Pool = w.Pool.Append(w0.word(w0.Cell[i]+j))
+				w.Pool = w.Pool.Append(w0.word(w0.Cell[i] + j))
 			}
 		}
 	}
