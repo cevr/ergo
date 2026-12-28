@@ -741,21 +741,24 @@ func keptDeclCounted(s mut store.Store, k expr.Pkg, u dense.ID[store.TKey], decl
 }
 
 // keptHandle is whether the type t is an operation type, of the package or
-// of an import, by its declaration's own record of it (expr.Rec's Op): a
-// parameter of one is a capability handle. A value that only holds one, a
-// record or an Option, is not.
+// of an import: a parameter of one is a capability handle. A value that
+// only holds one, a record or an Option, is not.
 func keptHandle(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) bool {
 	let (from, name, _) = expr.ImportedRec(s, k, t)
 	if name != "" {
-		return slices.Any(k.Deps, func(d expr.Dep) bool { d.Path == from && slices.Any(d.K.Recs, func(r expr.Rec) bool { r.Op && r.Name == name }) })
+		return slices.Any(k.Deps, func(d expr.Dep) bool { d.Path == from && keptOperation(d.K, name) })
 	}
 	let kind = store.KindOfType(s, t)
-	if kind != store.KNamed && kind != store.KInstance {
-		return false
+	if kind == store.KNamed {
+		return keptOperation(k, store.TypeNameText(s, store.ArgOf(s, t)))
 	}
-	let decl = if kind == store.KNamed { store.TypeNameText(s, store.ArgOf(s, t)) } else { store.DeclText(s, int(store.OriginOfType(s, t).Decl)) }
-	slices.Any(k.Recs, func(r expr.Rec) bool { r.Op && r.Name == decl })
+	kind == store.KInstance && keptOperation(k, store.DeclText(s, int(store.OriginOfType(s, t).Decl)))
 }
+
+// keptOperation is whether k declares name as an operation type, as Load
+// recorded it: its head (expr.TypeHead's Op), or, for one that only
+// includes an import's, which a head does not resolve, its expr.Rec's Op.
+func keptOperation(k expr.Pkg, name string) bool { slices.Any(k.Heads, func(h expr.TypeHead) bool { h.Op && h.Name == name }) || slices.Any(k.Recs, func(r expr.Rec) bool { r.Op && r.Name == name }) }
 
 // keptImported is keptCounted of the type name of the import path, read in
 // its own package (k.Deps; an import's K holds none of its own).
@@ -968,10 +971,10 @@ test KeptParamsSayGenericAndMarked {
 }
 
 // KeptParamsSayHandles: a kept parameter whose type is an operation type,
-// the package's or an import's, generic or not, is listed as a handle; a
-// record that holds one is not.
+// the package's or an import's, generic or not, or one that includes an
+// import's, is listed as a handle; a record that holds one is not.
 test KeptParamsSayHandles {
 	let lib = "type Ops {\n\tGet() int,\n}\n\ntype Cell[T] {\n\tRead() T,\n}\n\ntype Rec { S string }\n"
-	let got = keptLinesOf(lib, "type Own {\n\tGet() int,\n}\n\ntype Slot[T] {\n\tRead() T,\n}\n\ntype Holds { O Own }\n\nfunc a(p Own) Own { p }\n\nfunc b(p Slot[int]) Slot[int] { p }\n\nfunc c(p lib.Ops) lib.Ops { p }\n\nfunc d(p lib.Cell[int]) lib.Cell[int] { p }\n\nfunc e(p Holds) Holds { p }\n\nfunc g(p lib.Rec) lib.Rec { p }\n")
-	assert got == []string{"a p Own handle: returned @ p }", "b p Slot[int] handle: returned @ p }", "c p lib.Ops handle: returned @ p }", "d p lib.Cell[int] handle: returned @ p }", "e p Holds: returned @ p }", "g p lib.Rec: returned @ p }"}
+	let got = keptLinesOf(lib, "type Own {\n\tGet() int,\n}\n\ntype Slot[T] {\n\tRead() T,\n}\n\ntype Holds { O Own }\n\ntype More { ..lib.Ops }\n\nfunc a(p Own) Own { p }\n\nfunc b(p Slot[int]) Slot[int] { p }\n\nfunc c(p lib.Ops) lib.Ops { p }\n\nfunc d(p lib.Cell[int]) lib.Cell[int] { p }\n\nfunc e(p Holds) Holds { p }\n\nfunc g(p lib.Rec) lib.Rec { p }\n\nfunc h(p More) More { p }\n")
+	assert got == []string{"a p Own handle: returned @ p }", "b p Slot[int] handle: returned @ p }", "c p lib.Ops handle: returned @ p }", "d p lib.Cell[int] handle: returned @ p }", "e p Holds: returned @ p }", "g p lib.Rec: returned @ p }", "h p More handle: returned @ p }"}
 }
