@@ -146,6 +146,60 @@ func wireHeadAppend(head Head, request bool, dropLength bool, dropType bool, ext
 	b
 }
 
+// AResponseHeaderNeverAddsAFieldOrEndsTheHead: for drawn fields whose
+// names and values may hold CR, LF, NUL and ":", the head Begin or Send
+// writes reads back as the fields given and the framing field, and
+// nothing after its end: a field whose name is not a token is left out,
+// and each CR and LF of a value is a space.
+// Mutant: http-head-writes-a-value-as-given.
+law AResponseHeaderNeverAddsAFieldOrEndsTheHead(names []int, values []int, statusPick int) {
+	let status = 100 + wireHeadMod(statusPick, 500)
+	let mut given = []Field{}
+	let mut want = []Field{}
+	for i in 0..names.Len() {
+		let name = wireHeadHostileText(names[i])
+		let value = if i < values.Len() { wireHeadHostileText(values[i]) } else { "a\r\nB: a" }
+		given = given.Append(Field{Name: name, Value: value})
+		if validToken(name) {
+			let line = strings.ReplaceAll(strings.ReplaceAll(value, "\r", " "), "\n", " ")
+			want = want.Append(Field{Name: canonicalHeadName(name), Value: trimFieldValue(line)})
+		}
+	}
+	let begun = sync.NewRef[string]("")
+	let streamed = exchangeBody{state: sync.NewRef[int](0), wire: func(s string) fails WriteFailed { begun.Set(begun.Get() + s) }}
+	streamed.Begin(status, given) catch { case Started: return false }
+	let sent = sync.NewRef[string]("")
+	let whole = exchangeBody{state: sync.NewRef[int](0), wire: func(s string) fails WriteFailed { sent.Set(sent.Get() + s) }}
+	whole.Send(status, given, []byte{}) catch { case Started: return false }
+	let framed = want.Append(Field{Name: "Transfer-Encoding", Value: "chunked"})
+	let sized = want.Append(Field{Name: "Content-Length", Value: "0"})
+	wireHeadReadsWhole(begun.Get(), status, framed) && wireHeadReadsWhole(sent.Get(), status, sized)
+}
+
+// wireHeadHostileText is up to four bytes picked by pick, from an
+// alphabet that holds the bytes that end a line, a name or a C string.
+func wireHeadHostileText(pick int) string {
+	let alphabet = "aB-\r\n:\x00 "
+	let mut rest = wireHeadMod(pick, 4096)
+	let mut b = MakeSlice[byte](4)
+	for rest > 0 {
+		b = b.Append(alphabet[rest%8])
+		rest = rest / 8
+	}
+	b.Text()
+}
+
+// wireHeadReadsWhole is whether text reads as one response head with
+// status and exactly fields, and ends where that head ends.
+func wireHeadReadsWhole(text string, status int, fields []Field) bool {
+	let mut pipe = headPipe{text: text, at: 0}
+	let head = readResponseHead(func() string { nextHeadLine(&pipe) }, 65536) catch {
+	case HeadTooLarge, Malformed:
+		return false
+	}
+	head == Head{Method: "", Target: "", Status: status, Fields: fields} && pipe.at == text.Len()
+}
+
 // wireHeadDrawnFields builds n canonical fields drawn from drawnField.
 func wireHeadDrawnFields(n int, namePick int, valuePick int) []Field {
 	let mut out = MakeSlice[Field](n)
