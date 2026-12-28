@@ -1,0 +1,97 @@
+// decodewithanownref: a package with its own Ref beside a Wire over sync's:
+// json's reader reads a Ref by its pair, and this file's reader by its own
+// WireRead (types.md, Codecs 11), which names Ref by an alias.
+import codec
+import json
+import sync
+
+// Ref is this file's own record; sync's Ref is another type.
+type Ref { N int }
+
+// Same is another name of this file's Ref.
+type Same = Ref
+
+func Wire(x sync.Ref[string]) string { "foreign:" + x.Get() }
+
+func Wire(x Ref) int { x.N + 1 }
+
+func ParseRef(n int) Ref { Ref{N: n - 1} }
+
+func WireRead(x mut Same, r Rd) fails codec.WireWrongKind { x.N = int(try r.Int()) + 100 }
+
+// RefReadsOneValue: a Ref between two sentinels reads back with both.
+law RefReadsOneValue(x Ref) {
+	let k = x.N % 1000
+	let r = Rd{r: json.Open("[7,\(k),7]", 0, 0) catch {
+	case _:
+		return false
+	}}
+	let (a, y, b) = codec.Decode[(int, Ref, int)](r) catch {
+	case _:
+		return false
+	}
+	a == 7 && y == Ref{N: k + 100} && b == 7
+}
+
+// Rd is this file's own reader: a JSON text's reader, passed through.
+type Rd { r json.Reader } implements codec.Reader
+
+func TakeNull(x Rd) bool { x.r.TakeNull() }
+
+func Peek(x Rd) codec.WireKind { x.r.Peek() }
+
+func Number(x Rd) string fails codec.WireWrongKind { try x.r.Number() }
+
+func Path(x Rd) string { x.r.Path() }
+
+func Bool(x Rd) bool fails codec.WireWrongKind { try x.r.Bool() }
+
+func Int(x Rd) int64 fails codec.WireWrongKind { try x.r.Int() }
+
+func Uint(x Rd) uint64 fails codec.WireWrongKind { try x.r.Uint() }
+
+func Float(x Rd) float64 fails codec.WireWrongKind { try x.r.Float() }
+
+func String(x Rd) string fails codec.WireWrongKind { try x.r.String() }
+
+func StringBytes(x Rd, into []byte) []byte fails codec.WireWrongKind { try x.r.StringBytes(into) }
+
+func BeginList(x Rd) fails codec.WireWrongKind { try x.r.BeginList() }
+
+func BeginObject(x Rd) fails codec.WireWrongKind { try x.r.BeginObject() }
+
+func Tag(x Rd) string fails codec.WireMissingField { try x.r.Tag() }
+
+func More(x Rd) bool { x.r.More() }
+
+func Key(x Rd) string { x.r.Key() }
+
+func Skip(x Rd) { x.r.Skip() }
+
+func End(x Rd) { x.r.End() }
+
+// byOwn is the Ref text spells on this file's reader.
+func byOwn(text string) int {
+	let r = Rd{r: json.Open(text, 0, 0) catch {
+	case _:
+		return -1
+	}}
+	let x = codec.Decode[Ref](r) catch {
+	case _:
+		return -2
+	}
+	x.N
+}
+
+// byPair is the Ref text spells on json's reader.
+func byPair(text string) int {
+	let x = json.Decode(json.Codec[Ref]{MaxBytes: 4096, MaxDepth: 8}, text) catch {
+	case _:
+		return -3
+	}
+	x.N
+}
+
+func Main(argc int) string {
+	"\(byOwn("\(argc + 7)")) \(byPair("\(argc + 7)")) \(byOwn("true")) " + Wire(sync.NewRef[string]("a"))
+}
