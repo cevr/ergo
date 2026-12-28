@@ -112,6 +112,17 @@ law OneMemberUnionIsItsMember() {
 // declaration that holds row node is the first whose row is past it: a
 // binary search over the file's declarations, no list built.
 func parentDecl(p syntax.Parsed, node int) dense.Opt[syntax.Node] {
+	match dense.Unpack(resolveDeclHolding(p, node)) {
+	case option.Some{Value: d}:
+		if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl && dense.Index(syntax.TypeDeclOf(p.Tree, d).Name) == node { dense.OptOf(d) } else { dense.NoID[syntax.Node]() }
+	case option.None:
+		dense.NoID[syntax.Node]()
+	}
+}
+
+// resolveDeclHolding is the top-level declaration of p that holds the row node: a
+// row's children come before it.
+func resolveDeclHolding(p syntax.Parsed, node int) dense.Opt[syntax.Node] {
 	let root = syntax.Root(p.Tree)
 	if syntax.KindOf(p.Tree, root) != syntax.KFile {
 		return dense.NoID[syntax.Node]()
@@ -131,8 +142,7 @@ func parentDecl(p syntax.Parsed, node int) dense.Opt[syntax.Node] {
 	if lo == n {
 		return dense.NoID[syntax.Node]()
 	}
-	let d = syntax.Item(p.Tree, decls, lo)
-	if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl && dense.Index(syntax.TypeDeclOf(p.Tree, d).Name) == node { dense.OptOf(d) } else { dense.NoID[syntax.Node]() }
+	dense.OptOf(syntax.Item(p.Tree, decls, lo))
 }
 
 // ParentDeclIsTheFirstRowPast: the declaration that holds a name row is
@@ -238,7 +248,8 @@ type Env {
 	deps       []Iface,
 	selfArity  int, // arity + one inside an operation type; zero elsewhere
 	selfBounds []SelfBound,
-	inSig      bool, // true inside a function type literal/member/nested signature: fd.Own marks non-function params
+	wired      []dense.ID[store.TKey], // the types whose by-name pair or own read is being resolved (resolveWiredOf)
+	inSig      bool,                   // true inside a function type literal/member/nested signature: fd.Own marks non-function params
 }
 
 // inFile is e's environment for a type expression of file p with no
@@ -256,7 +267,7 @@ func NewEnv(s store.Store, files []syntax.Parsed, p syntax.Parsed, params []stri
 		own = store.KindName(int(store.DeclOf(s, d.Value).Kind)) == "type"
 	case option.None:
 	}
-	Env{p: p, params: params, kinds: kinds, ext: ext, foreign: foreign, ownMap: own, depth: 0, files: files, deps: deps, selfArity: 0, selfBounds: []SelfBound{}, inSig: false}
+	Env{p: p, params: params, kinds: kinds, ext: ext, foreign: foreign, ownMap: own, depth: 0, files: files, deps: deps, selfArity: 0, selfBounds: []SelfBound{}, wired: []dense.ID[store.TKey]{}, inSig: false}
 }
 
 // WithSelf gives type positions in an operation or its member law a
@@ -897,29 +908,11 @@ func row(s mut store.Store, e Env, xs []dense.ID[syntax.Node], uses bool) dense.
 func rowElems(s mut store.Store, e Env, xs []dense.ID[syntax.Node], uses bool) []dense.ID[store.TKey] {
 	let mut ts = []dense.ID[store.TKey]{}
 	for x in xs {
-		match wiredParams(s, e, x) {
-		case option.Some[wireReached] as ps:
-			// The row of decode[X] (wirecall.go wireRow): WireWrongKind
-			// for any value read, WireMissingField and WireUnknownTag
-			// when X reaches the prelude's Option (a union), and wired[P]
-			// for each parameter P X reaches; needs wired[X] is those
-			// wired[P].
-			if !uses {
-				let mut names = []string{"WireWrongKind"}
-				if ps.Value.union {
-					names = names.Concat([]string{"WireMissingField", "WireUnknownTag"})
-				}
-				for n in names {
-					let f = foreignIndex(e, "-", n)
-					ts = ts.Append(if f >= 0 { store.TForeign(s, f) } else { invalidType(s) })
-				}
-			}
-			for p in ps.Value.params {
-				ts = ts.Append(store.TWired(s, store.TParam(s, p), uses))
-			}
-			for t in resolveWiredRow(s, e, x, uses) {
-				ts = ts.Append(t)
-			}
+		match resolveWiredElem(s, e, x) {
+		case option.Some{Value: form}:
+			// The row of decode[X] (wirecall.go wireRow), or its needs
+			// (wireNeedsRow).
+			ts = ts.Concat(if uses { form.uses } else { form.errs })
 			continue
 		case option.None:
 		}
@@ -946,86 +939,25 @@ func rowValue(s mut store.Store, e Env, xs []dense.ID[syntax.Node]) dense.ID[sto
 	store.TRowValue(s, ts)
 }
 
-// wiredParams is the positions of the parameters X reaches when x is
-// wired[X], wired not a name of the package (wirecall.go wiredElem), X a
-// parameter of the declaration or a slice, array, map or tuple of what
-// such an X is, whose own wire forms add nothing to the row (wireRow),
-// or the prelude's Option of such an X, whose own form adds
-// WireMissingField and WireUnknownTag (wireEach). X may also be, or
-// reach, a concrete type the package declares or a basic one: its part of
-// the row is resolveWiredRow's. wired[T] of a T that reaches an import's
-// type, an instance of a generic type of the package, or a type with no
-// wire form is not resolved (invalid).
-func wiredParams(s mut store.Store, e Env, x dense.ID[syntax.Node]) option.Option[wireReached] {
+// resolveWiredElem is the rows of wired[X] when x is wired[X], wired not a
+// name of the package (wirecall.go wiredElem): none for another x, and for
+// an X with no wire form, whose reason the typer reports at X (expr's
+// WireReason).
+func resolveWiredElem(s mut store.Store, e Env, x dense.ID[syntax.Node]) option.Option[resolveWiredForm] {
 	match syntax.ViewOf(e.p.Tree, unparen(e.p, x)) {
 	case syntax.IndexExpr as ix:
-		if nameText(e.p, ix.X) != "wired" {
+		if nameText(e.p, ix.X) != "wired" || syntax.Len(ix.Indices) != 1 {
 			return option.None
 		}
 		match store.Lookup(*s, "wired") {
-		case option.Some[dense.ID[store.Decl]]:
+		case option.Some:
 			return option.None
 		case option.None:
 		}
-		let is = listIDs(e.p, ix.Indices)
-		if is.Len() != 1 {
-			return option.None
-		}
-		if !isSome(resolveWiredForms(s, e, is[0])) {
-			return option.None
-		}
-		wireReach(s, e, is[0])
+		let t = Resolve(s, e, syntax.Item(e.p.Tree, ix.Indices, 0))
+		resolveWiredOf(s, e, resolveWiredFns(e.files), t)
 	case _:
 		option.None
-	}
-}
-
-// wireReached is what the X of wired[X] reaches: the positions of the
-// parameters, and whether it reaches the prelude's Option.
-type wireReached { params []int, union bool }
-
-func wireReach(s mut store.Store, e Env, x dense.ID[syntax.Node]) option.Option[wireReached] {
-	match syntax.ViewOf(e.p.Tree, unparen(e.p, x)) {
-	case syntax.ArrayType as a:
-		wireReach(s, e, a.Elt)
-	case syntax.MapType as m:
-		if !resolveWiredKey(*s, e, m.Key) {
-			return option.None
-		}
-		wireReach(s, e, m.Value)
-	case syntax.TupleExpr as tu:
-		let mut out = wireReached{params: []int{}, union: false}
-		for el in listIDs(e.p, tu.Elts) {
-			match wireReach(s, e, el) {
-			case option.Some[wireReached] as ps:
-				out = wireReached{params: out.params.Concat(ps.Value.params), union: out.union || ps.Value.union}
-			case option.None:
-				return option.None
-			}
-		}
-		option.Some[wireReached]{Value: out}
-	case syntax.IndexExpr as ix:
-		let is = listIDs(e.p, ix.Indices)
-		if is.Len() != 1 || !namesOption(*s, e, ix.X) {
-			return option.None
-		}
-		match wireReach(s, e, is[0]) {
-		case option.Some[wireReached] as ps:
-			option.Some[wireReached]{Value: wireReached{params: ps.Value.params, union: true}}
-		case option.None:
-			option.None
-		}
-	case _:
-		match headOf(*s, e, x) {
-		case HParam as p:
-			option.Some[wireReached]{Value: wireReached{params: []int{p.At}, union: false}}
-		case HBasic as b:
-			if resolveWiredBasic(b.Ord) { option.Some[wireReached]{Value: wireReached{params: []int{}, union: false}} } else { option.None }
-		case HLocal as l:
-			if localKinds(e, l.Decl).Len() == 0 { option.Some[wireReached]{Value: wireReached{params: []int{}, union: false}} } else { option.None }
-		case _:
-			option.None
-		}
 	}
 }
 
@@ -1041,328 +973,521 @@ func resolveWiredBasic(ord int) bool {
 	}
 }
 
-// resolveWiredKey is whether x may key a Map on the wire: string, or a
-// parameter of the declaration, which its constraint decides.
-func resolveWiredKey(s store.Store, e Env, x dense.ID[syntax.Node]) bool {
-	match headOf(s, e, unparen(e.p, x)) {
-	case HParam:
+// resolveWiredForm is the rows of wired[X]: errs is decode[X]'s errors
+// (wirecall.go wireRow), uses the capabilities its codec needs
+// (wireNeedsRow), each wire parameter P that X reaches as wired[P].
+type resolveWiredForm { errs []dense.ID[store.TKey], uses []dense.ID[store.TKey] }
+
+// resolveWiredFn is a function of the package that may be a part of a wire
+// form (a ParseX, a Wire or a WireRead of no type parameters): its file, its
+// declaration, its name, its first parameter's type as written, a lent one's
+// own, and its type.
+type resolveWiredFn { p syntax.Parsed, at WiredFunc, name string, first string, sig dense.ID[syntax.Node] }
+
+// resolveWiredWalk is one walk of what a type's wire form reaches: the rows
+// so far, the types to read and how many of them are read.
+type resolveWiredWalk { form resolveWiredForm, todo []dense.ID[store.TKey] }
+
+// resolveWiredBound is the most types one wire form reaches: a generic type
+// that reaches itself at ever larger arguments ends the walk here.
+let resolveWiredBound = 4096
+
+// resolveWiredOf is the rows of wired[t], each type t's wire form reaches
+// read once (wirecall.go wireEach): none when it reaches a type with no wire
+// form. It is the one derivation: a row of the package reads it, and the
+// package's interface records it for the importers' (resolveWires).
+func resolveWiredOf(s mut store.Store, e Env, fns []resolveWiredFn, t dense.ID[store.TKey]) option.Option[resolveWiredForm] {
+	let kind = resolveWiredPrelude(s, e, "WireWrongKind")
+	let mut w = resolveWiredWalk{form: resolveWiredForm{errs: []dense.ID[store.TKey]{kind}, uses: []dense.ID[store.TKey]{}}, todo: []dense.ID[store.TKey]{t}}
+	let mut seen = Map[dense.ID[store.TKey], bool]{}
+	let mut i = 0
+	for i < w.todo.Len() {
+		let x = w.todo[i]
+		// A type whose own pair or read is being resolved adds nothing to
+		// itself.
+		if !isSome(seen.Get(x)) && !slices.Contains(e.wired, x) {
+			seen[x] = true
+			if seen.Len() > resolveWiredBound || !w.resolveWiredRead(s, e, fns, x) {
+				return option.None
+			}
+		}
+		i = i + 1
+	}
+	option.Some{Value: w.form}
+}
+
+// resolveWiredJoin is the elements of the row a and those of b it lacks: a
+// row is a set of a few elements, whatever the size of the type.
+func resolveWiredJoin(a []dense.ID[store.TKey], b []dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let mut out = a
+	for t in b {
+		if !slices.Contains(out, t) {
+			out = out.Append(t)
+		}
+	}
+	out
+}
+
+// resolveWiredPrelude is the prelude's type name (a codec error), invalid
+// when the package's foreign table does not list it.
+func resolveWiredPrelude(s mut store.Store, e Env, name string) dense.ID[store.TKey] {
+	let f = foreignIndex(e, "-", name)
+	if f >= 0 { store.TForeign(s, f) } else { invalidType(s) }
+}
+
+func resolveWiredFail(w mut resolveWiredWalk, s mut store.Store, e Env, names []string) {
+	for n in names {
+		w.form.errs = resolveWiredJoin(w.form.errs, []dense.ID[store.TKey]{resolveWiredPrelude(s, e, n)})
+	}
+}
+
+// resolveWiredRead adds what the type t itself adds to the rows, and puts what its form
+// reaches next in the walk; false when t has no wire form.
+func resolveWiredRead(w mut resolveWiredWalk, s mut store.Store, e Env, fns []resolveWiredFn, t dense.ID[store.TKey]) bool {
+	let k = store.KindOfType(*s, t)
+	let ops = store.OperandsOf(*s, t)
+	if k == store.KBasic {
+		return resolveWiredBasic(store.ArgOf(*s, t))
+	}
+	if k == store.KParam {
+		w.form.errs = resolveWiredJoin(w.form.errs, []dense.ID[store.TKey]{store.TWired(s, t, false)})
+		w.form.uses = resolveWiredJoin(w.form.uses, []dense.ID[store.TKey]{store.TWired(s, t, true)})
+		return true
+	}
+	if k == store.KSlice || k == store.KArray {
+		w.todo = w.todo.Append(ops[ops.Len()-1])
+		return true
+	}
+	if k == store.KTuple {
+		w.todo = w.todo.Concat(ops)
+		return true
+	}
+	if k == store.KMap {
+		// A key is a string: a basic key says so, a parameter's constraint
+		// and a declared key's own form are the typer's (WireReason).
+		w.todo = w.todo.Append(ops[1])
+		return store.KindOfType(*s, ops[0]) != store.KBasic || BasicName(store.ArgOf(*s, ops[0])) == "string"
+	}
+	if k == store.KNamed {
+		match store.Lookup(*s, store.TypeNameText(*s, store.ArgOf(*s, t))) {
+		case option.Some{Value: d}:
+			return w.resolveWiredDeclared(s, e, fns, t, d)
+		case option.None:
+			return false
+		}
+	}
+	if k == store.KInstance && store.OriginOfType(*s, t).Import == uint32(0) {
+		return w.resolveWiredDeclared(s, e, fns, t, store.DeclAt(*s, int(store.OriginOfType(*s, t).Decl)))
+	}
+	if k == store.KInstance || k == store.KForeign {
+		return w.resolveWiredImported(s, e, t)
+	}
+	false
+}
+
+// resolveWiredIdentity is the package path and the name of t, a type
+// another package declares; an empty name for any other type.
+func resolveWiredIdentity(s store.Store, e Env, t dense.ID[store.TKey]) DeclIdentity {
+	let k = store.KindOfType(s, t)
+	let o = store.OriginOfType(s, t)
+	if k == store.KInstance && int(o.Import) >= 1 && int(o.Import) <= e.deps.Len() {
+		return DeclIdentity{Path: e.deps[int(o.Import)-1].Path, Name: importDecl(e.deps, o).Name}
+	}
+	let f = if k == store.KForeign {
+		store.ArgOf(s, t)
+	} else if k == store.KInstance && int(o.Import) == store.ForeignBit {
+		int(o.Decl)
+	} else {
+		-1
+	}
+	if f < 0 || f >= e.foreign.Len() {
+		return DeclIdentity{Path: "", Name: ""}
+	}
+	DeclIdentity{Path: e.foreign[f].Path, Name: e.foreign[f].Name}
+}
+
+// resolveWiredImported adds the rows of t, a type of another package: those its
+// declaring package recorded in its interface (WireForm), wired[P] of its
+// parameter P as t's argument for P. The prelude's Option needs no import:
+// it is a union on the wire whatever interfaces the package holds.
+func resolveWiredImported(w mut resolveWiredWalk, s mut store.Store, e Env, t dense.ID[store.TKey]) bool {
+	let args = if store.KindOfType(*s, t) == store.KInstance { store.OperandsOf(*s, t) } else { []dense.ID[store.TKey]{} }
+	let id = resolveWiredIdentity(*s, e, t)
+	if id.Name == "Option" && args.Len() == 1 && (id.Path == "option" || id.Path == "prelude" || id.Path == "") {
+		w.resolveWiredFail(s, e, []string{"WireMissingField", "WireUnknownTag"})
+		w.todo = w.todo.Append(args[0])
+		return true
+	}
+	for i in 0..e.deps.Len() {
+		for j in 0..e.deps[i].Wires.Len() {
+			if e.deps[i].Wires[j].Name == id.Name && e.deps[i].Wires[j].Path == id.Path {
+				w.form.errs = resolveWiredJoin(w.form.errs, w.resolveWiredPorted(s, e, i, e.deps[i].Wires[j].Errs, args))
+				w.form.uses = resolveWiredJoin(w.form.uses, w.resolveWiredPorted(s, e, i, e.deps[i].Wires[j].Uses, args))
+				return true
+			}
+		}
+	}
+	false
+}
+
+// resolveWiredPorted is the row ts of the interface e.deps[i] in this package's pool at
+// args; the argument for each wired[P] of it goes in the walk.
+func resolveWiredPorted(w mut resolveWiredWalk, s mut store.Store, e Env, i int, ts []dense.ID[store.TKey], args []dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let mut out = []dense.ID[store.TKey]{}
+	for t in ts {
+		let k = store.KindOfType(e.deps[i].Types, t)
+		if k == store.KWired || k == store.KWiredNeeds {
+			let at = store.ArgOf(e.deps[i].Types, store.OperandsOf(e.deps[i].Types, t)[0])
+			w.todo = w.todo.Append(if at < args.Len() { args[at] } else { invalidType(s) })
+			continue
+		}
+		match Port(s, e.deps, e.foreign, e.deps[i].Types, e.deps[i].Path, func(ref store.XRef) option.Option[DeclIdentity] { roleRef(e.deps[i].Refs, ref) }, e.deps[i].Foreign, t) {
+		case option.Some{Value: p}:
+			out = out.Append(if args.Len() > 0 { store.TSubst(s, p, args) } else { p })
+		case option.None:
+			out = out.Append(invalidType(s))
+		}
+	}
+	out
+}
+
+// resolveWiredDeclared adds what t, of the package's declaration d, adds itself: a
+// refined type's Unsatisfied, the rows of a by-name pair or of an own read,
+// and a record's or a union's failures.
+func resolveWiredDeclared(w mut resolveWiredWalk, s mut store.Store, e Env, fns []resolveWiredFn, t dense.ID[store.TKey], d dense.ID[store.Decl]) bool {
+	let args = if store.KindOfType(*s, t) == store.KInstance { store.OperandsOf(*s, t) } else { []dense.ID[store.TKey]{} }
+	let row = store.DeclOf(*s, d)
+	if int(row.File) >= e.files.Len() {
+		return false
+	}
+	let p = e.files[int(row.File)]
+	let name = store.DeclText(*s, dense.Index(d))
+	match dense.Unpack(resolveDeclHolding(p, int(row.Node))) {
+	case option.Some{Value: dn}:
+		match syntax.ViewOf(p.Tree, dn) {
+		case syntax.TypeDecl as td:
+			let own = nameText(p, td.Name) == name
+			if own && isSome(dense.Unpack(td.Where)) {
+				w.resolveWiredFail(s, e, []string{"Unsatisfied"})
+				return true
+			}
+			if args.Len() == 0 {
+				let parts = resolveWiredPartsOf(fns, name)
+				if w.resolveWiredPaired(s, e, fns, t, parts) {
+					return true
+				}
+				for i in parts.reads {
+					let sig = fns[i].resolveWiredOperands(s, e, t)
+					w.form.errs = resolveWiredJoin(w.form.errs, store.OperandsOf(*s, sig[sig.Len()-2]))
+				}
+			}
+			match dense.Unpack(td.Spec) {
+			case option.Some{Value: sp}:
+				let params = resolveWiredParams(p, td)
+				if own { w.resolveWiredBody(s, e, t, p, params, sp, args) } else { w.resolveWiredVariant(s, e, p, params, sp, name, args) }
+			case option.None:
+				false
+			}
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+func resolveWiredParams(p syntax.Parsed, td syntax.TypeDecl) []string {
+	match dense.Unpack(td.TypeParams) {
+	case option.Some{Value: tp}:
+		let (names, _) = bracketNames(p, tp)
+		names
+	case option.None:
+		[]string{}
+	}
+}
+
+// resolveWiredBody reads t's body sp, declared in p at the parameters params, args its
+// arguments: a record, a union, or the type a defined type is of. A machine
+// and an operation type have no wire form.
+func resolveWiredBody(w mut resolveWiredWalk, s mut store.Store, e Env, t dense.ID[store.TKey], p syntax.Parsed, params []string, sp dense.ID[syntax.Node], args []dense.ID[store.TKey]) bool {
+	match syntax.ViewOf(p.Tree, sp) {
+	case syntax.StructType as st:
+		w.resolveWiredRecord(s, e, p, params, st.Fields, args)
+	case syntax.InterfaceType:
+		let vs = if args.Len() > 0 { Variants(s, e, t) } else { members(s, e, t) }
+		if vs.Len() == 0 || vs[0] == t {
+			return false
+		}
+		w.resolveWiredFail(s, e, []string{"WireMissingField", "WireUnknownTag"})
+		w.todo = w.todo.Concat(vs)
 		true
-	case HBasic as b:
-		BasicName(b.Ord) == "string"
+	case syntax.MachineType:
+		false
+	case _:
+		let base = Resolve(s, Env{..inFile(e, p, e.depth), params: params}, sp)
+		w.todo = w.todo.Append(if args.Len() > 0 { store.TSubst(s, base, args) } else { base })
+		true
+	}
+}
+
+// resolveWiredVariant reads the inline variant name of the union sp: a record at the
+// union's parameters its fields mention (localVariant).
+func resolveWiredVariant(w mut resolveWiredWalk, s mut store.Store, e Env, p syntax.Parsed, params []string, sp dense.ID[syntax.Node], name string, args []dense.ID[store.TKey]) bool {
+	match syntax.ViewOf(p.Tree, sp) {
+	case syntax.InterfaceType as it:
+		for m in listIDs(p, it.Members) {
+			match syntax.ViewOf(p.Tree, m) {
+			case syntax.VariantSpec as vs:
+				if nameText(p, vs.Name) == name {
+					let used = mentioned(p, vs.Fields)
+					return w.resolveWiredRecord(s, e, p, slices.Filter(params, func(n string) bool { slices.Contains(used, n) }), vs.Fields, args)
+				}
+			case _:
+			}
+		}
+		false
 	case _:
 		false
 	}
 }
 
-// resolveWiredForm is what the declared types a wired[X] reaches add to its
-// row: record when one has a field, union when one is a union (the
-// prelude's Option too), refined when one is refined, and the functions
-// whose written rows join it.
-type resolveWiredForm { record bool, union bool, refined bool, fns []resolveWiredFn }
-
-// resolveWiredFn is a function of the package a wire form calls: its file
-// and its type, and whether its error row joins a decode's (ParseX and
-// WireRead do) and its capability row wired's needs (ParseX and Wire do).
-type resolveWiredFn { p syntax.Parsed, sig dense.ID[syntax.Node], errs bool, uses bool }
-
-// resolveWiredAt is a type expression still to walk and its environment.
-type resolveWiredAt { e Env, x dense.ID[syntax.Node] }
-
-// resolveWiredForms walks what the wire form of the type x reaches through
-// the package's declarations, each once (wirecall.go wireEach and wireRow):
-// none when it meets a form wired cannot resolve.
-func resolveWiredForms(s mut store.Store, e Env, x dense.ID[syntax.Node]) option.Option[resolveWiredForm] {
-	let mut form = resolveWiredForm{record: false, union: false, refined: false, fns: []resolveWiredFn{}}
-	let mut todo = []resolveWiredAt{resolveWiredAt{e: e, x: x}}
-	let mut seen = []dense.ID[store.Decl]{}
-	let mut i = 0
-	for i < todo.Len() {
-		let at = todo[i]
-		i = i + 1
-		match wireReach(s, at.e, at.x) {
-		case option.Some[wireReached] as r:
-			form.union = form.union || r.Value.union
-		case option.None:
-			return option.None
-		}
-		for l in resolveWiredLocals(s, at.e, at.x) {
-			if slices.Contains(seen, l.Decl) {
-				continue
-			}
-			seen = seen.Append(l.Decl)
-			match resolveWiredDecl(s, e, l, &form) {
-			case option.Some{Value: next}:
-				todo = todo.Concat(next)
-			case option.None:
-				return option.None
-			}
-		}
+func resolveWiredRecord(w mut resolveWiredWalk, s mut store.Store, e Env, p syntax.Parsed, params []string, l dense.ID[syntax.Node], args []dense.ID[store.TKey]) bool {
+	let n = w.resolveWiredFields(s, Env{..inFile(e, p, 0), params: params}, l, args)
+	if n > 0 {
+		w.resolveWiredFail(s, e, []string{"WireMissingField"})
 	}
-	option.Some{Value: form}
+	n >= 0
 }
 
-// resolveWiredLocals is the package's types the type x names where its wire
-// form reads them: x itself, or an element of a slice, a map, a tuple or an
-// Option.
-func resolveWiredLocals(s mut store.Store, e Env, x dense.ID[syntax.Node]) []HLocal {
-	let ux = unparen(e.p, x)
-	let mut parts = []dense.ID[syntax.Node]{}
-	match syntax.ViewOf(e.p.Tree, ux) {
-	case syntax.ArrayType as a:
-		parts = parts.Append(a.Elt)
-	case syntax.MapType as m:
-		parts = parts.Append(m.Value)
-	case syntax.TupleExpr as tu:
-		parts = listIDs(e.p, tu.Elts)
-	case syntax.IndexExpr as ix:
-		parts = listIDs(e.p, ix.Indices)
-	case _:
-		match headOf(*s, e, ux) {
-		case HLocal as l:
-			return []HLocal{l}
-		case _:
+// resolveWiredFields puts the types of the record fields l at args in the walk, an
+// included record's fields in its place, and is how many there are: -1 when
+// one is unexported, so that only the package builds the record. An
+// import's included record adds its recorded rows.
+func resolveWiredFields(w mut resolveWiredWalk, s mut store.Store, e Env, l dense.ID[syntax.Node], args []dense.ID[store.TKey]) int {
+	let mut n = 0
+	for f in listIDs(e.p, syntax.FieldListOf(e.p.Tree, l).List) {
+		if syntax.KindOf(e.p.Tree, f) != syntax.KField {
+			return -1
+		}
+		let fd = syntax.FieldOf(e.p.Tree, f)
+		for x in listIDs(e.p, fd.Names) {
+			let c = nameText(e.p, x)[0:1]
+			if strings.ToUpper(c) != c || strings.ToLower(c) == c {
+				return -1
+			}
+		}
+		match dense.Unpack(fd.Type) {
+		case option.Some{Value: ft}:
+			let t0 = Resolve(s, e, ft)
+			let t = if args.Len() > 0 { store.TSubst(s, t0, args) } else { t0 }
+			if fd.Dots < 0 {
+				w.todo = w.todo.Append(t)
+				n = n + 1
+				continue
+			}
+			let m = w.resolveWiredIncluded(s, e, t)
+			if m < 0 {
+				return -1
+			}
+			n = n + m
+		case option.None:
+			return -1
 		}
 	}
-	let mut out = []HLocal{}
-	for part in parts {
-		out = out.Concat(resolveWiredLocals(s, e, part))
+	n
+}
+
+// resolveWiredIncluded puts the fields of the included record t in the walk, as fields
+// does.
+func resolveWiredIncluded(w mut resolveWiredWalk, s mut store.Store, e Env, t dense.ID[store.TKey]) int {
+	let k = store.KindOfType(*s, t)
+	let o = store.OriginOfType(*s, t)
+	if k == store.KForeign || k == store.KInstance && o.Import != uint32(0) {
+		w.todo = w.todo.Append(t)
+		return 0
+	}
+	if e.depth >= 64 || k != store.KNamed && k != store.KInstance {
+		return -1
+	}
+	let args = if k == store.KInstance { store.OperandsOf(*s, t) } else { []dense.ID[store.TKey]{} }
+	let name = if k == store.KInstance { store.DeclText(*s, int(o.Decl)) } else { store.TypeNameText(*s, store.ArgOf(*s, t)) }
+	match store.Lookup(*s, name) {
+	case option.Some{Value: d}:
+		let row = store.DeclOf(*s, d)
+		if int(row.File) >= e.files.Len() {
+			return -1
+		}
+		let p = e.files[int(row.File)]
+		for r in Records(p, false) {
+			if r.Name == name {
+				return w.resolveWiredFields(s, Env{..inFile(e, p, e.depth+1), params: r.Params}, r.Fields, args)
+			}
+		}
+		-1
+	case option.None:
+		-1
+	}
+}
+
+// resolveWiredOperands is f's signature's operands: its parameters, its result and its
+// two rows. The rows it writes read no wire form of t, which is being
+// resolved.
+func resolveWiredOperands(f resolveWiredFn, s mut store.Store, e Env, t dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let sig = Resolve(s, Env{..inFile(e, f.p, e.depth), wired: e.wired.Append(t)}, f.sig)
+	store.OperandsOf(*s, sig)
+}
+
+// resolveWiredPaired adds the rows of t's by-name pair, ParseX(b B) X and Wire(x X) B,
+// or the append form's, ParseX(b []byte) X and Wire(x X, into []byte)
+// []byte, whose base is a string (wirecall.go wirePair), and puts B in the
+// walk; false when the package declares no pair of t of either shape.
+func resolveWiredPaired(w mut resolveWiredWalk, s mut store.Store, e Env, fns []resolveWiredFn, t dense.ID[store.TKey], parts resolveWiredParts) bool {
+	if parts.parse < 0 || parts.wire < 0 {
+		return false
+	}
+	let ps = fns[parts.parse].resolveWiredOperands(s, e, t)
+	let ws = fns[parts.wire].resolveWiredOperands(s, e, t)
+	if ps.Len() != 4 || ws.Len() != 4 && ws.Len() != 5 {
+		return false
+	}
+	let base = ws[ws.Len()-3]
+	if ps[0] != base || ps[1] != t || ws[0] != t || store.OperandsOf(*s, ws[ws.Len()-2]).Len() > 0 {
+		return false
+	}
+	if ws.Len() == 5 && (ws[1] != base || base != store.TSlice(s, store.TBasic(s, basicOrdinal("byte")))) {
+		return false
+	}
+	w.form.errs = resolveWiredJoin(w.form.errs, store.OperandsOf(*s, ps[2]))
+	w.form.uses = resolveWiredJoin(resolveWiredJoin(w.form.uses, store.OperandsOf(*s, ps[3])), store.OperandsOf(*s, ws[ws.Len()-1]))
+	if ws.Len() == 4 {
+		w.todo = w.todo.Append(base)
+	}
+	true
+}
+
+// resolveWiredParts is the functions of a list that wired[X] reads for the
+// type X alone, by position: its ParseX and its Wire(x X), -1 with none, and
+// its WireReads.
+type resolveWiredParts { parse int, wire int, reads []int }
+
+// resolveWiredPartsOf is the one place that finds the functions of a type by
+// their names: the rows of wired[X] read them (resolveWiredDeclared), and so
+// does the summary, for the declarations its digest covers (WiredFuncs).
+func resolveWiredPartsOf(fns []resolveWiredFn, name string) resolveWiredParts {
+	let mut out = resolveWiredParts{parse: -1, wire: -1, reads: []int{}}
+	let parse = parseName(name)
+	for i in 0..fns.Len() {
+		if fns[i].name == parse {
+			if out.parse < 0 {
+				out.parse = i
+			}
+		} else if fns[i].first == name && fns[i].name == "Wire" {
+			if out.wire < 0 {
+				out.wire = i
+			}
+		} else if fns[i].first == name && fns[i].name == "WireRead" {
+			out.reads = out.reads.Append(i)
+		}
 	}
 	out
 }
 
-// resolveWiredDecl adds to form what the wire form of the declared type l
-// adds itself, and is the types that form reaches next: none when l has no
-// wire form read here.
-func resolveWiredDecl(s mut store.Store, e Env, l HLocal, form mut resolveWiredForm) option.Option[[]resolveWiredAt] {
-	match aliasTarget(*s, l.Decl, e.files) {
-	case option.Some[AliasOf] as a:
-		return option.Some{Value: []resolveWiredAt{resolveWiredAt{e: inFile(e, a.Value.p, e.depth), x: a.Value.x}}}
-	case option.None:
-	}
-	let file = int(store.DeclOf(*s, l.Decl).File)
-	if file >= e.files.Len() {
-		return option.None
-	}
-	let p = e.files[file]
-	let inner = inFile(e, p, e.depth)
-	for r in Refined(p) {
-		if r.Name == l.Name {
-			form.refined = true
-			return option.Some{Value: []resolveWiredAt{}}
-		}
-	}
-	let parses = resolveWiredFns(e, parseName(l.Name), "")
-	let wires = resolveWiredFns(e, "Wire", l.Name)
-	if parses.Len() == 1 && wires.Len() == 1 {
-		return resolveWiredPair(e, l.Name, parses[0], wires[0], form)
-	}
-	for f in resolveWiredFns(e, "WireRead", l.Name) {
-		form.fns = form.fns.Append(resolveWiredFn{..f, uses: false})
-	}
-	for r in Records(p, store.PathOf(*s) == "prelude") {
-		if r.Name == l.Name {
-			form.record = form.record || fieldCount(p, r.Fields) > 0
-			return resolveWiredFields(inner, r.Fields)
-		}
-	}
-	match unionMembers(*s, e.files, l.Decl) {
-	case option.Some{Value: u}:
-		form.union = true
-		let mut out = []resolveWiredAt{}
-		for m in u.members {
-			let at = match syntax.ViewOf(u.p.Tree, m) {
-			case syntax.VariantSpec as vs:
-				vs.Name
-			case _:
-				m
-			}
-			out = out.Append(resolveWiredAt{e: inner, x: at})
-		}
-		return option.Some{Value: out}
-	case option.None:
-	}
-	for d in Defined(p) {
-		if d.Name == l.Name {
-			return option.Some{Value: []resolveWiredAt{resolveWiredAt{e: inner, x: d.Base}}}
-		}
-	}
-	option.None
-}
+// WiredFunc is a function's declaration: Decl of the package's file File.
+type WiredFunc { File int, Decl dense.ID[syntax.Node] }
 
-// resolveWiredFields is the types of a record's fields: none when one is
-// unexported (the record is built only by its package, so it has no wire
-// form) or includes a record that has its own pair.
-func resolveWiredFields(e Env, l dense.ID[syntax.Node]) option.Option[[]resolveWiredAt] {
-	let mut out = []resolveWiredAt{}
-	for f in listIDs(e.p, syntax.FieldListOf(e.p.Tree, l).List) {
-		if syntax.KindOf(e.p.Tree, f) != syntax.KField {
-			return option.None
-		}
-		let fd = syntax.FieldOf(e.p.Tree, f)
-		for n in listIDs(e.p, fd.Names) {
-			let c = nameText(e.p, n)[0:1]
-			if strings.ToUpper(c) != c || strings.ToLower(c) == c {
-				return option.None
+// WiredFuncs is the functions of files that wired[X] reads for the types X
+// named names, exported or not: a change of one's rows changes the wire form
+// of every type that reaches X.
+func WiredFuncs(files []syntax.Parsed, names []string) []WiredFunc {
+	let mut out = []WiredFunc{}
+	if names.Len() == 0 {
+		return out
+	}
+	let fns = resolveWiredFns(files)
+	for name in names {
+		let parts = resolveWiredPartsOf(fns, name)
+		for i in []int{parts.parse, parts.wire}.Concat(parts.reads) {
+			if i >= 0 {
+				out = out.Append(fns[i].at)
 			}
 		}
-		match dense.Unpack(fd.Type) {
-		case option.Some[dense.ID[syntax.Node]] as t:
-			if fd.Dots >= 0 && resolveWiredFns(e, "Wire", resolveWiredText(e.p, t.Value)).Len() > 0 {
-				return option.None
-			}
-			out = out.Append(resolveWiredAt{e: e, x: t.Value})
-		case option.None:
-			return option.None
-		}
 	}
-	option.Some{Value: out}
+	out
 }
 
-// resolveWiredPair adds the by-name pair parse and wire of the type name to
-// form, and is the base it reads: B of ParseX(b B) X and Wire(x X) B, and
-// nothing more of the append form, whose base is string (wirecall.go
-// wirePair). Two functions of another shape, or whose own rows write
-// wired, are not read here.
-func resolveWiredPair(e Env, name string, parse resolveWiredFn, wire resolveWiredFn, form mut resolveWiredForm) option.Option[[]resolveWiredAt] {
-	let (ps, pr, _) = resolveWiredSides(parse)
-	let (ws, wr, failing) = resolveWiredSides(wire)
-	if ps.Len() != 1 || pr.Len() != 1 || wr.Len() != 1 || ws.Len() < 1 || ws.Len() > 2 || failing {
-		return option.None
-	}
-	let base = resolveWiredText(parse.p, ps[0])
-	let writes = resolveWiredText(wire.p, wr[0])
-	if resolveWiredText(parse.p, pr[0]) != name || resolveWiredText(wire.p, ws[0]) != name || base != writes {
-		return option.None
-	}
-	if strings.Contains(resolveWiredText(parse.p, parse.sig), "wired") || strings.Contains(resolveWiredText(wire.p, wire.sig), "wired") {
-		return option.None
-	}
-	let appends = ws.Len() == 2
-	if appends && (base != "[]byte" || resolveWiredText(wire.p, ws[1]) != "[]byte") {
-		return option.None
-	}
-	form.fns = form.fns.Append(parse).Append(resolveWiredFn{..wire, errs: false})
-	option.Some{Value: if appends { []resolveWiredAt{} } else { []resolveWiredAt{resolveWiredAt{e: inFile(e, parse.p, e.depth), x: ps[0]}} }}
-}
-
-// resolveWiredFns is the package's functions of no type parameter named
-// name, of those whose first parameter is of the type first when first is
-// not "".
-func resolveWiredFns(e Env, name string, first string) []resolveWiredFn {
+// resolveWiredFns is the package's functions that may be a part of a wire
+// form, read once for a walk.
+func resolveWiredFns(files []syntax.Parsed) []resolveWiredFn {
 	let mut out = []resolveWiredFn{}
-	for p in e.files {
+	for file, p in files {
 		if p.Failed {
 			continue
 		}
 		for d in topDecls(p) {
-			match syntax.ViewOf(p.Tree, d) {
-			case syntax.FuncDecl as fd:
-				if nameText(p, fd.Name) != name || isSome(dense.Unpack(fd.TypeParams)) || isSome(dense.Unpack(fd.Recv)) {
-					continue
-				}
-				let f = resolveWiredFn{p: p, sig: fd.Type, errs: true, uses: true}
-				let (params, _, _) = resolveWiredSides(f)
-				if first == "" || params.Len() > 0 && resolveWiredText(p, resolveWiredLent(p, params[0])) == first {
-					out = out.Append(f)
-				}
-			case _:
+			if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
+				continue
+			}
+			let fd = syntax.FuncDeclOf(p.Tree, d)
+			let name = nameText(p, fd.Name)
+			let part = name == "Wire" || name == "WireRead" || strings.HasPrefix(name, "Parse") || strings.HasPrefix(name, "parse")
+			if part && !isSome(dense.Unpack(fd.TypeParams)) && !isSome(dense.Unpack(fd.Recv)) {
+				out = out.Append(resolveWiredFn{p: p, at: WiredFunc{File: file, Decl: d}, name: name, first: resolveWiredFirst(p, fd.Type), sig: fd.Type})
 			}
 		}
 	}
 	out
 }
 
-// resolveWiredLent is X of the parameter type mut X, and any other type x.
-func resolveWiredLent(p syntax.Parsed, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
-	if syntax.KindOf(p.Tree, x) == syntax.KStarExpr { syntax.StarExprOf(p.Tree, x).X } else { x }
-}
-
-// resolveWiredText is the source text of x, all its tokens ("[]byte").
-func resolveWiredText(p syntax.Parsed, x dense.ID[syntax.Node]) string { syntax.SourceOf(p)[syntax.NodePos(p, x):syntax.NodeEnd(p, x)] }
-
-// resolveWiredSides is f's parameter types, one per name, its result types,
-// and whether it writes an error row.
-func resolveWiredSides(f resolveWiredFn) ([]dense.ID[syntax.Node], []dense.ID[syntax.Node], bool) {
-	let ft = syntax.FuncTypeOf(f.p.Tree, f.sig)
-	let params = resolveWiredTypes(f.p, ft.Params)
-	let mut results = []dense.ID[syntax.Node]{}
-	let mut failing = false
-	match dense.Unpack(ft.Results) {
-	case option.Some[dense.ID[syntax.Node]] as rs:
-		for r in resolveWiredTypes(f.p, rs.Value) {
-			if syntax.KindOf(f.p.Tree, r) == syntax.KErrorRow {
-				failing = true
-			} else {
-				results = results.Append(r)
-			}
-		}
+// resolveWiredFirst is the text of the first parameter's type of the
+// function type sig, X of a lent mut X; "" with no parameter.
+func resolveWiredFirst(p syntax.Parsed, sig dense.ID[syntax.Node]) string {
+	let fs = syntax.FieldListOf(p.Tree, syntax.FuncTypeOf(p.Tree, sig).Params).List
+	if syntax.Len(fs) == 0 || syntax.KindOf(p.Tree, syntax.Item(p.Tree, fs, 0)) != syntax.KField {
+		return ""
+	}
+	match dense.Unpack(syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fs, 0)).Type) {
+	case option.Some{Value: t}:
+		let x = if syntax.KindOf(p.Tree, t) == syntax.KStarExpr { syntax.StarExprOf(p.Tree, t).X } else { t }
+		syntax.SourceOf(p)[syntax.NodePos(p, x):syntax.NodeEnd(p, x)]
 	case option.None:
+		""
 	}
-	(params, results, failing)
 }
 
-// resolveWiredTypes is the types of the field list l, one per name.
-func resolveWiredTypes(p syntax.Parsed, l dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
-	let mut out = []dense.ID[syntax.Node]{}
-	if syntax.KindOf(p.Tree, l) != syntax.KFieldList {
-		return out
-	}
-	for f in listIDs(p, syntax.FieldListOf(p.Tree, l).List) {
-		if syntax.KindOf(p.Tree, f) != syntax.KField {
+// WireForm is the rows of wired[X] for the type X, Name of the package Path,
+// in the pool of the interface that records it, X's own parameters its type
+// parameters: what an importer writing wired[X] reads.
+type WireForm { Path string, Name string, Errs []dense.ID[store.TKey], Uses []dense.ID[store.TKey] }
+
+// resolveWires is the wire form of each exported type of the package that
+// has one, by the derivation the package's own rows read (resolveWiredOf).
+// An alias of an import's type records it under that type's name too, which
+// is the name an importer that reads this package alone gives it.
+func resolveWires(s mut store.Store, e Env) []WireForm {
+	let fns = resolveWiredFns(e.files)
+	let mut out = []WireForm{}
+	for i in 0..store.NumDecls(*s) {
+		let d = store.DeclAt(*s, i)
+		let name = store.DeclText(*s, i)
+		if store.KindName(int(store.DeclOf(*s, d).Kind)) != "type" || name == "" || name[0] < 65 || name[0] > 90 {
 			continue
 		}
-		let fd = syntax.FieldOf(p.Tree, f)
-		match dense.Unpack(fd.Type) {
-		case option.Some[dense.ID[syntax.Node]] as t:
-			out = out.Append(t.Value)
-			for _ in 1..syntax.Len(fd.Names) {
-				out = out.Append(t.Value)
+		let mut ps = []dense.ID[store.TKey]{}
+		for j in 0..localKinds(e, d).Len() {
+			ps = ps.Append(store.TParam(s, j))
+		}
+		let t = if ps.Len() > 0 { store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(i)}, ps) } else { named(s, e, HLocal{Decl: d, Name: name}) }
+		match resolveWiredOf(s, e, fns, t) {
+		case option.Some{Value: form}:
+			out = out.Append(WireForm{Path: store.PathOf(*s), Name: name, Errs: form.errs, Uses: form.uses})
+			let id = resolveWiredIdentity(*s, e, t)
+			if id.Name != "" && store.OperandsOf(*s, t).Len() == 0 {
+				out = out.Append(WireForm{Path: id.Path, Name: id.Name, Errs: form.errs, Uses: form.uses})
 			}
 		case option.None:
 		}
 	}
 	out
-}
-
-// resolveWiredRow is what the declared types X reaches add to the row of
-// x, wired[X] (wiredParams resolved it): in an error row WireMissingField
-// for a record with fields or a union, WireUnknownTag for a union,
-// Unsatisfied for a refined type and the errors of each ParseX and
-// WireRead; in a capability row the capabilities of each ParseX and Wire
-// (wirecall.go wireRow, wireNeedsRow; types.md, Codecs 2, 9).
-func resolveWiredRow(s mut store.Store, e Env, x dense.ID[syntax.Node], uses bool) []dense.ID[store.TKey] {
-	let mut ts = []dense.ID[store.TKey]{}
-	let ix = syntax.IndexExprOf(e.p.Tree, unparen(e.p, x))
-	match resolveWiredForms(s, e, syntax.Item(e.p.Tree, ix.Indices, 0)) {
-	case option.Some{Value: form}:
-		if !uses {
-			let mut names = []string{}
-			if form.record || form.union {
-				names = names.Append("WireMissingField")
-			}
-			if form.union {
-				names = names.Append("WireUnknownTag")
-			}
-			if form.refined {
-				names = names.Append("Unsatisfied")
-			}
-			for n in names {
-				let f = foreignIndex(e, "-", n)
-				ts = ts.Append(if f >= 0 { store.TForeign(s, f) } else { invalidType(s) })
-			}
-		}
-		for f in form.fns {
-			if (if uses { f.uses } else { f.errs }) {
-				let sig = Resolve(s, inFile(e, f.p, e.depth), f.sig)
-				let ops = store.OperandsOf(*s, sig)
-				for t in store.OperandsOf(*s, ops[ops.Len()-(if uses { 1 } else { 2 })]) {
-					ts = ts.Append(t)
-				}
-			}
-		}
-	case option.None:
-	}
-	ts
 }
 
 // WiredConcreteTypeIsItsParameterInstance: wired[W[X]] of a concrete X
@@ -1389,6 +1514,11 @@ law WiredConcreteTypeIsItsParameterInstance(n int, w int) {
 		("Own", []string{"WireMissingField", "main.Bad"}, []string{}),
 		("Wide", []string{"WireMissingField", "Unsatisfied", "main.Bad"}, []string{"main.Clock"}),
 		("Maybe", []string{"WireMissingField", "WireUnknownTag"}, []string{}),
+		("Twin[Mode]", []string{"WireMissingField", "main.Bad"}, []string{"main.Clock"}),
+		("Either[Port]", []string{"WireMissingField", "WireUnknownTag", "Unsatisfied"}, []string{}),
+		("Many[Tag]", []string{"main.Bad"}, []string{}),
+		("Nest[Mode]", []string{"WireMissingField", "main.Bad"}, []string{"main.Clock"}),
+		("Read", []string{"main.Bad", "Unsatisfied"}, []string{}),
 		("Shut", []string{"-"}, []string{}),
 		("duration", []string{"-"}, []string{}),
 		("func()", []string{"-"}, []string{}),
@@ -1401,7 +1531,7 @@ law WiredConcreteTypeIsItsParameterInstance(n int, w int) {
 	let ofiles = []syntax.Parsed{op}
 	let os = bind.Collect("option", []bind.File{bind.File{Name: "option.ergo", Parsed: op}})
 	let opt = Interface(os, ofiles, SolveKinds(os, ofiles, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
-	let decls = "import option\n\ntype Point { X int }\ntype Blank {}\ntype Shape = Dot { At Point } | Blank\ntype Off {}\ntype On {}\ntype Bare = Off | On\ntype Empty {}\ntype Port int where it > 0\ntype Bad { Text string }\ntype Clock {\n\tNow() int,\n}\ntype Mode { name string }\nfunc ParseMode(b string) Mode fails Bad needs Clock { Mode{name: b} }\nfunc Wire(m Mode) string { m.name }\ntype Tag { text string }\nfunc ParseTag(b []byte) Tag fails Bad { Tag{text: string(b)} }\nfunc Wire(t Tag, into []byte) []byte { into }\ntype Boxed { ..Point, Z int }\ntype Modes []Mode\ntype Spot = Point\ntype Leaf {}\ntype Tree = Leaf | Node { Kids []Tree }\ntype Rd {}\ntype Own { S string }\nfunc WireRead(x mut Own, r Rd) fails Bad {}\ntype Wide { M Mode, P Port }\ntype Maybe { O option.Option[int] }\ntype Shut { name string }\n"
+	let decls = "import option\n\ntype Point { X int }\ntype Blank {}\ntype Shape = Dot { At Point } | Blank\ntype Off {}\ntype On {}\ntype Bare = Off | On\ntype Empty {}\ntype Port int where it > 0\ntype Bad { Text string }\ntype Clock {\n\tNow() int,\n}\ntype Mode { name string }\nfunc ParseMode(b string) Mode fails Bad needs Clock { Mode{name: b} }\nfunc Wire(m Mode) string { m.name }\ntype Tag { text string }\nfunc ParseTag(b []byte) Tag fails Bad { Tag{text: string(b)} }\nfunc Wire(t Tag, into []byte) []byte { into }\ntype Boxed { ..Point, Z int }\ntype Modes []Mode\ntype Spot = Point\ntype Leaf {}\ntype Tree = Leaf | Node { Kids []Tree }\ntype Rd {}\ntype Own { S string }\nfunc WireRead(x mut Own, r Rd) fails Bad {}\ntype Wide { M Mode, P Port }\ntype Maybe { O option.Option[int] }\ntype Shut { name string }\ntype Twin[T wire] { V T, W []T }\ntype Either[T wire] = Left { V T } | Right\ntype Right {}\ntype Many[T wire] []T\ntype Nest[T wire] { ..Twin[T], N []Nest[T] }\ntype Read { name string }\nfunc ParseRead(b string) Read fails Bad | wired[Port] | wired[Read] { Read{name: b} }\nfunc Wire(r Read) string { r.name }\n"
 	let body = "type C func() fails wired[\(strings.ReplaceAll(wrap, "@", x))] needs wired[\(strings.ReplaceAll(wrap, "@", x))]\ntype G[T] func() fails wired[\(strings.ReplaceAll(wrap, "@", "T"))] needs wired[\(strings.ReplaceAll(wrap, "@", "T"))]\n"
 	let dp = syntax.Parse(decls)
 	let p = syntax.Parse("import option\n\n" + body)
@@ -1444,6 +1574,82 @@ law WiredConcreteTypeIsItsParameterInstance(n int, w int) {
 	true
 }
 
+// WiredOfAnImportedTypeIsItsPackagesRow: the rows of wired[W[A.T]] in an
+// importer of the package A (W a slice, a map, an Option, a tuple or
+// nothing) are those of wired[W[T]] inside A, for a T that is a record, a
+// union, a refined type, a by-name pair, an own read, a generic at a type or
+// at the importer's own instance, an Option of one, a type that reaches an
+// unexported one, and for a type of a package that imports A read by an
+// importer of that package alone; a T with no wire form has none in both
+// (WireForm; wirecall.go wireRow, wireNeedsRow).
+law WiredOfAnImportedTypeIsItsPackagesRow(n int, w int) {
+	let xs = [](string, string){
+		("Rec", "lib.Rec"),
+		("Shape", "lib.Shape"),
+		("Port", "lib.Port"),
+		("Mode", "lib.Mode"),
+		("Own", "lib.Own"),
+		("Deep", "lib.Deep"),
+		("Tree", "lib.Tree"),
+		("Maybe", "lib.Maybe"),
+		("Box[Mode]", "lib.Box[lib.Mode]"),
+		("Box[Box[Port]]", "lib.Box[lib.Box[lib.Port]]"),
+		("Box[Own]", "mine[lib.Own]"),
+		("Either[Mode]", "lib.Either[lib.Mode]"),
+		("Same", "lib.Same"),
+		("Shut", "lib.Shut"),
+		("Mode", "mid.U"),
+		("Deep", "mid.Held"),
+	}
+	let (inside, outside) = xs[(n%xs.Len()+xs.Len())%xs.Len()]
+	let wraps = []string{"@", "[]@", "Map[string, @]", "option.Option[@]", "(int, @)"}
+	let wrap = wraps[(w%wraps.Len()+wraps.Len())%wraps.Len()]
+	let row = func(x string) string {
+		let t = strings.ReplaceAll(wrap, "@", x)
+		"type C func() fails wired[\(t)] needs wired[\(t)]\n"
+	}
+	let op = "type Option[T] = Some[T]{Value T} | None\n"
+	let lib = "import option\n\n" + row(inside) + "type Rec { X int }\ntype Dot { At Rec }\ntype Blank {}\ntype Shape = Dot | Blank\ntype Port int where it > 0\ntype Bad { Text string }\ntype Worse { Text string }\ntype Clock {\n\tNow() int,\n}\ntype Mode { name string }\nfunc ParseMode(b string) Mode fails Bad needs Clock { Mode{name: b} }\nfunc Wire(m Mode) string { m.name }\ntype Rd {}\ntype Own { S string }\nfunc WireRead(x mut Own, r Rd) fails Worse {}\ntype inner { text string }\nfunc parseInner(b string) inner fails Worse needs Clock { inner{text: b} }\nfunc Wire(m inner) string { m.text }\ntype Deep { I inner }\ntype Leaf {}\ntype Tree = Leaf | Node { Kids []Tree }\ntype Maybe { O option.Option[Port] }\ntype Box[T wire] { V T }\ntype Either[T wire] = Left { V T } | Right\ntype Right {}\ntype Same = Mode\ntype Shut { name string }\n"
+	let mid = "import ex/lib\n\ntype U = lib.Mode\n\ntype Held { D lib.Deep }\n"
+	let far = strings.HasPrefix(outside, "mid.")
+	let app = "import option\nimport \(if far { "ex/mid" } else { "ex/lib" })\n\n\(row(outside))type mine[T wire] { V T }\n"
+	let mut deps = []Iface{}
+	let mut got = [][]string{}
+	for pkg in [](string, string){("option", op), ("ex/lib", lib), ("ex/mid", mid), ("ex/app", app)} {
+		let (path, text) = pkg
+		let p = syntax.Parse(text)
+		assert !p.Failed
+		let files = []syntax.Parsed{p}
+		let mut s = bind.Collect(path, []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+		let made = deps
+		let own = slices.Transform(store.ImportPaths(s), func(q string) Iface { made[slices.IndexFunc(made, func(d Iface) bool { d.Path == q })] })
+		let mut foreign = []Foreign{}
+		for f in []string{"WireWrongKind", "WireMissingField", "WireUnknownTag", "Unsatisfied"} {
+			foreign = foreign.Append(Foreign{Qual: "-", Name: f, Arity: 0, Path: "", Print: f, Key: f, Variants: []int{}, VarArgs: [][]int{}})
+		}
+		foreign = WithReach(WithAliases(foreign, s, own), s, own)
+		let kinds = SolveKinds(s, files, ExtOf(s, own))
+		deps = deps.Append(Interface(s, files, kinds, ExtOf(s, own), foreign, own))
+		for def in Defined(p) {
+			if def.Name != "C" {
+				continue
+			}
+			let env = NewEnv(s, files, p, []string{}, kinds, ExtOf(s, own), foreign, own)
+			let names = Names{Params: []string{}, Foreign: foreign, Pkg: lastOf(path), Deps: own}
+			assert WiredOfType(&s, env, def.Base) == (inside == "Shut")
+			let sig = Resolve(&s, env, def.Base)
+			let ops = store.OperandsOf(s, sig)
+			for at in []int{2, 1} {
+				let ts = store.OperandsOf(s, ops[ops.Len()-at])
+				got = got.Append(slices.Sort(slices.Transform(ts, func(t dense.ID[store.TKey]) string { Text(s, names, t) })))
+			}
+		}
+	}
+	assert got.Len() == 4
+	assert inside == "Shut" || got[0].Len() > 0 && !slices.Contains(got[0], "invalid type")
+	got[0] == got[2] && got[1] == got[3]
+}
+
 // namesOption is whether x names the prelude's Option: option.Option, the
 // prelude's own Option, or the Option a package declaring it names.
 func namesOption(s store.Store, e Env, x dense.ID[syntax.Node]) bool {
@@ -1467,13 +1673,13 @@ func namesOption(s store.Store, e Env, x dense.ID[syntax.Node]) bool {
 }
 
 // WiredOfType reports whether the type expression x writes a wired[T] the
-// package's declarations do not resolve (wiredParams).
+// package does not resolve (resolveWiredElem): X has no wire form.
 func WiredOfType(s mut store.Store, e Env, x dense.ID[syntax.Node]) bool {
 	match syntax.ViewOf(e.p.Tree, x) {
 	case syntax.IndexExpr as ix:
 		if nameText(e.p, ix.X) == "wired" {
-			match wiredParams(s, e, x) {
-			case option.Some[wireReached]:
+			match resolveWiredElem(s, e, x) {
+			case option.Some:
 				return false
 			case option.None:
 				return true
@@ -2029,7 +2235,7 @@ func addUnion(s mut store.Store, e Env, out mut infer.Unions, t dense.ID[store.T
 // UnionsOfHoldsUnionsOnly: of a package declaring a union of n inline
 // variants and a record member, the record and a lone record, the table
 // holds the union alone, with its members in order; no variant and no
-// record is a union.
+// resolveWiredRecord is a union.
 law UnionsOfHoldsUnionsOnly(xs []int) {
 	let n = 1 + xs.Len()%4
 	let mut b = strings.NewBuilder()

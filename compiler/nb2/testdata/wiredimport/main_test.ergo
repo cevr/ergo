@@ -1,0 +1,12 @@
+test OneLineIsOneLine { assert (try parse("{\"_tag\":\"One\",\"id\":4}")).Len() == 1 }
+
+test KeptLinesHoldTheirText {
+	let ls = try parse("{\"_tag\":\"One\",\"id\":4}\n{\"_tag\":\"Kept\",\"a\":{\"k\": [1, 2]}}\n")
+	assert ls.Len() == 2
+	match ls[1] {
+	case Kept as k:
+		assert k.A.String() == "{\"k\": [1, 2]}"
+	case One:
+		assert false
+	}
+}

@@ -1,0 +1,22 @@
+import io
+import json
+import os
+import strings
+
+type Line = One{Id int} | Kept{A json.Raw}
+
+func parse(text string) []Line fails json.Malformed | wired[Line] {
+	let mut lines = []Line{}
+	for line in strings.Lines(text) {
+		lines = lines.Append(try json.Decode(json.Codec[Line]{MaxBytes: 0, MaxDepth: 0}, line))
+	}
+	lines
+}
+
+func main() needs os.Ambient {
+	let n = parse("{\"_tag\":\"One\",\"id\":4}").Len() catch {
+	case _:
+		-1
+	}
+	with context { io.Stdout: io.NewHost() } { io.Stdout.Println("\(n)") }
+}
