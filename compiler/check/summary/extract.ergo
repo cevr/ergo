@@ -430,21 +430,104 @@ func appendVarDeclItems(items mut []declItem, f int, p syntax.Parsed, d dense.ID
 	}
 }
 
-func sortDeclItems(items []declItem) []declItem {
-	let sorted = slices.SortFunc(items, func(a declItem, b declItem) int {
+// sortDeclItems is every one of items by kind and name. Those of one name are
+// ordered by extractOrderText, so neither the order of the files nor a
+// function's place in one is in the summary. Only a package the checker refuses
+// (types.md, Methods 3) has two of one name and one text; they keep their
+// source order.
+func sortDeclItems(items []declItem, parsed []syntax.Parsed) []declItem {
+	slices.SortFunc(items, func(a declItem, b declItem) int {
 		if a.Kind != b.Kind {
 			return int(a.Kind) - int(b.Kind)
 		}
-		strings.Compare(a.Name, b.Name)
-	})
-	let mut out = slices.WithCapacity[declItem](sorted.Len())
-	for i in 0..sorted.Len() {
-		if i > 0 && sorted[i].Kind == sorted[i-1].Kind && sorted[i].Name == sorted[i-1].Name {
-			continue
+		if a.Name != b.Name {
+			return strings.Compare(a.Name, b.Name)
 		}
-		out = out.Append(sorted[i])
+		let byText = strings.Compare(extractOrderText(parsed[a.FileIdx], a), extractOrderText(parsed[b.FileIdx], b))
+		if byText != 0 {
+			return byText
+		}
+		if a.FileIdx != b.FileIdx { a.FileIdx - b.FileIdx } else { dense.Index(a.Node) - dense.Index(b.Node) }
+	})
+}
+
+// extractOrderText orders the declarations of one name: a function's first
+// parameter's type, which tells functions of one name apart, then its
+// signature; of any other declaration its whole text.
+func extractOrderText(p syntax.Parsed, it declItem) string {
+	let textOf = func(id dense.ID[syntax.Node]) string { syntax.SourceOf(p)[syntax.NodePos(p, id):syntax.NodeEnd(p, id)] }
+	if it.Kind != DeclFunc {
+		return textOf(it.Node)
 	}
-	out
+	let ft = syntax.FuncDeclOf(p.Tree, it.Node).Type
+	let fields = syntax.FieldListOf(p.Tree, syntax.FuncTypeOf(p.Tree, ft).Params).List
+	let first = if syntax.Len(fields) == 0 {
+		""
+	} else {
+		match dense.Unpack(syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fields, 0)).Type) {
+		case option.Some{Value: t}:
+			textOf(t)
+		case option.None:
+			""
+		}
+	}
+	first + "\n" + textOf(ft)
+}
+
+// EverySameNamedExportIsInTheSummary: over a package of two or three exported
+// functions named Run (on a type, on a pointer to one, and the one plain
+// function), the summary shows each and survives a round trip, a change of any
+// one's signature moves the check digest and the interface digest, and a change
+// of its body moves neither. The same functions in the other order, each in a
+// file of its own, have the same summary. The bug: the summary kept the first
+// of a name, so an edit of another's signature reached no importer.
+law EverySameNamedExportIsInTheSummary(seed int) {
+	let drawn = seedMod(seed, 24)
+	let all = []string{"a A", "b *B", "c int"}
+	let mut heads = []string{all[drawn%3], all[(drawn+1+drawn/3%2)%3]}
+	if drawn/6%2 == 1 {
+		heads = heads.Append(all[(drawn+2-drawn/3%2)%3])
+	}
+	let depOf = func(edited int, more string, body string, split bool) Summary {
+		let mut files = []SourceFile{SourceFile{Name: "types.ergo", Text: "type A { N int }\n\ntype B { S string }\n"}}
+		for i, head in heads {
+			let text = "func Run(\(head)\(if i == edited { more } else { "" })) int {\n\t\(if i == edited { body } else { "1" })\n}\n"
+			files = files.Append(SourceFile{Name: "f\(i).ergo", Text: text})
+		}
+		if split {
+			files = slices.Reverse(files)
+		} else {
+			let mut text = ""
+			for f in files {
+				text = text + f.Text + "\n"
+			}
+			files = []SourceFile{SourceFile{Name: "dep.ergo", Text: text}}
+		}
+		SummarizeProgram([]SourceUnit{SourceUnit{PkgPath: "pkg/dep", PkgName: "dep", IsPrelude: false, Files: files}})[0]
+	}
+	let was = depOf(-1, "", "", false)
+	assert was.Header.Flags&FlagParseFailed == uint32(0)
+	let shown = Render(was)
+	for head in heads {
+		assert strings.Contains(shown, "Run(\(head)) int")
+	}
+	let mut ok = true
+	let got = Decode(Encode(was)) catch {
+	case _:
+		ok = false
+		was
+	}
+	assert ok && EqualSummary(got, was)
+	assert EqualSummary(depOf(-1, "", "", true), was)
+	for i in 0..heads.Len() {
+		let signed = depOf(i, ", more int", "1", false)
+		assert signed.Header.CheckDigest != was.Header.CheckDigest
+		assert InterfaceDigest(signed) != InterfaceDigest(was)
+		let bodied = depOf(i, "", "2", false)
+		assert bodied.Header.CheckDigest == was.Header.CheckDigest
+		assert InterfaceDigest(bodied) == InterfaceDigest(was)
+	}
+	true
 }
 
 func findExprFnIdx(k expr.Pkg, file int, decl dense.ID[syntax.Node]) int {
@@ -2205,7 +2288,7 @@ func extractWith(unit CheckedUnit, reached []string) Summary {
 			rawDecls = rawDecls.Append(declItem{Kind: DeclParse, Name: fnName, FileIdx: pr.File, Node: pr.Name, DirText: "", ParseIdx: i})
 		}
 	}
-	let decls = sortDeclItems(rawDecls)
+	let decls = sortDeclItems(rawDecls, unit.Parsed)
 
 	let mut headerFlags = if unit.IsPrelude { FlagPrelude } else { uint32(0) }
 	for f in 0..unit.Parsed.Len() {

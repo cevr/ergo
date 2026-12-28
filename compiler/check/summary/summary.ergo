@@ -220,7 +220,8 @@ type CheckSection {
 	ImportPaths []uint32,
 	// ImportCheck lists expected CheckDigest per import.
 	ImportCheck []Digest,
-	// DeclKinds through DeclDirectives store exported declarations sorted by (Kind, Name).
+	// DeclKinds through DeclDirectives store every exported declaration sorted by (Kind, Name); those of one
+	// name are in sortDeclItems' order.
 	DeclKinds      []uint8,
 	DeclNames      []uint32,
 	DeclSubs       []uint32,
@@ -865,7 +866,8 @@ func PackageName(s Summary) string {
 	SymText(s.Check.Syms, s.Header.PkgName)
 }
 
-// LookupExported looks up an exported declaration by kind and name using binary search on sorted Decls.
+// LookupExported looks up an exported declaration by kind and name using binary search on sorted Decls;
+// of functions of one name it is the first.
 func LookupExported(s Summary, kind uint8, name string) option.Option[ResolvedDecl] {
 	let n = s.Check.DeclNames.Len()
 	let mut lo = 0
@@ -876,13 +878,15 @@ func LookupExported(s Summary, kind uint8, name string) option.Option[ResolvedDe
 		let mn = SymText(s.Check.Syms, s.Check.DeclNames[mid])
 		if mk < kind || (mk == kind && mn < name) {
 			lo = mid + 1
-		} else if mk > kind || (mk == kind && mn > name) {
-			hi = mid
 		} else {
-			return option.Some{Value: ResolvedDecl{Kind: mk, Index: s.Check.DeclSubs[mid]}}
+			hi = mid
 		}
 	}
-	option.None
+	if lo < n && s.Check.DeclKinds[lo] == kind && SymText(s.Check.Syms, s.Check.DeclNames[lo]) == name {
+		option.Some{Value: ResolvedDecl{Kind: kind, Index: s.Check.DeclSubs[lo]}}
+	} else {
+		option.None
+	}
 }
 
 // LookupObject resolves a cross-package ObjectRef inside s when ImportPath matches PackagePath(s).
