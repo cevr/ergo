@@ -107,8 +107,8 @@
 # every path above and the origin: LAND_TOOLS=skip (tools and Go checks are
 # logged, not run) and LAND_KILL_AT=STEP (the lander kills itself there).
 # Under LAND_TOOLS=skip a command named by LAND_RESIDUE,
-# LAND_BODIES, LAND_STDSNAP, LAND_DODFLOOR, LAND_NATIVE_EXTERNS, LAND_STD_LAW_LEDGER
-# or LAND_SURFACES still runs: each variable is a dry case's seam, as LAND_AFTER is.
+# LAND_BODIES, LAND_STDSNAP, LAND_DODFLOOR, LAND_NATIVE_EXTERNS, LAND_STD_LAW_LEDGER,
+# LAND_NATIVE_ONLY or LAND_SURFACES still runs: each variable is a dry case's seam, as LAND_AFTER is.
 #   LAND_ERGO         the checker the reach importer lines run (empty: bin/ergo
 #                     built in the trial's scratch checkout, never the hub's)
 #   LAND_ERGO_BUILD   the command that builds that bin/ergo, run in the trial
@@ -503,7 +503,8 @@ source_counts() {
 
 # reach_checks asks bin/landreach for the checks the trial diff ($1 to
 # $2) reaches: the guard rows of scripts/land/reach.tsv and a bin/ergo check
-# of every touched Ergo package and its importers. reach reads the trial
+# of every touched Ergo package and its importers, but the native-only ones,
+# which it names and the Light verify checks (lander_native_only). reach reads the trial
 # tree, a scratch checkout of $2, so a package a head deletes (or leaves
 # without .ergo files) is not named as one, while its importers at the trial
 # still are. Before the trial's checker is built, a trial diff that touches
@@ -649,6 +650,8 @@ reach_checks() {
     return 1
   fi
   echo "== reach $rc_diff"
+  printf '%s\n' "$rc_out" | sed -n 's/^native only: .*$/-- reach: &: the Light verify checks it/p'
+  rc_out=$(printf '%s\n' "$rc_out" | sed '/^native only: /d')
   if [ -z "$rc_out" ]; then
     echo "-- reach: no check"
     if ! reach_law_ledger "$rc_tree" "$1" "$2"; then
@@ -992,6 +995,49 @@ vline_end() {
 STD_RUN='TestStdGoShareOnlyFalls|TestStdSnapshotIsCurrent|TestStdExternCallersHoldAuthority|TestStdLawLedger|TestStdHostProvidersHaveAuthority|TestStdCoverageIsTotal|TestStdFSScanLawsRun|TestExternArgumentClauses'
 SEAL_RUN='TestSealingIsTheVisibilityRule'
 
+# lander_native_only checks, with bin/ergo-self, the packages this landing
+# reaches that are native only: bin/ergo refuses one by name (S109), so
+# bin/landreach leaves them out of the reach lines and prints each as
+# "native only: DIR (WHY)". It asks the lane's own bin/landreach over the
+# landing's diff, as the pre-check's answer is not kept (a resumed landing and
+# --drop-bad have none). None named is no line. A red one fails the landing:
+# there is no base arm. Under LAND_TOOLS=skip it asks only the landreach a dry
+# case names (LAND_REACH), and runs only a checker one names (LAND_NATIVE_ONLY).
+lander_native_only() {
+  ln_check=${LAND_NATIVE_ONLY:-env CI=1 bin/ergo-self check}
+  if [ "$TOOLS" = skip ] && [ -z "${LAND_REACH:-}" ]; then
+    echo "-- the native-only packages' Ergo check (skipped: LAND_TOOLS=skip): $ln_check of each package bin/landreach names"
+    return 0
+  fi
+  if ! ln_out=$(REACH_ROOT=. REACH_DIFF=$P..HEAD REACH_TSV=$HERE/reach.tsv REACH_ERGO=bin/ergo \
+    sh -c "${LAND_REACH:-bin/landreach}" 2>&1); then
+    printf '%s\n' "$ln_out"
+    vline "the native-only packages' Ergo check: landreach cannot name them" false
+    return
+  fi
+  ln_pkgs=$(printf '%s\n' "$ln_out" | sed -n 's/^native only: \([^ ]*\) .*$/\1/p' | tr '\n' ' ')
+  ln_pkgs=${ln_pkgs% }
+  [ -n "$ln_pkgs" ] || return 0
+  if [ "$TOOLS" = skip ] && [ -z "${LAND_NATIVE_ONLY:-}" ]; then
+    echo "-- the native-only packages' Ergo check: $ln_check $ln_pkgs (skipped: LAND_TOOLS=skip)"
+    return 0
+  fi
+  # One line for each module, as the reach lines have.
+  ln_mods=$(for p in $ln_pkgs; do
+    m=$p
+    while [ "$m" != . ] && [ ! -f "$m/ergo.mod" ]; do m=$(dirname "$m"); done
+    echo "$m"
+  done | sort -u)
+  for ln_mod in $ln_mods; do
+    ln_batch=$(for p in $ln_pkgs; do
+      m=$p
+      while [ "$m" != . ] && [ ! -f "$m/ergo.mod" ]; do m=$(dirname "$m"); done
+      [ "$m" != "$ln_mod" ] || printf ' %s' "$p"
+    done)
+    vline "the native-only packages' Ergo check: $ln_check$ln_batch" bounded timeout "$VERIFY_TIMEOUT" sh -c "$ln_check$ln_batch" || return 1
+  done
+}
+
 # lander_cheap runs the lander's own checks of under about a minute, before
 # the heads' lines: the hygiene rules, then residue (each its fix pass first,
 # whose fixes are committed and whose exit is recorded; then each alone, a
@@ -1028,6 +1074,7 @@ lander_cheap() {
       echo "-- the std checks (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '$STD_RUN' ./internal/stage0/stdlib ./internal/stage0/stdlib/pkgs"
       echo "-- the std Ergo check (skipped: LAND_TOOLS=skip): bin/ergo-self check ./std/..."
     fi
+    lander_native_only || return 1
     echo "-- the sealing check (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '^$SEAL_RUN$' ./internal/stage0/check"
     return 0
   fi
@@ -1043,6 +1090,7 @@ lander_cheap() {
       -run "$STD_RUN" ./internal/stage0/stdlib ./internal/stage0/stdlib/pkgs || return 1
     vline "the std Ergo check" bounded timeout "$VERIFY_TIMEOUT" bin/ergo-self check ./std/... || return 1
   fi
+  lander_native_only || return 1
   vline "the sealing check" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
     -run "^$SEAL_RUN\$" ./internal/stage0/check
 }
