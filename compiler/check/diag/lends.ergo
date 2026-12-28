@@ -284,6 +284,12 @@ func lendsDiagsDep(libSrc string, mainSrc string) []Diag { lendsDiagsAt("lib", l
 
 // lendsDiagsAt is lendsDiagsDep with the imported package at path.
 func lendsDiagsAt(path string, libSrc string, mainSrc string) []Diag {
+	lendsDiagsSeen(path, libSrc, mainSrc, func(k expr.Pkg) expr.Pkg { k })
+}
+
+// lendsDiagsSeen is lendsDiagsAt whose importer holds the loaded package
+// as seen gives it.
+func lendsDiagsSeen(path string, libSrc string, mainSrc string, seen func(expr.Pkg) expr.Pkg) []Diag {
 	let libParsed = syntax.Parse(libSrc)
 	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libParsed}}
 	let libPs = bind.BuildParents(libFiles)
@@ -297,7 +303,7 @@ func lendsDiagsAt(path string, libSrc string, mainSrc string) []Diag {
 	let (mainBound, mainU) = bind.Bind(bind.Collect("main", mainFiles), []store.Frozen{store.Freeze(sLib)}, mainPs, mainFiles, 1)
 	let mut sMain = mainBound
 	let k0 = expr.Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), []types.Foreign{}, []types.Iface{ifcLib}, false)
-	let kMain = expr.WithDeps(k0, []expr.Dep{expr.Dep{Path: path, S: sLib, K: kLib}})
+	let kMain = expr.WithDeps(k0, []expr.Dep{expr.Dep{Path: path, S: sLib, K: seen(kLib)}})
 	let t = expr.Check(&sMain, kMain)
 	Lends(sMain, kMain, t, deps)
 }
@@ -434,31 +440,55 @@ type lendsHeld {
 type lendsStart { set bool, recv bool }
 
 // lendsStarts is, by call, the calls of task.Go and tasks.Go. The callee is
-// known by the target its extern declaration names, as the Go checker
+// known by the target its extern declaration names (Fn.Target), as the Go checker
 // (CallbackKeeper) and the native lowering (controlTaskTarget) know it, so
 // under any name, in any package that declares it.
-func lendsStarts(k expr.Pkg, calls []expr.CallTo) Map[int, lendsStart] {
+func lendsStarts(_ expr.Pkg, calls []expr.CallTo) Map[int, lendsStart] {
 	let mut out = Map[int, lendsStart]{}
 	for c in calls {
-		let dep = expr.DepOf(c.Callee)
-		let p = if dep < 0 { k.Parsed[c.Callee.File] } else { k.Deps[dep].K.Parsed[c.Callee.File] }
-		let target = match syntax.ViewOf(p.Tree, c.Callee.Decl) {
-		case syntax.FuncDecl as fd:
-			match dense.Unpack(fd.Extern) {
-			case option.Some{x}:
-				syntax.NodeText(p, syntax.ExternSpecOf(p.Tree, x).Target)
-			case option.None:
-				""
-			}
-		case _:
-			""
-		}
-		let set = target == "github.com/cevr/ergo/runtime/v1.TasksGo"
-		if set || target == "github.com/cevr/ergo/runtime/v1.Go" {
+		let set = c.Callee.Target == "github.com/cevr/ergo/runtime/v1.TasksGo"
+		if set || c.Callee.Target == "github.com/cevr/ergo/runtime/v1.Go" {
 			out[dense.Index(c.Call)] = lendsStart{set: set, recv: c.Recv}
 		}
 	}
 	out
+}
+
+// LendsStartsReadsTheRecordedExternTarget: whether an imported call
+// starts work a keeper holds rests on the target the loaded function
+// records (Fn.Target), never on the import's source. Seed n draws whether
+// the resource is the import's, whether the work is a task's or a Set
+// member's, and whether the extern declaration names the runtime's start
+// or another host function. A close of the lent resource is R28 exactly
+// for the runtime's, and the findings are the same when the import is
+// loaded, when it is read as a streamed one (expr.Exported), and when the
+// trees of either name the other host function.
+law LendsStartsReadsTheRecordedExternTarget(n int) {
+	let m = (n%8 + 8) % 8
+	let runtime = m/4 == 0
+	let g = lendsForm{origin: "literal", dep: m%2 == 1, keeper: if m/2%2 == 1 { "set" } else { "let" }, drain: "none", act: "close"}
+	let (named, src) = lendsFormSrc(g)
+	let host = strings.ReplaceAll(named, "github.com/cevr/ergo/runtime/v1.", "example.com/host.")
+	let (lib, other) = if runtime { (named, host) } else { (host, named) }
+	let trees = []syntax.Parsed{syntax.Parse(other)}
+	let swapped = func(k expr.Pkg) expr.Pkg {
+		let mut b = k
+		b.Parsed = trees
+		b
+	}
+	let lines = func(seen func(expr.Pkg) expr.Pkg) string {
+		let mut out = []string{}
+		for d in lendsDiagsSeen("task", lib, src, seen) {
+			out = out.Append("\(d.Offset)+\(d.Length) \(d.Code) \(d.Message)")
+		}
+		strings.Join(out, "\n")
+	}
+	let loaded = lines(func(k expr.Pkg) expr.Pkg { k })
+	assert strings.Contains(loaded, "(resources R28, R32)") == runtime
+	assert lines(func(k expr.Pkg) expr.Pkg { expr.Exported(k) }) == loaded
+	assert lines(swapped) == loaded
+	assert lines(func(k expr.Pkg) expr.Pkg { swapped(expr.Exported(k)) }) == loaded
+	true
 }
 
 // lendsTakes is, by call, whether each argument goes to a parameter marked
