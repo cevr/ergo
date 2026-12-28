@@ -263,9 +263,13 @@ func graphRowsMode(dir string, requireChecked bool) (*graphrows.Table, error) {
 	}
 	var ws *stage0front.Workspace
 	if recursive {
-		as, ws, err = stage0front.CheckTree(dir)
+		var left []stage0front.NativeOnlyPackage
+		as, left, ws, err = stage0front.CheckTree(dir)
 		if err != nil {
 			return nil, err
+		}
+		for _, n := range left {
+			fmt.Fprintln(os.Stderr, n.Line())
 		}
 	} else {
 		a, err := stage0front.CheckDir(dir)
