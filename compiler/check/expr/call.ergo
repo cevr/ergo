@@ -1392,7 +1392,7 @@ func callEmptyBlock(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Nod
 	}
 	let mut paths = typerUsedWithPaths{Tails: []dense.ID[syntax.Node]{}, Calls: []dense.ID[syntax.Node]{}, Ends: []int{}, NoneFirst: false}
 	let bs = syntax.BlockStmtOf(p.Tree, b)
-	typerUsedWithList(k, *t, noValue, bs.List, bs.Rbrace, &paths)
+	typerUsedWithList(k, t, noValue, bs.List, bs.Rbrace, &paths)
 	let mut told = Map[int, bool]{}
 	let mut ends = []int{}
 	for e in paths.Calls {
@@ -3492,7 +3492,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			if named {
 				let shown = match want {
 				case Exactly as e:
-					if syntax.KindOf(tr, unparen(tr, a)) == syntax.KFuncLit { assignWrittenOwn(s, k, *t, unparen(tr, a), at.Value, e.T) } else { at.Value }
+					if syntax.KindOf(tr, unparen(tr, a)) == syntax.KFuncLit { assignWrittenOwn(s, k, t, unparen(tr, a), at.Value, e.T) } else { at.Value }
 				case _:
 					at.Value
 				}
@@ -3881,8 +3881,8 @@ func callLooseRefused(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.N
 	}
 	// A parameter that is a type parameter has the type inference gave it.
 	let prevWhat = t.what
-	t.what = if fnParam && callOwnIsKnown(s, k, *t, a) { "argument" } else { assignInferred }
-	let takes = if callOwnIsKnown(s, k, *t, a) { assignTakesWhy(s, k, t, a, infer.Unmarked(*s, got), w) } else { "" }
+	t.what = if fnParam && callOwnIsKnown(s, k, t, a) { "argument" } else { assignInferred }
+	let takes = if callOwnIsKnown(s, k, t, a) { assignTakesWhy(s, k, t, a, infer.Unmarked(*s, got), w) } else { "" }
 	let g = callMarkedAs(s, k, underG, underW)
 	let rest = if takes == "" { assignRefusal(s, k, t, a, w, g) } else { "" }
 	t.what = prevWhat
@@ -3891,7 +3891,7 @@ func callLooseRefused(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.N
 	}
 	let isLit = syntax.KindOf(tree(k, t.file), a) == syntax.KFuncLit
 	let shown = typePrint(*s, k, *t, w)
-	let head = if isLit { "this function literal cannot be \(shown)" } else { "cannot use \(assignShown(s, k, *t, a, got)) as \(shown) in argument" }
+	let head = if isLit { "this function literal cannot be \(shown)" } else { "cannot use \(assignShown(s, k, t, a, got)) as \(shown) in argument" }
 	misfit(k, t, a, a, "\(head): \(if takes != "" { takes } else { sigAssignWhy(*s, k, *t, g, underW, shown) })")
 	isLit
 }
@@ -3900,13 +3900,16 @@ func callLooseRefused(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.N
 // assignWrittenOwn, says which parameters it takes: a literal's, a name's
 // and an imported function's do; a call's or a branch's may have lost the
 // marks of the name it yields, and so may a let of one or a pattern's name.
-func callOwnIsKnown(s mut store.Store, k Pkg, t Typer, a dense.ID[syntax.Node]) bool {
+func callOwnIsKnown(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.Node]) bool {
 	let tr = tree(k, t.file)
 	let x = unparen(tr, a)
 	let kind = syntax.KindOf(tr, x)
 	if kind == syntax.KSelectorExpr {
-		let mut reader = t
-		return isSome(importedFn(s, k, &reader, dense.OptOf(syntax.SelectorExprOf(tr, x).Sel)))
+		// The row budget (rows/rows.ergo) reads t.steps, so this read leaves it as it was.
+		let steps = t.steps
+		let named = importedFn(s, k, t, dense.OptOf(syntax.SelectorExprOf(tr, x).Sel))
+		t.steps = steps
+		return isSome(named)
 	}
 	if kind != syntax.KIdent {
 		return kind == syntax.KFuncLit
@@ -3916,7 +3919,7 @@ func callOwnIsKnown(s mut store.Store, k Pkg, t Typer, a dense.ID[syntax.Node]) 
 		if FnAt(k, d.At) >= 0 {
 			return true
 		}
-		match dense.Unpack(assignLetValue(k, t, d.At)) {
+		match dense.Unpack(assignLetValue(k, *t, d.At)) {
 		case option.Some{Value: v}:
 			callOwnIsKnown(s, k, t, v)
 		case option.None:
