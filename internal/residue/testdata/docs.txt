@@ -63,6 +63,7 @@ docs/receipts/native-test-memory.md	-	the law, peak memory and live-heap allocat
 docs/receipts/native-test-slowdown.md	-	the bisect between 2460afedb6 and caea483b66 that names the commit which slowed the native test of std/tz/host, with its times
 docs/receipts/pace-go-route.md	-	the Go route's receipts for std pace: the heap reading's cost, per-frame instructions and holds, against the controls
 docs/receipts/projections.md	-	every operation of every module's Api against its command line, MCP and RPC surfaces, and which program hosts each
+docs/receipts/rc-and-link-growth.md	-	stage instructions at 1k to 40k functions for native ergo-nb2, rc and link self-time scaling (both linear: loop none), and residual linear growth without controlCloseRecv, DefOf and InitCycles
 docs/receipts/rc-cost.md	-	the RC cost receipt of NB-4E: its static half
 docs/receipts/retire-ef.md	-	delete: DEL-DEAD
 docs/receipts/runtime-199.md	-	delete: DEL-DEAD
