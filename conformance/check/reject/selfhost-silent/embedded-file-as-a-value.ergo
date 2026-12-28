@@ -1,0 +1,3 @@
+import embed
+let f = embed.File[string, int] // want S108 "embed.File is only called"
+func main()                     {}

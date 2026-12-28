@@ -1,0 +1,219 @@
+import compiler/check/modcheck
+import compiler/check/summary
+import compiler/nb2/emit
+import compiler/nb2/mir
+import fs
+import fstest
+import hex
+import option
+import sha256
+
+func pkgcacheTestPutU16(b mut []byte, off int, v int) {
+	(*b)[off] = byte(v & 0xff)
+	(*b)[off+1] = byte((v >> 8) & 0xff)
+}
+
+func pkgcacheTestPutU32(b mut []byte, off int, v uint32) {
+	(*b)[off] = byte(v & uint32(0xff))
+	(*b)[off+1] = byte((v >> uint32(8)) & uint32(0xff))
+	(*b)[off+2] = byte((v >> uint32(16)) & uint32(0xff))
+	(*b)[off+3] = byte((v >> uint32(24)) & uint32(0xff))
+}
+
+func pkgcacheTestPutU64(b mut []byte, off int, v int) {
+	pkgcacheTestPutU32(b, off, uint32(v))
+	pkgcacheTestPutU32(b, off+4, uint32(0))
+}
+
+func pkgcacheTestFakeElf(buildID string) string {
+	let noteOff = 64
+	let shoff = 104
+	let mut b = []byte{byte(0)}.Repeat(shoff + 2*64)
+	b[0] = byte(0x7f)
+	b[1] = byte('E')
+	b[2] = byte('L')
+	b[3] = byte('F')
+	b[4] = byte(2)
+	b[5] = byte(1)
+	pkgcacheTestPutU64(&b, 40, shoff)
+	pkgcacheTestPutU16(&b, 58, 64)
+	pkgcacheTestPutU16(&b, 60, 2)
+	pkgcacheTestPutU32(&b, noteOff, uint32(4))
+	pkgcacheTestPutU32(&b, noteOff+4, uint32(20))
+	pkgcacheTestPutU32(&b, noteOff+8, uint32(3))
+	b[noteOff+12] = byte('G')
+	b[noteOff+13] = byte('N')
+	b[noteOff+14] = byte('U')
+	b[noteOff+15] = byte(0)
+	for i in 0..20 {
+		b[noteOff+16+i] = buildID[i]
+	}
+	let h1 = shoff + 64
+	pkgcacheTestPutU32(&b, h1+4, uint32(7))
+	pkgcacheTestPutU64(&b, h1+24, noteOff)
+	pkgcacheTestPutU64(&b, h1+32, 36)
+	b.Text()
+}
+
+// CompilerIDDistinguishesElfBuildIDs: CompilerID reads the embedded
+// NT_GNU_BUILD_ID of ELF64 executables, yields distinct cache keys for two
+// distinct build IDs, reuses the sidecar on repeat calls, and falls back to
+// full-file SHA-256 when no ELF build-id note is present.
+// Kills nb2-cache-compiler-id-reads-constant.
+law CompilerIDDistinguishesElfBuildIDs(seed int) {
+	let mut s = seed % 1000003
+	if s < 0 {
+		s = -s
+	}
+	let bid1 = sha256.Sum("ergo-nb2-build-a-\(s)")[0:20]
+	let bid2 = sha256.Sum("ergo-nb2-build-b-\(s)")[0:20]
+	let elf1 = pkgcacheTestFakeElf(bid1)
+	let elf2 = pkgcacheTestFakeElf(bid2)
+	let plain = "plain-binary-payload-\(s)"
+	let m = fstest.NewMemory()
+	let okWrite = with context { fs.Writes: m } {
+		fs.Writes.MkdirAll("/bin") catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+		fs.Writes.WriteFile("/bin/s1", elf1) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		fs.Writes.WriteFile("/bin/s2", elf2) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		fs.Writes.WriteFile("/bin/plain", plain) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		true
+	}
+	if !okWrite {
+		return false
+	}
+	let (id1, id1Again, id2, idPlain) = with context { fs.Files: m, fs.Writes: m, fs.Entries: m } {
+		let a = CompilerID("/bin/s1", "/cache1")
+		let a2 = CompilerID("/bin/s1", "/cache1")
+		let b = CompilerID("/bin/s2", "/cache2")
+		let p = CompilerID("/bin/plain", "/cache3")
+		(a, a2, b, p)
+	}
+	let want1 = "elf-build-id:" + hex.Encode(bid1)
+	let want2 = "elf-build-id:" + hex.Encode(bid2)
+	let wantPlain = hex.Encode(sha256.Sum(plain))
+	if id1 != want1 || id1Again != want1 || id2 != want2 || id1 == id2 || idPlain != wantPlain {
+		return false
+	}
+	let f = mir.NewFunc("Main", 0, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 0, A: -1, B: -1, C: -1, K: s, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let prog = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let fl1 = emit.FuncKeyFlags{CompilerID: id1, Target: "linux/amd64", WithRt: true, RCMode: true, CheckUnique: false, Guard: true, Steps: false}
+	let fl2 = emit.FuncKeyFlags{..fl1, CompilerID: id2}
+	emit.FuncCacheKey(prog, 0, fl1) != emit.FuncCacheKey(prog, 0, fl2)
+}
+
+func pkgcacheTestDepSummary(fnName string, resBasic uint32, bodyTokEnd uint32, inlineCost uint32) summary.Summary {
+	let mut s = summary.EmptySummary("sample/dep", "dep")
+	let sym = summary.InternSym(&s.Check.Syms, fnName)
+	let resTy = summary.InternBasic(&s.Check.Types, resBasic)
+	s.Check.DeclKinds = s.Check.DeclKinds.Append(summary.DeclFunc)
+	s.Check.DeclNames = s.Check.DeclNames.Append(sym)
+	s.Check.DeclSubs = s.Check.DeclSubs.Append(uint32(0))
+	s.Check.DeclDirectives = s.Check.DeclDirectives.Append(summary.NoIdx)
+	s.Check.FnNames = s.Check.FnNames.Append(sym)
+	s.Check.FnFlags = s.Check.FnFlags.Append(uint32(0))
+	s.Check.FnTParamStarts = s.Check.FnTParamStarts.Append(uint32(0))
+	s.Check.FnParamStarts = s.Check.FnParamStarts.Append(uint32(0))
+	s.Check.FnResults = s.Check.FnResults.Append(resTy)
+	s.Check.FnFailStarts = s.Check.FnFailStarts.Append(uint32(0))
+	s.Check.FnNeedStarts = s.Check.FnNeedStarts.Append(uint32(0))
+	s.Check.FnDefectStarts = s.Check.FnDefectStarts.Append(uint32(0))
+	s.Check.FnRefineStarts = s.Check.FnRefineStarts.Append(uint32(0))
+	s.Check.FnSelfBoundStarts = s.Check.FnSelfBoundStarts.Append(uint32(0))
+	s.Check.FnSelfArity = s.Check.FnSelfArity.Append(uint32(0))
+	s.Check.FnSelfRole = s.Check.FnSelfRole.Append(summary.NoIdx)
+	s.Check.FnFactStarts = s.Check.FnFactStarts.Append(uint32(0))
+	s.Check.FnBodyTokStarts = s.Check.FnBodyTokStarts.Append(uint32(0))
+	s.Check.FnBodyTokEnds = s.Check.FnBodyTokEnds.Append(bodyTokEnd)
+	let lowSym = summary.InternSym(&s.Lower.Syms, fnName)
+	s.Lower.FnNames = s.Lower.FnNames.Append(lowSym)
+	s.Lower.FnFlags = s.Lower.FnFlags.Append(uint32(0))
+	s.Lower.FnInlineCost = s.Lower.FnInlineCost.Append(inlineCost)
+	s.Lower.FnAbiStarts = s.Lower.FnAbiStarts.Append(uint32(0))
+	s.Lower.FnCapStarts = s.Lower.FnCapStarts.Append(uint32(0))
+	s.Lower.FnTokStarts = s.Lower.FnTokStarts.Append(uint32(0))
+	s.Lower.FnTokEnds = s.Lower.FnTokEnds.Append(uint32(0))
+	summary.RefreshDigests(&s)
+	s
+}
+
+// PkgCacheKeyTracksImportInterfaceDigest: pkgcacheKey preserves an importer's
+// cache key across a dependency's non-generic body-only change (which keeps
+// summary.InterfaceDigest identical) and invalidates it when the dependency's
+// exported signature moves summary.InterfaceDigest, as well as across changes
+// to package path, files, assets, compiler ID, target, strictness, derives,
+// C-links, and std/native.externs digest. Also checks stored-key comparison
+// on both package and build entry codecs.
+// Kills nb2-pkgcache-ignores-import-interface-digest.
+law PkgCacheKeyTracksImportInterfaceDigest(seed int) {
+	let mut n = seed % 100003
+	if n < 0 {
+		n = -n
+	}
+	let fnName = "Val\(n)"
+	let baseSum = pkgcacheTestDepSummary(fnName, uint32(3), uint32(2), uint32(5))
+	let bodySum = pkgcacheTestDepSummary(fnName, uint32(3), uint32(9+n%7), uint32(21+n%13))
+	let sigSum = pkgcacheTestDepSummary(fnName, uint32(2), uint32(2), uint32(5))
+	let dBase = summary.DigestHex(summary.InterfaceDigest(baseSum))
+	let dBody = summary.DigestHex(summary.InterfaceDigest(bodySum))
+	let dSig = summary.DigestHex(summary.InterfaceDigest(sigSum))
+	if dBase != dBody || dBase == dSig {
+		return false
+	}
+	let files = []pkgcacheFile{
+		pkgcacheFile{FullPath: "/ws/app/app.ergo", BaseName: "app.ergo", DisplayName: "app/app.ergo", Text: "", Digest: "dig-\(n)"},
+	}
+	let opts = pkgcacheOpts{
+		Root:          "/cache",
+		CompilerID:    "comp-\(n)",
+		Target:        "linux/amd64",
+		Strict:        false,
+		ExternsDigest: "ext-\(n)",
+		MaxBytes:      DefaultMaxBytes,
+		Fresh:         false,
+		FreshFiles:    option.None,
+		WithCLinks:    false,
+		Derives:       false,
+	}
+	let kBase = pkgcacheKey("sample/app", files, "a1", []pkgcacheDepIface{pkgcacheDepIface{Path: "sample/dep", IfaceDigest: dBase}}, "", opts)
+	let kBody = pkgcacheKey("sample/app", files, "a1", []pkgcacheDepIface{pkgcacheDepIface{Path: "sample/dep", IfaceDigest: dBody}}, "", opts)
+	let kSig = pkgcacheKey("sample/app", files, "a1", []pkgcacheDepIface{pkgcacheDepIface{Path: "sample/dep", IfaceDigest: dSig}}, "", opts)
+	let kAsset = pkgcacheKey("sample/app", files, "a2", []pkgcacheDepIface{pkgcacheDepIface{Path: "sample/dep", IfaceDigest: dBase}}, "", opts)
+	let kPkg = pkgcacheKey("sample/other", files, "a1", []pkgcacheDepIface{pkgcacheDepIface{Path: "sample/dep", IfaceDigest: dBase}}, "", opts)
+	let kTgt = pkgcacheKey("sample/app", files, "a1", []pkgcacheDepIface{pkgcacheDepIface{Path: "sample/dep", IfaceDigest: dBase}}, "", pkgcacheOpts{..opts, Target: "linux/arm64"})
+	let kStrict = pkgcacheKey("sample/app", files, "a1", []pkgcacheDepIface{pkgcacheDepIface{Path: "sample/dep", IfaceDigest: dBase}}, "", pkgcacheOpts{..opts, Strict: true})
+	let kDerives = pkgcacheKey("sample/app", files, "a1", []pkgcacheDepIface{pkgcacheDepIface{Path: "sample/dep", IfaceDigest: dBase}}, "", pkgcacheOpts{..opts, Derives: true})
+	let kExt = pkgcacheKey("sample/app", files, "a1", []pkgcacheDepIface{pkgcacheDepIface{Path: "sample/dep", IfaceDigest: dBase}}, "", pkgcacheOpts{..opts, ExternsDigest: "ext-other"})
+	let kComp = pkgcacheKey("sample/app", files, "a1", []pkgcacheDepIface{pkgcacheDepIface{Path: "sample/dep", IfaceDigest: dBase}}, "", pkgcacheOpts{..opts, CompilerID: "comp-other"})
+	let ent = pkgcacheEntry{
+		Key:          kBase,
+		PkgPath:      "sample/app",
+		IfaceDigest:  dBase,
+		CheckDigest:  "c",
+		LowerDigest:  "l",
+		SourceDigest: "s",
+		Checked:      true,
+		Findings:     []modcheck.Finding{},
+		AssetRefs:    []pkgcacheAssetRef{},
+		SummaryBytes: "",
+	}
+	let rawEnt = ent.pkgcacheEncodeEntry()
+	let entOk = pkgcacheDecodeEntry(rawEnt, kBase).IsSome() && !pkgcacheDecodeEntry(rawEnt, kSig).IsSome()
+	let rawBld = pkgcacheEncodeBuild(kBase, "img")
+	let bldOk = pkgcacheDecodeBuild(rawBld, kBase).IsSome() && !pkgcacheDecodeBuild(rawBld, kSig).IsSome()
+	kBase == kBody && kBase != kSig && kBase != kAsset && kBase != kPkg && kBase != kTgt && kBase != kStrict && kBase != kDerives && kBase != kExt && kBase != kComp && entOk && bldOk
+}

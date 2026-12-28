@@ -232,8 +232,8 @@ func firstParamMatchesNamed(s store.Store, sig dense.ID[store.TKey], typeName st
 	false
 }
 
-func findFnByDecl(d load.Typed, file int, decl int) int {
-	for i, f in d.K.Fns {
+func findFnByDecl(fns []expr.Fn, file int, decl int) int {
+	for i, f in fns {
 		if expr.IsOwn(f) && f.File == file && dense.Index(f.Decl) == decl {
 			return i
 		}
@@ -526,7 +526,120 @@ func typeClaimProviderOps(d load.Typed, pkgPath string, typeName string, ownerRo
 	(specs, "")
 }
 
-func functionClaimProviderOps(loaded Loaded, byPath Map[string, int], ownerRole types.Role, g store.ClaimHead) ([]opSpec, []string, string) {
+type selflawsSelectCache {
+	typed       Map[int, load.Typed],
+	fps         Map[int, footprint.Facts],
+	typeAtCalls int,
+}
+
+func selflawsNewSelectCache(pkgIdx int, d load.Typed, fp footprint.Facts) selflawsSelectCache {
+	selflawsSelectCache{
+		typed:       Map[int, load.Typed]{}.Put(pkgIdx, d),
+		fps:         Map[int, footprint.Facts]{}.Put(pkgIdx, fp),
+		typeAtCalls: 0,
+	}
+}
+
+func selflawsTypedAndFp(c mut selflawsSelectCache, prog load.Program, idx int) (load.Typed, footprint.Facts) {
+	match c.typed.Get(idx) {
+	case option.Some as td:
+		let fp = match c.fps.Get(idx) {
+		case option.Some as f:
+			f.Value
+		case option.None:
+			let f = footprint.Of(td.Value.S, td.Value.K, td.Value.T)
+			c.fps = c.fps.Put(idx, f)
+			f
+		}
+		return (td.Value, fp)
+	case option.None:
+	}
+	c.typeAtCalls = c.typeAtCalls + 1
+	let td = load.TypeAt(prog, idx)
+	let fp = footprint.Of(td.S, td.K, td.T)
+	c.typed = c.typed.Put(idx, td)
+	c.fps = c.fps.Put(idx, fp)
+	(td, fp)
+}
+
+type selflawsMemberCache {
+	pkg         string,
+	trimmed     load.Program,
+	rows        []nativert.Row,
+	byPath      Map[string, int],
+	typed       Map[int, load.Typed],
+	ready       bool,
+	pbCreates   int,
+	typeAtCalls int,
+}
+
+func selflawsNewMemberCache() selflawsMemberCache {
+	selflawsMemberCache{
+		pkg:         "",
+		trimmed:     load.EmptyProgram(),
+		rows:        []nativert.Row{},
+		byPath:      Map[string, int]{},
+		typed:       Map[int, load.Typed]{},
+		ready:       false,
+		pbCreates:   0,
+		typeAtCalls: 0,
+	}
+}
+
+func selflawsCacheForTrimmed(trimmed load.Program, rows []nativert.Row) selflawsMemberCache {
+	let mut byPath = Map[string, int]{}
+	for i, dep in trimmed.Loaded {
+		if byPath.Get(dep.Path) == option.None {
+			byPath = byPath.Put(dep.Path, i)
+		}
+	}
+	selflawsMemberCache{
+		pkg:         "",
+		trimmed:     trimmed,
+		rows:        rows,
+		byPath:      byPath,
+		typed:       Map[int, load.Typed]{},
+		ready:       true,
+		pbCreates:   1,
+		typeAtCalls: 0,
+	}
+}
+
+func selflawsPrepareMemberCache(c mut selflawsMemberCache, pb mut fromcheck.Pb, loaded mut Loaded, pkg string) {
+	if c.ready && c.pkg == pkg {
+		return
+	}
+	let trimmed = trimProgram(*loaded, pkg)
+	let mut byPath = Map[string, int]{}
+	for i, dep in trimmed.Loaded {
+		if byPath.Get(dep.Path) == option.None {
+			byPath = byPath.Put(dep.Path, i)
+		}
+	}
+	*pb = fromcheck.NewPb(trimmed, true)
+	fromcheck.SetRows(pb, loaded.Rows)
+	c.pkg = pkg
+	c.trimmed = trimmed
+	c.rows = loaded.Rows
+	c.byPath = byPath
+	c.typed = Map[int, load.Typed]{}
+	c.ready = true
+	c.pbCreates = c.pbCreates + 1
+}
+
+func selflawsTrimmedTypedAt(c mut selflawsMemberCache, idx int) load.Typed {
+	match c.typed.Get(idx) {
+	case option.Some as d:
+		return d.Value
+	case option.None:
+	}
+	c.typeAtCalls = c.typeAtCalls + 1
+	let d = load.TypeAt(c.trimmed, idx)
+	c.typed = c.typed.Put(idx, d)
+	d
+}
+
+func functionClaimProviderOps(loaded Loaded, byPath Map[string, int], ownerRole types.Role, g store.ClaimHead, selCache mut selflawsSelectCache) ([]opSpec, []string, string) {
 	if g.Members.Len() != ownerRole.Members.Len() {
 		return ([]opSpec{}, []string{}, "law: function claim member count mismatch for \(ownerRole.Name)")
 	}
@@ -543,12 +656,12 @@ func functionClaimProviderOps(loaded Loaded, byPath Map[string, int], ownerRole 
 		case option.None:
 			return ([]opSpec{}, []string{}, "law: provider package \(fm.Path) not loaded")
 		}
-		let opD = load.TypeAt(loaded.Program, opPkgIdx)
-		let fi = findFnByDecl(opD, int(fm.File), int(fm.Decl))
+		let opFns = loaded.Program.Loaded[opPkgIdx].K.Fns
+		let fi = findFnByDecl(opFns, int(fm.File), int(fm.Decl))
 		if fi < 0 {
 			return ([]opSpec{}, []string{}, "law: provider function \(m.Name) not found in \(fm.Path)")
 		}
-		let fn = opD.K.Fns[fi]
+		let fn = opFns[fi]
 		if j == 0 {
 			firstParams = fn.Params
 		}
@@ -1068,6 +1181,11 @@ func makeMemberCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[st
 
 func selectMemberLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int) []candidate {
 	let fp = footprint.Of(d.S, d.K, d.T)
+	let mut selCache = selflawsNewSelectCache(pkgIdx, d, fp)
+	selflawsSelectMemberLaws(loaded, byPath, refs, d, fp, pkgPath, pkgIdx, &selCache)
+}
+
+func selflawsSelectMemberLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, fp footprint.Facts, pkgPath string, pkgIdx int, selCache mut selflawsSelectCache) []candidate {
 	let mut out = []candidate{}
 
 	let mut typeClaims = []localTypeClaim{}
@@ -1166,7 +1284,7 @@ func selectMemberLaws(loaded Loaded, byPath Map[string, int], refs mut Map[strin
 			case option.None:
 				continue
 			}
-			let (ops, firstParams, unrun) = functionClaimProviderOps(loaded, byPath, ownerRole, g)
+			let (ops, firstParams, unrun) = functionClaimProviderOps(loaded, byPath, ownerRole, g, selCache)
 			let provDecl = formatStoreType(d.S, g.Receiver, firstParams)
 			let provInst = formatStoreType(d.S, g.Receiver, slices.Repeat([]string{"int"}, firstParams.Len()))
 			let dedupKey = provDecl + "->" + provInst
@@ -1192,8 +1310,7 @@ func selectMemberLaws(loaded Loaded, byPath Map[string, int], refs mut Map[strin
 			case option.None:
 				continue
 			}
-			let lawD = load.TypeAt(loaded.Program, lawPkgIdx)
-			let lawFp = footprint.Of(lawD.S, lawD.K, lawD.T)
+			let (lawD, lawFp) = selCache.selflawsTypedAndFp(loaded.Program, lawPkgIdx)
 			for fnIdx, f in lawD.K.Fns {
 				let el = match isEligibleMemberLaw(lawD, lawFp, fnIdx) {
 				case option.Some as v:
@@ -1221,7 +1338,7 @@ func selectMemberLaws(loaded Loaded, byPath Map[string, int], refs mut Map[strin
 		}
 	}
 
-	selflawsUnderContexts(loaded, byPath, refs, d, pkgPath, pkgIdx, out)
+	selflawsUnderContexts(loaded, byPath, refs, d, pkgPath, pkgIdx, out, selCache)
 }
 
 func referencedSelectorNames(p syntax.Parsed, root dense.ID[syntax.Node]) Map[string, bool] {
@@ -1288,28 +1405,40 @@ func basicOrParamMirType(s store.Store, t dense.ID[store.TKey]) int {
 	-1
 }
 
-func resolveMemberLawTargs(trimmed load.Program, trimByPath Map[string, int], pb mut fromcheck.Pb, mb memberBinding, opList []opTrimmed, probedOps Map[string, mir.Func]) []int fails fromcheck.Refused {
+func resolveMemberLawTargs(cache mut selflawsMemberCache, pb mut fromcheck.Pb, mb memberBinding, opList []opTrimmed, probedOps Map[string, mir.Func]) []int fails fromcheck.Refused {
 	if mb.lawArgTypes.Len() == 0 {
 		return []int{}
 	}
-	let argPkgIdx = match trimByPath.Get(mb.lawArgPkg) {
+	let argPkgIdx = match cache.byPath.Get(mb.lawArgPkg) {
 	case option.Some as idx:
 		idx.Value
 	case option.None:
 		fail fromcheck.Refused{Why: "law: argument package \(mb.lawArgPkg) not in trimmed program"}
 	}
-	let argD = load.TypeAt(trimmed, argPkgIdx)
-	let lawPkgIdx = match trimByPath.Get(mb.lawPkgPath) {
+	let argDep = cache.trimmed.Loaded[argPkgIdx]
+	let mut argS = argDep.S
+	let argCount = store.TypeCount(argS)
+	let mut needTypedArg = false
+	for at in mb.lawArgTypes {
+		if dense.Index(at) >= argCount {
+			needTypedArg = true
+			break
+		}
+	}
+	if needTypedArg {
+		argS = cache.selflawsTrimmedTypedAt(argPkgIdx).S
+	}
+	let lawPkgIdx = match cache.byPath.Get(mb.lawPkgPath) {
 	case option.Some as idx:
 		idx.Value
 	case option.None:
 		fail fromcheck.Refused{Why: "law: package \(mb.lawPkgPath) not in trimmed program"}
 	}
-	let lawD = load.TypeAt(trimmed, lawPkgIdx)
+	let lawD = cache.trimmed.Loaded[lawPkgIdx]
 	let ownerRole = lawD.K.Roles[mb.ownerDecl]
 	let mut out = []int{}
 	for ti, at in mb.lawArgTypes {
-		let simple = basicOrParamMirType(argD.S, at)
+		let simple = basicOrParamMirType(argS, at)
 		if simple >= 0 {
 			out = out.Append(simple)
 			continue
@@ -1375,7 +1504,7 @@ func resolveMemberLawTargs(trimmed load.Program, trimByPath Map[string, int], pb
 // providerCloseFn is typeName's release declaration in d: its Close, the
 // function the checker marks Close and that takes the value (core.Closer), or
 // -1 when the type declares none.
-func providerCloseFn(d load.Typed, typeName string) int {
+func providerCloseFn(d expr.Dep, typeName string) int {
 	for i, f in d.K.Fns {
 		if !f.Close || f.SelfArity > 0 {
 			continue
@@ -1391,26 +1520,22 @@ func providerCloseFn(d load.Typed, typeName string) int {
 	-1
 }
 
-func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBinding) mir.Program fails fromcheck.Refused {
+func lowerMemberProgram(cache mut selflawsMemberCache, pb mut fromcheck.Pb, mb memberBinding) mir.Program fails fromcheck.Refused {
 	if mb.unrun != "" {
 		fail fromcheck.Refused{Why: mb.unrun}
 	}
 	if mb.underCtx != "" {
-		return try selflawsContextProgram(trimmed, rows, mb)
+		return try cache.selflawsContextProgram(&pb, mb)
 	}
-	let mut trimByPath = Map[string, int]{}
-	for i, dep in trimmed.Loaded {
-		if trimByPath.Get(dep.Path) == option.None {
-			trimByPath = trimByPath.Put(dep.Path, i)
-		}
-	}
+	let trimmed = cache.trimmed
+	let trimByPath = cache.byPath
 	let lawPkg = match trimByPath.Get(mb.lawPkgPath) {
 	case option.Some as idx:
 		idx.Value
 	case option.None:
 		fail fromcheck.Refused{Why: "law: package \(mb.lawPkgPath) not in trimmed program"}
 	}
-	let lawD = load.TypeAt(trimmed, lawPkg)
+	let lawD = trimmed.Loaded[lawPkg]
 	let lawParsed = lawD.K.Parsed[mb.lawFile]
 	let referenced = referencedSelectorNames(lawParsed, mb.lawBody)
 
@@ -1429,8 +1554,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 		fail fromcheck.Refused{Why: "law: provider binds no operations"}
 	}
 
-	let mut pbProbe = fromcheck.NewPb(trimmed, false)
-	fromcheck.SetRows(&pbProbe, rows)
+	fromcheck.Reset(&pb, false)
 	let mut chosen = -1
 	let mut firstErr = ""
 	for pass in 0..3 {
@@ -1442,7 +1566,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 			if pass == 1 && !isRef {
 				continue
 			}
-			let pf = opFunc(&pbProbe, ot) catch {
+			let pf = opFunc(&pb, ot) catch {
 			case fromcheck.Refused as rf:
 				if firstErr == "" {
 					firstErr = rf.Why
@@ -1463,8 +1587,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 		fail fromcheck.Refused{Why: if firstErr != "" { firstErr } else { "law: no provider operation lowered" }}
 	}
 
-	let mut pb = fromcheck.NewPb(trimmed, true)
-	fromcheck.SetRows(&pb, rows)
+	fromcheck.Reset(&pb, true)
 	let probeOp = opList[chosen]
 	let f0 = try opFunc(&pb, probeOp)
 	for ot in opList {
@@ -1473,7 +1596,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 	let selfTy = f0.Locals[0]
 	let mut probedOps = Map[string, mir.Func]{}
 	probedOps = probedOps.Put(probeOp.name, f0)
-	let lawTargs = try resolveMemberLawTargs(trimmed, trimByPath, &pb, mb, opList, probedOps)
+	let lawTargs = try cache.resolveMemberLawTargs(&pb, mb, opList, probedOps)
 
 	let mut ctorFnOpt option.Option[mir.Func] = option.None
 	if mb.bareSelf {
@@ -1509,7 +1632,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 			if ct.Value.fnIdx >= 0 {
 				match trimByPath.Get(ct.Value.pkgPath) {
 				case option.Some as at:
-					let ci = providerCloseFn(load.TypeAt(trimmed, at.Value), mb.providerDecl)
+					let ci = providerCloseFn(trimmed.Loaded[at.Value], mb.providerDecl)
 					if ci >= 0 {
 						let cf = try fromcheck.Func(&pb, at.Value, ci, []int{})
 						closeFnOpt = option.Some{Value: cf}
@@ -1546,7 +1669,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 	let mut builds = selflawsBuilds{nodes: []selflawsBuild{}, fns: []mir.Func{}}
 	let mut outerBuilds = []int{}
 	let mut anyBuilt = false
-	let holdTab = fromcheck.TableOf(pb)
+	let holdTab = fromcheck.TableOf(*pb)
 	let lawSig = store.OperandsOf(lawD.S, lawD.K.Fns[mb.lawFnIdx].Sig)
 	for i, t in outer {
 		let selfAt = if mb.bareSelf || i >= lawSig.Len()-3 || t != selfTy || !selflawsIsSelf(lawD.S, lawSig[i]) || selflawsHoldsHandle(holdTab, t, 8) || selflawsHoldsNoop(holdTab, t, 8) {
@@ -2586,7 +2709,7 @@ func selflawsSealedWhy(trimmed load.Program, trimByPath Map[string, int], tab mi
 	let mut ways = []string{}
 	match trimByPath.Get(path) {
 	case option.Some as at:
-		let d = load.TypeAt(trimmed, at.Value)
+		let d = trimmed.Loaded[at.Value]
 		for fn in d.K.Fns {
 			if ways.Len() == 3 {
 				break
@@ -3062,12 +3185,9 @@ law CapabilityMemberLawRunsPerProvider() {
 // (load.ListObligations) read onto them: a run "for P" it leaves out carries
 // why, and each run it has under a named context of the package is added
 // after the law's runs on its providers.
-func selflawsUnderContexts(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int, cands []candidate) []candidate {
+func selflawsUnderContexts(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int, cands []candidate, selCache mut selflawsSelectCache) []candidate {
 	let mut left = Map[string, load.UnlistedReason]{}
 	let mut under = []candidate{}
-	let mut lawUnit = -1
-	let mut lawD = d
-	let mut lawFp = footprint.Of(d.S, d.K, d.T)
 	for o in load.ListObligations(loaded.Program, pkgIdx) {
 		let run = match o {
 		case load.Listed as l:
@@ -3082,11 +3202,7 @@ func selflawsUnderContexts(loaded Loaded, byPath Map[string, int], refs mut Map[
 		if run.Context == "" {
 			continue
 		}
-		if run.Unit != lawUnit {
-			lawUnit = run.Unit
-			lawD = load.TypeAt(loaded.Program, lawUnit)
-			lawFp = footprint.Of(lawD.S, lawD.K, lawD.T)
-		}
+		let (lawD, lawFp) = selCache.selflawsTypedAndFp(loaded.Program, run.Unit)
 		for fnIdx, f in lawD.K.Fns {
 			if f.File != run.File || f.Decl != run.Decl {
 				continue
@@ -3099,7 +3215,7 @@ func selflawsUnderContexts(loaded Loaded, byPath Map[string, int], refs mut Map[
 			}
 			let (ownerDecl, ownerName, hasOwner) = memberLawOwner(lawD, f)
 			if hasOwner {
-				under = under.Append(selflawsContextCandidate(loaded, byPath, refs, d, pkgPath, pkgIdx, run.LawPkg, lawUnit, lawD, fnIdx, el, ownerDecl, ownerName, run.Context))
+				under = under.Append(selflawsContextCandidate(loaded, byPath, refs, d, pkgPath, pkgIdx, run.LawPkg, run.Unit, lawD, fnIdx, el, ownerDecl, ownerName, run.Context))
 			}
 		}
 	}
@@ -3474,22 +3590,20 @@ law ANoopFunctionFieldIsBuiltAsTheGoRoute() {
 // owner a capability parameter (no BindSelf), a generic owner's law at the
 // instance the context binds (fromcheck.ContextLawTargs), and as the entry
 // fromcheck.ContextLawFunc, a with of the context around the law's call.
-func selflawsContextProgram(trimmed load.Program, rows []nativert.Row, mb memberBinding) mir.Program fails fromcheck.Refused {
-	let mut lawPkg = -1
-	let mut runPkg = -1
-	for i, dep in trimmed.Loaded {
-		if lawPkg < 0 && dep.Path == mb.lawPkgPath {
-			lawPkg = i
-		}
-		if runPkg < 0 && dep.Path == mb.ctxPkg {
-			runPkg = i
-		}
-	}
-	if lawPkg < 0 || runPkg < 0 {
+func selflawsContextProgram(cache mut selflawsMemberCache, pb mut fromcheck.Pb, mb memberBinding) mir.Program fails fromcheck.Refused {
+	let lawPkg = match cache.byPath.Get(mb.lawPkgPath) {
+	case option.Some as idx:
+		idx.Value
+	case option.None:
 		fail fromcheck.Refused{Why: "law: package \(mb.lawPkgPath) or \(mb.ctxPkg) not in trimmed program"}
 	}
-	let mut pb = fromcheck.NewPb(trimmed, true)
-	fromcheck.SetRows(&pb, rows)
+	let runPkg = match cache.byPath.Get(mb.ctxPkg) {
+	case option.Some as idx:
+		idx.Value
+	case option.None:
+		fail fromcheck.Refused{Why: "law: package \(mb.lawPkgPath) or \(mb.ctxPkg) not in trimmed program"}
+	}
+	fromcheck.Reset(&pb, true)
 	let lawFn = try fromcheck.Func(&pb, lawPkg, mb.lawFnIdx, try fromcheck.ContextLawTargs(&pb, runPkg, mb.underCtx, lawPkg, mb.lawFnIdx))
 	let entryFn = try fromcheck.ContextLawFunc(&pb, runPkg, mb.underCtx, lawPkg, mb.lawFnIdx, lawFn.Fails)
 	let mut asm = try fromcheck.Assemble(&pb)
@@ -3549,6 +3663,81 @@ law MemberLawRunsUnderTheNamedContextThatBuildsItsProvider() {
 		}
 	}
 	held && caught && drawn == 2
+}
+
+// AnIncludedBindingGivesTheIncluderItsObligation: a member law of Meter
+// runs under each named context that binds Meter, itself or by a context it
+// includes, as the Go route lists and judges it: under inner, under outer,
+// which includes inner, and under outmost, which includes outer, the
+// provider is inner's gauge{n: 1}, so Pos holds and Two is refuted; under
+// after and before, which include inner and replace its Meter on either
+// side of the include, it is their own dial{n: 2}, so both hold, and the
+// run "for dial" is the one under after. Two contexts that include each
+// other, which the Go route's checker refuses, list each run once.
+//
+// The listing follows the Go route; running a listed law under a context
+// whose replacement itself needs the capability it replaces waits on
+// fromcheck's provideContextBody, which refuses it by name.
+//
+// Kills mutant 'laws-included-binding-has-no-obligation' (the listing
+// reads a context's own entries only: outer and outmost have no run, with
+// no line that says so).
+law AnIncludedBindingGivesTheIncluderItsObligation() {
+	let meter = "type Meter {\n\tRead() int,\n\n\tlaw Pos() { Read() > 0 },\n\tlaw Two() { Read() == 2 },\n}\n\ntype gauge { n int, f func() int } implements Meter\n\nfunc Read(g gauge) int { g.n }\n\ntype dial { n int, f func() int } implements Meter\n\nfunc Read(d dial) int { d.n }\n\nfunc zero() int { 0 }\n\n"
+	let got = match selflawsIncludeRuns(meter + "let inner = context { Meter: gauge{n: 1, f: zero} }\n\nlet outer = context { inner }\n\nlet outmost = context { outer }\n\nlet after = context { inner, replace Meter: dial{n: 2, f: zero} }\n\nlet before = context { replace Meter: dial{n: 2, f: zero}, inner }\n") {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	let mut runs = []string{}
+	for r in got.Results {
+		if r.InterpStatus != VHolds && r.InterpStatus != VDisagree {
+			return false
+		}
+		runs = runs.Append("\(r.Label): \(r.InterpStatus == VHolds)")
+	}
+	let mut want = []string{}
+	for c in []string{"after", "before", "inner", "outer", "outmost"} {
+		want = want.Append("law Meter.Pos under \(c): true")
+		want = want.Append("law Meter.Two under \(c): \(c == "after" || c == "before")")
+	}
+	if slices.Sort(runs) != slices.Sort(want) || !selflawsUnlistedAs(got, "law Meter.Pos for dial", true, "") {
+		return false
+	}
+	let cycle = match selflawsIncludeRuns(meter + "let one = context { two, Meter: gauge{n: 1, f: zero} }\n\nlet two = context { one }\n") {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	let labels = slices.Transform(cycle.Results, func(r LawResult) string { r.Label })
+	slices.Sort(labels) == []string{"law Meter.Pos under one", "law Meter.Pos under two", "law Meter.Two under one", "law Meter.Two under two"}
+}
+
+// selflawsIncludeRuns is the summary of the interpreter's runs of the
+// package demo of source src.
+func selflawsIncludeRuns(src string) option.Option[Summary] {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		return option.None
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		case LoadError:
+			return option.None
+		}
+	}
+	option.Some{Value: RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})}
 }
 
 // MemberAndContextLawProgramsRunExitsAtReturn: a member law's program
@@ -3617,4 +3806,150 @@ law MemberAndContextLawProgramsRunExitsAtReturn() {
 		}
 	}
 	member && under
+}
+
+type selflawsWork {
+	pbCreates    int,
+	selectTypeAt int,
+	lowerTypeAt  int,
+}
+
+func selflawsReuseFixture(k int) option.Option[Loaded] {
+	let mem = fstest.NewMemory()
+	for dir in []string{"/ws/ops", "/ws/prov"} {
+		mem.MkdirAll(dir) catch {
+		case fs.Denied | fs.Failed:
+			return option.None
+		}
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	let opsSrc = "type Meter {\n\tRead() int,\n\n\tlaw Pos() { Read() > 0 },\n}\n\ntype Cell[T] {\n\tGet() T,\n\tSize(v T) int,\n\n\tlaw NonNeg() { Size(Get()) >= 0 },\n}\n"
+	let mut prov = "import demo/ops\n\ntype Closer { own Close() }\n\ntype Local {\n\tVal() int,\n\n\tlaw LocalPos() { Val() > 0 },\n}\n\ntype Measured {\n\tMeasure() int,\n\n\tlaw MeasureNonNeg(x Self) { x.Measure() >= 0 },\n}\n\nfunc Measure(b bool) int implements Measured { 1 }\n\ntype Bad {} implements ops.Meter\n\nfunc Read(_ Bad) int { -1 }\n\nlet onBad = context { ops.Meter: Bad{} }\n\ntype C0 {} implements ops.Meter, Closer\n\nfunc NewC0() C0 { C0{} }\n\nfunc Read(_ C0) int { 1 }\n\nfunc Close(_ C0) {}\n\ntype G0 {} implements ops.Cell[int]\n\nfunc Get(_ G0) int { 1 }\n\nfunc Size(_ G0, v int) int { if v == 0 { 1 } else { 2 } }\n\n"
+	for i in 0..k {
+		if i == 0 {
+			prov = prov + "type P0 {} implements ops.Meter, Local\n\nfunc Read(_ P0) int { 1 }\n\nfunc Val(_ P0) int { 1 }\n\nlet onP0 = context { ops.Meter: P0{}, Local: P0{} }\n\n"
+		} else {
+			prov = prov + "type P\(i) {} implements ops.Meter\n\nfunc Read(_ P\(i)) int { \(i + 1) }\n\nlet onP\(i) = context { ops.Meter: P\(i){} }\n\n"
+		}
+	}
+	mem.WriteFile("/ws/ops/ops.ergo", opsSrc) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	mem.WriteFile("/ws/prov/prov.ergo", prov) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./prov", "./ops"}) catch {
+		case LoadError:
+			return option.None
+		}
+	}
+	option.Some{Value: loaded}
+}
+
+func selflawsMeasureWork(loaded Loaded) (Summary, selflawsWork) {
+	let mut byPath = Map[string, int]{}
+	let mut refs = Map[string, RefinedType]{}
+	let mut targetIdx = -1
+	let mut targetPath = ""
+	for i, dep in loaded.Program.Loaded {
+		if byPath.Get(dep.Path) == option.None {
+			byPath = byPath.Put(dep.Path, i)
+		}
+		if dep.Path == "demo/prov" {
+			targetIdx = i
+			targetPath = dep.Path
+		}
+	}
+	let d = load.TypeAt(loaded.Program, targetIdx)
+	let fp = footprint.Of(d.S, d.K, d.T)
+	let mut selCache = selflawsNewSelectCache(targetIdx, d, fp)
+	let cands = selflawsSelectMemberLaws(loaded, byPath, &refs, d, fp, targetPath, targetIdx, &selCache)
+	let mut loadedMut = loaded
+	let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
+	fromcheck.SetRows(&pbCache, loadedMut.Rows)
+	let mut memberCache = selflawsNewMemberCache()
+	let mut memberPb = fromcheck.NewPb(load.EmptyProgram(), true)
+	let opts = Options{..DefaultOptions(""), RunNative: false, SeededCases: 1}
+	let mut results = []LawResult{}
+	for c in cands {
+		let (r, _, _) = lawsJudgeCached(&loadedMut, &pbCache, &memberCache, &memberPb, &refs, c, opts, false)
+		results = results.Append(r)
+	}
+	let (kept, unlisted) = selflawsDropBuilt(cands, cands.Len(), results)
+	let sum = Summary{..summarize(kept), Judged: cands.Len(), Unlisted: unlisted}
+	(sum, selflawsWork{pbCreates: memberCache.pbCreates, selectTypeAt: selCache.typeAtCalls, lowerTypeAt: memberCache.typeAtCalls})
+}
+
+func selflawsCheckReuseMsg(sum Summary, k int) string {
+	let mut held = 0
+	let mut badFor = false
+	let mut badUnder = false
+	for r in sum.Results {
+		if strings.HasSuffix(r.Label, " for Bad") {
+			if r.InterpStatus != VDisagree {
+				return "badFor: \(r.Label) status=\(r.InterpStatus) why=\(r.InterpWhy)"
+			}
+			badFor = true
+			continue
+		}
+		if strings.HasSuffix(r.Label, " under onBad") {
+			if r.InterpStatus != VDisagree {
+				return "badUnder: \(r.Label) status=\(r.InterpStatus) why=\(r.InterpWhy)"
+			}
+			badUnder = true
+			continue
+		}
+		if r.InterpStatus != VHolds || r.CasesRun == 0 {
+			return "hold: \(r.Label) status=\(r.InterpStatus) why=\(r.InterpWhy) cases=\(r.CasesRun)"
+		}
+		held = held + 1
+	}
+	if !badFor || !badUnder || held < 2*k+5 {
+		return "counts: badFor=\(badFor) badUnder=\(badUnder) held=\(held) want>=\(2*k + 5) total=\(sum.Results.Len())"
+	}
+	""
+}
+
+func selflawsCheckWorkMsg(w1 selflawsWork, w6 selflawsWork) string {
+	if w1.pbCreates != 1 || w6.pbCreates != 1 || w1.selectTypeAt > 1 || w6.selectTypeAt != w1.selectTypeAt || w1.lowerTypeAt > 1 || w6.lowerTypeAt != w1.lowerTypeAt {
+		return "k1(pb=\(w1.pbCreates) sel=\(w1.selectTypeAt) low=\(w1.lowerTypeAt)) k6(pb=\(w6.pbCreates) sel=\(w6.selectTypeAt) low=\(w6.lowerTypeAt))"
+	}
+	""
+}
+
+// MemberLawLoweringReusesPbCacheAndTypeAt: lowering K member-law runs
+// (plain providers, constructor+Closer providers, generic-role providers,
+// function-claim providers, and named contexts across two packages) on one
+// target package creates one fromcheck.Pb and runs load.TypeAt at most
+// once per distinct package, so both counters stay O(1) as K grows from
+// 1 to 6 while every sound provider holds and every broken provider
+// disagrees.
+//
+// Kills 'nb2-laws-member-cache-rebuilds-pb'.
+law MemberLawLoweringReusesPbCacheAndTypeAt() {
+	let l1 = match selflawsReuseFixture(1) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		return false
+	}
+	let l6 = match selflawsReuseFixture(6) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		return false
+	}
+	let (s1, w1) = selflawsMeasureWork(l1)
+	let (s6, w6) = selflawsMeasureWork(l6)
+	assert selflawsCheckReuseMsg(s1, 1) == ""
+	assert selflawsCheckReuseMsg(s6, 6) == ""
+	assert s6.Results.Len() > s1.Results.Len()
+	assert selflawsCheckWorkMsg(w1, w6) == ""
+	true
 }

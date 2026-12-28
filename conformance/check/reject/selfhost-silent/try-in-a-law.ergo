@@ -1,0 +1,11 @@
+type Er {}
+type D {}
+type St { Get() int }
+type Mem {} implements St
+func Get(_ Mem) int { 1 }
+let L = context { St: Mem }
+func f(n int) int fails Er { if n > 0 { fail Er }; n }
+func d(n int) int fails D { if n > 0 { fail D }; n }
+func ok(n int) int { n }
+law A(n int) { (try ok(n)) == n } // want S108 "try on an expression that cannot fail (rows.md, Error rows 6)"
+law B(n int) { (try f(n) catch { case Er: n }) == n } // want S108 "try over a catch that handles every failure: nothing is left to propag"

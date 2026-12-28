@@ -72,6 +72,50 @@
       "killers": [
         "examples/domain-search/search/plan:law:FirstIsFourThenFiftySix"
       ]
+    },
+    {
+      "name": "fd2-plan-ranges-overlap",
+      "origin": "wf10/fd2a",
+      "file": "examples/domain-search/search/plan/plan.ergo",
+      "from": "\t\treturn Range{Offset: TopCount(), Limit: end - TopCount()}\n",
+      "to": "\t\treturn Range{Offset: TopCount() - 1, Limit: end - TopCount() + 1}\n",
+      "rule": "A range never overlaps the one before (law RangesNeverOverlap).",
+      "killers": [
+        "examples/domain-search/search/plan:law:RangesNeverOverlap"
+      ]
+    },
+    {
+      "name": "fd2-plan-stops-at-half",
+      "origin": "wf10/fd2a",
+      "file": "examples/domain-search/search/plan/plan.ergo",
+      "from": "\tif st.InFlight || st.Checked >= st.Size {\n",
+      "to": "\tif st.InFlight || st.Checked >= st.Size/2 {\n",
+      "rule": "The plan loads every listing the window shows (law PlanCoversWindow).",
+      "killers": [
+        "examples/domain-search/search/plan:law:PlanCoversWindow"
+      ]
+    },
+    {
+      "name": "fd2-plan-price-pages",
+      "origin": "wf10/fd2a",
+      "file": "examples/domain-search/search/plan/plan.ergo",
+      "from": "\tcase route.PriceAscending, route.PriceDescending:\n\t\ttrue\n\tcase route.Relevance, route.Length, route.Alphabetical:\n\t\tavailableOnly\n\t}\n}",
+      "to": "\tcase route.PriceAscending, route.PriceDescending:\n\t\tavailableOnly\n\tcase route.Relevance, route.Length, route.Alphabetical:\n\t\tavailableOnly\n\t}\n}",
+      "rule": "A price order loads the whole catalog in one range (law PriceOrderLoadsWhole).",
+      "killers": [
+        "examples/domain-search/search/plan:law:PriceOrderLoadsWhole"
+      ]
+    },
+    {
+      "name": "fd2-plan-steps-grow",
+      "origin": "wf10/fd2a",
+      "file": "examples/domain-search/search/plan/plan.ergo",
+      "from": "\tlet mut steps = 1\n",
+      "to": "\tlet mut steps = 1 + st.Size/1000\n",
+      "rule": "The planner's work does not grow with the catalog (law StepWorkIsFlat).",
+      "killers": [
+        "examples/domain-search/search/plan:law:StepWorkIsFlat"
+      ]
     }
   ]
 }
