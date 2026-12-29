@@ -706,6 +706,31 @@
     {"name":"fs-shm-write-after-close","origin":"wf10 STD-FS-A-WRITE-TO-A-CLOSED-SHM-FAILS-BY-A-LAW-WHERE-ITS-GUARD-IS-HELD-BY-NONE r1","file":"std/fs/shm.ergo","decl":"write","from":"func write(b mut shmBody, off int, src string) fails ShmFailed {\n\tif b.closed {\n","to":"func write(b mut shmBody, off int, src string) fails ShmFailed {\n\tif false {\n","rule":"Write to a closed Shm fails ShmFailed by its own guard, before it reaches the host.","killers":["std/fs:law:ClosedShmRefusesEachOperation"]},
     {"name":"fs-tally-joins-every-child","origin":"wf10 STD-FS-TALLYTREE-JOINS-A-PATH-ONLY-FOR-THE-CHILD-THAT-NEEDS-ONE-WHERE-IT-JOINS-ONE-FOR-EVERY-FILE r1","file":"std/fs/tally.ergo","decl":"TallyTree","from":"\t\t\tlet e = c.Entry\n","to":"\t\t\tlet e = c.Entry\n\t\t\tlet _ = filepath.Join([]string{at.dir, c.Name})\n","rule":"A tally builds no path for a file it only counts.","killers":["std/fs:TallyTreeMakesNoPathForAPlainFile"]},
     {"name":"fs-test-std-ignores-the-named-std","origin":"wf10 STD-FS-NEWTESTSTD-FINDS-STD-IN-THE-MUTANT-JUDGES-COPY","file":"std/fs/confined.ergo","decl":"testStdOf","from":"\tif e == 0 { real } else { \"\" }\n","to":"\tif e == 0 { above } else { real }\n","rule":"A test with no std above its source reads the std the runner named; without the fallback NewTestStd is the empty folder in a compiled case. (law TestStdIsTheNamedOneOnlyWithNoneAbove)","killers":["std/fs:law:testStdCheck.TestStdIsTheNamedOneOnlyWithNoneAbove"]},
-    {"name":"fs-test-std-prefers-the-named-std","origin":"wf10 STD-FS-NEWTESTSTD-FINDS-STD-IN-THE-MUTANT-JUDGES-COPY","file":"std/fs/confined.ergo","decl":"testStdOf","from":"\tif above != \"\" || named == \"\" || !isStdFolder(named) {\n","to":"\tif named == \"\" || !isStdFolder(named) {\n","rule":"The std above a test's source wins over the one the runner named: a test reads its own tree. (law TestStdIsTheNamedOneOnlyWithNoneAbove)","killers":["std/fs:law:testStdCheck.TestStdIsTheNamedOneOnlyWithNoneAbove"]}
+    {"name":"fs-test-std-prefers-the-named-std","origin":"wf10 STD-FS-NEWTESTSTD-FINDS-STD-IN-THE-MUTANT-JUDGES-COPY","file":"std/fs/confined.ergo","decl":"testStdOf","from":"\tif above != \"\" || named == \"\" || !isStdFolder(named) {\n","to":"\tif named == \"\" || !isStdFolder(named) {\n","rule":"The std above a test's source wins over the one the runner named: a test reads its own tree. (law TestStdIsTheNamedOneOnlyWithNoneAbove)","killers":["std/fs:law:testStdCheck.TestStdIsTheNamedOneOnlyWithNoneAbove"]},
+    {
+      "name": "fs-folder-takes-a-path",
+      "origin": "wf10 STD-FS-A-FOLDER-IS-HELD-BY-ITS-DESCRIPTOR-AND-ITS-LAWS-RUN-ON-A-MEMORY-WHERE-A-PATH-IS-LOOKED-UP-AGAIN-AT-EACH-CALL r1",
+      "file": "std/fs/folders.ergo",
+      "decl": "OneName",
+      "from": " || strings.Contains(name, \"/\") || ",
+      "to": " || ",
+      "rule": "A name with \"/\" is Failed \"not one name\" in every operation of a Folder.",
+      "killers": [
+        "std/fstest:law:fs.Folder.ANameIsOneSegment"
+      ]
+    },
+    {
+      "name": "fs-folder-key-read-by-any-mark",
+      "origin": "wf10 STD-FS-A-FOLDER-IS-HELD-BY-ITS-DESCRIPTOR-AND-ITS-LAWS-RUN-ON-A-MEMORY-WHERE-A-PATH-IS-LOOKED-UP-AGAIN-AT-EACH-CALL r1",
+      "file": "std/fs/folders.ergo",
+      "decl": "Number",
+      "from": "\tif k.mark == m.mark {",
+      "to": "\tif true {",
+      "rule": "A FolderKey gives its number to the mark that made it and to no other, so a Move never takes another provider's or another Memory's folder for its own.",
+      "killers": [
+        "std/fs:law:AMarkReadsOnlyItsOwnKeys",
+        "std/fstest:law:MoveIntoAnotherMemoryIsCrossDevice"
+      ]
+    }
   ]
 }

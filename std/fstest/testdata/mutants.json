@@ -278,6 +278,90 @@
       "killers": [
         "std/fstest:law:fs.Writes.LostTransportIsFailed"
       ]
+    },
+    {
+      "name": "fs-memfolder-move-replaces",
+      "origin": "wf10 STD-FS-A-FOLDER-IS-HELD-BY-ITS-DESCRIPTOR-AND-ITS-LAWS-RUN-ON-A-MEMORY-WHERE-A-PATH-IS-LOOKED-UP-AGAIN-AT-EACH-CALL r1",
+      "file": "std/fstest/memfolder.ergo",
+      "decl": "memfolderMoving",
+      "from": "\t\tif q.Held != option.None {",
+      "to": "\t\tif false {",
+      "rule": "A Move onto a taken name is Exists and changes nothing.",
+      "killers": [
+        "std/fstest:law:fs.Folder.AMoveNeverReplaces"
+      ]
+    },
+    {
+      "name": "fs-memfolder-make-drops-the-mode",
+      "origin": "wf10 STD-FS-A-FOLDER-IS-HELD-BY-ITS-DESCRIPTOR-AND-ITS-LAWS-RUN-ON-A-MEMORY-WHERE-A-PATH-IS-LOOKED-UP-AGAIN-AT-EACH-CALL r1",
+      "file": "std/fstest/memfolder.ergo",
+      "decl": "memfolderMaking",
+      "from": "Perm: perm, Ino: made,",
+      "to": "Perm: fs.SharedDir().Perm(), Ino: made,",
+      "rule": "Make gives the directory exactly the mode asked.",
+      "killers": [
+        "std/fstest:law:fs.Folder.AMadeFolderIsItsOwnEntry"
+      ]
+    },
+    {
+      "name": "fs-memfolder-keeps-a-path",
+      "origin": "wf10 STD-FS-A-FOLDER-IS-HELD-BY-ITS-DESCRIPTOR-AND-ITS-LAWS-RUN-ON-A-MEMORY-WHERE-A-PATH-IS-LOOKED-UP-AGAIN-AT-EACH-CALL r1",
+      "file": "std/fstest/memfolder.ergo",
+      "decl": "memfolderKey",
+      "from": "\tfor k, e in d.s.tree {\n\t\tif e.Ino == ino {\n\t\t\treturn option.Some[string]{k}\n\t\t}\n\t}\n",
+      "to": "\tlet slot = ino + uint64(1000000)\n\tmatch d.s.openFiles.Get(slot) {\n\tcase option.Some[openEntry] as kept:\n\t\treturn option.Some[string]{kept.Value.Path}\n\tcase option.None:\n\t}\n\tfor k, e in d.s.tree {\n\t\tif e.Ino == ino {\n\t\t\td.s.openFiles[slot] = openEntry{Ino: ino, Path: k}\n\t\t\treturn option.Some[string]{k}\n\t\t}\n\t}\n",
+      "rule": "An open folder is found by its inode at each operation; one that remembers the path it had first acts on whatever is there later.",
+      "killers": [
+        "std/fstest:law:fs.Folder.AnOpenFolderKeepsItsPlace"
+      ]
+    },
+    {
+      "name": "fs-memfolder-move-crosses-volumes",
+      "origin": "wf10 STD-FS-A-FOLDER-IS-HELD-BY-ITS-DESCRIPTOR-AND-ITS-LAWS-RUN-ON-A-MEMORY-WHERE-A-PATH-IS-LOOKED-UP-AGAIN-AT-EACH-CALL r1",
+      "file": "std/fstest/memfolder.ergo",
+      "decl": "memfolderMoving",
+      "from": "\t\tif volumeOf(mounts, p.Key) != volumeOf(mounts, q.Key) {",
+      "to": "\t\tif false {",
+      "rule": "A Move to a folder on another volume of the Memory is CrossDevice.",
+      "killers": [
+        "std/fstest:law:MoveIntoAnotherMemoryIsCrossDevice"
+      ]
+    },
+    {
+      "name": "fs-memfolder-read-drops-appends",
+      "origin": "wf10 STD-FS-A-FOLDER-IS-HELD-BY-ITS-DESCRIPTOR-AND-ITS-LAWS-RUN-ON-A-MEMORY-WHERE-A-PATH-IS-LOOKED-UP-AGAIN-AT-EACH-CALL r1",
+      "file": "std/fstest/memfolder.ergo",
+      "decl": "memfolderHolding",
+      "from": "Text: joined(e.Value.Text, e.Value.More), More: NoParts}",
+      "to": "Text: e.Value.Text, More: NoParts}",
+      "rule": "Entry and Read of a folder see the texts appended to a file.",
+      "killers": [
+        "std/fstest:law:MemoryFolderReadsWhatMemoryHolds"
+      ]
+    },
+    {
+      "name": "fs-memfolder-move-looks-a-third-name",
+      "origin": "wf10 STD-FS-A-FOLDER-IS-HELD-BY-ITS-DESCRIPTOR-AND-ITS-LAWS-RUN-ON-A-MEMORY-WHERE-A-PATH-IS-LOOKED-UP-AGAIN-AT-EACH-CALL r1",
+      "file": "std/fstest/memfolder.ergo",
+      "decl": "memfolderMoving",
+      "from": "\tlet target = d.memfolderLook(to, newName)\n",
+      "to": "\tlet _ = d.memfolderLook(to, name)\n\tlet target = d.memfolderLook(to, newName)\n",
+      "rule": "An operation of a MemoryFolder looks up at most two names.",
+      "killers": [
+        "std/fstest:law:MemoryFolderLooksUpTwoNames"
+      ]
+    },
+    {
+      "name": "fs-memfolder-step-is-two-changes",
+      "origin": "wf10 STD-FS-A-FOLDER-IS-HELD-BY-ITS-DESCRIPTOR-AND-ITS-LAWS-RUN-ON-A-MEMORY-WHERE-A-PATH-IS-LOOKED-UP-AGAIN-AT-EACH-CALL r1",
+      "file": "std/fstest/memfolder.ergo",
+      "decl": "memfolderStep",
+      "from": "\tf.m.state.Modify(func(s memState) (memfolderAnswer, memState) {\n\t\tlet mut d = memfolderDesk{s: s, looked: 0}\n\t\tlet answer = step(&d)\n\t\t(answer, d.s)\n\t})\n",
+      "to": "\tlet mut d = memfolderDesk{s: f.m.state.Get(), looked: 0}\n\tlet answer = step(&d)\n\tf.m.state.Set(d.s)\n\tanswer\n",
+      "rule": "An operation finds its folder and acts there in one change of the Memory, so no other task's rename falls between.",
+      "killers": [
+        "std/fstest:law:RenamesNeverFallInsideAnOperation"
+      ]
     }
   ]
 }

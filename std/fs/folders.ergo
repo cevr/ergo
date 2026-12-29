@@ -1,0 +1,254 @@
+// An opened folder (docs/spec/stdlib.md, Host packages 30). Root and
+// Folder give two guarantees. A Root takes paths and promises that nothing
+// outside its tree is reached; a link inside the tree is followed (rule
+// 20). A Folder takes names, one segment each, and promises that an
+// operation acts on the folder that was opened, whatever its path is by
+// then, and follows no link. A program that removes or replaces files
+// another program may be writing holds Folders.
+
+import core
+import option
+import strings
+import sync
+
+// FolderEntry pairs an entry of a Folder, read without following a
+// symbolic link, with its permission bits as Perm gives them.
+type FolderEntry { Entry Entry, Perm int }
+
+// FolderMark is what a provider of Folder knows its own folders by. Only
+// NewFolderMark makes one, and no two are equal in a process, so a
+// provider that keeps its mark to itself is the only reader of its keys.
+type FolderMark { mark int64 }
+
+// FolderKey is what a Folder answers when another asks whose it is: a
+// number under its provider's mark. It shows neither: Number reads the
+// number back for the holder of that mark alone, so no caller forges a
+// key or learns a descriptor from one.
+type FolderKey { mark int64, number uint64 }
+
+// foldersLastMark is the last mark made in the process.
+let foldersLastMark = sync.NewRef[int64](0)
+
+// NewFolderMark is a mark no other call gives.
+func NewFolderMark() FolderMark { FolderMark{sync.Modify(foldersLastMark, func(n int64) (int64, int64) { (n + 1, n + 1) })} }
+
+// NewFolderKey is the key of the folder that m's holder knows as number.
+func NewFolderKey(m FolderMark, number uint64) FolderKey { FolderKey{mark: m.mark, number: number} }
+
+// Number is the number k was made with when m made it, and None for a key
+// of any other mark.
+func Number(m FolderMark, k FolderKey) option.Option[uint64] {
+	if k.mark == m.mark { option.Some[uint64]{k.number} } else { option.None }
+}
+
+// AMarkReadsOnlyItsOwnKeys: a key gives its number to the mark that made
+// it and nothing to another.
+law AMarkReadsOnlyItsOwnKeys(number uint64) {
+	let own = NewFolderMark()
+	let other = NewFolderMark()
+	let key = own.NewFolderKey(number)
+	own.Number(key) == option.Some[uint64]{number} && other.Number(key) == option.None
+}
+
+// OneName checks that name is one segment, as every operation of a Folder
+// does before it looks anything up: an empty name, ".", "..", and a name
+// with "/" or a zero byte is Failed "not one name".
+func OneName(name string) fails Failed {
+	if name == "" || name == "." || name == ".." || strings.Contains(name, "/") || strings.Contains(name, "\x00") {
+		return Failed{Path: name, Reason: "not one name"}
+	}
+}
+
+// Folder is one opened directory: the same directory until it is closed,
+// whatever happens to its path. It is an owned resource, as File is: the
+// scope that holds it closes it on every exit, or Close closes it early,
+// once, and the checker refuses a use after that. Open gives its caller a
+// Folder of the caller's own, which outlives the one it was opened from.
+//
+// Every name is one segment (OneName), and no operation follows a symbolic
+// link. A failure names the name it was given, and "." for the folder
+// itself. A name with nothing at it is NotFound. In a folder that was
+// itself removed every name is NotFound, and nothing can be made or moved
+// there; a folder made later at its old path is another folder.
+type Folder {
+	..core.Closer,
+	// Open opens the directory at name; anything else there, a link to a
+	// directory included, is Failed "not a directory".
+	Open(name string) Folder fails NotFound | Denied | Failed,
+	// Self is the entry of the folder itself. Of a folder that was
+	// removed it is NotFound, or the entry it had (its ID).
+	Self() FolderEntry fails NotFound | Denied | Failed,
+	// Entry is the entry at name; a link is described, not followed.
+	Entry(name string) FolderEntry fails NotFound | Denied | Failed,
+	// Names is the names in the folder, sorted; NotFound when the folder
+	// was removed.
+	Names() []string fails NotFound | Denied | Failed,
+	// Read is the text of the regular file at name; anything else there, a
+	// link to a file included, is Failed "not a regular file".
+	Read(name string) string fails NotFound | Denied | Failed,
+	// Move gives the entry at name the name newName in other, in one step,
+	// and never replaces: whatever is at newName already, name itself
+	// included, is Exists of newName. A folder of another file system or
+	// of another provider is CrossDevice, and a directory moved into itself
+	// Failed "invalid argument". A failed Move changes nothing.
+	Move(name string, other Folder, newName string) fails NotFound | Denied | Failed | Exists | CrossDevice,
+	// Remove removes the file, the link or the empty directory at name; a
+	// directory with entries is Failed "directory not empty".
+	Remove(name string) fails NotFound | Denied | Failed,
+	// Make makes a directory at name with exactly mode; whatever is there
+	// already is Exists.
+	Make(name string, mode Mode) fails NotFound | Denied | Failed | Exists,
+	// Key is for providers: a Move asks it of other, and reads it with its
+	// provider's own mark.
+	Key() FolderKey,
+
+	// ANameIsOneSegment: every operation given a name that is not one
+	// segment fails Failed "not one name" of that name, though the path it
+	// spells is there, and the folder holds the names it held.
+	law ANameIsOneSegment(x string, y string) {
+		let a = foldersName("a", x)
+		let b = foldersName("b", y)
+		try Make(a, PrivateDir())
+		let f = try Open(a)
+		try f.Make(b, PrivateDir())
+		let g = try f.Open(b)
+		try g.Make(a, PrivateDir())
+		for bad in []string{"", ".", "..", b + "/" + a, "/" + b, b + "/", b + "\x00" + a} {
+			let want = "Failed not one name: " + bad
+			assert foldersTell(func() fails NotFound | Denied | Failed { (try f.Open(bad)).Close() }) == want
+			assert foldersTell(func() fails NotFound | Denied | Failed { let _ = try f.Entry(bad) }) == want
+			assert foldersTell(func() fails NotFound | Denied | Failed { let _ = try f.Read(bad) }) == want
+			assert foldersTell(func() fails NotFound | Denied | Failed { try f.Remove(bad) }) == want
+			assert foldersTell(func() fails NotFound | Denied | Failed | Exists { try f.Make(bad, PrivateDir()) }) == want
+			assert foldersTell(func() fails NotFound | Denied | Failed | Exists | CrossDevice { try f.Move(bad, g, "c") }) == want
+			assert foldersTell(func() fails NotFound | Denied | Failed | Exists | CrossDevice { try f.Move(b, g, bad) }) == want
+		}
+		(try f.Names()) == []string{b} && (try g.Names()) == []string{a}
+	},
+
+	// AMoveNeverReplaces: a Move onto a name that is taken, its own
+	// included, is Exists of that name and leaves both entries as they
+	// were; onto a free name of either folder it moves the entry itself;
+	// and a directory never moves into itself.
+	law AMoveNeverReplaces(x string, y string) {
+		let a = foldersName("a", x)
+		let b = foldersName("b", y)
+		try Make("top", PrivateDir())
+		let f = try Open("top")
+		try f.Make(a, PrivateDir())
+		try f.Make(b, SharedDir())
+		let g = try f.Open(b)
+		try g.Make(b, PrivateDir())
+		let moved = (try f.Entry(a)).Entry.ID
+		let stays = (try f.Entry(b)).Entry.ID
+		let below = (try g.Entry(b)).Entry.ID
+		assert f.foldersMoved(a, f, b) == "Exists: "+b
+		assert f.foldersMoved(a, f, a) == "Exists: "+a
+		assert f.foldersMoved(a, g, b) == "Exists: "+b
+		assert f.foldersMoved(b, g, a) == "Failed invalid argument: "+b
+		assert (try f.Entry(a)).Entry.ID == moved
+		assert (try f.Entry(b)).Entry.ID == stays
+		assert (try g.Entry(b)).Entry.ID == below
+		assert f.foldersMoved(a, f, "c") == "ok"
+		assert f.foldersMoved(a, f, "d") == "NotFound: "+a
+		assert f.foldersMoved("c", g, a) == "ok"
+		(try f.Names()) == []string{b} && (try g.Names()) == []string{a, b} && (try g.Entry(a)).Entry.ID == moved
+	},
+
+	// AMadeFolderIsItsOwnEntry: what Make made is an empty directory with
+	// exactly the mode given, an entry of its own whose ID and mode the
+	// folder opened there gives as Self; it refuses a second Make, and a
+	// Remove until it is empty again.
+	law AMadeFolderIsItsOwnEntry(x string, group Access, others Access) {
+		let a = foldersName("a", x)
+		let mode = Mode{Owner: ReadWriteExecute, Group: group, Other: others}
+		try Make(a, mode)
+		let e = try Entry(a)
+		let f = try Open(a)
+		let self = try f.Self()
+		assert e.Entry.Kind == DirEntry && self.Entry.Kind == DirEntry
+		assert e.Perm == mode.Perm() && self.Perm == e.Perm
+		assert self.Entry.ID == e.Entry.ID && e.Entry.ID != (try Self()).Entry.ID
+		assert (try f.Names()) == []string{}
+		assert foldersTell(func() fails NotFound | Denied | Failed | Exists { try Make(a, PrivateDir()) }) == "Exists: "+a
+		assert (try Entry(a)).Perm == e.Perm
+		assert foldersTell(func() fails NotFound | Denied | Failed { let _ = try Read(a) }) == "Failed not a regular file: "+a
+		try f.Make(a, PrivateDir())
+		assert foldersTell(func() fails NotFound | Denied | Failed { try Remove(a) }) == "Failed directory not empty: "+a
+		try f.Remove(a)
+		try Remove(a)
+		foldersTell(func() fails NotFound | Denied | Failed { let _ = try Entry(a) }) == "NotFound: "+a
+	},
+
+	// AnOpenFolderKeepsItsPlace: a Folder whose path was given another
+	// name acts on the folder it opened, never on the one made at the old
+	// path since. Once it was removed too, nothing in it is found or made,
+	// and a folder made at its path stays empty.
+	law AnOpenFolderKeepsItsPlace(x string, y string) {
+		let a = foldersName("a", x)
+		let b = foldersName("b", y)
+		try Make("top", PrivateDir())
+		let top = try Open("top")
+		try top.Make(a, PrivateDir())
+		let f = try top.Open(a)
+		let id = (try f.Self()).Entry.ID
+		try top.Move(a, top, b)
+		try top.Make(a, PrivateDir())
+		let late = try top.Open(a)
+		try f.Make("in", PrivateDir())
+		assert (try f.Self()).Entry.ID == id && (try late.Self()).Entry.ID != id
+		assert (try late.Names()) == []string{} && (try f.Names()) == []string{"in"}
+		let _ = try f.Entry("in")
+		try f.Move("in", f, "inner")
+		(try f.Open("inner")).Close()
+		try f.Remove("inner")
+		try top.Remove(b)
+		try top.Make(b, PrivateDir())
+		try top.Make("c", PrivateDir())
+		assert foldersTell(func() fails NotFound | Denied | Failed { let _ = try f.Names() }) == "NotFound: ."
+		assert foldersTell(func() fails NotFound | Denied | Failed { (try f.Open("in")).Close() }) == "NotFound: in"
+		assert foldersTell(func() fails NotFound | Denied | Failed { let _ = try f.Entry("in") }) == "NotFound: in"
+		assert foldersTell(func() fails NotFound | Denied | Failed { let _ = try f.Read("in") }) == "NotFound: in"
+		assert foldersTell(func() fails NotFound | Denied | Failed { try f.Remove("in") }) == "NotFound: in"
+		assert foldersTell(func() fails NotFound | Denied | Failed | Exists { try f.Make("in", PrivateDir()) }) == "NotFound: in"
+		assert f.foldersMoved("in", top, "d") == "NotFound: in"
+		assert top.foldersMoved("c", f, "in") == "NotFound: c"
+		let self = f.Self() catch {
+		case NotFound as gone:
+			return gone.Path == "." && (try (try top.Open(b)).Names()) == []string{} && (try late.Names()) == []string{}
+		case Denied | Failed:
+			return false
+		}
+		self.Entry.ID == id && (try (try top.Open(b)).Names()) == []string{} && (try late.Names()) == []string{}
+	},
+}
+
+// foldersName is a name of one segment, drawn: s with what no name holds
+// replaced, cut to a length every file system takes, behind tag, so that
+// names of two tags differ.
+func foldersName(tag string, s string) string {
+	let clean = strings.ReplaceAll(strings.ReplaceAll(s, "/", "_"), "\x00", "_")
+	tag + strings.Slice(clean, 0, if clean.Len() < 40 { clean.Len() } else { 40 })
+}
+
+// foldersMoved is foldersTell of a Move.
+func foldersMoved(from Folder, name string, to Folder, newName string) string {
+	foldersTell(func() fails NotFound | Denied | Failed | Exists | CrossDevice { try from.Move(name, to, newName) })
+}
+
+// foldersTell is what act ended with: "ok", or its failure as a text.
+func foldersTell(act func() fails NotFound | Denied | Failed | Exists | CrossDevice) string {
+	act() catch {
+	case NotFound as e:
+		return "NotFound: " + e.Path
+	case Denied as e:
+		return "Denied: " + e.Path
+	case Failed as e:
+		return "Failed " + e.Reason + ": " + e.Path
+	case Exists as e:
+		return "Exists: " + e.Path
+	case CrossDevice as e:
+		return "CrossDevice: " + e.From + " to " + e.To
+	}
+	"ok"
+}
