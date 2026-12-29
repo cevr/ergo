@@ -470,7 +470,7 @@ type encodeStreamSample {
 	Extra string,
 }
 
-func encodeStreamCapture[T wire](v T, html bool, bound int) (string, int, int, int, bool) {
+func encodeStreamCapture[T wire](v T, html bool, bound int) (string, int, int, int, bool) needs wired[T] {
 	let pieces = sync.NewRef[[]string]([]string{})
 	let dst = io.SinkOf(func(chunk string) fails io.WriteFailed {
 		pieces.Update(func(prev []string) []string { prev.Append(chunk) })
