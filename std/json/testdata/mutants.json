@@ -1,7 +1,7 @@
 {
   "about": "Mutants of std json, each killed by a law beside the code it changes.",
   "commands": {
-    "encoderawlinksnovalidator": ["sh","-c","cd {root} && d=$(mktemp -d) && trap 'rm -rf \"$d\"' EXIT && printf 'module p\\n' > \"$d/ergo.mod\" && printf 'import io\\nimport json\\ntype item { Id string, N int }\\nfunc main() needs Ambient {\\n\\twith context { io.Stdout: io.NewHost() } {\\n\\t\\tio.Stdout.Println(json.EncodeRaw(json.Codec[item]{MaxBytes: 0, MaxDepth: 0}, item{Id: \"a\", N: 7}).String())\\n\\t}\\n}\\n' > \"$d/main.ergo\" && (cd \"$d\" && ERGO_STD={root}/std {bin:ergo} build -o \"$d/x\" .) && [ \"$(\"$d/x\")\" = '{\"id\":\"a\",\"n\":7}' ] && nm \"$d/x\" > \"$d/syms\" && grep -q 'main\\.main' \"$d/syms\" && ! grep -E 'JSONOpen|json\\.(RawOf|open|openBody|vValue)' \"$d/syms\""]
+    "encoderawlinksnovalidator": ["sh","-c","cd {root} && d=$(mktemp -d) && trap 'rm -rf \"$d\"' EXIT && printf 'module p\\n' > \"$d/ergo.mod\" && printf 'import io\\nimport json\\ntype item { Id string, N int }\\nfunc main() needs Ambient {\\n\\twith context { io.Stdout: io.NewHost() } {\\n\\t\\tio.Stdout.Println(json.EncodeRaw(json.Codec[item]{MaxBytes: 0, MaxDepth: 0}, item{Id: \"a\", N: 7}).String())\\n\\t}\\n}\\n' > \"$d/main.ergo\" && (cd \"$d\" && ERGO_STD={root}/std {bin:ergo} build --debug -o \"$d/x\" .) && [ \"$(\"$d/x\")\" = '{\"id\":\"a\",\"n\":7}' ] && nm \"$d/x\" > \"$d/syms\" && grep -q 'main\\.main' \"$d/syms\" && ! grep -E 'JSONOpen|json\\.(RawOf|open|openBody|vValue)' \"$d/syms\""]
   },
   "mutants": [
     {
