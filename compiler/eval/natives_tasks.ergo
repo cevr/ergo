@@ -1304,7 +1304,9 @@ law ExitOfContainsATaskDefect(kind uint8, depth uint8, wrote bool) {
 // task.ExitOf on one Task, whose body gives a value or defects, the first
 // takes the task's exit (Wait and Stop raise its defect, ExitOf contains
 // it); after it a Stop does nothing, and the first Wait or ExitOf is the
-// defect that names it, as in stage 0's evaluator (taskV).
+// defect that names it, as in stage 0's evaluator (taskV). The draw makes the
+// first use an ExitOf in half the cases and a later one a Stop in three of
+// four, so a body's defect that no later use raises comes up in 9 cases of 64.
 // Mutant: eval-task-stop-leaves-the-task-unused.
 // Mutant: eval-task-exitof-leaves-the-task-unused.
 // Mutant: eval-task-second-stop-raises-the-defect-again.
@@ -1313,8 +1315,12 @@ law TheEvaluatorTakesATaskOnce(a uint8, b uint8, c uint8, defects bool) {
 	let bodyDefect = "runtime error: integer divide by zero"
 	let mut want = ""
 	let mut calls = ""
+	let mut firstUse = 0
 	for i, o in []uint8{a, b, c} {
-		let k = int(o % uint8(3))
+		let k = if i == 0 { []int{2, 0, 1, 2, 2, 1, 0, 2}[int(o%uint8(8))] } else { []int{1, 0, 1, 2, 1, 1, 1, 1}[int(o%uint8(8))] }
+		if i == 0 {
+			firstUse = k
+		}
 		calls = calls + []string{"\tseen = seen + wait(t)\n", "\tt.Stop()\n", "\tseen = seen + exit(t)\n"}[k]
 		if want != "" {
 			continue
@@ -1327,7 +1333,7 @@ law TheEvaluatorTakesATaskOnce(a uint8, b uint8, c uint8, defects bool) {
 	}
 	sometimes want == "" && defects
 	let body = if defects { "1 / zero" } else { "7" }
-	let first = if a%uint8(3) == uint8(1) { "0" } else if defects { "1" } else { "7" }
+	let first = if firstUse == 1 { "0" } else if defects { "1" } else { "7" }
 	let src = "import task\n\ntype never {}\n\nfunc wait(t task.Task[int, never]) int {\n\tt.Wait() catch {\n\tcase never:\n\t\t100\n\t}\n}\n\nfunc exit(t task.Task[int, never]) int {\n\tmatch task.ExitOf(t) {\n\tcase task.Done[int] as d:\n\t\td.Value\n\tcase task.Failed[never]:\n\t\t100\n\tcase task.Defected:\n\t\t1\n\t}\n}\n\ntest T {\n\tlet xs = []int{1, 2}\n\tlet zero = xs.Len() - xs.Len()\n\tlet mut seen = 0\n\tlet t = task.Go(func() int fails never defects {\n\t\tif zero > 0 {\n\t\t\treturn never\n\t\t}\n\t\t" + body + "\n\t})\n\tseen = seen + zero\n" + calls + "\tassert seen == " + first + "\n}\n"
 	let out = nativesTasksOutcomeOver(nativesTasksExitStubs, src)
 	if want == "" {
