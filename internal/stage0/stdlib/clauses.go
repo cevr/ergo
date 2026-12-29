@@ -114,6 +114,7 @@ var ArgClauses = []ArgClause{
 	{"http.fetchLocalInto", "accepts", "non-escaping", "HTTPFetchLocalInto calls accepts on the caller's task, once per final answer, before it returns; it keeps nothing"},
 	{"http.fetchLocalInto", "put", "non-escaping", "HTTPFetchLocalInto calls put on the caller's task, at most once, before it returns; it keeps nothing"},
 	{"http.fetchLocalInto", "handle", "non-escaping", "HTTPFetchLocalInto calls handle through httpLocalExchange on the caller's task, once per hop, before it returns; it keeps nothing"},
+	{"http.routerAllocs.routerPerRun", "f", "non-escaping", "its one provider, routerAllocHost, hands f to allocs.PerRun (allocs.Allocs.PerRun's row) and does nothing else with it: AllocsPerRun calls f runs+1 times on the caller's task, one call at a time, before it returns; it keeps nothing"},
 	{"http.Net.SendInto", "put", "non-escaping", "an operation: its std providers are Ergo bodies the checker holds to the clause (Client.SendInto through sendInto, reviewed above; InMemory's Handler.SendInto); a user's provider is checked the same way"},
 	{"http.Network.SendURLInto", "put", "non-escaping", "an operation: its std provider Remote.SendURLInto is an Ergo body the checker holds to the clause, through fetchInto (reviewed above); a user's provider is checked the same way"},
 	{"http.loopbackNetwork.SendURLInto", "put", "non-escaping", "an operation of the law-only type loopbackNetwork (..Network): its one provider is Remote, whose SendURLInto is the Ergo body the checker holds to the clause (Network.SendURLInto above)"},
