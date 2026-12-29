@@ -52,9 +52,10 @@ type CheckRun { Store CheckStore, Copies copystore.Store, Tool string, Workers i
 
 // CheckCounts is the work a run did, counted: files read, files parsed,
 // packages loaded for a type check, packages diagnosed, files rewritten,
-// lint runs, the requests answered from the store and computed, and of
-// the parses those lint's package reads took.
-type CheckCounts { Read int, Parsed int, Loaded int, Diagnosed int, Rewritten int, Linted int, Hits int, Misses int, LintParsed int }
+// lint runs, the requests answered from the store and computed, the
+// non-target dependency nodes answered from the store and computed, and
+// of the parses those lint's package reads took.
+type CheckCounts { Read int, Parsed int, Loaded int, Diagnosed int, Rewritten int, Linted int, Hits int, Misses int, DepHits int, DepMisses int, LintParsed int }
 
 // Remaining is one finding left after fixing: its place (the file as the
 // run displays it, line, column), its code and its printed text.
@@ -1267,13 +1268,17 @@ func checkallBuildCtx(gb mut checkallGraphBuild, sched driver.WaveSchedule, file
 }
 
 // checkallNodeKey computes the check store key for node ni from its own files,
-// non-body metadata (workdir, externs, root link c lines, ergo.lock, assets),
-// each dependency's InterfaceDigest (std included), and full source digests of
+// non-body metadata (workdir for target nodes whose stored findings display
+// paths from it, externs, root link c lines, ergo.lock, assets), each
+// dependency's InterfaceDigest (std included), and full source digests of
 // packages reached by inline derives or asset mappers.
 func checkallNodeKey(ctx checkallCtx, ni int, ifaceOf []string) string {
 	let nd = ctx.Nodes[ni]
 	let schema = if nd.IsTarget { CheckSchema } else { checkallIfaceSchema }
-	let mut depKeys = []string{"workdir:" + ctx.WorkDir, "externs:" + ctx.ExternsKey, nd.CLinkKey, nd.LockKey}
+	let mut depKeys = []string{"externs:" + ctx.ExternsKey, nd.CLinkKey, nd.LockKey}
+	if nd.IsTarget {
+		depKeys = depKeys.Append("workdir:" + ctx.WorkDir)
+	}
 	if nd.EmbedAssets != "" {
 		depKeys = depKeys.Append("embed:" + nd.EmbedAssets)
 	}
@@ -1335,6 +1340,8 @@ func checkallProbeNode(ctx checkallCtx, st mut checkallState, ni int, counts mut
 			(*st).Results[nd.TargetOI] = ent.Findings
 			(*st).TargetHits = (*st).TargetHits + 1
 			(*counts).Hits = (*counts).Hits + 1
+		} else {
+			(*counts).DepHits = (*counts).DepHits + 1
 		}
 		(*st).IfaceOf[ni] = ent.IfaceDigest
 		(*st).CheckOf[ni] = ent.CheckDigest
@@ -1345,6 +1352,8 @@ func checkallProbeNode(ctx checkallCtx, st mut checkallState, ni int, counts mut
 	case option.None:
 		if nd.IsTarget {
 			(*counts).Misses = (*counts).Misses + 1
+		} else {
+			(*counts).DepMisses = (*counts).DepMisses + 1
 		}
 		(*st).Pending[ni] = false
 		(*st).ReadyMiss[ni] = true
@@ -1663,8 +1672,12 @@ func checkallAfterColdWave(ctx checkallCtx, st mut checkallState, w checkallWave
 		if (*st).Resolved[ni] {
 			continue
 		}
-		if (*st).Pending[ni] && ctx.Nodes[ni].IsTarget {
-			(*counts).Misses = (*counts).Misses + 1
+		if (*st).Pending[ni] {
+			if ctx.Nodes[ni].IsTarget {
+				(*counts).Misses = (*counts).Misses + 1
+			} else {
+				(*counts).DepMisses = (*counts).DepMisses + 1
+			}
 		}
 		let (curIface, curCheck) = ctx.checkallExtractFromWave(*st, ni, w)
 		ctx.checkallSetNodeIface(st, ni, curIface, curCheck)
@@ -2362,6 +2375,125 @@ law CheckWiredFuncFallbackMovesImportersKey(seed int) {
 	true
 }
 
+// checkallRunTypesPaths runs CheckAll (Types only) at workDir for paths over mem with ERGO_STD=/std.
+func checkallRunTypesPaths(mem fstest.Memory, workDir string, paths []string, store CheckStore, fresh bool) CheckOutcome {
+	let opts = ParseCheckOptions(paths) catch {
+	case FlagError:
+		return failedOutcome("options")
+	}
+	let run = CheckRun{Store: store, Copies: copystore.None(), Tool: "process:depkeylaw", Workers: 1, Write: false, Fresh: fresh, Select: Selection{Format: false, Lint: false, Types: true}}
+	with context { fs.Files: mem, fs.Writes: mem, io.Stderr: io.NewRecorder() } {
+		opts.CheckAll(workDir, []string{"ERGO_STD=/std"}, run) catch {
+		case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed | lintConfigFail:
+			failedOutcome("check")
+		}
+	}
+}
+
+// checkallCrossModMismatch checks two sibling modules (/tree/mod1 and
+// /tree/mod2) under one tree sharing stand-in std packages over one store.
+// It returns "" when mod2 reads every shared std dependency from the store
+// (DepHits == sharedDeps, DepMisses == 0), computes only its own files and
+// packages (Hits == 0, Misses == mod2Files + mod2Pkgs, Loaded == mod2Pkgs,
+// Diagnosed == mod2Pkgs), matches a fresh empty-store check's diagnostics
+// byte-for-byte, and target nodes keep workdir-relative diagnostic paths.
+func checkallCrossModMismatch(seed int) string {
+	let s = checkallAbsMod(seed, 1000000007)
+	let depShape = s % 3
+	let r1 = s / 3
+	let utilMode = r1 % 3
+	let r2 = r1 / 3
+	let mod2Err = r2%2 == 1
+	let mod1Err = (r2/2)%2 == 1
+	let depLintSite = (r2/4)%2 == 1
+	let mod2ExtraFile = (r2/8)%2 == 1
+	let delta = 2 + (r2/16)%25
+	let mut files = checkallStandinStd(utilMode, false)
+	if depLintSite {
+		// Give the shared dependency an unformatted body and an unused private
+		// helper (lint sites) to confirm non-target entries stay path-free and
+		// match an empty-store check from any working directory.
+		files["/std/str/str.ergo"] = "func unusedHelper(x int) int { x+1 }\nfunc Clean(n int) int {\n\tn + \(delta)\n}\n"
+	}
+	let (impLines, callExpr, sharedDeps) = if depShape == 0 {
+		("import str\n", "str.Clean(n)", 5)
+	} else if depShape == 1 {
+		("import fmt\n", "fmt.Format(n)", 6)
+	} else {
+		("import fmt\nimport util\n", "fmt.Format(n) + util.Util(n)", 7)
+	}
+	files["/tree/mod1/ergo.mod"] = "module tree/mod1\n"
+	files["/tree/mod1/a/a.ergo"] = impLines + "\nfunc A(n int) int {\n\t" + callExpr + "\n}\n"
+	let mod1Body = if mod1Err { "a.A(\"bad\")" } else { "a.A(n) + 1" }
+	files["/tree/mod1/b/b.ergo"] = "import tree/mod1/a\n\nfunc B(n int) int {\n\t" + mod1Body + "\n}\n"
+	let mod1Files = 2
+	let mod1Pkgs = 2
+	files["/tree/mod2/ergo.mod"] = "module tree/mod2\n"
+	files["/tree/mod2/x/x.ergo"] = impLines + "\nfunc X(n int) int {\n\t" + callExpr + " + \(delta)\n}\n"
+	let mod2Body = if mod2Err { "str.Clean(\"bad\")" } else { "x.X(n) + str.Clean(n)" }
+	files["/tree/mod2/y/y.ergo"] = "import str\nimport tree/mod2/x\n\nfunc Y(n int) int {\n\t" + mod2Body + "\n}\n"
+	let mut mod2Files = 2
+	if mod2ExtraFile {
+		files["/tree/mod2/y/extra.ergo"] = "func Extra(n int) int {\n\tn + \(delta)\n}\n"
+		mod2Files = 3
+	}
+	let mod2Pkgs = 2
+	let mem = memoryOf(files)
+	let store = MemoryCheckStore()
+	let ctx = "seed=\(seed) depShape=\(depShape) utilMode=\(utilMode) mod1Err=\(mod1Err) mod2Err=\(mod2Err) depLintSite=\(depLintSite)"
+	let first = checkallRunTypesPaths(mem, "/tree/mod1", []string{"./..."}, store, false)
+	if first.Counts.DepHits != 0 || first.Counts.DepMisses != sharedDeps || first.Counts.Hits != 0 || first.Counts.Misses != mod1Files+mod1Pkgs {
+		return ctx + " | mod1 cold counts unexpected: depHits=\(first.Counts.DepHits) depMisses=\(first.Counts.DepMisses) hits=\(first.Counts.Hits) misses=\(first.Counts.Misses)"
+	}
+	let warm = checkallRunTypesPaths(mem, "/tree/mod2", []string{"./..."}, store, false)
+	let fresh = checkallRunTypesPaths(mem, "/tree/mod2", []string{"./..."}, MemoryCheckStore(), true)
+	if warm.Counts.DepHits != sharedDeps || warm.Counts.DepMisses != 0 {
+		return ctx + " | mod2 did not read shared deps from store: depHits=\(warm.Counts.DepHits) want=\(sharedDeps) depMisses=\(warm.Counts.DepMisses) want=0"
+	}
+	if warm.Counts.Hits != 0 || warm.Counts.Misses != mod2Files+mod2Pkgs || warm.Counts.Loaded != mod2Pkgs || warm.Counts.Diagnosed != mod2Pkgs {
+		return ctx + " | mod2 target work unexpected: hits=\(warm.Counts.Hits) misses=\(warm.Counts.Misses) wantMisses=\(mod2Files + mod2Pkgs) loaded=\(warm.Counts.Loaded) diagnosed=\(warm.Counts.Diagnosed)"
+	}
+	let wLines = warm.checkallDiagLines()
+	let fLines = fresh.checkallDiagLines()
+	if wLines != fLines || warm.Passed != fresh.Passed {
+		return ctx + " | mod2 warm != fresh | warm=[\(wLines)] fresh=[\(fLines)]"
+	}
+	if mod2Err && warm.Report.Diagnostics.Len() == 0 {
+		return ctx + " | fixture error: mod2Err expected a diagnostic"
+	}
+	let again = checkallRunTypesPaths(mem, "/tree/mod2", []string{"./..."}, store, false)
+	if again.Counts.DepHits != sharedDeps || again.Counts.DepMisses != 0 || again.Counts.Hits != mod2Files+mod2Pkgs || again.Counts.Misses != 0 || again.Counts.Loaded != 0 || again.Counts.Diagnosed != 0 || again.checkallDiagLines() != fLines || again.Passed != fresh.Passed {
+		return ctx + " | mod2 second warm check repeated work or disagreed"
+	}
+	if mod1Err {
+		// Target entries keep workdir in their key so checking mod1 from its
+		// parent directory re-displays target finding paths from /tree while
+		// still hitting every shared std dependency.
+		let parent = checkallRunTypesPaths(mem, "/tree", []string{"./mod1/..."}, store, false)
+		let parentFresh = checkallRunTypesPaths(mem, "/tree", []string{"./mod1/..."}, MemoryCheckStore(), true)
+		if parent.Counts.DepHits != sharedDeps || parent.Counts.DepMisses != 0 || parent.Counts.Hits != mod1Files || parent.Counts.Misses != mod1Pkgs {
+			return ctx + " | parent check counts unexpected: depHits=\(parent.Counts.DepHits) depMisses=\(parent.Counts.DepMisses) hits=\(parent.Counts.Hits) misses=\(parent.Counts.Misses)"
+		}
+		if parent.checkallDiagLines() != parentFresh.checkallDiagLines() || parent.Passed != parentFresh.Passed || parent.checkallDiagLines() == first.checkallDiagLines() {
+			return ctx + " | parent target diag paths wrong: parent=[\(parent.checkallDiagLines())] fresh=[\(parentFresh.checkallDiagLines())] mod1=[\(first.checkallDiagLines())]"
+		}
+	}
+	""
+}
+
+// ASecondModulesCheckReadsItsDependenciesFromTheStore: over two modules under
+// one tree (/tree/mod1 and /tree/mod2) that import the same std packages over
+// one check store, checking the second module reads every shared dependency
+// node from the store (DepHits == sharedDeps, DepMisses == 0), computes only
+// its own files and packages (Misses == mod2Files + mod2Pkgs), produces the
+// exact same diagnostics as an empty-store check, and target nodes still keep
+// workdir-relative finding paths across working directories.
+law ASecondModulesCheckReadsItsDependenciesFromTheStore(seed int) {
+	let mismatch = checkallCrossModMismatch(seed)
+	assert mismatch == ""
+	true
+}
+
 // checkallCLinkKey is the part of package uid's check key its root link c
 // lines make: a line added to or dropped from that ergo.mod checks the
 // package again.
@@ -2839,6 +2971,8 @@ func checkallJoined(outs []CheckOutcome) CheckOutcome {
 			Linted:     sum(func(c CheckCounts) int { c.Linted }),
 			Hits:       sum(func(c CheckCounts) int { c.Hits }),
 			Misses:     sum(func(c CheckCounts) int { c.Misses }),
+			DepHits:    sum(func(c CheckCounts) int { c.DepHits }),
+			DepMisses:  sum(func(c CheckCounts) int { c.DepMisses }),
 			LintParsed: sum(func(c CheckCounts) int { c.LintParsed }),
 		},
 	}
@@ -2853,7 +2987,7 @@ func checkallJoined(outs []CheckOutcome) CheckOutcome {
 // DIR no module holds is a check of each module below it, one by one
 // (checkallRuns): two modules never share a program or a lint.
 func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun) CheckOutcome fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed | lintConfigFail needs fs.Files | fs.Writes | io.Stderr {
-	let mut counts = CheckCounts{Read: 0, Parsed: 0, Loaded: 0, Diagnosed: 0, Rewritten: 0, Linted: 0, Hits: 0, Misses: 0, LintParsed: 0}
+	let mut counts = CheckCounts{Read: 0, Parsed: 0, Loaded: 0, Diagnosed: 0, Rewritten: 0, Linted: 0, Hits: 0, Misses: 0, DepHits: 0, DepMisses: 0, LintParsed: 0}
 	match try checkallRuns(workDir, opts.Paths) {
 	case option.Some{runs}:
 		let mut outs = []CheckOutcome{}
@@ -3155,7 +3289,7 @@ func runMemoryWith(mem fstest.Memory, store CheckStore, copies copystore.Store, 
 }
 
 func failedOutcome(why string) CheckOutcome {
-	CheckOutcome{Report: CheckReport{Checked: false, PolicyPassed: false, Packages: []string{}, WaveCount: uint32(0), Revision: "", Diagnostics: []CheckFinding{}}, Rewritten: []string{}, Remaining: []Remaining{Remaining{File: "", Line: 0, Column: 0, Code: "FAILED", Text: "failed: " + why}}, Passed: false, Counts: CheckCounts{Read: 0, Parsed: 0, Loaded: 0, Diagnosed: 0, Rewritten: 0, Linted: 0, Hits: 0, Misses: 0, LintParsed: 0}}
+	CheckOutcome{Report: CheckReport{Checked: false, PolicyPassed: false, Packages: []string{}, WaveCount: uint32(0), Revision: "", Diagnostics: []CheckFinding{}}, Rewritten: []string{}, Remaining: []Remaining{Remaining{File: "", Line: 0, Column: 0, Code: "FAILED", Text: "failed: " + why}}, Passed: false, Counts: CheckCounts{Read: 0, Parsed: 0, Loaded: 0, Diagnosed: 0, Rewritten: 0, Linted: 0, Hits: 0, Misses: 0, DepHits: 0, DepMisses: 0, LintParsed: 0}}
 }
 
 // printedLines is every line texts print, sorted, each once.
@@ -3368,7 +3502,7 @@ law CheckAllLintParsesOnlyWhatAnEditReaches(workers int) {
 test CheckAllLeavesAFileChangedWhileItRan {
 	let mem = memoryOf(Map[string, string]{"/ws/ergo.mod": "module sample\n", checkPath("a"): checkVariant("a", 1)})
 	let run = CheckRun{Store: MemoryCheckStore(), Copies: copystore.None(), Tool: "process:stale", Workers: 1, Write: true, Fresh: false, Select: Selection{Format: true, Lint: false, Types: false}}
-	let mut counts = CheckCounts{Read: 0, Parsed: 0, Loaded: 0, Diagnosed: 0, Rewritten: 0, Linted: 0, Hits: 0, Misses: 0, LintParsed: 0}
+	let mut counts = CheckCounts{Read: 0, Parsed: 0, Loaded: 0, Diagnosed: 0, Rewritten: 0, Linted: 0, Hits: 0, Misses: 0, DepHits: 0, DepMisses: 0, LintParsed: 0}
 	let mut srcs = with context { fs.Files: mem } {
 		sources(run, []string{checkPath("a")}, "/ws", &counts) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
