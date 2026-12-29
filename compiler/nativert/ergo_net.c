@@ -10,7 +10,10 @@
 
    On a fiber the calls that wait (accept, connect, read, write, close)
    are the reactor's (sched.h's ergo_io_*): the fiber parks on the
-   operation and a stop cancels it (errno ECANCELED). Off a fiber, or with
+   operation, and a stop cancels it and unwinds the fiber there
+   (net_stopped), after the call freed what it held; a result the
+   operation had before the cancel is still the caller's. A close is a
+   release and runs to its end. Off a fiber, or with
    no reactor linked (the scheduler's symbols are weak, as ergo_os.c's
    standard input read has them), the same call is the system call made
    here, EINTR retried for the waits. Sockets are blocking descriptors,
@@ -73,8 +76,9 @@ typedef struct NetIo {
     uint32_t status;
     uint32_t _pad;
 } NetIo;
-enum { NET_IO_UNSUPPORTED = 2 };
+enum { NET_IO_CANCELED = 1, NET_IO_UNSUPPORTED = 2 };
 __attribute__((weak)) ErgoFiber *ergo_fiber_current(void);
+__attribute__((weak)) void ergo_unwind_stop(void);
 __attribute__((weak)) NetIo ergo_io_read(int32_t fd, void *buf, uint32_t len, int64_t off);
 __attribute__((weak)) NetIo ergo_io_accept(int32_t fd, void *addr, void *addrlen, int32_t flags);
 __attribute__((weak)) NetIo ergo_io_connect(int32_t fd, const void *addr, uint32_t addrlen);
@@ -106,6 +110,24 @@ static bool reactor(NetIo x, int64_t *r) {
     }
     *r = x.res;
     return true;
+}
+
+/* reactor for a wait a stop ends: *cut says that the stop ended it with no
+   result. The cancel's own error is not always ECANCELED, so the sign is
+   read: a descriptor or a count the operation had when the stop came is
+   the caller's, whose next wait takes the stop. */
+static bool stoppable(NetIo x, int64_t *r, bool *cut) {
+    *cut = x.status == NET_IO_CANCELED && x.res < 0;
+    return reactor(x, r);
+}
+
+/* A wait its fiber's stop ended, holding nothing: the fiber unwinds here
+   as Go's raises rt.Interrupted. It returns only with no boundary open,
+   and the caller answers the errno. */
+__attribute__((noinline, cold)) static void net_stopped(void) {
+    if (ergo_unwind_stop != NULL) {
+        ergo_unwind_stop();
+    }
 }
 
 static ErgoNetFD fd_result(int64_t r) {
@@ -143,11 +165,15 @@ int64_t ergo_net_listen(int64_t fd, int64_t backlog) {
    getpeername. */
 ErgoNetFD ergo_net_accept(int64_t fd) {
     int64_t r;
-    if (!(on_fiber() && ergo_io_accept != NULL && reactor(ergo_io_accept((int32_t)fd, NULL, NULL, NET_SOCK_CLOEXEC), &r))) {
+    bool cut = false;
+    if (!(on_fiber() && ergo_io_accept != NULL && stoppable(ergo_io_accept((int32_t)fd, NULL, NULL, NET_SOCK_CLOEXEC), &r, &cut))) {
         ergo_stdout_flush();
         do {
             r = ergo_sys_call6(N_ACCEPT4, fd, 0, 0, NET_SOCK_CLOEXEC, 0, 0);
         } while (r == -NET_EINTR);
+    }
+    if (cut) {
+        net_stopped();
     }
     return fd_result(r);
 }
@@ -158,9 +184,13 @@ int64_t ergo_net_connect(int64_t fd, const uint8_t *sa, int64_t n) {
         return NET_EINVAL;
     }
     int64_t r;
-    if (!(on_fiber() && ergo_io_connect != NULL && reactor(ergo_io_connect((int32_t)fd, sa, (uint32_t)n), &r))) {
+    bool cut = false;
+    if (!(on_fiber() && ergo_io_connect != NULL && stoppable(ergo_io_connect((int32_t)fd, sa, (uint32_t)n), &r, &cut))) {
         ergo_stdout_flush();
         r = ergo_sys_call6(N_CONNECT, fd, (int64_t)(uintptr_t)sa, n, 0, 0, 0);
+    }
+    if (cut) {
+        net_stopped();
     }
     return err_of(r);
 }
@@ -185,11 +215,17 @@ ErgoNetText ergo_net_read(int64_t fd, int64_t max) {
         return read_failed(NET_ENOMEM);
     }
     int64_t r;
-    if (!(on_fiber() && ergo_io_read != NULL && reactor(ergo_io_read((int32_t)fd, p, (uint32_t)max, -1), &r))) {
+    bool cut = false;
+    if (!(on_fiber() && ergo_io_read != NULL && stoppable(ergo_io_read((int32_t)fd, p, (uint32_t)max, -1), &r, &cut))) {
         ergo_stdout_flush();
         do {
             r = ergo_sys_call6(N_READ, fd, (int64_t)(uintptr_t)p, max, 0, 0, 0);
         } while (r == -NET_EINTR);
+    }
+    if (cut) {
+        ergo_free(p);
+        net_stopped();
+        return read_failed(-r);
     }
     ErgoNetText out;
     out.v = ergo_host_text(p, r > 0 ? r : 0);
@@ -206,11 +242,15 @@ ErgoNetFD ergo_net_write(int64_t fd, const uint8_t *p, int64_t n) {
     msg.iov = &iov;
     msg.iovlen = 1;
     int64_t r;
-    if (!(on_fiber() && ergo_io_sendmsg != NULL && reactor(ergo_io_sendmsg((int32_t)fd, &msg, NET_MSG_NOSIGNAL), &r))) {
+    bool cut = false;
+    if (!(on_fiber() && ergo_io_sendmsg != NULL && stoppable(ergo_io_sendmsg((int32_t)fd, &msg, NET_MSG_NOSIGNAL), &r, &cut))) {
         ergo_stdout_flush();
         do {
             r = ergo_sys_call6(N_SENDMSG, fd, (int64_t)(uintptr_t)&msg, NET_MSG_NOSIGNAL, 0, 0, 0);
         } while (r == -NET_EINTR);
+    }
+    if (cut) {
+        net_stopped();
     }
     return fd_result(r);
 }

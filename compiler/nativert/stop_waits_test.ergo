@@ -33,10 +33,10 @@ ergo_os.c in_read_once ergo_io_read 1 left: no unit yet, a stopped read of stand
 ergo_exec.c run_park_exit ergo_sleep 1 checked: a stopped Wait unwinds before its next look
 ergo_script.c ergo_script_call ergo_park 1 checked: unwinds off the waiters, its call still held until a Release takes it (script_stopped)
 ergo_script.c ergo_script_wait_call ergo_park 1 checked: unwinds once its waiter is off the list (script_stopped)
-ergo_net.c ergo_net_accept ergo_io_accept 1 left: no unit yet, a stopped Accept gives the program a failure
-ergo_net.c ergo_net_connect ergo_io_connect 1 left: no unit yet, a stopped Dial gives the program a failure
-ergo_net.c ergo_net_read ergo_io_read 1 left: no unit yet, a stopped Read gives the program a failure
-ergo_net.c ergo_net_write ergo_io_sendmsg 1 left: no unit yet, a stopped Write gives the program a failure
+ergo_net.c ergo_net_accept ergo_io_accept 1 checked: unwinds when the stop cancelled the accept (net_stopped)
+ergo_net.c ergo_net_connect ergo_io_connect 1 checked: unwinds when the stop cancelled the connect (net_stopped)
+ergo_net.c ergo_net_read ergo_io_read 1 checked: unwinds once its buffer is freed (net_stopped)
+ergo_net.c ergo_net_write ergo_io_sendmsg 1 checked: unwinds when the stop cancelled the write (net_stopped)
 ergo_net.c ergo_net_close ergo_io_close 1 masked: a release runs to its end
 ergo_net.c ergo_net_send_fds ergo_io_sendmsg 1 left: no unit yet, a stopped send of descriptors gives the program a failure
 ergo_net.c ergo_net_recv_fds ergo_io_recvmsg 1 left: no unit yet, a stopped receive of descriptors gives the program a failure
