@@ -1,0 +1,32 @@
+// helperthen: a helper returns while its task is parked: the task is
+// stopped and has ended before the caller goes on, so opening its latch
+// afterwards wakes no one (runtime.md, Tasks 8 and R10).
+import io
+import scope
+import sync
+import task
+import time
+
+func help(l sync.Latch) needs time.Scheduler | io.Stdout {
+	let ready = sync.NewLatch()
+	let t = task.Go() {
+		scope.OnExit() {
+			io.Stdout.Print("released\n")
+		}
+		sync.Open(ready)
+		sync.Await(l)
+		io.Stdout.Print("CODE AFTER\n")
+	}
+	sync.Await(ready)
+	io.Stdout.Print("help returns\n")
+}
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost() } {
+		let l = sync.NewLatch()
+		help(l)
+		io.Stdout.Print("main goes on\n")
+		let _ = sync.Open(l)
+		io.Stdout.Print("main returns\n")
+	}
+}

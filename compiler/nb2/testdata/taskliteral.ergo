@@ -1,0 +1,29 @@
+// taskliteral: a function literal owns the task it starts: its return
+// stops the task and waits for it (runtime.md, Tasks 8).
+import io
+import scope
+import sync
+import task
+import time
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost() } {
+		let l = sync.NewLatch()
+		let start = func() {
+			let ready = sync.NewLatch()
+			let t = task.Go() {
+				scope.OnExit() {
+					io.Stdout.Print("released\n")
+				}
+				sync.Open(ready)
+				sync.Await(l)
+			}
+			sync.Await(ready)
+			io.Stdout.Print("literal returns\n")
+		}
+		start()
+		io.Stdout.Print("main goes on\n")
+		start()
+		io.Stdout.Print("main returns\n")
+	}
+}
