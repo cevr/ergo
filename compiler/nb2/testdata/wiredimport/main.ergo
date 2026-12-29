@@ -14,9 +14,6 @@ func parse(text string) []Line fails json.Malformed | wired[Line] {
 }
 
 func main() needs os.Ambient {
-	let n = parse("{\"_tag\":\"One\",\"id\":4}").Len() catch {
-	case _:
-		-1
-	}
-	with context { io.Stdout: io.NewHost() } { io.Stdout.Println("\(n)") }
+	let lines = parse("{\"_tag\":\"One\",\"id\":4}") catch { case _: []Line{} }
+	with context { io.Stdout: io.NewHost() } { io.Stdout.Println("\(lines.Len())") }
 }
