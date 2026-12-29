@@ -1847,8 +1847,8 @@
       "origin": "wf10 NB2-MAIN-STACK r15",
       "file": "compiler/nb2/emit/frame.ergo",
       "decl": "stackUseWith",
-      "from": "\t\t\t\ta = args + bufBytes(shapeOf(t, res, failset))\n",
-      "to": "\t\t\t\ta = 0 * (args + bufBytes(shapeOf(t, res, failset)))\n",
+      "from": "\t\t\t\ta = args + bufBytes(shapeOf(*t, res, failset))\n",
+      "to": "\t\t\t\ta = 0 * (args + bufBytes(shapeOf(*t, res, failset)))\n",
       "rule": "stackUseWith counts every call kind's area (here an interface call's arguments and result buffer): the compared number is the true maximum of every sp excursion.",
       "killers": [
         "compiler/nb2/emit:law:StackCompareCoversEveryMove"
