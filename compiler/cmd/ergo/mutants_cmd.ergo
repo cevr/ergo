@@ -2083,6 +2083,22 @@ let mutantsRunnerDigest = "ergo-selfhost"
 // when none survived or is INVALID. ./... gives every ledger, and a folder
 // its own alone. Two ledgers may name a row alike.
 law EveryRowOfAGivenLedgerIsJudgedOrNamed(pkgs uint8, picks []uint8, folder bool) {
+	givenLedgerRowsAreReported(pkgs, picks, folder)
+}
+
+// EveryRowOfAGivenLedgerIsJudgedOrNamedOnAFixedTree is the smallest tree of
+// the bug "a root ledger loses the rows of a package with its own": the
+// module's root holds a ledger and no package, one of its rows names a file
+// no package of the run holds, and one names an unknown command. Each was
+// neither run nor reported, and the summary said "0 gap".
+law EveryRowOfAGivenLedgerIsJudgedOrNamedOnAFixedTree() {
+	givenLedgerRowsAreReported(uint8(0), []uint8{uint8(0), uint8(136)}, false)
+}
+
+// givenLedgerRowsAreReported builds the tree of one drawn case, runs the
+// command over it, and says whether each row given is reported once, with
+// its status, and the counts and the exit status agree.
+func givenLedgerRowsAreReported(pkgs uint8, picks []uint8, folder bool) bool {
 	let dirs = []string{"", "a/", "a/b/", "c/"}
 	let files = []string{"root.ergo", "a/a.ergo", "a/b/b.ergo", "c/c.ergo", "gone/gone.ergo", "a/a.c"}
 	let isPkg = func(i int) bool { i == 3 || i < 3 && (int(pkgs)>>uint(i))%2 == 1 }
