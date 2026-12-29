@@ -1,0 +1,52 @@
+// definedfailurecatch: a catch arm takes a failure of a type defined over a
+// record by its own name. A row of both the record and the defined type
+// keeps the two apart: each failure reaches its own arm, past a try too.
+// go route: refused: type defined over a non-basic type; conversion of a non-scalar
+
+import io
+
+type Base { F string }
+
+type Fault Base
+
+func one(x Fault) int fails Fault {
+	if x.F != "" {
+		return x
+	}
+	1
+}
+
+func both(k int) int fails Base | Fault {
+	let b = Base{F: "b\(k)"}
+	if k == 1 {
+		fail b
+	}
+	if k == 2 {
+		fail Fault(b)
+	}
+	k
+}
+
+func passed(k int) int fails Base | Fault { try both(k) }
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let n = one(Fault(Base{F: "boom"})) catch {
+		case Fault as e:
+			io.Stdout.Print("caught \(e.F)\n")
+			2
+		}
+		io.Stdout.Print("n \(n)\n")
+		for k in 0..3 {
+			let s = passed(k) catch {
+			case Fault as f:
+				io.Stdout.Print("fault \(f.F)\n")
+				20
+			case Base as b:
+				io.Stdout.Print("base \(b.F)\n")
+				10
+			}
+			io.Stdout.Print("s \(s)\n")
+		}
+	}
+}
