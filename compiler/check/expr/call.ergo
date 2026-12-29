@@ -2164,7 +2164,7 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		return callMember(s, k, t, x, c, fun, written, xt, infer.ReceiverBase(*s, xt), m)
 	case option.None:
 	}
-	match fieldType(s, k, xt, name, -1) {
+	match callFieldOrOperation(s, k, xt, name) {
 	case option.Some[dense.ID[store.TKey]] as ft:
 		if written.Len() != 0 {
 			args(s, k, t, c, []dense.ID[store.TKey]{})
@@ -2214,6 +2214,48 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 			option.None
 		}
 	}
+}
+
+// callFieldOrOperation is the type of what x.name(…) calls on a receiver x
+// of type xt: its field name, else the operation name an operation type of
+// the package includes (type wide { ..Net, more() }: wide.Dial). A record
+// of the package keeps as fields the operations its own body writes beside
+// an include (pkg.opTypes), so an included one is read from the type's
+// flattened role, as stage 0's methodOf reads it from the interface.
+func callFieldOrOperation(s mut store.Store, k Pkg, xt dense.ID[store.TKey], name string) option.Option[dense.ID[store.TKey]] {
+	match fieldType(s, k, xt, name, -1) {
+	case option.Some{Value: ft}:
+		return some(ft)
+	case option.None:
+	}
+	let base = infer.ReceiverBase(*s, xt)
+	if store.KindOfType(*s, base) != store.KNamed {
+		return option.None
+	}
+	match roleMember(s, k, base, name, false) {
+	case option.Some{Value: selected}:
+		if selected.Member.Own.Len() == 0 { some(selected.Member.Sig) } else { option.None }
+	case option.None:
+		option.None
+	}
+}
+
+// AnIncludedOperationHasItsOwnResult: in a chain of operation types, each
+// of which includes the one before beside an operation of its own, a call
+// through the last one has the type of the called operation's result,
+// whichever type of the chain declares it, on the capability and on a
+// value of the type; the capability charged is the one the call names.
+law AnIncludedOperationHasItsOwnResult(depth uint8, at uint8, value bool) {
+	let last = int(depth) % 4
+	let op = int(at) % (last + 1)
+	let mut src = ""
+	for i in 0..last+1 {
+		let include = if i == 0 { "" } else { "\t..N\(i - 1),\n" }
+		src = src + "type R\(i) { n int }\n\ntype N\(i) {\n\(include)\tOp\(i)(v int) R\(i),\n}\n\n"
+	}
+	let (sig, recv, charged) = if value { ("(x N\(last))", "x", "") } else { ("() needs N\(last)", "N\(last)", "N\(last)") }
+	let (caps, calls, diags) = methodsReceiversOf("\(src)func f\(sig) {\n\tlet _ = \(recv).Op\(op)(1)\n}\n")
+	calls == "R\(op)" && caps == charged && diags == ""
 }
 
 // ValueCalls is the node of each call t records as a call of a function
