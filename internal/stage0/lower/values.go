@@ -101,7 +101,8 @@ import (
 //     of the argument, for a pure std body as for an Ergo one (alias.go),
 //     when the copy of the result covers every part a write can reach
 //     (hidesParts, copyCovers) and no write through the argument reaches
-//     an entry of a Map in it (entriesShare). The copy costs the window, not the field;
+//     an entry of a Map the callee can populate from it (entriesShare,
+//     entryDeps). The copy costs the window, not the field;
 //   - a call's result used only by a read that runs at once (len, an index
 //     read, a comparison) copies nothing (readonly.go);
 //   - Append, Delete and Put on the result of another such call
@@ -221,6 +222,9 @@ type valueFacts struct {
 	seeds map[*syntax.CompositeLit]bool
 	// The fields of a parameter its function's body uses (fieldflow.go).
 	touches map[touchKey]touched
+	// Whether each parameter of an Ergo function can flow into an entry
+	// of a Map (entryDeps).
+	entryDeps map[*check.Func][]bool
 }
 
 // ownedParam is an owned parameter (V5): its index, counting a dot call's
@@ -2602,10 +2606,13 @@ func (w *valueWalk) classify(vv *vvar, o *vocc) {
 		}
 	}
 	if o.result && w.l.entriesShare(w.typeOf(o.call), t) {
-		// A copy of the result copies a Map's table, not its entries, and
-		// the argument has a write path to what they hold: the argument
-		// is copied (let m = keep(xs); xs[0].L[0] = 23).
-		o.result = false
+		if w.putsInEntry(o.call, child) {
+			// A copy of the result copies a Map's table, not its entries,
+			// and the callee may put a part of the argument into a Map
+			// entry while the argument has a write path to what it holds:
+			// the argument is copied (let m = keep(xs); xs[0].L[0] = 23).
+			o.result = false
+		}
 	}
 }
 
@@ -2739,6 +2746,500 @@ func (l *lowerer) entriesShare(result, arg check.Type) bool {
 		share = share || hidden || held[l.typeKey(underEqual(t))]
 	})
 	return share
+}
+
+// putsInEntry reports whether the call may place a part of its operand
+// child into a Map entry (which cloneValue shares). A view extern only
+// slices; a pure Ergo body is judged by entryDeps; a pure std runtime body
+// whose declared result holds no Map cannot build one.
+func (w *valueWalk) putsInEntry(call *syntax.CallExpr, child syntax.Node) bool {
+	c := w.info.Calls[call]
+	if c == nil || c.Kind != check.CallFunc || c.Func == nil {
+		return true
+	}
+	g := c.Func
+	if viewExtern(g) {
+		return false
+	}
+	j := operandIndex(call, c, child)
+	if j < 0 {
+		return true
+	}
+	if g.Decl != nil && g.Decl.Body != nil && g.Decl.Extern == nil {
+		deps := w.l.entryDeps(g)
+		return j >= len(deps) || deps[j]
+	}
+	if pureStdBody(g) {
+		return !valuesStdNoMapResult(g)
+	}
+	return true
+}
+
+// entryDeps summarizes, for each parameter of an Ergo function f, whether a
+// value derived from that parameter can enter a Map's entry (a Map literal's
+// value, Put's value, a Map index assignment, or a call whose summary says
+// it may). Every entry is true for a function with no Ergo body, and while
+// f is being decided under recursion.
+func (l *lowerer) entryDeps(f *check.Func) []bool {
+	all := func() []bool {
+		out := make([]bool, len(f.Sig.Params))
+		for i := range out {
+			out[i] = true
+		}
+		return out
+	}
+	if f == nil || f.Sig == nil {
+		return nil
+	}
+	d := f.Decl
+	if d == nil || d.Body == nil || d.Extern != nil || f.Pkg == nil || f.Pkg.Info == nil {
+		return all()
+	}
+	vf := l.valueFacts()
+	if vf.entryDeps == nil {
+		vf.entryDeps = map[*check.Func][]bool{}
+	}
+	if deps, ok := vf.entryDeps[f]; ok {
+		if deps == nil {
+			return all()
+		}
+		return deps
+	}
+	vf.entryDeps[f] = nil
+	vars := paramVars(f)
+	if len(vars) != len(f.Sig.Params) {
+		delete(vf.entryDeps, f)
+		return all()
+	}
+	fl := newFlow(l, f.Pkg.Info, d)
+	out := make([]bool, len(vars))
+	for i, v := range vars {
+		if v != nil {
+			out[i] = fl.reachesEntry(v)
+		}
+	}
+	vf.entryDeps[f] = out
+	return out
+}
+
+// reachesEntry reports whether v, or any local it flows into, can enter a
+// Map's entry inside fl's body or its callees.
+func (fl *flow) reachesEntry(v *check.Var) bool {
+	seen := map[*check.Var]bool{v: true}
+	work := []*check.Var{v}
+	for len(work) > 0 {
+		u := work[0]
+		work = work[1:]
+		for _, id := range fl.uses[u] {
+			if fl.inLit[id] {
+				return true
+			}
+			if _, def := fl.info.Defs[id]; def {
+				continue
+			}
+			taints, puts := fl.climbEntry(id)
+			if puts {
+				return true
+			}
+			for _, t := range taints {
+				if !seen[t] {
+					seen[t] = true
+					work = append(work, t)
+				}
+			}
+		}
+	}
+	return false
+}
+
+// climbEntry follows the value of id up its expression to see whether it
+// can enter a Map's entry, returning any locals it flows into.
+func (fl *flow) climbEntry(id *syntax.Ident) (taints []*check.Var, puts bool) {
+	var cur syntax.Node = id
+	for {
+		if x, ok := cur.(syntax.Expr); ok {
+			if t, typed := typedIn(fl.info, x); typed && !fl.carries(t) {
+				return nil, false
+			}
+		}
+		p := fl.parent[cur]
+		switch p := p.(type) {
+		case *syntax.ParenExpr, *syntax.StarExpr, *syntax.TryExpr, *syntax.TupleExpr, *syntax.BinaryExpr, *syntax.InterpolatedString, *syntax.ExprStmt:
+			cur = p
+			continue
+		case *syntax.CompositeLit:
+			if t, typed := typedIn(fl.info, p); !typed {
+				return nil, true
+			} else if _, isMap := underEqual(t).(*check.Map); isMap {
+				if syntax.Node(p.Base) != cur {
+					if _, isKV := cur.(*syntax.KeyValueExpr); !isKV {
+						return nil, true
+					}
+				}
+			}
+			cur = p
+			continue
+		case *syntax.KeyValueExpr:
+			lit, ok := fl.parent[p].(*syntax.CompositeLit)
+			if !ok {
+				return nil, true
+			}
+			t, typed := typedIn(fl.info, lit)
+			if !typed {
+				return nil, true
+			}
+			if _, isMap := underEqual(t).(*check.Map); isMap {
+				if syntax.Node(p.Value) == cur {
+					return nil, true
+				}
+				return nil, false
+			}
+			cur = p
+			continue
+		case *syntax.CatchExpr:
+			if syntax.Node(p.X) == cur {
+				cur = p
+				continue
+			}
+			found := false
+			for _, arm := range p.Arms {
+				if syntax.Node(arm) == cur {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return nil, true
+			}
+			cur = p
+			continue
+		case *syntax.CatchArm:
+			if len(p.Body) > 0 && syntax.Node(p.Body[len(p.Body)-1]) == cur {
+				cur = p
+				continue
+			}
+			for _, s := range p.Body {
+				if syntax.Node(s) == cur {
+					return nil, false
+				}
+			}
+			return nil, true
+		case *syntax.SelectorExpr:
+			if syntax.Node(p.X) != cur {
+				return nil, true
+			}
+			if call, ok := fl.parent[p].(*syntax.CallExpr); ok && call.Fun == syntax.Expr(p) {
+				if c := fl.info.Calls[call]; c != nil && c.Recv != nil && syntax.Node(c.Recv) == cur {
+					next, stop, esc := fl.entryCallFlow(call, c, cur)
+					if stop || esc {
+						return nil, esc
+					}
+					cur = next
+					continue
+				}
+			}
+			cur = p
+			continue
+		case *syntax.IndexExpr:
+			if syntax.Node(p.X) != cur {
+				return nil, false
+			}
+			cur = p
+			continue
+		case *syntax.SliceExpr:
+			if syntax.Node(p.X) != cur {
+				return nil, false
+			}
+			cur = p
+			continue
+		case *syntax.CallExpr:
+			c := fl.info.Calls[p]
+			if c == nil || syntax.Node(p.Fun) == cur {
+				return nil, true
+			}
+			next, stop, esc := fl.entryCallFlow(p, c, cur)
+			if stop || esc {
+				return nil, esc
+			}
+			cur = next
+			continue
+		case *syntax.VarSpec:
+			for i, x := range p.Values {
+				if syntax.Node(x) != cur {
+					continue
+				}
+				if p.Pattern == nil && len(p.Names) == len(p.Values) {
+					if v, ok := fl.info.Defs[p.Names[i]].(*check.Var); ok {
+						return []*check.Var{v}, false
+					}
+					return nil, false
+				}
+				return fl.defsIn(p), false
+			}
+			return nil, true
+		case *syntax.AssignStmt:
+			for _, lhs := range p.Lhs {
+				if syntax.Node(lhs) == cur {
+					return nil, false
+				}
+			}
+			for _, x := range p.Rhs {
+				if syntax.Node(x) != cur {
+					continue
+				}
+				for _, lhs := range p.Lhs {
+					if idx, ok := unparen(lhs).(*syntax.IndexExpr); ok {
+						t, typed := typedIn(fl.info, idx.X)
+						if !typed {
+							return nil, true
+						}
+						if _, isMap := underEqual(t).(*check.Map); isMap {
+							return nil, true
+						}
+					}
+					root := pathRoot(lhs)
+					if root == nil {
+						return nil, true
+					}
+					v, ok := fl.info.Uses[root].(*check.Var)
+					if !ok {
+						return nil, true
+					}
+					if _, local := fl.uses[v]; !local && !fl.declaredHere(v) {
+						return nil, true
+					}
+					taints = append(taints, v)
+				}
+				return taints, false
+			}
+			return nil, true
+		case *syntax.RangeStmt:
+			if syntax.Node(p.X) != cur {
+				return nil, true
+			}
+			if lp := fl.info.Loops[p]; lp != nil {
+				return lp.Bindings, false
+			}
+			return nil, true
+		case *syntax.ReturnStmt:
+			return nil, false
+		case *syntax.BlockStmt:
+			if len(p.List) == 0 || syntax.Node(p.List[len(p.List)-1]) != cur {
+				return nil, false
+			}
+			switch fl.parent[p].(type) {
+			case nil, *syntax.ForStmt, *syntax.RangeStmt:
+				return nil, false
+			}
+			cur = p
+			continue
+		case *syntax.IfStmt:
+			if syntax.Node(p.Cond) == cur {
+				return nil, false
+			}
+			if syntax.Node(p.Body) == cur || syntax.Node(p.Else) == cur {
+				cur = p
+				continue
+			}
+			return nil, true
+		case *syntax.CaseClause:
+			if len(p.Body) > 0 && syntax.Node(p.Body[len(p.Body)-1]) == cur {
+				cur = p
+				continue
+			}
+			for _, s := range p.Body {
+				if syntax.Node(s) == cur {
+					return nil, false
+				}
+			}
+			return nil, true
+		case *syntax.SwitchStmt:
+			if syntax.Node(p.Tag) == cur {
+				for _, cl := range p.Clauses {
+					for _, x := range cl.List {
+						syntax.Inspect(x, func(n syntax.Node) bool {
+							if id, ok := n.(*syntax.Ident); ok {
+								if v, ok := fl.info.Defs[id].(*check.Var); ok {
+									taints = append(taints, v)
+								}
+							}
+							return true
+						})
+					}
+				}
+				return taints, false
+			}
+			found := false
+			for _, cl := range p.Clauses {
+				if syntax.Node(cl) == cur {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return nil, true
+			}
+			cur = p
+			continue
+		case *syntax.TypeSwitchStmt:
+			found := false
+			for _, cl := range p.Clauses {
+				if syntax.Node(cl) == cur {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return nil, true
+			}
+			cur = p
+			continue
+		case *syntax.TypeGuard:
+			if s, ok := fl.parent[p].(*syntax.TypeSwitchStmt); ok {
+				return fl.matchBinds(s), false
+			}
+			return nil, true
+		default:
+			return nil, true
+		}
+	}
+}
+
+// entryCallFlow follows a value at operand cur of call x for entryDeps:
+// puts is true when the call may put cur into a Map entry; next is x when
+// cur flows to x's result without entering a Map entry; stop is true when
+// cur flows no further.
+func (fl *flow) entryCallFlow(x *syntax.CallExpr, c *check.Call, cur syntax.Node) (next syntax.Node, stop, puts bool) {
+	ops := callOperands(x, c)
+	j := -1
+	for i, a := range ops {
+		if syntax.Node(a) == cur {
+			j = i
+		}
+	}
+	switch c.Kind {
+	case check.CallLen:
+		return nil, true, false
+	case check.CallConversion:
+		return x, false, false
+	case check.CallFunc:
+	default:
+		return nil, false, true
+	}
+	g := c.Func
+	if j < 0 || g == nil {
+		return nil, false, true
+	}
+	switch {
+	case writesMapSource(g):
+		if len(ops) >= 3 && j >= 2 {
+			return nil, false, true
+		}
+		if j == 0 {
+			return x, false, false
+		}
+		return nil, true, false
+	case preludeGet(g) || takesMapSource(g):
+		if j == 0 {
+			return x, false, false
+		}
+		return nil, true, false
+	case appendsSource(g):
+		return x, false, false
+	case viewExtern(g):
+		if j == 0 {
+			return x, false, false
+		}
+		return nil, true, false
+	case check.GoBuiltin(g) == "len" || check.GoBuiltin(g) == "cap":
+		return nil, true, false
+	case g.Decl != nil && g.Decl.Body != nil && g.Decl.Extern == nil:
+		if ed := fl.l.entryDeps(g); j >= len(ed) || ed[j] {
+			return nil, false, true
+		}
+		if valuesHasBorrowParam(g) {
+			return nil, false, true
+		}
+		if rd := fl.l.resultDeps(g); j >= len(rd) || rd[j] {
+			return x, false, false
+		}
+		return nil, true, false
+	case pureStdBody(g):
+		if valuesStdNoMapResult(g) {
+			return x, false, false
+		}
+		return nil, false, true
+	}
+	return nil, false, true
+}
+
+func valuesHasBorrowParam(f *check.Func) bool {
+	if f == nil || f.Sig == nil {
+		return false
+	}
+	for _, p := range f.Sig.Params {
+		if _, ptr := p.Type.(*check.Pointer); ptr {
+			return true
+		}
+	}
+	return false
+}
+
+// valuesStdNoMapResult reports whether f's declared results contain no Map
+// and nothing that can hide one (an interface, function or operation value).
+// A pure std runtime body whose declared result is e.g. []T cannot build a
+// Map entry from its operand.
+func valuesStdNoMapResult(f *check.Func) bool {
+	if f == nil || f.Sig == nil {
+		return false
+	}
+	seen := map[check.Type]bool{}
+	for _, r := range f.Sig.Results {
+		if valuesDeclHasMap(r, seen) {
+			return false
+		}
+	}
+	return true
+}
+
+func valuesDeclHasMap(t check.Type, seen map[check.Type]bool) bool {
+	if t == nil || seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch u := underEqual(t).(type) {
+	case *check.Basic, *check.TypeParam:
+		return false
+	case *check.Map, *check.Interface, *check.Signature, *check.MachineType:
+		return true
+	case *check.Slice:
+		return valuesDeclHasMap(u.Elem, seen)
+	case *check.Array:
+		return valuesDeclHasMap(u.Elem, seen)
+	case *check.Tuple:
+		for _, e := range u.Types {
+			if valuesDeclHasMap(e, seen) {
+				return true
+			}
+		}
+		return false
+	case *check.Struct:
+		for _, p := range u.Fields {
+			if valuesDeclHasMap(p.Type, seen) {
+				return true
+			}
+		}
+		return false
+	case *check.Union:
+		for _, v := range u.Variants {
+			if valuesDeclHasMap(v, seen) {
+				return true
+			}
+		}
+		return false
+	default:
+		return true
+	}
 }
 
 // valueParts calls f on each Map and slice type that a write path into a
