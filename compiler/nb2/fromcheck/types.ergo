@@ -49,7 +49,24 @@ func basicType(pb mut Pb, n int) int fails Refused {
 	if n == 15 {
 		return mir.Float(&pb.tab, 8)
 	}
-	refuse("type: basic \(n)")
+	if n == 0 {
+		return refuse(typesLeftOut)
+	}
+	refuse("type: \(types.BasicName(n))")
+}
+
+// typesLeftOut refuses a type the checker left out where nothing says whose
+// it is. Every refusal of such a type opens "type: the checker left", by
+// which backend.LaneOfLower files it.
+let typesLeftOut = "type: the checker left a type out"
+
+// typesLeftOutOf is the refusal r with the construct what named, when r is
+// of a type left out that nothing has named yet: the innermost name stands.
+func typesLeftOutOf(r Refused, what string) Refused {
+	if r.Why == typesLeftOut {
+		return refuse("type: the checker left the type of \(what) out")
+	}
+	r
 }
 
 // sigParam is the mir type of the parameter p of a function value's
@@ -1124,7 +1141,7 @@ func recordOf(pb mut Pb, at int, key0 string, name string, fields []expr.Field, 
 	for f in fields {
 		let ft = typeIn(pb, at, f.T, subst) catch {
 		case Refused as r:
-			return spoil(pb, i, r)
+			return spoil(pb, i, typesLeftOutOf(r, "field \(f.Name) of \(pb.paths[at]).\(name)"))
 		}
 		fs = fs.Append(mir.Field{Name: f.Name, T: ft, Off: 0})
 	}
@@ -1579,6 +1596,57 @@ law GenericOperationNamedTypeLowersAtSubst(x int) {
 		return intOk && strOk && distinct
 	}
 	false
+}
+
+// typesBasicTypeWhy is the refusal text of the checker's basic type n, or
+// "" when basicType lowers it.
+func typesBasicTypeWhy(n int) string {
+	let mut pb = NewPb(load.EmptyProgram(), false)
+	let _ = basicType(&pb, n) catch {
+	case Refused as r:
+		return r.Why
+	}
+	""
+}
+
+// typesOpenWhy is the refusal text of the function Open of a package m
+// that holds src, loaded whatever the checker finds in it; "" when it
+// lowers.
+func typesOpenWhy(src string) string {
+	let mut u = load.UnitOf(load.TablesOf("", "@pkg m m 1\n"), []bind.File{bind.File{Name: "m.ergo", Parsed: syntax.Parse(src)}}, []string{"m.ergo"})
+	u.Path = "m"
+	let mut pb = NewPb(load.LoadAll([]load.Unit{u}, []types.Iface{}, 1), false)
+	let at = pkgIndex(&pb, "m") catch { case Refused: return "not loaded" }
+	let d = typedAt(&pb, at) catch { case Refused: return "not typed" }
+	for i, f in d.K.Fns {
+		if syntax.NameText(d.K.Parsed[f.File], f.Name) == "Open" {
+			let _ = Func(&pb, at, i, []int{}) catch {
+			case Refused as r:
+				return r.Why
+			}
+			return ""
+		}
+	}
+	"no Open"
+}
+
+// ATypeTheCheckerLeftOutIsRefusedByName: a type the checker left out (basic
+// ordinal 0) is refused as one, naming the record's field or the function
+// whose result it is, the innermost of the two; any other basic type
+// basicType does not lower is refused by its name. A name that resolves to
+// nothing is such a type in the program the checker still loads.
+//
+// Kills mutants 'fromcheck-basic-zero-unnamed' (the zero is refused
+// by its number again), 'fromcheck-left-out-field-unnamed' and
+// 'fromcheck-left-out-result-unnamed' (the field's, the result's name is
+// dropped).
+law ATypeTheCheckerLeftOutIsRefusedByName() {
+	let zeroWhy = typesBasicTypeWhy(0)
+	let c64Why = typesBasicTypeWhy(16)
+	let c128Why = typesBasicTypeWhy(17)
+	let fieldWhy = typesOpenWhy("type DB {\n\traw Missing,\n}\n\nfunc Open(d DB) DB { d }\n")
+	let resultWhy = typesOpenWhy("func Open() Missing { Open() }\n")
+	zeroWhy == "type: the checker left a type out" && c64Why == "type: complex64" && c128Why == "type: complex128" && fieldWhy == "type: the checker left the type of field raw of m.DB out" && resultWhy == "type: the checker left the type of the result of m.Open out"
 }
 
 // typesFactsBuild checks an in-memory two-package module for
