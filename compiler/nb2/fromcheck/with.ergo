@@ -1,5 +1,7 @@
 import compiler/check/bind
 import compiler/check/modcheck
+import compiler/check/rows
+import compiler/check/store
 import compiler/nativert
 import compiler/nb2/interp
 import compiler/nb2/mir
@@ -8,6 +10,7 @@ import dense
 import fs
 import fstest
 import option
+import slices
 import strings
 
 // Context values (rows.md, Context 9 and 10). A Context[R] value is the
@@ -156,6 +159,238 @@ func installContext(pb mut Pb, fb mut Fb, v int, t int, block dense.ID[syntax.No
 	let r = try valueOf(pb, fb, block, want)
 	fb.caps = saved
 	r
+}
+
+// withBuilds is the providers the with n builds, as the checker recorded
+// them (rows.WithFact): those its block uses and, closed over their uses,
+// those they use (resources.md, Context ownership as built 1). None is a
+// record that names no list: the checker says why (rows.Acquired), and the
+// with then builds every entry of its context; so does one whose block b
+// builds a context of the package (withNamesContext), and one whose block
+// or context body (of file at) makes a call the checker charges less than
+// its lowering needs (withUncharged).
+func withBuilds(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b dense.ID[syntax.Node], at int, body dense.ID[syntax.Node]) option.Option[[]rows.Acquisition] fails Refused {
+	if try withNamesContext(pb, fb, b) {
+		return option.None
+	}
+	let mut seen = Map[string, bool]{}
+	let hides = (try withUncharged(pb, fb, fb.file, b, &seen)) || (try withUncharged(pb, fb, at, body, &seen))
+	if hides {
+		return option.None
+	}
+	for f in (try sidesFb(pb, fb)).withs {
+		if f.File != fb.file || f.At != n {
+			continue
+		}
+		return match f.Acquired {
+		case rows.AcquiredList as l:
+			option.Some{Value: l.List}
+		case rows.AcquiredImport | rows.AcquiredValue | rows.AcquiredLocal | rows.AcquiredRefused:
+			option.None
+		}
+	}
+	refuse("with: the checker recorded no fact of it")
+}
+
+// withNamesContext is whether the block b names a context the package
+// declares, itself or in a local context it names. A with of it there
+// builds its providers from what the with around b binds, and the checker's
+// record of that with does not count what the declaration's needs row lists.
+func withNamesContext(pb mut Pb, fb mut Fb, b dense.ID[syntax.Node]) bool fails Refused {
+	let mut names = Map[string, bool]{}
+	for p in (try typedOf(pb, fb)).K.Parsed {
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.ContextDecl as cd:
+				names = names.Put(syntax.NameText(p, cd.Name), true)
+			case _:
+			}
+		}
+	}
+	if names.Len() == 0 {
+		return false
+	}
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut seen = Map[int, bool]{}
+	let mut stack = []uint32{uint32(dense.Index(b))}
+	for stack.Len() > 0 {
+		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		if syntax.KindOf(tr, x) == syntax.KIdent {
+			if names.Get(try text(pb, fb, x)) != option.None {
+				return true
+			}
+			match try localContextLit(pb, fb, x) {
+			case option.Some as lit:
+				if seen.Get(dense.Index(lit.Value)) == option.None {
+					seen = seen.Put(dense.Index(lit.Value), true)
+					stack = stack.Append(uint32(dense.Index(lit.Value)))
+				}
+			case option.None:
+			}
+		}
+		stack = syntax.Children(tr, x, stack)
+	}
+	false
+}
+
+// withUncharged is whether the node n of file at, or a context it names,
+// makes a call whose lowering reads a capability the checker charges to no
+// one, so that rows.WithFact does not list its provider: an operation of an
+// extern whose Ergo body needs it (types.md, Capabilities 4), or a derived
+// provider's construction (testing.Faulty reads testing.Tape). seen is the
+// contexts read already.
+func withUncharged(pb mut Pb, fb mut Fb, at int, n dense.ID[syntax.Node], seen mut Map[string, bool]) bool fails Refused {
+	let mut sfb = Fb{..*fb, file: at}
+	let tr = (try parsedOf(pb, &sfb)).Tree
+	let mut stack = []uint32{uint32(dense.Index(n))}
+	for stack.Len() > 0 {
+		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		match syntax.ViewOf(tr, x) {
+		case syntax.Name:
+			match try localContextLit(pb, &sfb, x) {
+			case option.Some as lit:
+				let key = "\(at):\(dense.Index(lit.Value))"
+				if (*seen).Get(key) == option.None {
+					*seen = (*seen).Put(key, true)
+					stack = stack.Append(uint32(dense.Index(lit.Value)))
+				}
+			case option.None:
+				let name = try text(pb, &sfb, x)
+				if (*seen).Get(name) == option.None {
+					*seen = (*seen).Put(name, true)
+					match try namedContextOption(pb, &sfb, name) {
+					case option.Some as nc:
+						let (file, cd) = nc.Value
+						if try withUncharged(pb, fb, file, cd.Body, seen) {
+							return true
+						}
+					case option.None:
+					}
+				}
+			}
+		case syntax.CallExpr:
+			let t = try optType(pb, &sfb, x)
+			if t >= 0 && (try derivedProviderRec(pb, t)) != option.None {
+				return true
+			}
+		case syntax.SelectorExpr as se:
+			if try withExternNeeds(pb, &sfb, se) {
+				return true
+			}
+		case _:
+		}
+		stack = syntax.Children(tr, x, stack)
+	}
+	false
+}
+
+// withExternNeeds is whether se names an operation of an extern whose Ergo
+// body needs a capability a program can call (externRowCapArgs passes a
+// token no caller binds as a zero).
+func withExternNeeds(pb mut Pb, fb mut Fb, se syntax.SelectorExpr) bool fails Refused {
+	let t = try optType(pb, fb, se.X)
+	if t < 0 || pb.tab.Types[t].Kind != mir.KHandle {
+		return false
+	}
+	let hd = match pb.handles.Get(pb.tab.Types[t].Name) {
+	case option.Some as h:
+		h.Value
+	case option.None:
+		return false
+	}
+	if hd.ergoAt < 0 {
+		return false
+	}
+	// An operation the type has no body for is refused where it is lowered.
+	let (at, _, fi, _) = ergoMethodOf(pb, hd, try text(pb, fb, se.Sel)) catch {
+	case Refused:
+		return false
+	}
+	let d = try typedAt(pb, at)
+	let ops = store.OperandsOf(d.S, d.K.Fns[fi].Sig)
+	let row = ops[ops.Len()-1]
+	if emptyRow(d.S, row) {
+		return false
+	}
+	for m in rowMembers(pb, at, d.S, row) {
+		for op in try capOps(pb, try capOf(pb, at, m)) {
+			if op.Name != "" && op.Name[0] >= byte('A') && op.Name[0] <= byte('Z') {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// withSkips is whether a with that builds only builds leaves out the entry
+// whose provider is v, of file file.
+func withSkips(builds option.Option[[]rows.Acquisition], file int, v dense.ID[syntax.Node]) bool {
+	match builds {
+	case option.Some as l:
+		!slices.Any(l.Value, func(q rows.Acquisition) bool { q.File == file && q.Provider == v })
+	case option.None:
+		false
+	}
+}
+
+// withBuildsHead is the head of WithBuildsOnlyWhatItsBlockUses' programs.
+// A provider's build pushes its digit on a trace and its Close that digit
+// plus 6: far (1) uses nothing, near (2) uses Far, idle (3) uses nothing.
+let withBuildsHead = "import sync\n\ntype Src { Log() sync.Ref[int] }\n\ntype held { c sync.Ref[int] } implements Src\n\nfunc Log(h held) sync.Ref[int] { h.c }\n\ntype Far { F() int }\n\ntype Near { N() int }\n\ntype Idle { I() int }\n\ntype res { n int, c sync.Ref[int] } implements Far, Near, Idle, Closer\n\nfunc F(r res) int { r.n }\n\nfunc N(r res) int { r.n }\n\nfunc I(r res) int { r.n }\n\nfunc push(c sync.Ref[int], n int) { c.Update(func(v int) int { v*10 + n }) }\n\nfunc Close(r res) { push(r.c, r.n + 6) }\n\nfunc mk(n int) res needs Src {\n\tlet c = Src.Log()\n\tpush(c, n)\n\tres{n: n, c: c}\n}\n\nfunc near() res needs Src | Far { mk(Far.F() + 1) }\n\n"
+
+// WithBuildsOnlyWhatItsBlockUses: a with builds the providers its block
+// uses and the ones those use, each time the first in the order written
+// whose uses are built, and closes those alone, last built first
+// (resources.md, Context ownership as built 1 and 3). Drawn are the order
+// of the three entries of withBuildsHead, which of them the block calls
+// (none too), and whether the with names the context, one that embeds it,
+// or writes it as a literal, whose Near uses nothing.
+//
+// Kills mutant 'fromcheck-with-builds-every-entry'.
+law WithBuildsOnlyWhatItsBlockUses(n int) {
+	let d = (n%144 + 144) % 144
+	let (turn, calls, form) = (d % 6, d / 6 % 8, d / 48)
+	let first = turn % 3
+	let order = if turn < 3 { []int{first, (first + 1) % 3, (first + 2) % 3} } else { []int{first, (first + 2) % 3, (first + 1) % 3} }
+	let used = func(e int) bool { calls>>uint(e)&1 == 1 }
+	let texts = []string{"Far: mk(1)", if form == 2 { "Near: mk(2)" } else { "Near: near()" }, "Idle: mk(3)"}
+	let entries = strings.Join(slices.Transform(order, func(e int) string { texts[e] }), ", ")
+	let operand = []string{"base", "over", "context { \(entries) }"}[form]
+	let mut block = "0"
+	for e, call in []string{"Far.F()", "Near.N()", "Idle.I()"} {
+		if used(e) {
+			block = block + " + " + call
+		}
+	}
+	let src = withBuildsHead + "let base = context needs Src { \(entries) }\n\nlet over = context needs Src { base }\n\nfunc Main(argc int) int {\n\tlet c = sync.NewRef[int](0)\n\tlet r = with context { Src: held{c: c} } { with \(operand) { \(block) } }\n\tc.Get()*10 + r\n}\n"
+	let uses = form < 2 && used(1)
+	let mut built = []int{}
+	for _ in order {
+		for e in order {
+			let ready = !slices.Contains(built, e) && (e != 1 || !uses || slices.Contains(built, 0))
+			if ready && (used(e) || e == 0 && uses) {
+				built = built.Append(e)
+				break
+			}
+		}
+	}
+	let mut want = 0
+	for e in built {
+		want = want*10 + e + 1
+	}
+	for i in 0..built.Len() {
+		want = want*10 + built[built.Len()-1-i] + 7
+	}
+	let mut sum = 0
+	for e in 0..3 {
+		if used(e) {
+			sum = sum + e + 1
+		}
+	}
+	assert controlFrameRun(src) == "\(want*10 + sum)"
+	true
 }
 
 // ContextLiteralWithNeedsHeaderConvertsToValue: a context literal with a

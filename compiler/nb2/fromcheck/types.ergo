@@ -4,6 +4,7 @@ import compiler/check/facts
 import compiler/check/infer
 import compiler/check/load
 import compiler/check/modcheck
+import compiler/check/rows
 import compiler/check/store
 import compiler/check/types
 import compiler/driver
@@ -1469,6 +1470,7 @@ func typedAt(pb mut Pb, at int) load.Typed fails Refused {
 		ps = ps.Append(dep.Path)
 	}
 	pb.depPaths[at] = ps
+	let withs = rows.Withs(d0.S, d0.K, d0.T)
 	let d = load.Typed{S: d0.S, K: expr.WithDeps(d0.K, []expr.Dep{}), T: d0.T}
 	pb.typed[at] = d
 	pb.typeDecls.typedSlice[at] = d
@@ -1482,7 +1484,7 @@ func typedAt(pb mut Pb, at int) load.Typed fails Refused {
 		let mut sm = d.S
 		refs = facts.Refinements(&sm, d.K)
 	}
-	pb.sides[at] = emptySides(refs)
+	pb.sides[at] = emptySides(refs, withs)
 	d
 }
 
