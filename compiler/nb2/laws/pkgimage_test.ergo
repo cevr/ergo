@@ -99,6 +99,30 @@ let pkgimageRoutesSource = "type Two int where it >= 0 && it <= 19\n\n" +
 	"law False(n Two) { twice(int(n)) != 24 }\n\n" +
 	"law Grows(xs []int) { xs.Append(start).Len() == xs.Len() + 1 }\n"
 
+// pkgimageRoutes is pkgimageRoutesSource loaded over a fixture std that
+// declares the two operations it calls, a slice's Len and Append.
+func pkgimageRoutes() Loaded fails LoadError {
+	let mem = fstest.NewMemory()
+	let unwritten = LoadError{Why: "the fixture's files were not written"}
+	if !MountFixtureStd(mem) {
+		return unwritten
+	}
+	for d in []string{"/std/core", "/ws/demo"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return unwritten }
+	}
+	let files = [](string, string){
+		("/std/builtin.ergo", "extern go github.com/cevr/ergo/runtime/v1.Append func Append[T own](xs own []T, x own T) []T\n"),
+		("/std/core/core.ergo", "type Lengthed {\n\tLen() int,\n}\n\nextern go len func Len[T own](xs []T) int implements Lengthed\n"),
+		("/ws/ergo.mod", "module demo\n"),
+		("/ws/demo/demo.ergo", pkgimageRoutesSource),
+	}
+	for f in files {
+		let (path, text) = f
+		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return unwritten }
+	}
+	try loadFixture("pkgimageRoutes", mem, "/ws", "/std", []string{"./demo"}, "")
+}
+
 // PackageImageVerdictsEqualTheOneBodyRoute: the package's one image gives
 // each test and law the kind, the text and the falsifying case the one-body
 // route gives it.
@@ -106,11 +130,9 @@ test PackageImageVerdictsEqualTheOneBodyRoute {
 	if !pkgimageOnLinux() {
 		return
 	}
-	let loaded = match demoModule(pkgimageRoutesSource) {
-	case option.Some as l:
-		l.Value
-	case option.None:
-		assert false
+	let loaded = pkgimageRoutes() catch {
+	case LoadError as e:
+		assert e.Why == ""
 		return
 	}
 	let mut one = []string{}
@@ -201,7 +223,7 @@ func pkgimageOwing(k int) option.Option[Loaded] {
 		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
 	}
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		option.Some{loadFixture("pkgimageOwing", mem, "/ws", "", []string{"./demo"}, "") catch { case LoadError: return option.None }}
+		option.Some{loadFixture("pkgimageOwing", mem, "/ws", "/std", []string{"./demo"}, "") catch { case LoadError: return option.None }}
 	}
 }
 

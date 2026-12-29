@@ -15,6 +15,9 @@ Every other fixture was clean and goes through `loadFixture` too. Each fixture b
 - fixture buildNativeStdDriver (fs_durable_bench_test.ergo): S108, no "trust go benchdrv" in its ergo.mod: moved
 - fixture domainNestedFuncSource, of AFunctionInsideAContainerIsDrawn (domain.ergo): S104, a slice has no Len without a std; its laws count with a loop: moved
 - fixture lawsTypeCacheFixture, of BuildParamRefCallsTypeAtAtMostOncePerPackage (laws.ergo): S108, a union's variants are records of its package; each variant wraps the foreign record: moved
+- fixture pkgimageOwing, of PackageImageJudgesWhatACaseStillOwes (pkgimage_test.ergo): S104, it writes a std and was loaded without naming it: moved
+- fixture pkgimageRoutesSource, of PackageImageVerdictsEqualTheOneBodyRoute (pkgimage_test.ergo): S104, a slice has no Len or Append without a std; it is loaded over one that declares both: moved
+- fixture selflawsReuseFixture, of MemberLawLoweringReusesPbCacheAndTypeAt (selflaws.ergo): S108, its empty records were written with braces: moved
 - fixture leftOutUnbound, of EveryDeclaredLawIsRunOrRefusedByName (laws.ergo): refused: S102 (law EveryDeclaredLawIsRunOrRefusedByName)
 - fixture ARefinementsLawIsListedAndJudged at an empty range (laws.ergo): refused: S108 (law ARefinementsLawIsListedAndJudged)
 - fixture CapabilityMemberLawRunsPerProvider (selflaws.ergo): refused: S102 (nb2-laws-leftout-names-an-ineligible-law)
