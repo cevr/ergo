@@ -11,6 +11,7 @@ import compiler/syntax
 import dense
 import fs
 import fstest
+import json
 import option
 import slices
 import strings
@@ -5028,8 +5029,13 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 		try assignPlace(pb, fb, l, lhs, a.Rhs, op, mark, at)
 		storeBacks(fb, mark)
 	case syntax.SelectorExpr as se:
-		let upd = if op == 0 { try selfUpdate(pb, fb, lhs, a.Rhs) } else { -1 }
-		if upd >= 0 && (try nameUnder(pb, fb, se.X)) >= 0 && (try addressable(pb, fb, lhs, true)) {
+		let own = if op == 0 { try selfUpdate(pb, fb, lhs, a.Rhs) } else { -1 }
+		let hand = if op == 0 { try controlHandOf(pb, fb, lhs, a.Rhs) } else { controlHandNone }
+		// An operand of a call goes through the field's own ref at any
+		// depth: only names and literals are read before it.
+		let given = own < 0 && hand.node >= 0
+		let upd = if given { hand.node } else { own }
+		if upd >= 0 && (given || (try nameUnder(pb, fb, se.X)) >= 0) && (try addressable(pb, fb, lhs, true)) {
 			// A self-update of a field of a ref itself (r.f, r a mut
 			// parameter or a shared slot) goes through the field's own
 			// ref: the receiver is read out of it, and the field alone is
@@ -5041,9 +5047,9 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 			// reads it again after the operands (refreshChain).
 			let mark = fb.backs.Len()
 			let r = try placeRef(pb, fb, lhs)
-			fb.take = take{node: upd, base: r, field: refTake, cur: -1}
+			fb.take = take{node: upd, base: r, field: refTake, cur: -1, total: hand.total}
 			let v = try exprTo(pb, fb, a.Rhs, pb.tab.Types[fb.locals[r]].Elem)
-			takeOut(fb, mark, v)
+			takeOut(pb, fb, mark, v)
 			emit(fb, ins(mir.ORefStore, -1, r, v, -1))
 			return
 		}
@@ -5071,7 +5077,7 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 		let fi = try fieldIndex(pb, fb, fb.locals[base], try text(pb, fb, se.Sel))
 		let ft = pb.tab.Types[fb.locals[base]].Fields[fi].T
 		if op == 0 {
-			fb.take = take{node: upd, base: base, field: fi, cur: -1}
+			fb.take = take{node: upd, base: base, field: fi, cur: -1, total: hand.total}
 		}
 		let mut v = try exprTo(pb, fb, a.Rhs, ft)
 		if op != 0 {
@@ -5082,7 +5088,7 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 			v = d
 		}
 		refreshChain(fb, mark, at, 0)
-		takeOut(fb, mark, v)
+		takeOut(pb, fb, mark, v)
 		emit(fb, ins(mir.OSetField, base, v, fi, -1))
 		storeBacks(fb, mark)
 	case syntax.IndexExpr as ie:
@@ -5678,10 +5684,11 @@ func releaseFields(fb mut Fb, mark int, keep []int) {
 // take is a self-update's receiver (selfUpdate): node, the syntax node
 // of the receiver, until lowerExpr reads it; base and field, the record
 // local and the field the assignment writes; cur, the receiver's value
-// once read (readTaken).
-type take { node int, base int, field int, cur int }
+// once read (readTaken); total, whether each call the update makes is of
+// a callee that never defects (controlHandTotal).
+type take { node int, base int, field int, cur int, total bool }
 
-let noTake = take{node: -1, base: -1, field: -1, cur: -1}
+let noTake = take{node: -1, base: -1, field: -1, cur: -1, total: false}
 
 // refTake is a take's field when base is the ref of the place the
 // self-update writes (a field rooted in a ref), not a record local.
@@ -5794,25 +5801,280 @@ func readTaken(pb mut Pb, fb mut Fb) int {
 	t
 }
 
+// controlHand is the operand of an update p = f(p, args) that is p: node,
+// its syntax node (-1: none), and total, whether each call of the update
+// is of a callee of controlHandTotal.
+type controlHand { node int, total bool }
+
+let controlHandNone = controlHand{node: -1, total: false}
+
+// controlHandTotal is the Go targets of the externs that never defect on
+// any argument. A place rooted in a ref (a mut parameter, a local a
+// function literal shares) is given up to these alone: a defect in the
+// callee would let an exit action, which runs after it, read the place
+// empty, where it reads the value the place had (handdefect, on both
+// routes). A name joins the list with its case in controlHandRuns.
+let controlHandTotal = []string{
+	"append",
+	"delete",
+	"github.com/cevr/ergo/runtime/v1.JSONAppendQuoted",
+	"github.com/cevr/ergo/runtime/v1.JSONAppendQuotedBytes",
+	"github.com/cevr/ergo/runtime/v1.JSONAppendInt",
+	"github.com/cevr/ergo/runtime/v1.JSONAppendUint",
+	"github.com/cevr/ergo/runtime/v1.JSONAppendBool",
+}
+
+// controlHandRuns is whether the callee named target, run on the drawn
+// arguments, keeps what it was given and adds to it; false for a name it
+// has no case for. The json bodies are private: their Text's operations
+// are one call of each.
+func controlHandRuns(target string, held []byte, s string, n int64, u uint64, html bool) bool {
+	let json1 = "github.com/cevr/ergo/runtime/v1.JSONAppend"
+	let t = if html { json.NewHTMLText() } else { json.NewText() }
+	t.Number(held.Text())
+	if target == "append" {
+		return held.Append(byte(120)).Text() == held.Text()+"x" && held.AppendString(s).Text() == held.Text()+s && held.Concat(s.Bytes()).Text() == held.Text()+s
+	} else if target == "delete" {
+		let m = Map[string, int64]{}.Put(s, n).Put(s+"x", n)
+		return m.Delete(s).Len() == 1 && m.Delete(s+"y").Len() == 2
+	} else if target == json1+"Quoted" {
+		t.String(s)
+	} else if target == json1+"QuotedBytes" {
+		t.StringBytes(s.Bytes())
+	} else if target == json1+"Int" {
+		t.Int(n)
+	} else if target == json1+"Uint" {
+		t.Uint(u)
+	} else if target == json1+"Bool" {
+		t.Bool(html)
+	} else {
+		return false
+	}
+	let got = t.Written()
+	got.Len() > held.Len() && strings.HasPrefix(got, held.Text())
+}
+
+// HandedCalleesNeverDefect: each callee a place rooted in a ref is given
+// up to (controlHandTotal) returns on drawn arguments: a buffer and a text
+// of any bytes (invalid UTF-8 included), empty and long, and the integers'
+// ends. A name with no case in controlHandRuns refutes it, so the list
+// holds no callee this law does not run.
+law HandedCalleesNeverDefect(held []byte, drawn []byte, n int64, u uint64, html bool) {
+	for target in controlHandTotal {
+		for s in []string{"", drawn.Text(), strings.Repeat(drawn.Text()+"\xff\"\u2028\x01", 40)} {
+			assert controlHandRuns(target, held, s, n, u, html)
+			assert controlHandRuns(target, []byte{}, s, -9223372036854775807-1, 18446744073709551615, html)
+		}
+	}
+	true
+}
+
+// HandedPlaceIsWholeAfterADefect: an exit action that runs after a defect
+// in the callee of s.Out = bad(s.Out, i) reads the value s.Out had, for a
+// local the action shares and for a mut parameter's field: its length is
+// the drawn one when bad defects, and one more when it returns. The Go
+// route's answers are compiler/nb2/testdata/handdefect.ergo's oracle,
+// which holds the emitted image to them too.
+law HandedPlaceIsWholeAfterADefect(size uint8, through bool, dies bool) {
+	let n = 1 + int(size)%5
+	let i = if dies { n } else { n - 1 }
+	let write = if through { "push(&s, \(i))" } else { "s.Out = bad(s.Out, \(i))" }
+	let src = "import scope\nimport sync\nimport task\n\nextern go append func add[T](xs []T, x T) []T\n\ntype Buf { Out []int, N int }\n\nfunc bad(out []int, i int) []int { add(out, out[i]) }\n\nfunc push(t mut Buf, i int) { t.Out = bad(t.Out, i) }\n\nfunc shape(log sync.Ref[int]) int {\n\tlet mut s = Buf{Out: []int{}, N: 0}\n\tfor k in 0..\(n) { s.Out = add(s.Out, k) }\n\tscope.OnExit() { log.Update(func(v int) int { v + len(s.Out) }) }\n\t\(write)\n\ts.N\n}\n\nfunc Main(n int) int {\n\tlet log = sync.NewRef[int](0)\n\tlet t = task.Go() { shape(log) }\n\tlet how = task.ExitCode(t)\n\tlog.Get()*10 + how\n}\n"
+	let mut files = tasksStopStd[0 : tasksStopStd.Len()-1].Append(src)
+	for k, f in files {
+		if f == "/std/task/task.ergo" {
+			files[k+1] = files[k+1] + "\nextern go github.com/cevr/ergo/runtime/v1.TaskExit func ExitCode[T own, E](t Task[T, E]) int fails E\n"
+		}
+	}
+	assert tasksStdRun(files, 1) == "\(if dies { n*10 + 2 } else { (n + 1) * 10 })"
+	true
+}
+
+// controlHandOf is the operand of rhs that is the place lhs (a chain of
+// fields from a local or a parameter), when lhs = rhs is a call that takes
+// it as one plain argument or as its receiver, or whose first argument or
+// receiver is such a call (f(f(p, a), b)). Each operand before it is a
+// name or a literal, which writes nothing: the place's value is the same
+// read before them or after.
+func controlHandOf(pb mut Pb, fb mut Fb, lhs dense.ID[syntax.Node], rhs dense.ID[syntax.Node]) controlHand fails Refused {
+	if syntax.KindOf((try parsedOf(pb, fb)).Tree, rhs) != syntax.KCallExpr || (try placeRoot(pb, fb, lhs)) < 0 {
+		return controlHandNone
+	}
+	try controlHandIn(pb, fb, lhs, rhs)
+}
+
+func controlHandIn(pb mut Pb, fb mut Fb, lhs dense.ID[syntax.Node], n dense.ID[syntax.Node]) controlHand fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let ce = match syntax.ViewOf(tr, n) {
+	case syntax.CallExpr as c:
+		c
+	case _:
+		return controlHandNone
+	}
+	if dense.Unpack(ce.Trailing) != option.None {
+		return controlHandNone
+	}
+	let mut xs = []dense.ID[syntax.Node]{}
+	match syntax.ViewOf(tr, ce.Fun) {
+	case syntax.SelectorExpr as se:
+		xs = xs.Append(se.X)
+	case _:
+	}
+	for i in 0..syntax.Len(ce.Args) {
+		xs = xs.Append(syntax.Item(tr, ce.Args, i))
+	}
+	let mut hit = controlHandNone
+	for i, x in xs {
+		if try samePlace(pb, fb, x, lhs) {
+			if hit.node >= 0 {
+				return controlHandNone
+			}
+			hit = controlHand{node: dense.Index(x), total: true}
+			continue
+		}
+		if hit.node >= 0 {
+			continue
+		}
+		match syntax.ViewOf(tr, x) {
+		case syntax.Name | syntax.BasicLit:
+		case syntax.CallExpr:
+			hit = try controlHandIn(pb, fb, lhs, x)
+			if i > 0 || hit.node < 0 {
+				return controlHandNone
+			}
+		case _:
+			return controlHandNone
+		}
+	}
+	if hit.node < 0 {
+		return controlHandNone
+	}
+	controlHand{..hit, total: hit.total && slices.Contains(controlHandTotal, try controlTaskTarget(pb, fb, n))}
+}
+
+// controlHandAt is the index of the first op of the update v that takes
+// the receiver t.cur, when v is the last op emitted and is a run of
+// updates, each of the one before it with only constants between, or -1.
+func controlHandAt(pb mut Pb, fb mut Fb, t take, mark int, v int) int {
+	let mut i = fb.code.Len() - 1
+	if fb.code[i].D != v {
+		return -1
+	}
+	for {
+		if updatesInPlace(fb.code[i], t.cur) || controlHandCall(pb, fb, t, mark, i, t.cur) {
+			return i
+		}
+		let mut j = i - 1
+		for j >= 0 && (fb.code[j].Op == mir.OStr || fb.code[j].Op == mir.OConst) {
+			j = j - 1
+		}
+		if j < 0 || fb.code[j].D < 0 {
+			return -1
+		}
+		let d = fb.code[j].D
+		if !updatesInPlace(fb.code[i], d) && !controlHandCall(pb, fb, t, mark, i, d) {
+			return -1
+		}
+		i = j
+	}
+}
+
+// controlHandCall is whether op at of fb is a call that may take the only
+// count of local r: a direct call that cannot fail (a caught failure would
+// show the place empty), with r at one slot and no slot that writes its
+// caller's place; no other argument is the record the place is in or can
+// reach it (a function, a capability, a handle, a ref). A callee of a
+// place rooted in a ref never defects (controlHandTotal).
+func controlHandCall(pb mut Pb, fb mut Fb, t take, mark int, at int, r int) bool {
+	let c = fb.code[at]
+	if c.Op != mir.OCall || c.A < 0 || c.B >= 0 || slices.Contains(pb.funcs[c.A].MutArgs, true) {
+		return false
+	}
+	let mut ref = t.field == refTake
+	for b in fb.backs[mark:fb.backs.Len()] {
+		ref = ref || b.index == refBack
+	}
+	if ref && !t.total {
+		return false
+	}
+	let mut seen = 0
+	for x in c.Xs {
+		if x == r {
+			seen = seen + 1
+			continue
+		}
+		if x == t.base || controlHandReaches(pb, fb.locals[x], []int{}) {
+			return false
+		}
+		for b in fb.backs[mark:fb.backs.Len()] {
+			if x == b.into || x == b.from {
+				return false
+			}
+		}
+	}
+	seen == 1
+}
+
+// controlHandReaches is whether a value of type t may hold a function, a
+// capability, a handle, a ref or a value of a type parameter; path is the
+// types it is inside of.
+func controlHandReaches(pb mut Pb, t int, path []int) bool {
+	if t < 0 || slices.Contains(path, t) {
+		return false
+	}
+	let k = pb.tab.Types[t].Kind
+	if k == mir.KFunc || k == mir.KCap || k == mir.KHandle || k == mir.KRef || k == mir.KParam {
+		return true
+	}
+	let mut parts = []int{}
+	if k == mir.KSlice || k == mir.KMap {
+		parts = []int{pb.tab.Types[t].Elem, pb.tab.Types[t].Value}
+	} else if k == mir.KUnion {
+		parts = pb.tab.Types[t].Variants
+	} else {
+		for f in pb.tab.Types[t].Fields {
+			parts = parts.Append(f.T)
+		}
+	}
+	for p in parts {
+		if controlHandReaches(pb, p, path.Append(t)) {
+			return true
+		}
+	}
+	false
+}
+
 // takeOut empties the place a self-update writes (fb.take) right before
 // its update, once every operand is evaluated: when the update v is the
 // last op emitted and updates the receiver's value in place when it is
-// unique (an Append, a Put, a Delete, a byte append, a Grow), the field
-// and the chain it is read out of are emptied (releaseFields), so the
+// unique (an Append, a Put, a Delete, a byte append, a Grow) or hands it
+// to a call that may take it (controlHandCall), alone or as the first of a
+// run of such updates (controlHandAt), the field and
+// the chain it is read out of are emptied (releaseFields), so the
 // receiver holds its value's only count and the update writes it in place
 // where a shared value is copied whole. A failure or a defect of an
 // operand comes before it, so the place keeps its value.
-func takeOut(fb mut Fb, mark int, v int) {
+func takeOut(pb mut Pb, fb mut Fb, mark int, v int) {
 	let t = fb.take
 	fb.take = noTake
 	if t.cur < 0 || fb.code.Len() == 0 || fb.backs.Len() != mark && !releasable(fb, mark) {
 		return
 	}
-	let last = fb.code[fb.code.Len()-1]
-	if last.D != v || !updatesInPlace(last, t.cur) {
+	let at = controlHandAt(pb, fb, t, mark, v)
+	if at < 0 {
 		return
 	}
-	fb.code = fb.code[0 : fb.code.Len()-1]
+	// Copied out op by op: a slice of fb.code held over the emits below
+	// would have the first of them copy all of it.
+	let mut run = []mir.Ins{}
+	let mut poss = []mir.Pos{}
+	let off = fb.codePos.Len() - fb.code.Len()
+	for i in at..fb.code.Len() {
+		run = run.Append(fb.code[i])
+		poss = poss.Append(fb.codePos[i+off])
+	}
+	fb.code = fb.code[0:at]
+	fb.codePos = fb.codePos[0 : at+off]
 	releaseFields(fb, mark, []int{})
 	if t.field == refTake {
 		let z = newLocal(fb, fb.locals[t.cur])
@@ -5824,7 +6086,10 @@ func takeOut(fb mut Fb, mark int, v int) {
 		emit(fb, ins(mir.OZero, z, -1, -1, -1))
 		emit(fb, ins(mir.OSetField, t.base, z, t.field, -1))
 	}
-	emit(fb, last)
+	for i, x in run {
+		fb.code = fb.code.Append(x)
+		fb.codePos = fb.codePos.Append(poss[i])
+	}
 }
 
 // updatesInPlace is whether i is an update of the value in local r that
@@ -5923,16 +6188,18 @@ func assignPlace(pb mut Pb, fb mut Fb, l int, lhs dense.ID[syntax.Node], rhs den
 		refreshChain(fb, mark, at, 1)
 		return
 	}
-	let upd = try wholeSelfUpdate(pb, fb, lhs, rhs)
+	let own = try wholeSelfUpdate(pb, fb, lhs, rhs)
+	let hand = try controlHandOf(pb, fb, lhs, rhs)
+	let upd = if own < 0 { hand.node } else { own }
 	if upd < 0 {
 		try assignLocal(pb, fb, l, rhs, op)
 		refreshChain(fb, mark, at, 1)
 		return
 	}
-	fb.take = take{node: upd, base: l, field: -1, cur: -1}
+	fb.take = take{node: upd, base: l, field: -1, cur: -1, total: hand.total}
 	let v = try exprTo(pb, fb, rhs, fb.locals[l])
 	refreshChain(fb, mark, at, 1)
-	takeOut(fb, mark, v)
+	takeOut(pb, fb, mark, v)
 	emit(fb, ins(mir.OMove, l, v, -1, -1))
 }
 

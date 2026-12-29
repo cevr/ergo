@@ -1,0 +1,22 @@
+// json-encode-list: json.Encode of a list of N records writes one growing text. The first argument is N.
+
+import io
+import json
+import os
+import strconv
+
+type Row { Id string, Title string, Size int }
+type Page { Rows []Row }
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch {
+		case _:
+			return os.Exit{Code: 2, Message: "a count"}
+		}
+		let mut rows = []Row{}
+		for i in 0..n { rows = rows.Append(Row{Id: "ENG-\(i)", Title: "one plain title", Size: i}) }
+		let text = json.Encode(json.Codec[Page]{MaxBytes: 0, MaxDepth: 0}, Page{Rows: rows})
+		io.Stdout.Print("\(text.Len())\n")
+	}
+}
