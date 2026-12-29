@@ -1,0 +1,54 @@
+import bench
+import exec
+
+// Program is what a side of a run executes: a path and its arguments.
+type Program { Path string, Args []string }
+
+// Host is bench's Meter on this host: each block is one run of a side's
+// program by the meter program, and a sample is the value it gave for the
+// whole run. The slope over two sizes (bench.md, Method 1) is the
+// caller's, who knows them. New makes it.
+type Host {
+	meter string,
+	base  Program,
+	head  Program,
+	flags []string,
+	run   func(exec.Command) string,
+} implements bench.Meter
+
+// New is the Meter that runs base and head by the meter program at the path
+// meter (bin/ergo-meter), with the meter's own flags ("--cpu", "3"), in the
+// environment env. A meter that does not start gives no counter.
+func New(runner exec.Host, meter string, env Map[string, string], base Program, head Program, flags []string) Host {
+	let run = func(c exec.Command) string {
+		let r = runner.Run(c.WithEnvFrom(env)) catch { case exec.NotFound | exec.Denied | exec.Failed: return "" }
+		r.Stdout
+	}
+	Host{meter: meter, base: base, head: head, flags: flags, run: run}
+}
+
+func Measure(h Host, b bench.Block, series []bench.Series) []bench.Sample {
+	let side = match b.Side {
+	case bench.Base:
+		h.base
+	case bench.Head:
+		h.head
+	}
+	let words = h.flags.Append("--").Append(side.Path).Concat(side.Args)
+	Samples(Parse(h.run(exec.New(h.meter, words))), series)
+}
+
+// ABlockRunsItsOwnSide: a block's samples are those of the program of its
+// side, run with its own arguments after the meter's flags.
+law ABlockRunsItsOwnSide(head bool) {
+	let run = func(c exec.Command) string {
+		if c.Args == []string{"--cpu", "3", "--", "/head", "h"} {
+			return "counter Wall 2\n"
+		}
+		if c.Args == []string{"--cpu", "3", "--", "/base"} { "counter Wall 1\n" } else { "" }
+	}
+	let h = Host{meter: "ergo-meter", base: Program{Path: "/base", Args: []string{}}, head: Program{Path: "/head", Args: []string{"h"}}, flags: []string{"--cpu", "3"}, run: run}
+	let side bench.Side = if head { bench.Head } else { bench.Base }
+	let got = h.Measure(bench.Block{Side: side, Number: 0, Warm: false}, []bench.Series{bench.Series{Name: "Wall", Kind: bench.Timed, Claim: bench.Change{0.02}}})
+	got == []bench.Sample{bench.Got{if head { 2.0 } else { 1.0 }}}
+}

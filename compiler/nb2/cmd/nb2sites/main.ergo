@@ -1,0 +1,117 @@
+// nb2sites is the counted native build: it builds a program on the native
+// route with a counter at every step that allocates, dups, drops or asks
+// whether a block may be reused (compiler/nb2/sites).
+//
+//	nb2sites -o OUT PKG
+//
+// OUT runs as the program does. When its main ends, by returning or by
+// failing os.Exit, it writes the table to the file ERGO_OBS_SITES names,
+// and none when that is not set: one row a site, then the runtime's total
+// and what of it no row holds. The columns are the table's first line. What
+// the table does not say is printed by the build (sites.Limits).
+//
+// It builds for the machine it runs on, linux/amd64 or linux/arm64; a
+// program with an extern c of a library it does not link.
+//
+// Exit status: 0 done, 1 PKG could not be read, checked or built, 2 usage.
+
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/cmd/ergo/stdroot
+import compiler/contentmap
+import compiler/nb2
+import compiler/nb2/backend
+import compiler/nb2/emit
+import compiler/nb2/fromcheck
+import compiler/nb2/rc
+import compiler/nb2/sites
+import compiler/syntax
+import filepath
+import fs
+import io
+import option
+import os
+
+let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.ReadExecute, Other: fs.ReadExecute}
+
+func wrong(arg string, why string) os.Exit { os.Exit{Code: 1, Message: "nb2sites: " + arg + ": " + why} }
+
+// entryOf is the entry the package path of prog declares: main, else Main,
+// else "".
+func entryOf(prog load.Program, path string) string {
+	let mut entry = ""
+	for d in prog.Loaded {
+		if d.Path != path {
+			continue
+		}
+		for f in d.K.Fns {
+			let name = syntax.NameText(d.K.Parsed[f.File], f.Name)
+			if name == "main" || name == "Main" && entry == "" {
+				entry = name
+			}
+		}
+	}
+	entry
+}
+
+// counted is the image of the package arg, a folder taken from wd, built
+// for t with its counters, and how many sites it has.
+func counted(t emit.Target, wd string, arg string) ([]byte, int) fails os.Exit needs fs.Files | modcheck.Expander | os.Process | os.Self {
+	let abs = filepath.Clean(filepath.AbsFrom(wd, arg))
+	let m = match load.ModuleOf(abs) {
+	case option.Some as mod:
+		mod.Value
+	case option.None:
+		return wrong(arg, "no ergo.mod above it")
+	}
+	let rel = filepath.Rel(m.Dir, abs) catch { case filepath.NotRelative: return wrong(arg, "outside the module "+m.Dir) }
+	let exe = os.Self.Executable() catch { case os.NoDir: "" }
+	let std = stdroot.Find("", os.Process.Environ(), exe, m.Dir, wd)
+	if std == "" {
+		return wrong(arg, stdroot.Missing(exe))
+	}
+	let path = if rel == "." { m.Path } else { m.Path + "/" + rel }
+	let prog = nb2.Check(m.Dir, std, []string{if rel == "." { "." } else { "./" + rel }}) catch {
+	case fromcheck.Refused as r:
+		return wrong(arg, r.Why)
+	case nb2.CheckFailed as c:
+		return wrong(arg, "refused by the checker: "+nb2.FindingLine(c.Findings[0]))
+	}
+	let entry = entryOf(prog, path)
+	if entry == "" {
+		return wrong(arg, "no func main or Main in "+path)
+	}
+	let text = fs.Files.ReadFile(std + "/native.externs") catch { case fs.NotFound | fs.Denied | fs.Failed: return wrong(arg, "cannot read "+std+"/native.externs") }
+	let rows = fromcheck.Rows(text) catch { case fromcheck.Refused as r: return wrong(arg, r.Why) }
+	let mp = fromcheck.Program(prog, path, entry, rows) catch { case fromcheck.Refused as r: return wrong(arg, r.Why) }
+	let c = sites.Count(rc.Insert(mp))
+	let rt = backend.PrebuiltFor(t) catch { case backend.Refused as r: return wrong(arg, r.Why) }
+	let image = emit.LinkedRCFor(t, c.Prog, rt, false) catch { case emit.NotEmitted as n: return wrong(arg, n.Func+": "+n.Op+": "+n.Why) }
+	(image, c.Sites.Len())
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { os.Process: os.NewHost(), os.Self: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost(), modcheck.Expander: contentmap.Expanding } {
+		let args = os.Process.Args()
+		if args.Len() != 3 || args[0] != "-o" {
+			return os.Exit{Code: 2, Message: "usage: nb2sites -o OUT PKG"}
+		}
+		let plat = os.Current()
+		let t = match emit.TargetOf(plat.OS + "/" + plat.Arch) {
+		case option.Some as named:
+			named.Value
+		case option.None:
+			return wrong(args[2], "the native route does not build for "+plat.OS+"/"+plat.Arch)
+		}
+		let wd = os.Process.Getwd() catch { case os.NoWorkdir: "." }
+		let (image, n) = try counted(t, wd, args[2])
+		fs.Writes.WriteFileMode(args[1], image.Text(), exeMode) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return wrong(args[2], "cannot write "+args[1])
+		}
+		io.Stdout.Println("nb2sites: \(args[1]): \(n) sites; run it with \(sites.Variable)=FILE")
+		for l in sites.Limits {
+			io.Stdout.Println("nb2sites: " + l)
+		}
+	}
+}

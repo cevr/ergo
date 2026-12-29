@@ -111,9 +111,12 @@ func unitRestArms(u lint.Unit) (catchRest, matchUnder int) {
 // analyses, under the kernel memory limit, and counts its findings.
 func runWildcardLint(t *testing.T, ctx context.Context, bin, dir string) wildcardTally {
 	t.Helper()
-	all, _, err := stage0front.CheckTree(dir)
+	all, left, _, err := stage0front.CheckTree(dir)
 	if err != nil {
 		t.Fatalf("CheckTree(%s): %v", dir, err)
+	}
+	for _, n := range left {
+		t.Log(n.Line())
 	}
 	var as []stage0front.Analysis
 	var unchecked []string

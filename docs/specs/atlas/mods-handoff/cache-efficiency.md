@@ -137,3 +137,40 @@ Atlas document: `modules/atlas/cache/RULES.md` (with `docs/specs/atlas/spec.md` 
 - **What worked, frozen prompt and tool text:** one install, no running session's prefix broken, about 0.53M written, against 4.90M for five installs the day before.
 - **Folds pay.** Priced over the turns that followed each one, the day's folds and compactions saved about 195M input-price tokens net. About one worker fold in six on the Ergo box lost a little, because few turns followed.
 - **Still open:** new text is 75 to 86% of all writes (3.1k to 5.0k tokens per request). One worker received 321 shell results in a single turn, 98k tokens. Batch or shorten letters before they reach the prompt.
+
+## Added Dec 25 (daily riff, three stores, 24 h to 11:00Z)
+
+- **What we measured:** efficiency 96.51% on the Mac, 96.28% on the Ergo box, 96.62% for the work user on that same box. With new text, deliberate folds and uncached input left out: 99.82, 99.61 and 99.88.
+- **The second cache marker is installed, and its first case held.** Before the install, all 11 requests with 20 or more letters between them and the last request missed (2.08M written). After it there was one, with 119 letters: it read the whole earlier conversation and wrote only the new text. One case is thin proof.
+- **What failed, the fold's lower bound.** A cold worker starts from its fold only above 100k tokens. 25 cold prompts of 60k to 100k were sent whole: 1.96M written, 79k each. The 31 that shrank at the resume wrote 39k each. Expired caches cost 4.49M in all, the largest cost left that we control.
+- **What failed, a change of provider in mid-task.** 26 workers moved to another provider's model with their whole conversation: 2.09M written, 80k each. No cache survives such a move, so the fold costs nothing extra there.
+- **For Atlas:** start from the fold whenever the old prefix cannot be read again (expired, or another provider), and set the lower bound from the fold's own size, not a round number.
+- **Still open:** two workers' prefixes broke on tool text at an install although that text should be frozen (133k written). New text is 72 to 83% of all writes, about 4.0k tokens per request.
+
+## Added Dec 26 (daily riff after the Sabbath, three stores, 24 h to 22:30Z, almost no work)
+
+- **What we measured:** efficiency 93.17% on the Mac, 94.01% on the Ergo box, 94.48% for the work user there. The working half-day before the rest: 97.17, 97.37 and 97.51; counting only expired rewrites against it: 99.92, 99.72 and 99.98.
+- **What worked, the lower fold.** A cold worker now starts from its fold above 64k tokens, the break-even of a derived checkpoint. 43 workers with prompts of 64k to 100k did so: 3.33M of prompts became 0.95M written, 22k each.
+- **What failed, roots.** The same rule leaves out every root session. 38 root prompts above 64k were sent whole on an expired cache in 8 days, 3.67M written; 30 of them came on one day from hourly wakes that have since stopped. A root that waits on its workers cannot compact before its cache ends, so the resume is the only moment left.
+- **Correction to Dec 25:** the prefixes counted as broken by tool text were probably folds, which take up new tool text as designed.
+- **For Atlas:** the rule at a resume should ask only whether the old prefix can still be read, not whose session it is.
+- **Still open:** in the first minute after a restart five cold workers above 64k were sent whole (403k). Cause not found.
+
+## Measured Dec 27
+
+- **What we measured:** three hosts, 29.1M tokens written: 74% new text, 14% expired caches, 12% folds and compactions. No broken prefix and no account move. Counting only expired writes the three hosts stand at 99.89%, 99.05% and 99.90%.
+- Written tokens per request are about double those of a week earlier on every host, so the total efficiency fell (95.5% to 96.9%) while the avoidable part did not grow.
+- **What failed:** a worker on the 5-minute lifetime paused 8 and 10 minutes and wrote its prompt again twice, 225k tokens. It moved to the 1-hour lifetime only after the second loss.
+- **Lifetime by role:** 1 hour is now the cheapest for the root on all three hosts. Implementors above 200k and verifiers: 5 minutes with keep-warm. Workers below 200k that wait for hours: plain 5 minutes on one host; another host's 100k to 200k band prefers 1 hour, so that band is not settled.
+- **Still open:** a root's cold resume from its checkpoint is built and held. Its verifier found that a fold can use an older background checkpoint and lose the person's messages.
+- **For Atlas:** report efficiency twice, over everything and over avoidable writes only. The first cannot reach 99.99% while requests carry new text.
+
+## Measured Dec 28
+
+- **What we measured:** three hosts, 67.9M tokens written: 78% new text, 9% expired caches, 12% folds and compactions, 1% account and model moves. No broken prefix. Total efficiency 95.22%, 97.41% and 96.54%; counting only expired writes, 99.74%, 99.77% and 99.72%.
+- **Largest avoidable cause:** an install's restart notices, 2.18M written in 84 sessions that had been idle for over an hour.
+
+## Measured Dec 29
+
+- **What we measured:** three hosts, 71.6M tokens written: 81% new text, 6% expired caches, 13% folds, compactions and other prefix changes, no account or model move. Total efficiency 96.62%, 98.05% and 95.82%; counting only expired writes, 99.90%, 99.68% and 99.92%.
+- **Largest avoidable cause:** two installs on the busiest host, 1.95M written by workers whose waits the restart had cut.

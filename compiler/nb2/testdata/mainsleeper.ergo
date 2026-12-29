@@ -1,0 +1,24 @@
+// mainsleeper: Main returns while a task it never waited for sleeps a
+// minute: the return stops the sleep, and the task's exit action prints
+// before the program ends (runtime.md, Tasks 8).
+import io
+import scope
+import sync
+import task
+import time
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost() } {
+		let ready = sync.NewLatch()
+		let t = task.Go() {
+			scope.OnExit() {
+				io.Stdout.Print("released\n")
+			}
+			sync.Open(ready)
+			time.Scheduler.Sleep(1m)
+			io.Stdout.Print("CODE AFTER\n")
+		}
+		sync.Await(ready)
+		io.Stdout.Print("returned\n")
+	}
+}

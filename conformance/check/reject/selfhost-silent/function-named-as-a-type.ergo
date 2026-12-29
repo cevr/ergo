@@ -1,0 +1,2 @@
+type Item {}
+func Item() {} // want S108

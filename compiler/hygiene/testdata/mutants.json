@@ -1,14 +1,5 @@
 {
   "about": "compiler/hygiene: the repository's own rules written in Ergo, each the twin of a rule of internal/residue; a row names the rule's function it mutates.",
-  "commands": {
-    "verify-hygiene": [
-      "{bin:ergo}",
-      "run",
-      "./compiler/cmd/hygienecheck",
-      "--",
-      "{root}"
-    ]
-  },
   "mutants": [
     {
       "name": "hygiene-spec-prose-fence-never-closes",
@@ -505,12 +496,13 @@
     {
       "name": "core-imports-collections-directly",
       "origin": "wf10 NO-PRELUDE STD-ROLES",
-      "file": "std/core/core.ergo",
-      "from": "import option\n\n// Lengthed",
-      "to": "import collections\nimport option\n\ntype leakedSeq[T own] { s collections.Seq[T] }\n\n// Lengthed",
-      "rule": "Package graph is core -> option -> collections with no direct core -> collections edge (STD-ROLES): a core that imports collections breaks the bootstrap layering, which compiler/hygiene/std_imports.ergo holds.",
+      "file": "compiler/hygiene/std_imports.ergo",
+      "decl": "stdImportGraph",
+      "from": "\t\t\t\tedges = edges.Append(StdImportEdge{From: name, To: to})",
+      "to": "\t\t\t\tif name != \"core\" || to != \"collections\" {\n\t\t\t\t\tedges = edges.Append(StdImportEdge{From: name, To: to})\n\t\t\t\t}",
+      "rule": "Package graph is core -> option -> collections with no direct core -> collections edge (STD-ROLES): the graph compiler/hygiene/std_imports.ergo reads from a tree holds a core that imports collections, so the rule names it.",
       "killers": [
-        "command:verify-hygiene"
+        "compiler/hygiene:law:ACoreThatImportsCollectionsIsFound"
       ]
     },
     {
@@ -874,30 +866,6 @@
       ]
     },
     {
-      "name": "hygiene-verify-partial-gotest-counted",
-      "origin": "wf10 HYGIENE-VERIFY-STEPS-AND-EXCLUSIONS-HAVE-ERGO-TWIN",
-      "file": "compiler/hygiene/verify_steps.ergo",
-      "decl": "verifyStepTargets",
-      "from": "\tif fields.Len() >= 3 && fields[0] == \"go\" && fields[1] == \"test\" && !verifyPartialGoTest(slices.Slice(fields, 2, fields.Len())) {",
-      "to": "\tif fields.Len() >= 3 && fields[0] == \"go\" && fields[1] == \"test\" {",
-      "rule": "A partial go test (-short/-run/-skip) claims no whole-package targets: counting it as coverage lets a single-test run stand in for the package.",
-      "killers": [
-        "compiler/hygiene:law:VerifyStepsAndExclusionsLaw"
-      ]
-    },
-    {
-      "name": "hygiene-verify-red-nativert-exclusion-accepted",
-      "origin": "wf10 HYGIENE-VERIFY-STEPS-AND-EXCLUSIONS-HAVE-ERGO-TWIN",
-      "file": "compiler/hygiene/verify_steps.ergo",
-      "decl": "NativertTargetFindings",
-      "from": "\t\t\tif verifyRedOrFrozenReason(e.Reason) {",
-      "to": "\t\t\tif false && verifyRedOrFrozenReason(e.Reason) {",
-      "rule": "A red or frozen compiler/nativert exclusion is a finding, not a skip: accepting it lets a red nativert target go unwired outside a step's red.",
-      "killers": [
-        "compiler/hygiene:law:VerifyStepsAndExclusionsLaw"
-      ]
-    },
-    {
       "name": "hygiene-answer-stores-unlisted-accepted",
       "origin": "wf10 HYGIENE-ANSWER-STORES-HAS-ERGO-TWIN",
       "file": "compiler/hygiene/answer_stores.ergo",
@@ -1257,6 +1225,7 @@
     {"name":"hygiene-issue-tags-slice-the-rest","origin":"wf10 HYGIENE-THE-ISSUE-COUNT-RULE-WALKS-A-FILE-BY-INDEX-WHERE-IT-COPIES-THE-REST-AT-EACH-MATCH r1","file":"compiler/hygiene/issue_refs.ergo","decl":"issueCountTags","from":"\t\tlet at = issueRefsIndexTagFrom(text, i, end)\n\t\tif at < 0 {\n\t\t\treturn n\n\t\t}\n\t\tif issueTagAt(text, at, end) {\n\t\t\tn = n + 1\n\t\t}\n\t\ti = at + 3\n","to":"\t\tlet at = strings.Index(text[i:], issueTagNeedle)\n\t\tif at < 0 {\n\t\t\treturn n\n\t\t}\n\t\ti = i + at\n\t\tif issueTagAt(text, i, end) {\n\t\t\tn = n + 1\n\t\t}\n\t\ti = i + 1\n","rule":"issueCountTags scans text by byte index without slicing text[i:] at each match, avoiding O(matches) tail allocations and O(matches * len) bytes copied on the native route.","killers":["compiler/hygiene:law:issueRefsTagAllocs.CountingTagsCopiesNoTail"]},
     {"name":"hygiene-issue-code-tag-slice-the-rest","origin":"wf10 HYGIENE-THE-ISSUE-COUNT-RULE-WALKS-A-FILE-BY-INDEX-WHERE-IT-COPIES-THE-REST-AT-EACH-MATCH r1","file":"compiler/hygiene/issue_refs.ergo","decl":"issueCodeTag","from":"\t\tlet found = issueRefsIndexTagFrom(line, i, end)\n\t\tif found < 0 {\n\t\t\treturn false\n\t\t}\n\t\tif issueTagAt(line, found, end) {\n\t\t\treturn true\n\t\t}\n\t\ti = found + 3\n","to":"\t\tlet found = strings.Index(line[i:end], issueTagNeedle)\n\t\tif found < 0 {\n\t\t\treturn false\n\t\t}\n\t\ti = i + found\n\t\tif issueTagAt(line, i, end) {\n\t\t\treturn true\n\t\t}\n\t\ti = i + 1\n","rule":"issueCodeTag scans the pre-comment span of line by byte index without slicing line[i:end] at each match, avoiding O(matches) tail allocations on the native route.","killers":["compiler/hygiene:law:issueRefsTagAllocs.CountingTagsCopiesNoTail"]},
     {"name":"hygiene-gate-check-reads-two","origin":"TASK-GATE-THE-THREE-AFTER-GATE-LINES-OF-ERGO-WORK-ARE-HELD-BY-A-CHECK-WHERE-DROPPING-ONE-PASSES r1","file":"compiler/hygiene/gate_checks.ergo","decl":"gateChecksNames","from":"\"gate-check-std\", \"gate-check-modules\"}","to":"\"gate-check-std\"}","rule":"Task gate depends on each of the three tree checks: gate-check-compiler, gate-check-std and gate-check-modules.","killers":["compiler/hygiene:law:GateChecksHangOnTheGate"]},
-    {"name":"hygiene-gate-check-unwired","origin":"TASK-GATE-THE-THREE-AFTER-GATE-LINES-OF-ERGO-WORK-ARE-HELD-BY-A-CHECK-WHERE-DROPPING-ONE-PASSES r1","file":"compiler/cmd/ergo/hygiene_cmd.ergo","decl":"CheckRepoHygiene","from":"hygieneAppendAll(&findings, hygiene.GateCheckFindings(\"ergo.work\", work.Value))","to":"let _ = work.Value","rule":"verify hygiene judges the root ergo.work by GateCheckFindings.","killers":["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]}
+    {"name":"hygiene-gate-check-unwired","origin":"TASK-GATE-THE-THREE-AFTER-GATE-LINES-OF-ERGO-WORK-ARE-HELD-BY-A-CHECK-WHERE-DROPPING-ONE-PASSES r1","file":"compiler/cmd/ergo/hygiene_cmd.ergo","decl":"CheckRepoHygiene","from":"hygieneAppendAll(&findings, hygiene.GateCheckFindings(\"ergo.work\", work.Value))","to":"let _ = work.Value","rule":"verify hygiene judges the root ergo.work by GateCheckFindings.","killers":["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]},
+    {"name":"hygiene-surface-measure-word-at-skipped","origin":"SPEC-THE-GRAMMAR-AND-THE-SURFACE-TABLE-NAME-EVERY-WORD-THE-PARSER-READS-WHERE-DEFECTS-DERIVE-DIE-AND-THE-TILDE-ARE-MISSING-OR-DENIED r1","file":"compiler/hygiene/surface_measure.ergo","decl":"ParserWords","from":"\t\t\t} else if fn == \"wordAt\" && syntax.Len(call.Args) == 3 {","to":"\t\t\t} else if false && fn == \"wordAt\" && syntax.Len(call.Args) == 3 {","rule":"A three-argument wordAt call spells a contextual word as a two-argument isWord call does: reading only isWord loses defects, given, gives and keeps.","killers":["compiler/hygiene:law:ParserWordsReadsEverySpelling"]}
   ]
 }

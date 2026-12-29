@@ -126,7 +126,9 @@ ErgoStr ergo_testdir_name(void *h) {
    less) has a timer on either clock, as Go's fires at once. The timer
    holds its own reference to the alarm, which its one call releases:
    when it fires, when a settle or a Cancel took the alarm first
-   (ergo_timer_disarm), or at the scheduler's end, which stops no task. On a
+   (ergo_timer_disarm), or at the scheduler's end, which stops no task. A
+   counted program ends its alarms before that, once its tasks ended
+   (ergo_task_alarm_end), so its count of live blocks meets none. On a
    time.Manual that is exactly Go's: when Advance returns, every alarm due
    by then has fired, in arming order within an instant. A fire on a task
    that has ended stops nothing (Go's result); on one that has not, it
@@ -174,8 +176,19 @@ __attribute__((weak)) ErgoFiber *ergo_fiber_self(void);
 __attribute__((weak)) uint64_t ergo_now(void);
 __attribute__((weak)) void ergo_timer_arm(ErgoIoOp *op, uint64_t t, void (*fire)(ErgoIoOp *op, bool fired));
 __attribute__((weak)) bool ergo_timer_disarm(ErgoIoOp *op);
+/* ergo_task_fiber.c's: wakes the fiber ergo_task_drain parked. */
+__attribute__((weak)) void ergo_task_drain_wake(void);
+
+/* The alarms' timers whose one call has not returned: each holds a
+   reference to its alarm. A disarm from another worker is that worker's
+   to finish, so a canceled alarm's timer may still count here. */
+static _Atomic int64_t task_alarm_timers;
 
 static void task_alarm_timer(ErgoIoOp *op, bool fired);
+/* ergo_timeline.c's: a VirtualClock's settle, armed for an alarm and taken
+   back once no alarm needs it. */
+__attribute__((weak)) void ergo_timeline_alarm_armed(void *tl);
+__attribute__((weak)) void ergo_timeline_alarm_left(void *tl);
 
 void ergo_task_alarm_drop_payload(void *h) {
     ErgoTaskAlarm *a = (ErgoTaskAlarm *)h;
@@ -209,6 +222,7 @@ void *ergo_task_alarm_arm(void *alarms, void *task, int64_t d) {
         a->state = TASK_ALARM_ARMED;
         if ((((ErgoAlarms *)alarms)->tl == NULL || d == 0) && ergo_timer_arm != NULL && ergo_fiber_self != NULL && ergo_fiber_self() != NULL) {
             (void)ergo_rc_dup(a);
+            atomic_fetch_add(&task_alarm_timers, 1);
             ergo_timer_arm(&a->timer, ergo_now() + (uint64_t)d, task_alarm_timer);
         }
         ErgoTaskAlarm *listed = (ErgoTaskAlarm *)ergo_rc_dup(a);
@@ -219,6 +233,10 @@ void *ergo_task_alarm_arm(void *alarms, void *task, int64_t d) {
         }
         *at = listed;
         ergo_unlock(&task_alarms_mu);
+        void *tl = ((ErgoAlarms *)alarms)->tl;
+        if (tl != NULL && d > 0 && ergo_timeline_alarm_armed != NULL && ergo_fiber_self != NULL && ergo_fiber_self() != NULL) {
+            ergo_timeline_alarm_armed(tl);
+        }
     }
     return a;
 }
@@ -247,10 +265,15 @@ static void task_alarm_fire(ErgoTaskAlarm *a) {
 
 /* task_alarm_disarm takes a's timer back, if one is armed, once a settle
    or a Cancel took a off the list; no lock held (its call drops the
-   timer's reference). */
+   timer's reference); a VirtualClock's settle that only a needed goes back
+   with it. */
 static void task_alarm_disarm(ErgoTaskAlarm *a) {
     if (ergo_timer_disarm != NULL) {
         (void)ergo_timer_disarm(&a->timer);
+    }
+    void *tl = ((ErgoAlarms *)a->alarms)->tl;
+    if (tl != NULL && ergo_timeline_alarm_left != NULL) {
+        ergo_timeline_alarm_left(tl);
     }
 }
 
@@ -344,6 +367,33 @@ static void task_alarm_timer(ErgoIoOp *op, bool fired) {
         }
     }
     ergo_handle_drop(a);
+    if (atomic_fetch_sub(&task_alarm_timers, 1) == 1 && ergo_task_drain_wake != NULL) {
+        ergo_task_drain_wake();
+    }
+}
+
+/* ergo_task_alarm_end: at the program's end, once every task has ended
+   (ergo_task_drain), the alarms still armed are canceled in one step, and
+   the list's references and the timers' go with them; a timer that fires
+   first finds its alarm canceled or its task ended and stops nothing. It
+   gives the count of the timers' calls still to come, which only falls
+   from here: no task is left to arm another. */
+_Atomic int64_t *ergo_task_alarm_end(void) {
+    ergo_lock(&task_alarms_mu);
+    ErgoTaskAlarm *ended = task_alarms;
+    task_alarms = NULL;
+    for (ErgoTaskAlarm *a = ended; a != NULL; a = a->next) {
+        a->state = TASK_ALARM_CANCELED;
+    }
+    ergo_unlock(&task_alarms_mu);
+    while (ended != NULL) {
+        ErgoTaskAlarm *next = ended->next;
+        ended->next = NULL;
+        task_alarm_disarm(ended);
+        ergo_handle_drop(ended);
+        ended = next;
+    }
+    return &task_alarm_timers;
 }
 
 /* ergo_task_alarm_settle_ended: at a task's end, the host's alarms due by

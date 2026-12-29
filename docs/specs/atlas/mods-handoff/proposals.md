@@ -65,9 +65,24 @@ Sources: the riffs' proposals file (folded in whole), the daily and weekly riffs
 | Dec 23 daily #1 | A restart does not wake a finished worker for its cancelled shell | not started (next unit; 8 such wakes, 0.83M written on Dec 24) | filed Dec 23 (22 wakes on an expired cache, 2.64M writes) |
 | Dec 23 daily #2 | An install leaves running sessions' system prompt and tool text alone until they compact (widens Dec 22 #1) | built and installed (`c9343604`, pair-1223b); no prefix broken by the install that followed | filed Dec 23 (three prompt edits, 10 root requests, 2.26M writes) |
 | Dec 23 daily #3 | A worker resumed cold starts from its derived checkpoint (Dec 22 #2 again) | built and installed (`67ab953e`, pair-1223b); 80k to 29k written per cold resume | filed Dec 23 (32 cold resumes, 4.28M writes) |
-| Dec 24 daily #1 | Mark the cache where the last request ended as well as at the new end | not built | filed Dec 24 (22 full rewrites, 4.27M written, all with 20 or more letters in between; no hit above 19) |
-| Dec 24 daily #2 | Record every lane box with its hours and peak CPU and memory, then size it | not built | filed Dec 24 (about $92 of runtime in a day, 156 boxes, no record) |
-| Dec 24 daily #3 | The snapshot cost test takes the least of several CPU samples | not built | filed Dec 24 (two of four red merge checks, once at load 5) |
+| Dec 24 daily #1 | Mark the cache where the last request ended as well as at the new end | built and installed (`cf5775aa1a`, pair-1224a); 0 misses since, one real case (119 letters) | filed Dec 24 (22 full rewrites, 4.27M written, all with 20 or more letters in between; no hit above 19) |
+| Dec 24 daily #2 | Record every lane box with its hours and peak CPU and memory, then size it | partly (the after-landing boxes have lines but no samples; the lane boxes are gone) | filed Dec 24 (about $92 of runtime in a day, 156 boxes, no record) |
+| Dec 24 daily #3 | The snapshot cost test takes the least of several CPU samples | built and installed (`2a3530f6`, pair-1225a) | filed Dec 24 (two of four red merge checks, once at load 5) |
+| Dec 25 daily #1 | A cold worker folds from 60k tokens, not 100k | built and installed at 64k (`35bed0c3`, pair-1225a); 43 folds, 3.33M became 0.95M | filed Dec 25 (25 whole rewrites of 60k to 100k prompts, 1.96M written) |
+| Dec 25 daily #2 | A start held on a stale usage reading makes the pool read it | not built (two rounds failed verification; split) | filed Dec 25 (held two days running at 102 and 101 minutes; two retries, no new reading) |
+| Dec 25 daily #3 | A worker moved to another provider's model starts from its fold | built and installed (`4cf567c8`, pair-1225a); not yet met by real work | filed Dec 25 (26 moves, 2.09M written) |
+| Dec 26 daily #1 | The rest holds alarms and job ends as it holds monitors | built and installed (`55ee0b3e`, pair-1227d); two order cases deferred on the owner's word | filed Dec 26 (4 idle roots started turns in the rest, 315k written) |
+| Dec 26 daily #2 | A root resumed on an expired cache starts from its derived checkpoint | built and installed with its fork change (`42d2ecda`, fork `f816d1ff`, pair-1227d) | filed Dec 26 (38 whole root rewrites in 8 days, 3.67M; 7 since Dec 20, 0.77M) |
+| Dec 26 daily #3 | A list of wakes says it covers this session only | built and installed (`d65056db`, pair-1227d) | filed Dec 26 (one riff started twice) |
+| Dec 27 daily #1 | Round 3 of a unit starts with a ruling, and shows its rounds and tokens | not built | filed Dec 27 (188.5M tokens on two units in rounds 4 and 5) |
+| Dec 27 daily #2 | A round that passes 250 requests tells its orchestrator once | not built | filed Dec 27 (one round of 733 requests, 91.3M, reverted) |
+| Dec 27 daily #3 | A background shell with no new output for 30 minutes sends one notice | not built | filed Dec 27 (a loop of 2 h 49 min beside an idle verifier) |
+| Dec 28 daily #1 | An install does not start turns in idle sessions | built, one part open | mods `82e2a6fa`, `c518cdf9`, `52a1e843`, installed Dec 29 with the fork's half: an idle root or a finished worker gets no turn. A worker whose wait was a background shell still wakes to start the wait again (Dec 29 #1) |
+| Dec 28 daily #2 | A land starts its check at once, whatever the host's load | built | `82c7b40e`: the kernel's tests hold the clock; the load wait is gone from the land |
+| Dec 28 daily #3 | A verifier's pass is recorded where the land reads it | not built | filed Dec 28 (six attempts to land one verified change) |
+| Dec 29 daily #1 | A wait for a file is a monitor, not a background shell | not built | filed Dec 29 (110 of the 147 shells lost in two installs on one host were loops waiting for a file) |
+| Dec 29 daily #2 | A child's progress line does not wake its root | not built | filed Dec 29 (125 root wakes with nothing to do, 27.4M prompt tokens in a day) |
+| Dec 29 daily #3 | The pool renews an old Antigravity reading before it holds a start | not built | filed Dec 29 (a reading 138 minutes old held the planner with 3% of the week used) |
 
 ## For Atlas
 

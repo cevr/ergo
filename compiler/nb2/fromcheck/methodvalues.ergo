@@ -758,11 +758,16 @@ law MethodValueBindsItsReceiverWhereItIsTaken(nSeed uint8, bSeed uint8) {
 // MethodValueRefusalsAreNamed: a method value a function value cannot
 // hold is refused with the reason and the closure to write, never
 // lowered: a mut receiver would lose the write, a resource would have two
-// owners, and an unbound type parameter has no instance. A call of one
-// with another number of arguments, which no checker has read, is refused
-// too, and so is a call through a let mut assigned, or lent to, a function
-// that takes other capabilities than the call passes. Kills
-// fromcheck-mval-mut-receiver-accepted,
+// owners, and an unbound type parameter has no instance. The checker
+// leaves a let bound to a method value of an own receiver untyped, so the
+// lowering is the first to read a call through it: another number of
+// arguments is refused, and so is a call through a let mut assigned, or
+// lent to, a function that takes other capabilities than the call passes.
+// Measured 2026-12-28 on the last three rows: ergo-self check passes each
+// program, so the refusal here is the first its user sees; stage 0's check
+// refuses the wrong count and the lent let mut (S108) and passes the
+// assigned one.
+// Kills fromcheck-mval-mut-receiver-accepted,
 // fromcheck-mval-resource-receiver-accepted,
 // fromcheck-mval-call-arity-unread,
 // fromcheck-let-mut-method-value-needs-unread and
@@ -772,18 +777,19 @@ law MethodValueRefusalsAreNamed(form uint8) {
 		methodvaluesRefused{decls: "type A { N int }\n\nfunc Bump(a mut A, b int) { a.N = a.N + b }\n\nfunc run(f func(b int)) { f(2) }\n", body: "\tlet a = A{N: argc}\n\trun(a.Bump)\n\ta.N", why: "takes its receiver mut"},
 		methodvaluesRefused{decls: "type A { N int } implements Closer\n\nfunc Close(_ A) {}\n\nfunc Name(a A) int { a.N }\n\nfunc run(f func() int) int { f() }\n", body: "\tlet a = A{N: argc}\n\trun(a.Name)", why: "a resource, which has one owner"},
 		methodvaluesRefused{decls: "type A { N int }\n\nfunc Pick[T](_ A, x T) T { x }\n\nfunc run(f func(x int) int) int { f(3) }\n", body: "\tlet a = A{N: argc}\n\trun(a.Pick)", why: "leaves a type parameter its receiver does not bind"},
-		methodvaluesRefused{decls: "type A { N int }\n\nfunc Add(a A, b int) int { a.N + b }\n", body: "\tlet f = A{N: argc}.Add\n\tf(1, 2)", why: "2 arguments for 1 parameters of a method value"},
-		methodvaluesRefused{decls: methodvaluesClocked, body: "\twith context { Clock: Fixed{Base: 7} } { run(A{N: argc}) }", why: "holds a function that needs {}"},
-		methodvaluesRefused{decls: strings.ReplaceAll(methodvaluesClocked, "f = a.Add", "lend(&f)"), body: "\twith context { Clock: Fixed{Base: 7} } { run(A{N: argc}) }", why: "a let mut lent as &f"},
+		methodvaluesRefused{decls: "type Box[T] { V T, N int }\n\nfunc Add[T](a own Box[T], b int) int { a.N + b }\n", body: "\tlet f = Box[int]{V: 1, N: argc}.Add\n\tf(1, 2)", why: "2 arguments for 1 parameters of a method value"},
+		methodvaluesRefused{decls: methodvaluesClocked, body: "\twith context { Clock: Fixed{Base: 7} } { run(Box[int]{V: 1, N: argc}) }", why: "holds a function that needs {}"},
+		methodvaluesRefused{decls: strings.ReplaceAll(methodvaluesClocked, "f = a.Add", "lend(&f)"), body: "\twith context { Clock: Fixed{Base: 7} } { run(Box[int]{V: 1, N: argc}) }", why: "a let mut lent as &f"},
 	}
 	let r = rows[int(form)%rows.Len()]
 	let got = closuresRunIn(r.decls+"\nfunc Main(argc int) int {\n"+r.body+"\n}\n", methodvaluesPrelude)
 	strings.HasPrefix(got, "refused: ") && strings.Contains(got, r.why)
 }
 
-// methodvaluesClocked is a let mut of a method value that needs Clock,
-// assigned one that takes no capability, and called.
-let methodvaluesClocked = "type A { N int }\n\ntype Clock { Now() int }\n\ntype Fixed { Base int } implements Clock\n\nfunc Now(f Fixed) int { f.Base }\n\nfunc Add(a A, b int) int { a.N + b }\n\nfunc At(a A, b int) int needs Clock { a.N + b + Clock.Now() }\n\nfunc lend(f mut func(b int) int needs Clock) { *f = A{N: 1}.Add }\n\nfunc run(a A) int needs Clock {\n\tlet mut f = a.At\n\tf = a.Add\n\tf(1)\n}\n"
+// methodvaluesClocked is a let mut of a method value of an own receiver
+// whose row is Clock. It is assigned one that takes no capability, and is
+// called.
+let methodvaluesClocked = "type Box[T] { V T, N int }\n\ntype Clock { Now() int }\n\ntype Fixed { Base int } implements Clock\n\nfunc Now(f Fixed) int { f.Base }\n\nfunc Add[T](a Box[T], b int) int { a.N + b }\n\nfunc At[T](a own Box[T], b int) int needs Clock { a.N + b + Clock.Now() }\n\nfunc lend(f mut func(b int) int needs Clock) { *f = Box[int]{V: 1, N: 1}.Add }\n\nfunc run(a Box[int]) int needs Clock {\n\tlet mut f = a.At\n\tf = a.Add\n\tf(1)\n}\n"
 
 // AMethodValueInALetMutIsCalledAsAFunctionValue: a call through a let mut
 // bound to a method value calls the function the let holds then, not the
@@ -811,6 +817,59 @@ func methodvaluesMutSrc(n int, b int) string {
 // methodvaluesMutWant is the model's text of methodvaluesMutSrc(n, b).
 func methodvaluesMutWant(n int, b int) string {
 	"\(n + b);\(2 * (n + b));\(2 * (100 + b));0 7 \(n + 2) ;\(200 + b);\(n - 1) \(0 - b);\(n + b + 7) \(b + 8);\(2 * (100 + b)) \(n + b) \(n + b)"
+}
+
+// AMethodValueOfFewerNeedsInALetMutReadsItsOwn: a let mut bound to a
+// method value whose function needs the capabilities of wide holds one
+// whose function needs fewer (types.md, Assignability 1.5), and a call
+// through it hands that function its own capabilities: for every pair of
+// rows of three capabilities, written in either order, where the narrower
+// one is assigned in the let's block, in a branch, by a closure and
+// through a lent &f; the wider one, assigned back, reads all of its own.
+// Kills fromcheck-method-value-adapter-left-out.
+law AMethodValueOfFewerNeedsInALetMutReadsItsOwn(own uint8, more uint8, shape uint8, flip bool, nSeed uint8) {
+	let o = int(own) % 7
+	let extra = (int(more)%7 + 1) &^ o
+	let w = o | (if extra == 0 { 7 &^ o } else { extra })
+	let n = int(nSeed) + 1
+	assert closuresRunIn(methodvaluesRowsSrc(o, w, int(shape)%4, flip, n), "") == "\(n + 2000 + methodvaluesRowSum(w)) \(n + methodvaluesRowSum(o)) \(n + 2000 + methodvaluesRowSum(w))"
+	true
+}
+
+// methodvaluesRowSum is what the capabilities of mask give together: A 1,
+// B 10, C 100.
+func methodvaluesRowSum(mask int) int { mask%2 + (mask>>1)%2*10 + (mask>>2)%2*100 }
+
+// methodvaluesRowsSrc is that law's program: Own needs the capabilities of
+// own and Wide those of wide, on a receiver that holds n; shape is where
+// Own's method value is assigned.
+func methodvaluesRowsSrc(own int, wide int, shape int, flip bool, n int) string {
+	let o = closuresRowText(own, flip)
+	let w = closuresRowText(wide, !flip)
+	let mut ownBody = "a.N"
+	let mut wideBody = "a.N + 2000"
+	for i, name in []string{"A", "B", "C"} {
+		if (own>>i)%2 == 1 {
+			ownBody = ownBody + " + \(name).Num()"
+		}
+		if (wide>>i)%2 == 1 {
+			wideBody = wideBody + " + \(name).Num()"
+		}
+	}
+	let put = match shape {
+	case 0:
+		"f = a.Own"
+	case 1:
+		"f = if a.N > 0 { a.Own } else { a.Wide }"
+	case 2:
+		"each(func() { f = a.Own })"
+	case _:
+		"lend(&f, a)"
+	}
+	let caps = "type A {\n\tNum() int,\n}\n\ntype B {\n\tNum() int,\n}\n\ntype C {\n\tNum() int,\n}\n\ntype pa { v int } implements A\n\ntype pb { v int } implements B\n\ntype pc { v int } implements C\n\nfunc Num(p pa) int { p.v }\n\nfunc Num(p pb) int { p.v }\n\nfunc Num(p pc) int { p.v }\n\n"
+	let funcs = "type Acc { N int }\n\nfunc Own(a Acc) int\(o) { \(ownBody) }\n\nfunc Wide(a Acc) int\(w) { \(wideBody) }\n\nfunc each(run func()) { run() }\n\nfunc lend(f mut func() int\(w), a Acc) { *f = a.Own }\n\n"
+	let use = "func use(a Acc) string\(w) {\n\tlet mut f = a.Wide\n\tlet x = f()\n\t\(put)\n\tlet y = f()\n\tf = a.Wide\n\t\"\\(x) \\(y) \\(f())\"\n}\n\n"
+	caps + funcs + use + "func Main(argc int) string {\n\twith context { A: pa{v: 1}, B: pb{v: 10}, C: pc{v: 100} } { use(Acc{N: \(n)}) }\n}\n"
 }
 
 // methodvaluesRefused is a program of decls and Main's body, and the text

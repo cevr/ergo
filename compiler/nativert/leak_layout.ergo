@@ -1,0 +1,54 @@
+// LeakLayoutTable is what a walk of the allocator's heaps reads of the C
+// runtime, each a byte offset or a number of bytes: the words of
+// ErgoThreadBlock and its ErgoHeap (ergo_os.h), the words of Chunk, the
+// chunk's and the segment's sizes, and the block size of each size class
+// (ergo_alloc.c). A pointer is 8 bytes, a chunk's class 4 and its count of
+// carved blocks 2, and a chunk and a free block begin with the next one's
+// address.
+type LeakLayoutTable {
+	// A thread block: the next one, the heap's lists of chunks with room
+	// (one word a class, up to AvailEnd), and the current segment's next
+	// chunk and end.
+	ThreadNext int,
+	Avail      int,
+	AvailEnd   int,
+	SegNext    int,
+	SegEnd     int,
+	SegBytes   int,
+	// A chunk: its size, its header's size, its free list, the list other
+	// threads free to, its size class and how many blocks were carved.
+	ChunkBytes  int,
+	ChunkHead   int,
+	ChunkFree   int,
+	ChunkRemote int,
+	ChunkClass  int,
+	ChunkCarved int,
+	Classes     []uint64,
+}
+
+// LeakLayout is the layout the leak report of a counted image reads
+// (compiler/nb2/emit, rcLeakReport), the one copy of it outside the C
+// sources. LeakLayoutIsTheHeaders holds every number to them, on
+// linux/amd64 and linux/arm64; the two lay it out alike because the structs
+// hold only pointers and integers of a fixed width.
+let LeakLayout = LeakLayoutTable{
+	ThreadNext:  48,
+	Avail:       64,
+	AvailEnd:    352,
+	SegNext:     360,
+	SegEnd:      368,
+	SegBytes:    4194304,
+	ChunkBytes:  65536,
+	ChunkHead:   64,
+	ChunkFree:   16,
+	ChunkRemote: 32,
+	ChunkClass:  48,
+	ChunkCarved: 56,
+	Classes:     []uint64{
+		16, 32, 48, 64, 80, 96, 112, 128,
+		160, 192, 224, 256, 320, 384, 448, 512,
+		640, 768, 896, 1024, 1280, 1536, 1792, 2048,
+		2560, 3072, 3584, 4096, 5120, 6144, 7168, 8192,
+		10240, 12288, 14336, 16384,
+	},
+}
