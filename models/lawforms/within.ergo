@@ -1,0 +1,96 @@
+// The bounded leadsto of a law over an operation sequence
+// (docs/specs/laws/one-law-syntax.md, Machine forms in top-level and
+// member laws). A provider is a machine whose signals are its operations.
+// Nothing is fair to it: a caller owes it no operation.
+
+// Within is `leadsto[n] p q`: from each reachable state where p holds,
+// every sequence of n signals meets q, at that state or after one of them.
+func Within(m Small, p Set, q Set, n int) bool {
+	let cases = Reached(m)
+	for s in places() {
+		if Has(cases, s) && Has(p, s) && !meets(m, s, q, n) {
+			return false
+		}
+	}
+	true
+}
+
+func meets(m Small, s Place, q Set, n int) bool {
+	if Has(q, s) {
+		return true
+	}
+	if n == 0 {
+		return false
+	}
+	let r = rowOf(m, s)
+	meets(m, r.A, q, n-1) && meets(m, r.B, q, n-1)
+}
+
+// Leadsto is `leadsto p q` with no signal fair: no run without end meets
+// p and then never q. avoid is the states from which one can miss q for
+// ever: the greatest set of states outside q with a step inside the set.
+func Leadsto(m Small, p Set, q Set) bool {
+	let mut avoid = Set{One: !q.One, Two: !q.Two, Three: !q.Three}
+	for _ in places() {
+		avoid = Set{One: stays(avoid, One, m), Two: stays(avoid, Two, m), Three: stays(avoid, Three, m)}
+	}
+	let cases = Reached(m)
+	for s in places() {
+		if Has(cases, s) && Has(p, s) && Has(avoid, s) {
+			return false
+		}
+	}
+	true
+}
+
+func stays(x Set, s Place, m Small) bool {
+	let r = rowOf(m, s)
+	Has(x, s) && (Has(x, r.A) || Has(x, r.B))
+}
+
+// Avoids is `never leadsto[2] p q`: some sequence of two signals from a
+// reachable state where p holds meets q nowhere.
+func Avoids(m Small, p Set, q Set) bool {
+	for s in Ends(m) {
+		let r = rowOf(m, s)
+		for t in []Place{r.A, r.B} {
+			let u = rowOf(m, t)
+			for v in []Place{u.A, u.B} {
+				if Has(p, s) && !Has(q, s) && !Has(q, t) && !Has(q, v) {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
+// ABoundOfTheStatesIsEveryRun: a bound one less than the number of states
+// loses nothing: three states met with none in q repeat one, or q is
+// empty. So the bounded form is the unbounded one where the states can be
+// listed, and needs no fairness to be refuted.
+law ABoundOfTheStatesIsEveryRun(one Row, two Row, three Row) {
+	let m = Small{One: one, Two: two, Three: three}
+	for p in sets() {
+		for q in sets() {
+			if Within(m, p, q, 2) != Leadsto(m, p, q) {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// NeverLeadstoIsTheOtherAnswer: `never leadsto[n] p q` holds exactly when
+// `leadsto[n] p q` does not.
+law NeverLeadstoIsTheOtherAnswer(one Row, two Row, three Row) {
+	let m = Small{One: one, Two: two, Three: three}
+	for p in sets() {
+		for q in sets() {
+			if Avoids(m, p, q) == Within(m, p, q, 2) {
+				return false
+			}
+		}
+	}
+	true
+}
