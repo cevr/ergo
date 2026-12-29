@@ -647,7 +647,7 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 			match try checkedType(pb, fb, n) {
 			case option.Some as t:
 				let to = try typeIn(pb, fb.pkg, t.Value, fb.subst)
-				let x = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, 0), to)
+				let x = callsRecordAs(pb, fb, try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, 0), to), to)
 				if fb.locals[x] != to {
 					return refuse("conversion: a \(pb.tab.Types[fb.locals[x]].Name) to a \(pb.tab.Types[to].Name)")
 				}
@@ -716,8 +716,9 @@ law APackageLetFunctionIsCalled(n uint8) {
 // flag.ShortName("v"), a refined type's constant): the checker records
 // the target type at the type name as at the call, as the Go checker
 // records a type expression. A named type lowers as the type it is
-// defined over, so the operand is the value; none when n is no
-// conversion. (A refined type converts a constant only: types.md,
+// defined over, so the operand is the value, but for one over a record,
+// whose value is built from the operand's fields (callsRecordAs); none
+// when n is no conversion. (A refined type converts a constant only: types.md,
 // Refinements 6.)
 func namedConv(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) option.Option[int] fails Refused {
 	if syntax.Len(ce.Args) != 1 || (try checkedType(pb, fb, ce.Fun)) == option.None || (try checkedType(pb, fb, ce.Fun)) != (try checkedType(pb, fb, n)) {
@@ -726,11 +727,37 @@ func namedConv(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr
 	let to = try typeOf(pb, fb, n)
 	let arg = syntax.Item((try parsedOf(pb, fb)).Tree, ce.Args, 0)
 	let at = try optType(pb, fb, arg)
-	let x = try lowerExpr(pb, fb, arg, if at >= 0 { at } else { to })
+	let x = callsRecordAs(pb, fb, try lowerExpr(pb, fb, arg, if at >= 0 { at } else { to }), to)
 	if fb.locals[x] != to {
 		return refuse("conversion: a \(pb.tab.Types[fb.locals[x]].Name) to a \(pb.tab.Types[to].Name)")
 	}
 	option.Some{x}
+}
+
+// callsRecordAs is the record x as a value of the record type to, where a
+// conversion names a type defined over x's record, or the record under
+// x's type: a record of to with x's fields. x itself when the two are one
+// type or do not have the same fields.
+func callsRecordAs(pb mut Pb, fb mut Fb, x int, to int) int {
+	let ht = pb.tab.Types[fb.locals[x]]
+	let wt = pb.tab.Types[to]
+	if fb.locals[x] == to || ht.Kind != mir.KRecord || wt.Kind != mir.KRecord || ht.Fields.Len() != wt.Fields.Len() {
+		return x
+	}
+	for i, f in ht.Fields {
+		if f.Name != wt.Fields[i].Name || f.T != wt.Fields[i].T {
+			return x
+		}
+	}
+	let mut xs = []int{}
+	for i, f in ht.Fields {
+		let v = newLocal(fb, f.T)
+		emit(fb, ins(mir.OField, v, x, i, -1))
+		xs = xs.Append(v)
+	}
+	let d = newLocal(fb, to)
+	emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: xs})
+	d
 }
 
 // derivedProviderCall is the call n when it makes a derived provider's

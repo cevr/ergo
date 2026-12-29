@@ -1,0 +1,14 @@
+// bench.Meter's laws on Host, over a meter program that gives one counter:
+// the laws ask Host for series it has and has not.
+import bench
+import exec
+
+let onScript = context {
+	bench.Meter: Host{
+		meter: "ergo-meter",
+		base:  Program{Path: "/base", Args: []string{}},
+		head:  Program{Path: "/head", Args: []string{}},
+		flags: []string{},
+		run:   func(_ exec.Command) string { "counter Wall 1\n" },
+	},
+}
