@@ -1,5 +1,4 @@
 import math
-import option
 
 // FlatFunc is a function whose instructions are rows
 // (docs/specs/compile-floor/mir-rows.md): instruction i is entry i of each
@@ -156,7 +155,7 @@ func Flat(f Func) FlatFunc {
 	let mut syms = Map[string, int]{}
 	for i, x in f.Code {
 		let edges = flatListAt(f.EdgeA, i).Len() > 0 || flatListAt(f.EdgeB, i).Len() > 0 || flatListAt(f.Outs, i).Len() > 0
-		let form = flatForm(x, edges)
+		let form = x.flatForm(edges)
 		let mut c = x.C
 		if form == flatKInC {
 			c = x.K
@@ -164,7 +163,7 @@ func Flat(f Func) FlatFunc {
 			c = r.Pool.Len()
 			let mut sym = 0
 			if x.S != "" {
-				sym = option.GetOr(syms.Get(x.S), r.Syms.Len())
+				sym = syms.Get(x.S).GetOr(r.Syms.Len())
 				if sym == r.Syms.Len() {
 					syms = syms.Put(x.S, sym)
 					r.Syms = r.Syms.Append(x.S)
@@ -341,7 +340,7 @@ func Thick(f FlatFunc) Func {
 // a loop: a pass with many insertions writes new columns in one sweep and
 // keeps the pool.
 func FlatInsertBefore(f mut FlatFunc, at int, ins Ins) {
-	let form = flatForm(ins, false)
+	let form = ins.flatForm(false)
 	let mut c = ins.C
 	if form == flatKInC {
 		c = ins.K
@@ -405,7 +404,7 @@ func flatSame(f Func, g Func) bool {
 		return false
 	}
 	for i, x in f.Code {
-		if !flatInsSame(x, g.Code[i]) || InsPos(f, i) != InsPos(g, i) {
+		if !x.flatInsSame(g.Code[i]) || f.InsPos(i) != g.InsPos(i) {
 			return false
 		}
 		if flatListAt(f.EdgeA, i) != flatListAt(g.EdgeA, i) || flatListAt(f.EdgeB, i) != flatListAt(g.EdgeB, i) || flatListAt(f.Outs, i) != flatListAt(g.Outs, i) {
@@ -524,14 +523,14 @@ func flatListInsert(f Func, at int, ins Ins) Func {
 	for i in 0..f.Code.Len()+1 {
 		if i == at {
 			code = code.Append(ins)
-			cps = cps.Append(InsPos(f, i))
+			cps = cps.Append(f.InsPos(i))
 			ea = ea.Append([]int{})
 			eb = eb.Append([]int{})
 			outs = outs.Append([]int{})
 		}
 		if i < f.Code.Len() {
 			code = code.Append(f.Code[i])
-			cps = cps.Append(InsPos(f, i))
+			cps = cps.Append(f.InsPos(i))
 			ea = ea.Append(flatListAt(f.EdgeA, i))
 			eb = eb.Append(flatListAt(f.EdgeB, i))
 			outs = outs.Append(flatListAt(f.Outs, i))
@@ -551,8 +550,8 @@ func flatListInsert(f Func, at int, ins Ins) Func {
 law AFunctionReadsBackFromItsRows(seed int) {
 	let mut s = seed
 	let f = flatDrawFunc(&s)
-	let r = Flat(f)
-	flatIsRows(r, f) && flatSame(f, Thick(r))
+	let r = f.Flat()
+	r.flatIsRows(f) && f.flatSame(r.Thick())
 }
 
 // AnInsertIntoRowsEqualsAnInsertIntoTheList: up to three insertions into the
@@ -562,12 +561,12 @@ law AFunctionReadsBackFromItsRows(seed int) {
 law AnInsertIntoRowsEqualsAnInsertIntoTheList(seed int) {
 	let mut s = seed
 	let mut f = flatDrawFunc(&s)
-	let mut r = Flat(f)
+	let mut r = f.Flat()
 	for _ in 0..1+flatDraw(&s, 3) {
 		let ins = flatDrawIns(&s)
 		let at = flatDraw(&s, f.Code.Len()+1)
-		FlatInsertBefore(&r, at, ins)
-		f = flatListInsert(f, at, ins)
+		r.FlatInsertBefore(at, ins)
+		f = f.flatListInsert(at, ins)
 	}
-	flatIsRows(r, f) && flatSame(f, Thick(r))
+	r.flatIsRows(f) && f.flatSame(r.Thick())
 }
