@@ -1,0 +1,14 @@
+import json
+import os
+import strconv
+
+// json-quote writes a clean text of 60 letters as a JSON string its argument's number of times.
+func main() fails os.Exit needs Console | Ambient {
+	with context { os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch { case _: return os.Exit{Code: 2, Message: "a number"} }
+		let texts = []string{"Two slices of toasted sourdough with aged cheddar and tomato", "Extra lettuce and no onions, on a warm brioche bun, to go ok"}
+		let mut sum = 0
+		for i in 0..n { sum = sum + json.AppendQuoted([]byte{}, texts[i%2], false).Len() }
+		Console.Println("\(sum)")
+	}
+}

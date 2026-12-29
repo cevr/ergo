@@ -3,7 +3,7 @@
 // counts each form's tokens in Ergo code (the owner's PROBATION rule,
 // q228). `ergo verify hygiene` compares the count with the block of
 // docs/spec/README.md, and its --write refreshes the block. The parser
-// reads contextual words by spelling through isWord calls; a word the
+// reads contextual words by spelling through isWord and wordAt calls; a word the
 // syntax tree keeps as a name is counted under Names, not as a use.
 
 import compiler/syntax
@@ -65,10 +65,10 @@ func surfaceMeasureSortedUnique(xs []string) []string {
 }
 
 // ParserWords returns the words the parser reads by their spelling: the
-// string literal each isWord call of these non-test syntax files names,
-// less the keywords and reserved words and Go's predeclared names, sorted
-// and unique. A file that does not parse, or no word found, fails
-// SurfaceBlockError.
+// last argument of a two-argument isWord call and of a three-argument
+// wordAt call in these non-test syntax files, less the keywords and
+// reserved words and Go's predeclared names, sorted and unique. A file
+// that does not parse, or no word found, fails SurfaceBlockError.
 func ParserWords(syntaxFiles [](string, string)) []string fails SurfaceBlockError {
 	let mut words = []string{}
 	for i in 0..syntaxFiles.Len() {
@@ -83,10 +83,19 @@ func ParserWords(syntaxFiles [](string, string)) []string fails SurfaceBlockErro
 				continue
 			}
 			let call = syntax.CallExprOf(p.Tree, id)
-			if syntax.KindOf(p.Tree, call.Fun) != syntax.KIdent || syntax.NodeText(p, call.Fun) != "isWord" || syntax.Len(call.Args) != 2 {
+			if syntax.KindOf(p.Tree, call.Fun) != syntax.KIdent {
 				continue
 			}
-			let arg = syntax.Item(p.Tree, call.Args, 1)
+			let fn = syntax.NodeText(p, call.Fun)
+			let mut argAt = 0
+			if fn == "isWord" && syntax.Len(call.Args) == 2 {
+				argAt = 1
+			} else if fn == "wordAt" && syntax.Len(call.Args) == 3 {
+				argAt = 2
+			} else {
+				continue
+			}
+			let arg = syntax.Item(p.Tree, call.Args, argAt)
 			if syntax.KindOf(p.Tree, arg) != syntax.KBasicLit {
 				continue
 			}
@@ -105,9 +114,43 @@ func ParserWords(syntaxFiles [](string, string)) []string fails SurfaceBlockErro
 		}
 	}
 	if words.Len() == 0 {
-		return SurfaceBlockError{Message: "no isWord call names a word; the parser reads its contextual words elsewhere now"}
+		return SurfaceBlockError{Message: "no isWord or wordAt call names a word; the parser reads its contextual words elsewhere now"}
 	}
 	surfaceMeasureSortedUnique(words)
+}
+
+// ParserWordsReadsEverySpelling: ParserWords takes the last argument of a
+// two-argument isWord call and of a three-argument wordAt call, keeps
+// only lowercase non-keyword non-predeclared words, and ignores a word
+// spelled in another call, a wrong-arity call, a method call or a
+// non-literal argument. Mutants:
+// hygiene-surface-measure-word-at-skipped (wordAt calls are not read).
+law ParserWordsReadsEverySpelling() {
+	let src = "func f(p int, j int) bool {\n" +
+		"\tlet _ = isWord(p, \"own\")\n" +
+		"\tlet _ = wordAt(p, j, \"defects\")\n" +
+		"\tlet _ = isWord(p, \"when\")\n" +
+		"\tlet _ = isWord(p, \"error\")\n" +
+		"\tlet _ = isWord(p, \"let\")\n" +
+		"\tlet _ = isWord(p, \"Map\")\n" +
+		"\tlet _ = wordAt(p, j, \"given\")\n" +
+		"\tlet _ = wordAt(p, j, \"keeps\")\n" +
+		"\tlet _ = wordAt(p, j, \"when\")\n" +
+		"\tlet _ = wordAt(p, j, \"let\")\n" +
+		"\tlet _ = wordAt(p, j, \"error\")\n" +
+		"\tlet _ = wordAt(p, j, \"Map\")\n" +
+		"\tlet _ = wordAt(p, \"defects\", 1)\n" +
+		"\tlet _ = wordAt(p, j, word)\n" +
+		"\tlet _ = isWord(p, \"x\", 1)\n" +
+		"\tlet _ = other(p, \"outer\")\n" +
+		"\tlet _ = p.isWord(\"method\")\n" +
+		"\ttrue\n" +
+		"}\n"
+	let got = ParserWords([](string, string){("syntax/drawn.ergo", src)}) catch {
+	case SurfaceBlockError as e:
+		[]string{"error:" + e.Message}
+	}
+	slices.Equal(got, []string{"defects", "given", "keeps", "own", "when"})
 }
 
 func surfaceMeasureNameByte(c byte) bool {
@@ -444,7 +487,7 @@ func MeasureSurface(src SurfaceSources, old SurfaceBlock) SurfaceCount fails Sur
 }
 
 // SurfaceMeasureLaw: ParserWords reads only lowercase non-keyword
-// non-predeclared isWord literals, sorted once; GrammarFacts counts
+// non-predeclared isWord and wordAt literals, sorted once; GrammarFacts counts
 // every upper-case production and its quoted terminals of length over one
 // in ebnf fences, ignoring a lexical production's terminal, and reads a
 // clause word from its first terminal less a case's; DiagnosticRuleBullets
@@ -471,7 +514,7 @@ law SurfaceMeasureLaw(seed uint64) {
 	case SurfaceBlockError as e:
 		[]string{"failed:" + e.Message}
 	}
-	let pwFailOK = slices.Equal(pwFail, []string{"failed:no isWord call names a word; the parser reads its contextual words elsewhere now"})
+	let pwFailOK = slices.Equal(pwFail, []string{"failed:no isWord or wordAt call names a word; the parser reads its contextual words elsewhere now"})
 	let pwBad = ParserWords([](string, string){("syntax/bad.ergo", "func f( {")}) catch {
 	case SurfaceBlockError as e:
 		[]string{"failed:" + e.Message}

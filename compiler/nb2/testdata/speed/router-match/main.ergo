@@ -1,0 +1,21 @@
+import http
+import os
+import strconv
+
+// router-match asks a table of 50 routes for the last one, its argument's number of times.
+func main() fails os.Exit needs Console | Ambient {
+	with context { os.Process: os.NewHost() } {
+		let n = strconv.Atoi(os.Process.Args()[0]) catch { case _: return os.Exit{Code: 2, Message: "a number"} }
+		let mut routes = []http.Route[int]{}
+		for i in 0..50 { routes = routes.Append(http.Route[int]{Value: i, Method: "GET", Path: "/shop/area\(i)/:id/orders", Status: 200}) }
+		let mut sum = 0
+		for _ in 0..n {
+			match http.Match(routes, "GET", "/shop/area49/17/orders") {
+			case http.Found as f:
+				sum = sum + f.Route.Value
+			case http.NotFound, http.MethodNotAllowed:
+			}
+		}
+		Console.Println("\(sum)")
+	}
+}

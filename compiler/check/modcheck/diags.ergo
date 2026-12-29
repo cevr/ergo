@@ -207,6 +207,9 @@ func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string
 	for g in diag.GoImports(d.K.Files, std) {
 		ds = ds.Append(g)
 	}
+	for g in diag.FactClauses(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
 	for g in diag.ImportedMembers(&s, d.K) {
 		ds = ds.Append(g)
 	}

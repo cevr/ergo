@@ -13,20 +13,26 @@ import slices
 // call counts as a consume until its callee lends that slot). Every
 // candidate starts lent; a function's taken parameters stop being lent,
 // which may make its callers' parameters taken in turn, until nothing
-// changes. Only a function every caller calls directly lends: one named
-// by OFuncRef or OClosure (called through a value, owned), the entry and
-// the initialisers (called by the runtime) lend nothing, nor does one
-// without a body (its callers cannot see what it reads).
+// changes. The entry, the initialisers (called by the runtime) and
+// functions without a body (callers cannot see what they read) lend
+// nothing. A function named by OFuncRef or OClosure keeps its own
+// lending: each named function that lends a slot gets one owned entry
+// (owned_entry.ergo) taking every counted argument owned, calling the
+// function and dropping what it lent, and each reference points at it.
 func Borrows(p mir.Program) []mir.Func {
 	let n = p.Funcs.Len()
 	let mut direct = newBoolVec(n)
 	for i, f in p.Funcs {
 		direct[i] = f.Code.Len() > 0 && i != p.Entry && !slices.Contains(p.Inits, i)
+		if direct[i] && f.Fails.Len() > 0 && ownedEntryFailUnion(p.Types, f.Fails) < 0 {
+			direct[i] = false
+		}
 	}
+	let mut named = newBoolVec(n)
 	for f in p.Funcs {
 		for ins in f.Code {
 			if (ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 && ins.A < n {
-				direct[ins.A] = false
+				named[ins.A] = true
 			}
 		}
 	}
@@ -88,7 +94,8 @@ func Borrows(p mir.Program) []mir.Func {
 	let out = slices.Transform(order, func(i int) mir.Func {
 		unalias(lentTo, mir.Func{..p.Funcs[i], BorrowedArgs: lentTo[i].BorrowedArgs})
 	})
-	borrowInferProgram(p.Types, out)
+	let withEntries = ownedEntryWrap(p.Types, out, named)
+	borrowInferProgram(p.Types, withEntries)
 }
 
 // unalias is f with each local a call passes both at a mut slot and at a
@@ -1207,14 +1214,21 @@ func takers() mir.Program {
 }
 
 // OnlyReadParametersAreLent: a parameter its function returns, updates in
-// place, or passes to a callee that takes it, and every parameter of a
-// function called through a value or by the runtime, stays owned: the
-// program keeps its value and balances in both forms, and of takers'
-// functions none lends.
+// place, or passes to a callee that takes it, and every parameter of the
+// runtime entry or an owned entry called through a function value, stays
+// owned: the program keeps its value and balances in both forms, and of
+// takers' functions none but viaVal (whose references target its owned
+// entry) lends.
 law OnlyReadParametersAreLent() {
 	let p = takers()
 	assert lentReport(p, []interp.V{interp.V{..interp.IntV(0), S: "arg"}}) == ""
-	!slices.Any(Borrows(p), func(f mir.Func) bool { slices.Contains(f.BorrowedArgs, true) })
+	let lent = Borrows(p)
+	for i, f in lent {
+		if i != 3 && slices.Contains(f.BorrowedArgs, true) {
+			return false
+		}
+	}
+	true
 }
 
 // --- Borrowed projection laws (AProjectionReadAndNotKeptIsBorrowed) ---
