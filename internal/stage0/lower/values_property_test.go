@@ -740,6 +740,18 @@ func gridOf(m Map[int, []int]) int {
 	}
 }
 
+// A pure call that reads an element whose type holds a Map from a mut
+// parameter without putting any part of the parameter into a Map copies
+// the result, never the whole parameter (interpSliceAtMut).
+type Cell { L []int, Box Map[int, Cell] }
+type Shelf { Cells []Cell }
+
+// ergo:aswritten
+func shelfAt(s Shelf, i int) Cell { s.Cells[i] }
+
+// ergo:aswritten
+func shelfAtMut(i int, s mut Shelf) Cell { shelfAt(*s, i) }
+
 // crossS stores a slice of one place into another place and into another
 // binding: neither is a reslice (V7), so the write after reaches neither.
 type Two { A []int, B []int }
@@ -1569,6 +1581,15 @@ func (g *valueGen) entryStmt() {
 	g.printInt(fmt.Sprintf("rowOf(%s)", read), was)
 	g.printInt(fmt.Sprintf("ds(%s[0].L)", xs), now)
 	g.reached["entry of a list, "+made] = true
+	if t%3 == 1 {
+		sh, c := g.fresh(), g.fresh()
+		g.line(fmt.Sprintf("let mut %s = Shelf{Cells: []Cell{Cell{L: []int{%d, %d}, Box: Map[int, Cell]{}}}}", sh, k, k+1))
+		g.line(fmt.Sprintf("let %s = shelfAtMut(0, &%s)", c, sh))
+		g.line(fmt.Sprintf("%s.Cells[0].L[0] = 77", sh))
+		g.printInt(fmt.Sprintf("ds(%s.L)", c), was)
+		g.printInt(fmt.Sprintf("ds(%s.Cells[0].L)", sh), now)
+		g.reached["element of a borrow holding a Map"] = true
+	}
 }
 
 // printInt prints the int expression x, which the model says is d.
@@ -1855,6 +1876,9 @@ func TestValueRuleAgrees(t *testing.T) {
 			if body := goFunc(t, p.mainGo(), fn); strings.Contains(strings.SplitN(body, "\n", 2)[0], "*Env") {
 				t.Errorf("%s is not lowered pure:\n%s", fn, body)
 			}
+		}
+		if body := goFunc(t, p.mainGo(), "shelfAtMut"); strings.Contains(body, goHelper("ergoCloneShelf")) || !strings.Contains(body, goHelper("ergoCloneCell")) {
+			t.Errorf("%s: shelfAtMut copies the Shelf argument instead of the Cell result:\n%s", p.name, body)
 		}
 	}
 	exes := buildAll(t, programs, true)
