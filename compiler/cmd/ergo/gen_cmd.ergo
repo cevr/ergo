@@ -1,5 +1,7 @@
 import compiler/cmd/ergo/stdroot
 import compiler/gen
+import compiler/task
+import exec
 import filepath
 import fs
 import fstest
@@ -261,6 +263,67 @@ law GenWritesWhatGenDirGenerates(check bool) {
 		}
 		same
 	}
+}
+
+// genMixedLawScript is AStrayBesideAHandWrittenFileIsNamed's exec.Runner:
+// each generator of the workspace at root finds its files current and writes
+// nothing. It knows no other command.
+func genMixedLawScript(root string, skips []string) exec.Script needs fs.Files {
+	let (members, _) = task.DiscoverMemberGens(root, skips, "ergo")
+	let mut results = Map[string, exec.Result]{}
+	for node in members.Nodes {
+		let c = exec.New(node.Argv[0], node.Argv[1:node.Argv.Len()])
+		results = results.Put(c.Key(), exec.Result{Status: 0, Stdout: "", Stderr: ""})
+	}
+	exec.Script{Results: results}
+}
+
+// AStrayBesideAHandWrittenFileIsNamed: in a generated folder that also holds
+// a hand-written test, ergo task gen --check names the file its generator's
+// receipt does not hold and exits 1, and names neither the test nor a
+// generated file a hand improved. It reads the folders of a module ergo.work
+// skips (std) too; with MEMBER:gen it reads that member's folders alone.
+law AStrayBesideAHandWrittenFileIsNamed(hand uint8, strays uint8, improved bool, named bool) {
+	let mem = fstest.NewMemory()
+	let folders = []string{"m/svc/svcapi", "n/svc/svcapi", "std/svc/svcapi"}
+	let byHand = []string{"tests.ergo", "gc_laws.ergo", "testdata/mutants.json"}[int(hand)%3]
+	let source = "type Client { N int }\n"
+	let mut files = [](string, string){("ergo.work", "version 3\nskip std\n")}
+	let mut want = []string{}
+	for i, folder in folders {
+		let module = folder[0:strings.Index(folder, "/")]
+		files = files.Append((module + "/ergo.mod", "module " + module + "\n"))
+		files = files.Append((folder + "/api.ergo", if improved { source + "\nfunc Twice(c Client) int { c.N * 2 }\n" } else { source }))
+		files = files.Append((folder + "/ergo.gen", "kind api\ngenerator ergo gen api\nsubject " + module + "/svc.Api\ncontract sha256:0\ndigest " + gen.MarkerDigest([]string{"api.ergo"}, []string{source}) + "\ndecl Client 0\n"))
+		files = files.Append((folder + "/" + byHand, "by hand\n"))
+		if (int(strays)>>i)%2 == 1 {
+			files = files.Append((folder + "/old.ergo", "type Old { N int }\n"))
+			if !named || module == "m" {
+				want = want.Append(folder + "/old.ergo")
+			}
+		}
+	}
+	for file in files {
+		let (path, text) = file
+		mem.MkdirAll(filepath.Dir("/ws/" + path)) catch { case fs.Denied | fs.Failed: return false }
+		mem.WriteFile("/ws/"+path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let script = with context { fs.Files: mem } { genMixedLawScript("/ws", []string{"std"}) }
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: script,
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+		io.Stdin:    io.NewInput(""),
+	} {
+		DispatchExec(slices.Concat([]string{"task", "gen", "--check"}, if named { []string{"m:gen"} } else { []string{} }), "/ws", []string{}, MemoryTooling("task:gen-mixed-law"))
+	}
+	if want.Len() == 0 {
+		return code == 0 && !strings.Contains(rec.Text(), "no generator wrote")
+	}
+	code == 1 && strings.Contains(rec.Text(), "no generator wrote: "+strings.Join(want, ", ")+";")
 }
 
 // GenIntoWritesInTheFolderNamed: with --into the packages are in the folder

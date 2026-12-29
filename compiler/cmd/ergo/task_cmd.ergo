@@ -1155,8 +1155,8 @@ func taskGenArm(rest []string, opts taskOpts, workDir string, environ []string, 
 	let env = task.StatedEnv(environ, []string{}, []string{"GOMAXPROCS=" + strconv.Itoa(opts.Jobs)})
 	let cache = taskGenCacheOf(environ, tooling.Cache)
 	let mut owned = []string{}
-	if opts.Check && names.Len() == 0 {
-		owned = task.OwnedFolders(root, wf.Skips) catch {
+	if opts.Check {
+		owned = task.OwnedFolders(root, names) catch {
 		case task.UnreadableFolder as u:
 			io.Stderr.Eprintln("ergo task: " + u.Reason)
 			return 1
@@ -1171,7 +1171,7 @@ func taskGenArm(rest []string, opts taskOpts, workDir string, environ []string, 
 		return 1
 	}
 	if rep.Strays.Len() > 0 {
-		io.Stderr.Eprintln("ergo task gen --check: no generator wrote: " + strings.Join(rep.Strays, ", ") + "; a folder with ergo.gen holds only its generator's files: move or remove them")
+		io.Stderr.Eprintln("ergo task gen --check: no generator wrote: " + strings.Join(rep.Strays, ", ") + "; a folder with ergo.gen holds its generator's files and hand-written tests (tests.ergo, *_laws.ergo, testdata): move or remove any other")
 	}
 	if rep.Stale.Len() > 0 {
 		io.Stderr.Eprintln("ergo task gen --check: stale: " + strings.Join(rep.Stale, ", ") + "; run ergo task gen")
