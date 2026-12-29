@@ -4,18 +4,25 @@ import filepath
 import fs
 import fstest
 import io
+import maps
 import option
+import os
+import slices
 import strconv
 import strings
+import sync
 
 // runVerifyCases executes `ergo verify cases [TARGET] --cases DIR [--record]`:
 // it builds TARGET (default ".") to a scratch binary through exec.Runner,
-// runs every golden case under DIR against it, and judges each by stdout,
-// stderr and status. A non-empty onlyCase selects that case alone. It
-// returns 0 when every selected case passes, 1 on any failed case or
-// layout problem, and 2 on a flag error. A run under a non-zero bound wraps
-// its build and program commands; one it ends by the bound (a signal, its
-// deadline or a refusal status) returns that status unjudged to the caller.
+// runs every golden case under DIR against it (cases.Execute: its setup.sh
+// first, in a fresh folder), and judges each by stdout, stderr and status.
+// A non-empty onlyCase selects that case alone. It returns 0 when every
+// selected case passes, 1 on any failed case or layout problem, and 2 on a
+// flag error or when a case's setup.sh failed and no case did: the program
+// was not judged there, and stderr names the case and the setup. A run under
+// a non-zero bound wraps its build, setup and program commands; one it ends
+// by the bound (a signal, its deadline or a refusal status) returns that
+// status unjudged to the caller.
 func runVerifyCases(args []string, workDir string, environ []string, exe string, onlyCase string, bound MutantBound) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	if isSingleHelpArg(args) {
 		io.Stdout.Print(WorkspaceSubHelp("verify cases", "verify cases [FILE|DIR] --cases CASES_DIR [--record]", "Run recorded golden I/O cases against the built program."))
@@ -135,40 +142,33 @@ func runVerifyCases(args []string, workDir string, environ []string, exe string,
 		return 1
 	}
 	let mut allPassed = true
+	let mut refused = false
+	let environMap = envListToMap(environ)
+	let tmpDir = maps.GetOr(environMap, "TMPDIR", "")
+	let tmpRoot = if tmpDir == "" {
+		"/tmp"
+	} else if filepath.IsAbs(tmpDir) {
+		tmpDir
+	} else {
+		filepath.Join([]string{workDir, tmpDir})
+	}
 	for c in selected {
-		let stdinText = if c.Stdin == "" {
-			""
-		} else {
-			fs.Files.ReadFile(c.Stdin) catch {
-			case fs.NotFound | fs.Denied | fs.Failed:
-				""
-			}
-		}
-		let mut envMap = envListToMap(environ)
-		for kv in c.Env {
-			match strings.Cut(kv, "=") {
-			case option.Some[strings.Halves] as h:
-				envMap = envMap.Put(h.Value.Before, h.Value.After)
-			case option.None:
-			}
-		}
-		let runCmd = wrapMutantCommand(bound, exec.New(scratchBin, c.Args).WithDir(workDir).WithEnvFrom(envMap).WithStdin(stdinText))
-		let res = exec.Runner.Run(runCmd) catch {
-		case exec.NotFound as nf:
-			exec.Result{Status: 1, Stdout: "", Stderr: nf.Name + ": not found"}
-		case exec.Denied as dn:
-			exec.Result{Status: 1, Stdout: "", Stderr: dn.Name + ": permission denied"}
-		case exec.Failed as ff:
-			exec.Result{Status: 1, Stdout: "", Stderr: ff.Name + ": " + ff.Reason}
-		}
-		if bound.Memory != uint64(0) || bound.DeadlineSecs != 0 {
-			if res.Status == 124 || res.Status < 0 || res.Status >= 128 {
-				if res.Stderr != "" {
-					io.Stderr.Eprint(res.Stderr)
-				}
+		let res = casesExecuteBounded(c, scratchBin, tmpRoot, environMap, bound) catch {
+		case cases.ExecuteRefusal as r:
+			io.Stderr.Eprint("FAIL " + c.Name + ": " + r.What + "\n" + r.Output)
+			if casesEndedByBound(bound, r.Status) {
 				removeQuietly(scratchBin)
-				return res.Status
+				return r.Status
 			}
+			refused = true
+			continue
+		}
+		if casesEndedByBound(bound, res.Status) {
+			if res.Stderr != "" {
+				io.Stderr.Eprint(res.Stderr)
+			}
+			removeQuietly(scratchBin)
+			return res.Status
 		}
 		let o = cases.ClassifyLimit(cases.Outcome{Stdout: res.Stdout, Stderr: res.Stderr, StdoutOver: false, StderrOver: false, Status: uint32(res.Status), Signaled: false, Signal: "", TimedOut: false, Limited: false}, memory)
 		if record {
@@ -183,10 +183,76 @@ func runVerifyCases(args []string, workDir string, environ []string, exe string,
 		}
 	}
 	removeQuietly(scratchBin)
-	if allPassed {
-		return 0
+	if !allPassed {
+		return 1
 	}
-	return 1
+	if refused {
+		return 2
+	}
+	return 0
+}
+
+// casesBoundRunner is an exec.Runner that runs each command under Bound
+// with Inner, the Runner it stands in front of (casesBoundCommand). Env is
+// Inner's, since cases.Execute reads it to give a case exactly its own
+// environment.
+type casesBoundRunner { Bound MutantBound, Inner Context[exec.Runner] } implements exec.Runner
+
+// casesBoundCommand is c under bound, as the Runner in force is to run it;
+// a zero bound leaves it as it is. It holds the Runner's environment under
+// c's own, so Wrap knows whether PWD is set; and since the bound's /bin/sh
+// finds a program where no PATH is set, a bare name is not found there.
+func casesBoundCommand(bound MutantBound, c exec.Command) exec.Command fails exec.NotFound needs exec.Runner {
+	if bound.Memory == uint64(0) && bound.DeadlineSecs == 0 {
+		return c
+	}
+	let whole = c.WithEnvFrom(exec.Runner.Env())
+	if !strings.Contains(c.Name, "/") && whole.Env.Get("PATH") == option.None {
+		return exec.NotFound{Name: c.Name}
+	}
+	Wrap(bound, whole)
+}
+
+func Run(r casesBoundRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	with r.Inner {
+		try exec.Runner.Run(try casesBoundCommand(r.Bound, c))
+	}
+}
+
+func Start(r casesBoundRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	with r.Inner {
+		try exec.Runner.Start(try casesBoundCommand(r.Bound, c), s)
+	}
+}
+
+func Env(r casesBoundRunner) Map[string, string] {
+	with r.Inner {
+		exec.Runner.Env()
+	}
+}
+
+// casesOnBoundRunner is where exec.Runner's laws run on casesBoundRunner.
+let casesOnBoundRunner = context needs os.TestAmbient { exec.Runner: casesBoundOnTestHost() }
+
+// casesBoundOnTestHost runs each command on the test's Host under a bound
+// the laws' programs stay in: 1 GiB and 60 seconds.
+func casesBoundOnTestHost() casesBoundRunner needs os.TestAmbient {
+	let inner = with context { exec.Runner: exec.NewTestHost() } { InForce[exec.Runner]() }
+	casesBoundRunner{Bound: MutantBound{Memory: uint64(1073741824), DeadlineSecs: 60}, Inner: inner}
+}
+
+// casesExecuteBounded is cases.Execute of c with each of its commands, the
+// setup and the program, under bound.
+func casesExecuteBounded(c cases.Case, program string, tmpRoot string, environ Map[string, string], bound MutantBound) exec.Result fails cases.ExecuteRefusal needs exec.Runner | fs.Files | fs.Writes {
+	with context { exec.Runner: casesBoundRunner{Bound: bound, Inner: InForce[exec.Runner]()} } {
+		try c.Execute(program, tmpRoot, environ)
+	}
+}
+
+// casesEndedByBound reports whether status is of a command that a non-zero
+// bound ended, or that a signal did under one: it judges nothing.
+func casesEndedByBound(bound MutantBound, status int) bool {
+	(bound.Memory != uint64(0) || bound.DeadlineSecs != 0) && (status == 124 || status < 0 || status >= 128)
 }
 
 func removeQuietly(path string) needs fs.Writes {
@@ -360,4 +426,108 @@ func writeOneCaseFixture(mem fstest.Memory) bool {
 		return false
 	}
 	true
+}
+
+// VerifyCasesRefusesAFailingSetup: a case whose setup.sh fails is not a
+// pass and not a verdict on the program: the run exits 2 and stderr names
+// the case, the setup's status and what it wrote. The other cases still
+// run, and one that fails makes the run 1.
+law VerifyCasesRefusesAFailingSetup(status uint8, otherFails bool) {
+	let code = int(status%uint8(100)) + 1
+	let mem = fstest.NewMemory()
+	if !writeCaseFixture(mem, "good", if otherFails { "want\n" } else { "hello\n" }, "", "") || !writeCaseFixture(mem, "broken", "hello\n", "", "") {
+		return false
+	}
+	mem.WriteFile("/ws/cases/broken/setup.sh", "exit 3\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let scratchBin = "/ws/.ergo-cases-bin"
+	let mut results = Map[string, exec.Result]{}
+	results = results.Put(exec.Key(exec.New("ergo", []string{"build", "-o", scratchBin, "."})), exec.Result{Status: 0, Stdout: "", Stderr: ""})
+	results = results.Put(exec.Key(exec.New("sh", []string{"/ws/cases/broken/setup.sh", "/ws/cases/broken"})), exec.Result{Status: code, Stdout: "", Stderr: "no fixture\n"})
+	for name in []string{"good", "broken"} {
+		results = results.Put(exec.Key(exec.New(scratchBin, []string{name})), exec.Result{Status: 0, Stdout: "hello\n", Stderr: ""})
+	}
+	let out = io.NewRecorder()
+	let said = io.NewRecorder()
+	let got = with context {
+		exec.Runner: exec.Script{Results: results},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   out,
+		io.Stderr:   said,
+	} {
+		RunVerifyExec([]string{"cases", "--cases", "cases"}, "/ws", []string{}, "ergo")
+	}
+	let verdict = if otherFails { "FAIL good: stdout differs" } else { "ok good\n" }
+	got == (if otherFails { 1 } else { 2 }) && said.Text() == "FAIL broken: setup.sh exit "+strconv.Itoa(code)+"\nno fixture\n" && strings.Contains(out.Text(), verdict) && !strings.Contains(out.Text(), "broken")
+}
+
+// casesLawRunner is the law's exec.Runner: it runs no command and adds each
+// one it is handed to Seen. One that sets a data limit answers status 0 and
+// "hello\n"; any other is not found. Laid is the environment it lays under
+// them.
+type casesLawRunner { Seen sync.Ref[[]exec.Command], Laid Map[string, string] } implements exec.Runner
+
+func Run(r casesLawRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	r.Seen.Update(func(seen []exec.Command) []exec.Command { seen.Append(c) })
+	if c.Name != "/bin/sh" || c.Args.Len() < 3 || !strings.HasPrefix(c.Args[1], "ulimit -d ") {
+		return exec.NotFound{Name: c.Name}
+	}
+	exec.Result{Status: 0, Stdout: "hello\n", Stderr: ""}
+}
+
+func Start(_ casesLawRunner, c exec.Command, _ exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	exec.NotFound{Name: c.Name}
+}
+
+func Env(r casesLawRunner) Map[string, string] { r.Laid }
+
+// EachCommandOfACaseIsBounded: under a bound, every command a run of the
+// cases hands to its Runner (the build, a case's setup.sh and its program)
+// is /bin/sh with the bound's memory and deadline around the command. The
+// bound hides nothing of the Runner: one that lays an environment still
+// gets `env -i` in front of the setup and of the program.
+law EachCommandOfACaseIsBounded(setup bool, inherits bool, mib uint16, secs uint16) {
+	let bound = MutantBound{Memory: (uint64(mib) + uint64(1)) * uint64(1048576), DeadlineSecs: int(secs) + 1}
+	let mem = fstest.NewMemory()
+	if !writeOneCaseFixture(mem) {
+		return false
+	}
+	if setup {
+		mem.WriteFile("/ws/cases/good/setup.sh", "exit 0\n") catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut laid = Map[string, string]{}
+	if inherits {
+		laid = laid.Put("LEAK", "1")
+	}
+	let seen = sync.NewRef[[]exec.Command]([]exec.Command{})
+	let said = io.NewRecorder()
+	let code = with context {
+		exec.Runner: casesLawRunner{Seen: seen, Laid: laid},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   said,
+		io.Stderr:   said,
+	} {
+		runVerifyCases([]string{"--cases", "cases"}, "/ws", []string{"PATH=/bin"}, "ergo", "", bound)
+	}
+	let limit = "ulimit -d " + strconv.Itoa((int(mib)+1)*1024) + " && unset PWD && exec timeout -k 10 " + strconv.Itoa(int(secs)+1) + " "
+	let mut ran = []string{}
+	for c in seen.Get() {
+		if c.Name != "/bin/sh" || c.Args.Len() < 3 || c.Args[0] != "-c" || !strings.HasPrefix(c.Args[1], limit) {
+			return false
+		}
+		ran = ran.Append(c.Args[2])
+	}
+	let mut want = []string{"ergo"}
+	if setup {
+		want = want.Append(if inherits { "env" } else { "sh" })
+	}
+	want = want.Append(if inherits { "env" } else { "/ws/.ergo-cases-bin" })
+	code == 0 && slices.Equal(ran, want)
 }

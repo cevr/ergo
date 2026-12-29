@@ -159,6 +159,7 @@ type valueGen struct {
 	kturn   int      // the kept-argument calls written so far (KEEP1), likewise
 	rturn   int      // repeatStmt's calls so far, which pick its turns (no draw)
 	aturn   int      // armsStmt's calls so far, which pick its turns (no draw)
+	eturn   int      // entryStmt's calls so far, which pick its turns (no draw)
 	oturn   int      // the kMaps writes written so far, every third a move over a kept part (moveOver)
 	refs    []*vref
 	h       *rand.Rand // the draws of the hand-over statements (values_hand_test.go)
@@ -707,6 +708,38 @@ func stashF(s []int, h mut Hold) needs Console {
 // hold keeps s in the function it returns.
 func hold(s []int) func() int { func() int { ds(s) } }
 
+// A Map a pure call makes from a part of its argument holds its own value: a
+// write to the argument after the call, or through a binding it was moved to,
+// is not seen through the Map's entries.
+type Row { L []int }
+
+func rowM(xs []Row) Map[int, Row] {
+	let first = xs[0]
+	Map[int, Row]{0: first}
+}
+
+func rowMs(xs []Row) []Map[int, Row] { []Map[int, Row]{Map[int, Row]{0: xs[0]}} }
+
+func gridM(xs [][]int) Map[int, []int] { Map[int, []int]{0: xs[0]} }
+
+func rowOf(m Map[int, Row]) int {
+	match m.Get(0) {
+	case Some[Row] as r:
+		ds(r.Value.L)
+	case None:
+		-1
+	}
+}
+
+func gridOf(m Map[int, []int]) int {
+	match m.Get(0) {
+	case Some[[]int] as r:
+		ds(r.Value)
+	case None:
+		-1
+	}
+}
+
 // crossS stores a slice of one place into another place and into another
 // binding: neither is a reslice (V7), so the write after reaches neither.
 type Two { A []int, B []int }
@@ -938,6 +971,7 @@ func (g *valueGen) stmt() {
 		g.sortStmt()
 		g.armsStmt()
 		g.repeatStmt()
+		g.entryStmt()
 	case 5:
 		b := g.pick(func(b *vbind) bool { return true })
 		if b == nil {
@@ -1499,6 +1533,42 @@ func (g *valueGen) repeatStmt() {
 			break
 		}
 	}
+}
+
+// entryStmt makes, every second call, a Map or a list of Maps from an element
+// of a list (rowM, rowMs, gridM), writes the element's slice after it, through
+// the list or through the let mut the list moved to, and prints both. It counts
+// its calls instead of drawing, so the seeds keep their paths.
+func (g *valueGen) entryStmt() {
+	if g.eturn++; !g.shared || g.eturn%2 != 0 {
+		return
+	}
+	t := g.eturn / 2
+	k := t % 9
+	was, now := dsModel([]int{k, k + 1}), dsModel([]int{77, k + 1})
+	xs, m := g.fresh(), g.fresh()
+	if t%3 == 2 {
+		ys := g.fresh()
+		g.line(fmt.Sprintf("let mut %s = [][]int{[]int{0, %d}}", xs, k+1))
+		g.line(fmt.Sprintf("%s[0][0] = %d", xs, k))
+		g.line(fmt.Sprintf("let %s = gridM(%s)", m, xs))
+		g.line(fmt.Sprintf("let mut %s = %s", ys, xs))
+		g.line(fmt.Sprintf("%s[0][0] = 77", ys))
+		g.printInt(fmt.Sprintf("gridOf(%s)", m), was)
+		g.printInt(fmt.Sprintf("ds(%s[0])", ys), now)
+		g.reached["entry of a moved list"] = true
+		return
+	}
+	made, read := "rowM", m
+	if t%3 == 0 {
+		made, read = "rowMs", m+"[0]"
+	}
+	g.line(fmt.Sprintf("let mut %s = []Row{Row{L: []int{%d, %d}}}", xs, k, k+1))
+	g.line(fmt.Sprintf("let %s = %s(%s)", m, made, xs))
+	g.line(fmt.Sprintf("%s[0].L[0] = 77", xs))
+	g.printInt(fmt.Sprintf("rowOf(%s)", read), was)
+	g.printInt(fmt.Sprintf("ds(%s[0].L)", xs), now)
+	g.reached["entry of a list, "+made] = true
 }
 
 // printInt prints the int expression x, which the model says is d.

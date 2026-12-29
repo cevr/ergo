@@ -50,7 +50,7 @@ func stopped(p own exec.Running) int {
 }
 func main() {}
 `)
-	if len(diags) != 1 || diags[0].Code != "S108" || diags[0].Line != 4 || !strings.Contains(diags[0].Message, "Stop takes it") {
+	if len(diags) != 1 || diags[0].Code != "S108" || diags[0].Line != 4 || !strings.Contains(diags[0].Message, "(Stop takes ") {
 		t.Fatalf("want S108 after Stop takes p at line 4, got %v", diags)
 	}
 }
@@ -385,6 +385,33 @@ func boolBody(_ Mine, b bool)    {}
 func floatBody(_ Mine, f float64) {}
 
 func use(t json.Text) { t.EndList() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"json.StreamText": `import json
+
+type Mine {}
+
+func Bool(_ Mine, b bool)          {}
+func Int(_ Mine, n int64)          {}
+func Uint(_ Mine, n uint64)        {}
+func Float(_ Mine, f float64)      {}
+func String(_ Mine, s string)      {}
+func StringBytes(_ Mine, b []byte) {}
+func BeginList(_ Mine, n int)      {}
+func EndList(_ Mine)               {}
+func BeginObject(_ Mine, n int)    {}
+func Tag(_ Mine, name string)      {}
+func Key(_ Mine, k string)         {}
+func EndObject(_ Mine)             {}
+func Null(_ Mine)                  {}
+func Number(_ Mine, text string)   {}
+func finishStream(_ Mine)          {}
+func streamPeak(_ Mine) int        { 0 }
+
+func use(t json.StreamText) { t.EndList() }
 
 func main() {
 	use(Mine)
@@ -1367,28 +1394,6 @@ func main() {
 	use(Mine)
 }
 `,
-	// exec.Running (CU4): the Script's and the Host's Start externs
-	// return it, so it is sealed.
-	"exec.Running": `import exec
-
-type Mine {} implements Closer
-
-func Lines(_ Mine) Seq[exec.Line] { Seq[exec.Line](func(yield func(v exec.Line) bool) {}) }
-func Chunks(_ Mine) Seq[exec.Chunk] { Seq[exec.Chunk](func(yield func(v exec.Chunk) bool) {}) }
-func Wait(_ Mine) int { 0 }
-func Stop(m own Mine) int { Close(m); 0 }
-func Pid(_ Mine) int { 0 }
-func WriteStdin(_ Mine, _ string) fails exec.Failed {}
-func CloseStdin(_ Mine) fails exec.Failed {}
-func Detach(m own Mine) exec.DetachedRun fails exec.Failed { Close(m); exec.Failed{Name: "", Reason: ""} }
-func Close(_ Mine) {}
-
-func use(r exec.Running) { _ = r.Wait() }
-
-func main() {
-	use(Mine)
-}
-`,
 	"exec.Sessions": `import exec
 
 type Mine {} implements exec.Sessions
@@ -1836,6 +1841,18 @@ type Mine {} implements io.Source
 func Read(_ Mine) Option[string] fails io.ReadFailed { None }
 
 func use(r io.Source) { _ = r.Read() catch { case io.ReadFailed: None } }
+
+func main() {
+	use(Mine)
+}
+`,
+	"io.Sink": `import io
+
+type Mine {} implements io.Sink
+
+func Write(_ Mine, text string) fails io.WriteFailed {}
+
+func use(w io.Sink) { w.Write("x") catch { case io.WriteFailed: } }
 
 func main() {
 	use(Mine)
@@ -2630,6 +2647,7 @@ var unexportedStd = map[string]string{
 	"fs.HostRoot":           "hostRooted is an unexported operation of fs.HostRoot, so only a type of package fs implements it",
 	"http.BodyFile":         "partOnly is an unexported operation of http.BodyFile, so only a type of package http implements it",
 	"json.Text":             "raw is an unexported operation of json.Text, so only a type of package json implements it",
+	"json.StreamText":       "finishStream is an unexported operation of json.StreamText, so only a type of package json implements it",
 	"xml.Text":              "raw is an unexported operation of xml.Text, so only a type of package xml implements it",
 	"explore.Hasher":        "size is an unexported operation of explore.Hasher, so only a type of package explore implements it",
 	"sql.Tx":                "bound is an unexported operation of sql.Tx, so only a type of package sql implements it",
@@ -2719,6 +2737,7 @@ var openStd = map[string]bool{
 	"prelude.Hashing":       true,
 	"ui/layout.Measure":     true,
 	"io.Source":             true,
+	"io.Sink":               true, // open: SinkOf, Host and Recorder are std's providers; a program provides its own Sink as it does a Source
 	"bench.Meter":           true,
 	"pace.Pacing":           true,
 	"pace.Heap":             true, // open: std provides it (pace.HostHeap), and a law or a program binds its own

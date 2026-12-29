@@ -36,11 +36,10 @@ import strings
 // holds one, and at each package let that holds one, and refuses each
 // value moved into a cell that may not be one (cellsMade). It reads the package's files and
 // declarations (k), the typer's local types, calls and instantiations
-// (t), and walks the types in a copy of s.
-func Cells(s store.Store, k expr.Pkg, t expr.Typer) []Diag {
-	let mut st = s
+// (t), and makes the types it walks in s.
+func Cells(s mut store.Store, k expr.Pkg, t expr.Typer) []Diag {
 	let mut out = []Diag{}
-	let own = capturesOwnOperands(s, t.Calls)
+	let own = capturesOwnOperands(*s, t.Calls)
 	for f, file in k.Files {
 		let p = file.Parsed
 		if p.Failed {
@@ -65,7 +64,7 @@ func Cells(s store.Store, k expr.Pkg, t expr.Typer) []Diag {
 					case option.Some{Value: v}:
 						v
 					case option.None:
-						cellsHeldAt(&st, k, t, f, x)
+						cellsHeldAt(s, k, t, f, x)
 					}
 					held = option.Some{Value: h}
 					if h != "" {
@@ -83,7 +82,7 @@ func Cells(s store.Store, k expr.Pkg, t expr.Typer) []Diag {
 				for j in 0..syntax.Len(sp.Names) {
 					let n = syntax.Item(p.Tree, sp.Names, j)
 					let name = syntax.NodeText(p, n)
-					let h = cellsLetHeld(&st, k, t, f, n, name)
+					let h = cellsLetHeld(s, k, t, f, n, name)
 					if h.Len() > 0 {
 						let at = syntax.NodePos(p, n)
 						out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, n) - at, Code: CodeType, Message: "the package let \(name) holds the provider cell \(h), which is confined to the task that made it, and every task reads a package let (types.md, Interface assignability 6)"})
@@ -94,14 +93,14 @@ func Cells(s store.Store, k expr.Pkg, t expr.Typer) []Diag {
 		}
 	}
 	for f in 0..k.Parsed.Len() {
-		for d in cellsWritten(&st, k, f) {
+		for d in cellsWritten(s, k, f) {
 			out = out.Append(d)
 		}
 	}
 	for c in t.Insts {
 		let params = if c.Fn >= 0 && c.Fn < k.Fns.Len() { k.Fns[c.Fn].Params } else { []string{} }
 		for a in c.Args {
-			let h = expr.HoldsCell(&st, k, a)
+			let h = expr.HoldsCell(s, k, a)
 			if h == "" {
 				continue
 			}
@@ -109,12 +108,12 @@ func Cells(s store.Store, k expr.Pkg, t expr.Typer) []Diag {
 			let p = k.Parsed[f]
 			let n = syntax.NodeAt(p.Tree, row)
 			let at = syntax.NodePos(p, n)
-			let arg = types.Text(st, types.Names{Params: params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, a)
+			let arg = types.Text(*s, types.Names{Params: params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, a)
 			out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, n) - at, Code: CodeType, Message: cellsArgText(arg, h)})
 			break
 		}
 	}
-	cellsMade(&st, k, t, out)
+	cellsMade(s, k, t, out)
 }
 
 // cellsMade adds to out the diagnostic of each conversion of t that moves
@@ -448,7 +447,7 @@ func cellsChecked(src string) (expr.Typer, []Diag) {
 	let mut s = bound
 	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
 	let t = expr.Check(&s, k)
-	(t, Cells(s, k, t))
+	(t, Cells(&s, k, t))
 }
 
 // cellsLines is the lines of the cell diagnostics of the one-file

@@ -11,6 +11,7 @@
 // drawFaultValue). A conversion to a derived provider this file does not
 // model is the evaluator's own gap by name, never a retag of inner.
 
+import compiler/check/expr
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax
@@ -194,12 +195,12 @@ func derivedOps(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, sNod
 }
 
 // derivedRegisterOps puts in prog.DerivedOps, under its declaration's key,
-// the operations of each operation type the package ctx imports declares,
-// generic or not, with the type's parameters as parameters: the one place
-// that holds the package's store and syntax whole (registerDepTypes), as
-// a package that imports it compiles without them (buildUnitCtx's kSlim).
-func derivedRegisterOps(prog mut Program, ctx mut TypeImportCtx) {
-	let k = ctx.K
+// the operations of each operation type the package k, the one ctx
+// imports, declares, generic or not, with the type's parameters as
+// parameters: the one place that holds the package's store and syntax
+// whole (registerDepTypes), as a package that imports it compiles without
+// them (buildUnitCtx's kSlim).
+func derivedRegisterOps(prog mut Program, ctx mut TypeImportCtx, k expr.Pkg) {
 	for p in k.Parsed {
 		if p.Failed || syntax.KindOf(p.Tree, syntax.Root(p.Tree)) != syntax.KFile {
 			continue

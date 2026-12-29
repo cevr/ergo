@@ -10,8 +10,7 @@
       "rule": "A raw code outside 0..3 is not an infra command result; CommandStatusKeepsNumber rejects it.",
       "killers": [
         "modules/infra:law:CommandStatusKeepsNumber"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "ia1-no-write-ahead",
@@ -221,8 +220,7 @@
       "killers": [
         "modules/infra/memory:law:infra.Driver.AttrsIsApply",
         "examples/qualify:case:infra-memory"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "api-unheld-names-no-stage",

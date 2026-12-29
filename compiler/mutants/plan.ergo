@@ -1,4 +1,5 @@
 import compiler/cachekey
+import compiler/testplan
 import dense
 import option
 import slices
@@ -91,10 +92,25 @@ type PkgWorkGroup {
 	Items []WorkItem,
 }
 
-// ExecutionPlan is the deterministic package-grouped schedule of all mutant work.
+// PlanGapRow is a hand ledger row the plan does not schedule because its
+// gap text says why no obligation kills it.
+type PlanGapRow {
+	Pkg     string,
+	Name    string,
+	File    string,
+	Decl    string,
+	Rule    string,
+	Killers []string,
+	Gap     string,
+}
+
+// ExecutionPlan is the deterministic package-grouped schedule of all mutant
+// work. Gaps are the rows it leaves out for their gap text, and SkippedGap
+// is their count.
 type ExecutionPlan {
 	TotalMutants int,
 	SkippedGap   int,
+	Gaps         []PlanGapRow,
 	Groups       []PkgWorkGroup,
 }
 
@@ -110,7 +126,33 @@ func ObligationFullID(pkg string, kind uint8, name string) string {
 	}
 }
 
-// ParseKillerSpec parses DIR:TestName, DIR:law:LawName or make:DIR:TARGET,
+// SplitKillerBinding splits a law's label as ergo test prints it, "LAW
+// under CONTEXT" or "LAW for PROVIDER", into the law and the rest from its
+// space on (" under CONTEXT"); any other text is all law, with "" beside it.
+func SplitKillerBinding(text string) (string, string) {
+	let at = strings.IndexByte(text, ' ')
+	if at < 0 {
+		return (text, "")
+	}
+	let tail = text[at:text.Len()]
+	if strings.HasPrefix(tail, " under ") || strings.HasPrefix(tail, " for ") {
+		return (text[0:at], tail)
+	}
+	(text, "")
+}
+
+// Binding is what a law killer names after its law, " under CONTEXT" or
+// " for PROVIDER", or "" when it names neither; Name is the law alone.
+func Binding(t NamedKillerTarget) string {
+	if t.Kind != OblKindLaw {
+		return ""
+	}
+	let (_, tail) = SplitKillerBinding(t.Raw)
+	tail
+}
+
+// ParseKillerSpec parses DIR:TestName, DIR:law:LawName (which may end in
+// " under CONTEXT" or " for PROVIDER", its Binding) or make:DIR:TARGET,
 // rejecting empty fields and explicit DIR:test:Name spellings.
 func ParseKillerSpec(raw string) NamedKillerTarget fails KillerFormatError {
 	if raw == "" {
@@ -138,7 +180,11 @@ func ParseKillerSpec(raw string) NamedKillerTarget fails KillerFormatError {
 		if nm == "" || strings.IndexByte(nm, ':') >= 0 {
 			return KillerFormatError{Raw: raw, Reason: "invalid law name"}
 		}
-		return NamedKillerTarget{Raw: raw, Pkg: pkg, Kind: OblKindLaw, Name: nm}
+		let (lawName, tail) = SplitKillerBinding(nm)
+		if lawName == "" || (tail != "" && strings.HasSuffix(tail, " ")) {
+			return KillerFormatError{Raw: raw, Reason: "expected DIR:law:LawName under CONTEXT or for PROVIDER"}
+		}
+		return NamedKillerTarget{Raw: raw, Pkg: pkg, Kind: OblKindLaw, Name: lawName}
 	}
 	if strings.HasPrefix(rest, "test:") {
 		return KillerFormatError{Raw: raw, Reason: "omit test: prefix; write DIR:TestName"}
@@ -364,13 +410,13 @@ func BuildExecutionPlan(targets []PackageInput, obligations []ObligationSpec, in
 	})
 	let mut groups = []PkgWorkGroup{}
 	let mut total = 0
-	let mut skippedGap = 0
+	let mut gaps = []PlanGapRow{}
 	for t in sortedTargets {
 		let mut items = []WorkItem{}
 		if t.HasLedger {
 			for r in t.Ledger.Rows {
 				if r.Gap != "" && !includeGaps {
-					skippedGap = skippedGap + 1
+					gaps = gaps.Append(PlanGapRow{Pkg: t.Pkg, Name: r.Name, File: r.File, Decl: r.Decl, Rule: r.Rule, Killers: r.Killers, Gap: r.Gap})
 					continue
 				}
 				let killers = if r.Killers.Len() > 0 {
@@ -424,7 +470,7 @@ func BuildExecutionPlan(targets []PackageInput, obligations []ObligationSpec, in
 		}
 		groups = groups.Append(PkgWorkGroup{Pkg: t.Pkg, Items: items})
 	}
-	ExecutionPlan{TotalMutants: total, SkippedGap: skippedGap, Groups: groups}
+	ExecutionPlan{TotalMutants: total, SkippedGap: gaps.Len(), Gaps: gaps, Groups: groups}
 }
 
 // FilterTouchedPlan keeps only the hand ledger rows whose file is in changed:
@@ -449,7 +495,115 @@ func FilterTouchedPlan(plan ExecutionPlan, changed Map[string, bool]) ExecutionP
 			groups = groups.Append(PkgWorkGroup{Pkg: g.Pkg, Items: items})
 		}
 	}
-	ExecutionPlan{TotalMutants: total, SkippedGap: plan.SkippedGap, Groups: groups}
+	let mut gaps = []PlanGapRow{}
+	for g in plan.Gaps {
+		if changed.Get(g.File) == (option.Some[bool]{Value: true}) {
+			gaps = gaps.Append(g)
+		}
+	}
+	ExecutionPlan{TotalMutants: total, SkippedGap: gaps.Len(), Gaps: gaps, Groups: groups}
+}
+
+// SelectPlan keeps the work and the gap rows that the -k pattern filter
+// selects and the --skip pattern skip does not; an empty pattern is no
+// pattern. A pattern selects a row when it matches the row's name alone or
+// its line PKG:NAME FILE DECL RULE.
+func SelectPlan(plan ExecutionPlan, filter string, skip string) ExecutionPlan fails testplan.PatternError {
+	let filterProg = try testplan.CompileRegex("-k", filter)
+	let skipProg = try testplan.CompileRegex("--skip", skip)
+	let selects = func(pkg string, name string, file string, decl string, rule string) bool {
+		let line = pkg + ":" + name + " " + file + " " + decl + " " + rule
+		let kept = filter == "" || testplan.MatchRegex(filterProg, name) || testplan.MatchRegex(filterProg, line)
+		let skipped = skip != "" && (testplan.MatchRegex(skipProg, name) || testplan.MatchRegex(skipProg, line))
+		kept && !skipped
+	}
+	let mut groups = []PkgWorkGroup{}
+	let mut total = 0
+	for g in plan.Groups {
+		let mut items = []WorkItem{}
+		for it in g.Items {
+			if selects(it.Pkg, it.ID, it.File, it.Decl, it.Rule) {
+				items = items.Append(it)
+				total = total + 1
+			}
+		}
+		if items.Len() > 0 {
+			groups = groups.Append(PkgWorkGroup{Pkg: g.Pkg, Items: items})
+		}
+	}
+	let mut gaps = []PlanGapRow{}
+	for g in plan.Gaps {
+		if selects(g.Pkg, g.Name, g.File, g.Decl, g.Rule) {
+			gaps = gaps.Append(g)
+		}
+	}
+	ExecutionPlan{TotalMutants: total, SkippedGap: gaps.Len(), Gaps: gaps, Groups: groups}
+}
+
+// PlanIsEmpty is whether the plan holds no row at all, neither work nor a
+// gap row.
+func PlanIsEmpty(plan ExecutionPlan) bool {
+	plan.TotalMutants == 0 && plan.SkippedGap == 0
+}
+
+// planOfPicks is the plan of one ledger with a row per pick: the row is
+// named r0 to r3, its file is p/a.ergo or p/b.ergo, and a pick of 128 or
+// more gives it a gap text.
+func planOfPicks(picks []uint8) ExecutionPlan {
+	let mut rows = []MutantRow{}
+	for i, p in picks {
+		rows = rows.Append(MutantRow{
+			Name:       "r\(p % 4)",
+			Origin:     "h",
+			File:       if p%8 < 4 { "p/a.ergo" } else { "p/b.ergo" },
+			Decl:       "F",
+			From:       "<",
+			To:         "<=",
+			Rule:       "rule",
+			Killers:    []string{"p:TestOne"},
+			Gap:        if p >= 128 { "why \(i)" } else { "" },
+			Hangs:      "",
+			Anchor:     AnchorSpec{File: "", Text: "", Tests: []string{}},
+			Refused:    "",
+			Regenerate: option.None,
+		})
+	}
+	let ledger = LedgerData{About: "p", Env: []string{}, Commands: []NamedCommand{}, Rows: rows}
+	BuildExecutionPlan([]PackageInput{PackageInput{Pkg: "p", SourceTreeHash: "t", RunnerDigest: "r", HasLedger: true, Ledger: ledger, Derived: []DerivedMutant{}}}, []ObligationSpec{}, false)
+}
+
+// SelectionHoldsForGapRows: -k, --skip and --check-touched select a gap row
+// by the rule that selects a scheduled one, SkippedGap counts the gap rows
+// kept, and a plan that keeps only gap rows is not empty.
+law SelectionHoldsForGapRows(picks []uint8, filter uint8, skip uint8, onlyA bool) {
+	let k = filter % 5
+	let s = skip % 5
+	let mut plan = planOfPicks(picks)
+	if onlyA {
+		plan = plan.FilterTouchedPlan(Map[string, bool]{}.Put("p/a.ergo", true))
+	}
+	let got = plan.SelectPlan(if k < 4 { "^r\(k)$" } else { "" }, if s < 4 { "^r\(s)$" } else { "" }) catch {
+	case testplan.PatternError:
+		return false
+	}
+	let mut wantGaps = []string{}
+	let mut wantWork = 0
+	for i, p in picks {
+		let n = p % 4
+		if (k < 4 && n != k) || (s < 4 && n == s) || (onlyA && p%8 >= 4) {
+			continue
+		}
+		if p >= 128 {
+			wantGaps = wantGaps.Append("r\(n) why \(i)")
+		} else {
+			wantWork = wantWork + 1
+		}
+	}
+	let mut gotGaps = []string{}
+	for g in got.Gaps {
+		gotGaps = gotGaps.Append(g.Name + " " + g.Gap)
+	}
+	gotGaps == wantGaps && got.SkippedGap == wantGaps.Len() && got.TotalMutants == wantWork && got.PlanIsEmpty() == (wantGaps.Len()+wantWork == 0)
 }
 
 // PlanOrderTestsBeforeLaws checks that ReachingObligations places tests before laws

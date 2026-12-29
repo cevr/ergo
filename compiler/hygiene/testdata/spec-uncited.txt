@@ -404,7 +404,6 @@ runtime	runtime rules / automatic masks / release masks as built	2
 runtime	runtime rules / automatic masks / release masks as built	3
 runtime	runtime rules / automatic masks / release masks as built	4
 runtime	runtime rules / automatic masks / release masks as built	5
-runtime	runtime rules / exit actions	1
 runtime	runtime rules / exit actions	3
 runtime	runtime rules / exit actions	4
 runtime	runtime rules / exit causes	1
@@ -1045,7 +1044,6 @@ types	types / defects	6
 types	types / defects	7
 types	types / defined types	2
 types	types / defined types	3
-types	types / defined types	4
 types	types / defined types	5
 types	types / error types	3
 types	types / function values	1

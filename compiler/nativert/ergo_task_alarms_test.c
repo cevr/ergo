@@ -197,6 +197,62 @@ static void alarms_join_main(void *arg) {
     alarms_join_ended = n;
 }
 
+/* ---- The drain (one, two and four workers): tasks that end at once arm
+   alarms on a task that has ended, on whichever worker runs them, and
+   drop them: one an hour ahead, one on a timeline that never moves, and
+   one whose deadline sweeps over the drain that follows. When the drain
+   returns no alarm, listed or held by a timer another worker has yet to
+   disarm, holds a block, and a fire inside it left the ended task's
+   value alone. */
+enum { ALARMS_DRAIN_ROUNDS = 256 };
+
+static int64_t alarms_drain_kept_none;
+static int64_t alarms_drain_values;
+static void *alarms_drain_host;
+static void *alarms_drain_line;
+
+static int64_t alarms_drain_arming(void *clo, const void *arg, void *out) {
+    (void)arg;
+    int64_t r = ((AlarmsClo *)clo)->index;
+    void *k = alarms_target_task;
+    ergo_handle_drop(ergo_task_alarm_arm(alarms_drain_host, k, 3600ll * 1000000000ll));
+    ergo_handle_drop(ergo_task_alarm_arm(alarms_drain_line, k, 10));
+    ergo_handle_drop(ergo_task_alarm_arm(alarms_drain_host, k, 1 + r * 500));
+    *(int64_t *)out = r;
+    return 0;
+}
+
+static void alarms_drain_main(void *arg) {
+    (void)arg;
+    alarms_drain_kept_none = 0;
+    alarms_drain_values = 0;
+    alarms_drain_host = ergo_alarms_host();
+    void *tl = ergo_timeline_new(0, 0);
+    alarms_drain_line = ergo_timeline_alarms(tl);
+    for (int64_t r = 0; r < ALARMS_DRAIN_ROUNDS; r++) {
+        uint64_t live = ergo_alloc_stats().live_blocks;
+        alarms_target_task = alarms_spawn(alarms_leaf, r);
+        ergo_task_join(alarms_target_task);
+        void *tk[4];
+        for (int64_t i = 0; i < 4; i++) {
+            tk[i] = alarms_spawn(alarms_drain_arming, r);
+        }
+        for (int64_t i = 0; i < 4; i++) {
+            ergo_task_join(tk[i]);
+            ergo_handle_drop(tk[i]);
+        }
+        ergo_task_drain();
+        int64_t v = -1;
+        ergo_task_value(&v, alarms_target_task);
+        alarms_drain_values += v == r;
+        ergo_handle_drop(alarms_target_task);
+        alarms_drain_kept_none += ergo_alloc_stats().live_blocks == live;
+    }
+    ergo_handle_drop(alarms_drain_line);
+    ergo_handle_drop(tl);
+    ergo_handle_drop(alarms_drain_host);
+}
+
 static int64_t alarms_rounds_ok;
 static int64_t alarms_target_stopped;
 
@@ -279,6 +335,38 @@ static int64_t alarms_starter(void *clo, const void *arg, void *out) {
     return alarms_parked(clo, arg, out);
 }
 
+/* A frame whose exit action, the first of two to run, raises that stop. */
+static int64_t alarms_exit_ran;
+static int64_t alarms_exit_went_on;
+
+static int64_t alarms_exit_plain(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    alarms_exit_ran += 1;
+    return 0;
+}
+
+static int64_t alarms_exit_frame(void *clo, const void *arg, void *out) {
+    static const BoxedFn actions[2] = {alarms_exit_plain, alarms_waiter};
+    (void)clo;
+    (void)arg;
+    ergo_exit_enter();
+    for (int i = 0; i < 2; i++) {
+        AlarmsClo *c = (AlarmsClo *)ergo_rc_alloc(sizeof(AlarmsClo), 0u, ERGO_RC_FLAG_SHARED);
+        c->thunk = NULL;
+        c->boxed = actions[i];
+        c->desc = NULL;
+        c->index = i;
+        ergo_on_exit(c);
+        ergo_closure_drop(c);
+    }
+    ergo_exit_leave();
+    alarms_exit_went_on += 1;
+    *(int64_t *)out = 7;
+    return 0;
+}
+
 static int64_t alarms_exit_status(void *k) {
     struct { int64_t status; int64_t e; } x;
     ergo_task_join(k);
@@ -305,6 +393,9 @@ static void alarms_wait_laws(void *host) {
     ergo_yield();
     ergo_task_stop_join(s);
     LAW("AWaitRaisesAnyStop", alarms_exit_status(w) == 3 && alarms_wait_went_on == 0);
+    ergo_handle_drop(w);
+    w = alarms_spawn(alarms_exit_frame, 0);
+    LAW("AStopRaisedInAnExitActionEndsItsTask", alarms_exit_status(w) == 3 && alarms_exit_ran == 1 && alarms_wait_went_on == 0 && alarms_exit_went_on == 0);
     ergo_handle_drop(s);
     ergo_handle_drop(w);
     ergo_handle_drop(alarms_wait_target);
@@ -434,6 +525,12 @@ int main(int argc, char **argv, char **envp) {
     LAW("EveryCancelAnswersAsGo", alarms_rounds_ok == ALARMS_TASKS * ALARMS_ROUNDS);
     LAW("AnAlarmStopsItsTask", alarms_target_stopped == 1);
     LAW("MeetSchedRuns", ergo_sched_run(&c, alarms_meet_main, NULL, NULL) == 0);
+    for (uint32_t w = 1u; w <= 4u; w *= 2u) {
+        c.workers = w;
+        LAW("DrainSchedRuns", ergo_sched_run(&c, alarms_drain_main, NULL, NULL) == 0);
+        LAW("TheDrainLeavesNoAlarmBlock", alarms_drain_kept_none == ALARMS_DRAIN_ROUNDS);
+        LAW("AFireInsideTheDrainStopsNothing", alarms_drain_values == ALARMS_DRAIN_ROUNDS);
+    }
     c.workers = 1u;
     c.all_asleep = alarms_asleep;
     LAW("DeadlineSchedRuns", ergo_sched_run(&c, alarms_deadline_main, NULL, NULL) == 0);

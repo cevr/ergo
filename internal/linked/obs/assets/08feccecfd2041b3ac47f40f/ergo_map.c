@@ -6,6 +6,12 @@
 
 #include "ergo_rc_check.h"
 
+#if defined(__APPLE__)
+#include <stdlib.h>
+#else
+int64_t ergo_sys_call6(int64_t n, int64_t a, int64_t b, int64_t c, int64_t d, int64_t e, int64_t f);
+#endif
+
 struct ErgoMap {
     const ErgoTypeDesc *key;
     const ErgoTypeDesc *val;
@@ -21,12 +27,78 @@ struct ErgoMap {
     uint8_t *vals;
 };
 
-static const uint64_t map_seed = 0x2d358dccaa6c78a5ull;
+/* The seed of every key's hash: 0 until ergo_map_make draws it, then the
+   same for the rest of the process. A map's keys are hashed only after a
+   map was made, so a hash loads it without a check. */
+static _Atomic uint64_t map_seed;
+static _Atomic uint32_t map_seed_reads;
+static ErgoMapSeedSource map_seed_source;
 
 static __attribute__((noreturn, cold)) void map_oom(void) {
     static const char msg[] = "fatal error: runtime: out of memory\n";
     (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1u));
     ergo_sys_exit(2);
+}
+
+static __attribute__((noreturn, cold)) void map_no_random(void) {
+    static const char msg[] = "fatal error: runtime: cannot read the system's random source\n";
+    (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1u));
+    ergo_sys_exit(2);
+}
+
+/* The system's random bytes. On Linux the call is ergo_sys_getrandom's
+   (ergo_sys_fs.c), made here so that a program with a map and no host
+   extern still links none of that unit. */
+static int64_t map_random(void *buf, size_t n) {
+#if defined(__APPLE__)
+    arc4random_buf(buf, n);
+    return (int64_t)n;
+#else
+#if defined(__x86_64__)
+    enum { NR_GETRANDOM = 318 };
+#else
+    enum { NR_GETRANDOM = 278 };
+#endif
+    enum { NEG_EINTR = -4 };
+    int64_t r;
+    do {
+        r = ergo_sys_call6(NR_GETRANDOM, (int64_t)(uintptr_t)buf, (int64_t)n, 0, 0, 0, 0);
+    } while (r == NEG_EINTR);
+    return r;
+#endif
+}
+
+/* Two threads that make the first map together may both draw: the first to
+   store its seed gives both theirs. 0 means not drawn, so it is drawn
+   again. */
+static __attribute__((noinline, cold)) void map_seed_draw(void) {
+    uint64_t seed = 0u;
+    do {
+        atomic_fetch_add_explicit(&map_seed_reads, 1u, memory_order_relaxed);
+        int64_t r = map_seed_source != NULL ? map_seed_source(&seed, sizeof seed) : map_random(&seed, sizeof seed);
+        if (r != (int64_t)sizeof seed) {
+            map_no_random();
+        }
+    } while (seed == 0u);
+    uint64_t none = 0u;
+    (void)atomic_compare_exchange_strong_explicit(&map_seed, &none, seed, memory_order_relaxed, memory_order_relaxed);
+}
+
+void ergo_map_seed_from(ErgoMapSeedSource source) {
+    map_seed_source = source;
+    atomic_store_explicit(&map_seed, 0u, memory_order_relaxed);
+    atomic_store_explicit(&map_seed_reads, 0u, memory_order_relaxed);
+}
+
+uint64_t ergo_map_seed_read(uint32_t *reads) {
+    if (reads != NULL) {
+        *reads = atomic_load_explicit(&map_seed_reads, memory_order_relaxed);
+    }
+    return atomic_load_explicit(&map_seed, memory_order_relaxed);
+}
+
+static uint64_t map_hash(const ErgoTypeDesc *d, const void *key) {
+    return ergo_desc_hash(d, key, atomic_load_explicit(&map_seed, memory_order_relaxed));
 }
 
 static uint64_t map_round(uint64_t n, uint64_t a) {
@@ -149,6 +221,9 @@ static void map_payload_drop(void *p) {
 }
 
 ErgoMap *ergo_map_make(const ErgoTypeDesc *key, const ErgoTypeDesc *val, int64_t hint) {
+    if (__builtin_expect(atomic_load_explicit(&map_seed, memory_order_relaxed) == 0u, 0)) {
+        map_seed_draw();
+    }
     ErgoMap *m = ergo_rc_alloc(sizeof(ErgoMap), 0u, 0u);
     if (m == NULL) {
         map_oom();
@@ -190,18 +265,28 @@ void *ergo_map_find(const ErgoMap *m, const void *key) {
     if (m == NULL || m->len == 0) {
         return NULL;
     }
-    int64_t i = map_lookup(m, key, ergo_desc_hash(m->key, key, map_seed));
+    int64_t i = map_lookup(m, key, map_hash(m->key, key));
     return i < 0 ? NULL : map_val(m, i);
+}
+
+/* Marks entry i's key and value shared when m is: a share walk stops at a
+   map already marked, so what is stored into one is marked at the store. */
+static void map_share_stored(ErgoMap *m, int64_t i) {
+    if ((ergo_rc_flags(m) & ERGO_RC_FLAG_SHARED) != 0u) {
+        (void)ergo_desc_share(m->key, map_key(m, i));
+        (void)ergo_desc_share(m->val, map_val(m, i));
+    }
 }
 
 ErgoMap *ergo_map_put(ErgoMap *m, const ErgoTypeDesc *key_desc, const ErgoTypeDesc *val_desc, const void *key, const void *val) {
     m = m == NULL ? ergo_map_make(key_desc, val_desc, 0) : map_unique(m);
-    uint64_t h = ergo_desc_hash(m->key, key, map_seed);
+    uint64_t h = map_hash(m->key, key);
     int64_t i = map_lookup(m, key, h);
     if (i >= 0) {
         ergo_desc_drop(m->key, (void *)(uintptr_t)key);
         ergo_desc_drop(m->val, map_val(m, i));
         __builtin_memcpy(map_val(m, i), val, m->val->size);
+        map_share_stored(m, i);
         return m;
     }
     if (m->used == m->cap) {
@@ -211,6 +296,7 @@ ErgoMap *ergo_map_put(ErgoMap *m, const ErgoTypeDesc *key_desc, const ErgoTypeDe
         map_rebuild(m, map_need(m->len + 1), false);
     }
     map_append(m, h, key, val);
+    map_share_stored(m, m->used - 1);
     return m;
 }
 
@@ -218,7 +304,7 @@ ErgoMap *ergo_map_delete(ErgoMap *m, const void *key) {
     if (m == NULL || m->len == 0) {
         return m;
     }
-    uint64_t h = ergo_desc_hash(m->key, key, map_seed);
+    uint64_t h = map_hash(m->key, key);
     if (map_lookup(m, key, h) < 0) {
         return m;
     }

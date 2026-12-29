@@ -209,7 +209,7 @@
 #      1 S109 contextvalues.go:193 "a Context value cannot hold a provider with a Close: no with owns its release; bind this context with with (rows.md, Context values)"
 #      1 S110 resource.go:433 "takes %s has no effect: %s is not a resource"
 #      1 S110 stmt.go:255 "the value of len is not used"
-# WRONG: the Ergo-written checker reports at the place with another code or text: 22 groups, 98 sites
+# WRONG: the Ergo-written checker reports at the place with another code or text: 21 groups, 92 sites
 #     10 S108 aspattern.go:100 "a pattern name binds; %s already names %s: compare with if, or choose another name (rows.md, Totality 1)"
 #      8 S108 decl.go:1905 "package %s is not a type"
 #      8 S108 decl.go:1916 "%s is not a type"
@@ -217,7 +217,6 @@
 #      8 S108 laws.go:1291 "a law's body ends in a bool, not nothing"
 #      6 S108 bindings.go:80 "%s is already a parameter of %s"
 #      6 S108 stmt.go:379 "2 values from one value"
-#      6 S109 decl.go:2756 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
 #      4 S104 context.go:267 "%s.%s is not an exported context of package %s"
 #      4 S108 bindings.go:156 "%s is already bound in an enclosing scope of this function; choose another name (no shadowing)"
 #      4 S108 handlers.go:235 "this arm is unreachable: the arms before it handle every failure of the row %s (rows.md, Catch 2)"
@@ -1217,8 +1216,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg expressions seed 45: p.ergo 7:10+15: S108 a capability method is only called (types.md, Capabilities 2)
-2026-11-30 silent miss: S108 missing in neg expressions seed 4: p.ergo 2:10+15: S108 a capability method is only called (types.md, Capabilities 2)
 
 # == S108 expr.go:204 "%s leaves type parameters unwritten, which only a call infers; write every type argument, call it or write a function literal": 2 sites; smallest program, neg types seed 4:
 #   func fq1[A, B](a A, b B) B { b }
@@ -2876,17 +2873,6 @@
 2026-11-30 silent miss: S108 missing in neg statements seed 21: p.ergo 2:14+5: S108 2 values from one value
 2026-11-30 silent miss: S108 missing in neg statements seed 2: p.ergo 2:14+5: S108 2 values from one value
 
-# == S109 decl.go:2756 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)": 6 sites; smallest program, neg refinements seed 4:
-#   type Pq1 { A int } where len(it) > 0
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 extra in neg refinements seed 12: p.ergo 1:26+11: S108 a where refines a defined type, type N T where … (types.md, Refinements 1)
-2026-11-30 silent miss: S108 extra in neg refinements seed 4: p.ergo 1:26+11: S108 a where refines a defined type, type N T where … (types.md, Refinements 1)
-2026-11-30 silent miss: S108 extra in neg refinements seed 9: p.ergo 3:27+11: S108 a where refines a defined type, type N T where … (types.md, Refinements 1)
-2026-11-30 silent miss: S109 missing in neg refinements seed 12: p.ergo 1:26+11: S109 value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)
-2026-11-30 silent miss: S109 missing in neg refinements seed 4: p.ergo 1:26+11: S109 value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)
-2026-11-30 silent miss: S109 missing in neg refinements seed 9: p.ergo 3:27+11: S109 value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)
-
 # == S104 context.go:267 "%s.%s is not an exported context of package %s": 4 sites; smallest program, conformance/check/agree/neg-cross/use:
 #   
 2026-11-30 silent miss: S104 extra in conformance/check/agree/neg-cross/use: use.neg.ergo 23:11+3: S104 lib.ctx is not an exported declaration of package agreenegcross/lib
@@ -3078,8 +3064,6 @@
 2026-11-30 silent miss: S110 extra in neg expressions seed 3: p.ergo 4:6+1: S110 x is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 41: p.ergo 3:6+1: S110 h is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 44: p.ergo 3:6+1: S110 b is declared and not used
-2026-11-30 silent miss: S110 extra in neg expressions seed 45: p.ergo 7:6+1: S110 p is declared and not used
-2026-11-30 silent miss: S110 extra in neg expressions seed 4: p.ergo 2:6+1: S110 p is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 56: p.ergo 10:6+1: S110 x is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 56: p.ergo 5:6+1: S110 b is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 57: p.ergo 3:6+1: S110 h is declared and not used

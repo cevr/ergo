@@ -81,3 +81,24 @@ Atlas documents: `docs/specs/atlas/spec.md` §3 (cutover and restart) and `docs/
 - **What we measured:** five installs in 24 hours. A restart cancels running shells, and each cancelled shell's notice wakes its session. 310 such notices in the day (restarts and deliberate stops together) were followed by 1,041 turns before the next input: an upper bound on waste, since many restarted work that was still needed.
 - **What failed:** one worker woke 6.3 hours after its lane had merged and been deleted, and spent five turns finding that out.
 - **Still open:** reap an ended worker's shells, and hold a cancelled notice for a session that was not waiting on it.
+
+## Dec 24: one install, and a reboot that was not needed
+
+- **What we measured:** one install restarted three stores in 2 minutes and broke no running session's prefix. Eight sessions still woke for a cancelled shell with an expired cache in the day (0.83M written, an upper bound).
+- **What failed:** a host was read as frozen when the observer had lost its own network routes, and it was rebooted. Nothing in git was lost, but 18 jobs, 3 loops and every worker call were restarted by hand.
+- **What failed:** the updater printed a cured health failure 74 times as if it were current.
+- **For Atlas:** never act on "that host is frozen" without a second vantage point, and store a verdict with the condition that ends it.
+
+## Dec 28: one install woke 84 idle sessions
+
+- **What we measured:** one install on three hosts cancelled the background shells it found, and each cancelled shell started a turn in its session. 84 of those sessions had been idle for over an hour: 536 requests, 112.9M prompt tokens and 2.18M written before they went idle again. Some of that was work they picked up; 25 needed two requests or fewer (0.84M written). One had been idle for 30 hours and answered that its work was finished.
+- **What held:** the merge with 1,150 upstream commits went in as one change, and four runs of the built pair found three faults before the install.
+- **Still open** (since Dec 23): watch a living background command again after a restart, tell a lost one at the session's next turn, and start a turn only where the session's unit is still open.
+- **For Atlas:** a restart is not an event for an idle session. What it lost is a fact to read later, unless open work waits on it.
+
+## Dec 29: idle roots stay idle, waiting workers still wake
+
+- **What we measured:** with the new rule installed, a restart woke 4 sessions on one host and 7 on another. On the third, two installs woke 69 and 57 workers with open work, nearly all idle for 3 to 12 hours: 614 requests, 132.6M prompt tokens and 1.95M of expired cache written again. 110 of the 147 background shells lost there were loops that slept until a queued run's exit file appeared.
+- **What failed:** the first two built pairs of the change. One lost cause gave a session two turns, because the host's notice and the plugin's letter each started one.
+- **Still open:** those waits should be durable monitors, which a restart does not cut.
+- **For Atlas:** a wait is a record the server keeps, never a process. Then a restart loses no wait, and nobody is woken to start it again.

@@ -1,0 +1,30 @@
+// mainact: the task a with block still holds is stopped and waited for as
+// the block ends (runtime.md, Tasks 8 and R5); the exit actions registered
+// in the block are the function's, and run after it, last registered first.
+import io
+import scope
+import sync
+import task
+import time
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost() } {
+		let ready = sync.NewLatch()
+		let l = sync.NewLatch()
+		scope.OnExit() {
+			io.Stdout.Print("earlier action\n")
+		}
+		let t = task.Go() {
+			scope.OnExit() {
+				io.Stdout.Print("released\n")
+			}
+			sync.Open(ready)
+			sync.Await(l)
+		}
+		scope.OnExit() {
+			io.Stdout.Print("later action\n")
+		}
+		sync.Await(ready)
+		io.Stdout.Print("returned\n")
+	}
+}

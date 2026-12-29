@@ -6,9 +6,13 @@ import strings
 // Members is S108 for two member forms the Go checker refuses where it
 // resolves a declaration (internal/stage0/check/decl.go): an operation
 // type's method that writes a needs clause (types.md, Capabilities 4), and
-// a record field whose type is a borrow mut T (types.md, Borrows 1).
+// a record field whose type is a borrow mut T (types.md, Borrows 1). It is
+// S108 also at a name declared twice: an operation, written or brought by an
+// include of the package's own types, and a record's field.
 func Members(k []syntax.Parsed) []Diag {
 	let mut out = []Diag{}
+	let decls = membersSpecs(k)
+	let mut joined = Map[string, membersJoined]{}
 	for f, p in k {
 		if p.Failed {
 			continue
@@ -20,6 +24,29 @@ func Members(k []syntax.Parsed) []Diag {
 			let kd = syntax.KindOf(p.Tree, x)
 			if kd == syntax.KInterfaceType {
 				let it = syntax.InterfaceTypeOf(p.Tree, x)
+				let mut memberNames = Map[string, bool]{}
+				let included = membersJoin(k, decls, &joined, f, x)
+				out = out.Concat(included.Diags)
+				for name in included.Included {
+					memberNames[name] = true
+				}
+				for j in 0..syntax.Len(it.Members) {
+					match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
+					case syntax.Field as fd:
+						match membersDupMethodName(p, fd) {
+						case option.Some{Value: nm}:
+							let name = syntax.NodeText(p, nm)
+							if option.IsSome(memberNames.Get(name)) {
+								let at = syntax.NodePos(p, nm)
+								out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, nm) - at, Code: CodeType, Message: "method \(name) is declared twice"})
+							} else {
+								memberNames[name] = true
+							}
+						case option.None:
+						}
+					case _:
+					}
+				}
 				if constraintOnly(p, x, it) {
 					continue
 				}
@@ -35,8 +62,10 @@ func Members(k []syntax.Parsed) []Diag {
 					}
 				}
 			} else if kd == syntax.KStructType {
+				out = out.Concat(membersJoin(k, decls, &joined, f, x).Diags)
 				match syntax.ViewOf(p.Tree, syntax.StructTypeOf(p.Tree, x).Fields) {
 				case syntax.FieldList as fl:
+					out = out.Concat(membersFieldTwice(f, p, fl))
 					for j in 0..syntax.Len(fl.List) {
 						match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, j)) {
 						case syntax.Field as fd:
@@ -57,6 +86,257 @@ func Members(k []syntax.Parsed) []Diag {
 		}
 	}
 	out
+}
+
+// membersSpec is where a type of the package is declared: its file and the
+// node of its spec.
+type membersSpec { File int, Spec dense.ID[syntax.Node] }
+
+// membersSpecs maps each type the files k declare to its spec; of a name
+// declared twice the first counts.
+func membersSpecs(k []syntax.Parsed) Map[string, membersSpec] {
+	let mut decls = Map[string, membersSpec]{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			let name = syntax.NodeText(p, td.Name)
+			match dense.Unpack(td.Spec) {
+			case option.Some{Value: sp}:
+				if !option.IsSome(decls.Get(name)) {
+					decls[name] = membersSpec{File: f, Spec: sp}
+				}
+			case option.None:
+			}
+		}
+	}
+	decls
+}
+
+// membersJoined is what an operation type declares: the names its includes
+// bring, those and the names it writes, in stage 0's order (the includes
+// first), and S108 at each include that brings a name an earlier one brought.
+type membersJoined { Included []string, All []string, Diags []Diag }
+
+// membersJoin joins the operations of the operation type x of file f with
+// those of its includes at any depth (stage 0's interfaceIncludes,
+// internal/stage0/check/implements.go). An include of another package's
+// type or the prelude's brings nothing here: k holds the package's own
+// files. done keeps each type's answer; a type that includes itself, which
+// is refused elsewhere, reads as empty inside itself.
+func membersJoin(k []syntax.Parsed, decls Map[string, membersSpec], done mut Map[string, membersJoined], f int, x dense.ID[syntax.Node]) membersJoined {
+	let key = "\(f):\(dense.Index(x))"
+	match (*done).Get(key) {
+	case option.Some{Value: j}:
+		return j
+	case option.None:
+	}
+	(*done)[key] = membersJoined{Included: []string{}, All: []string{}, Diags: []Diag{}}
+	let p = k[f]
+	let mut seen = Map[string, bool]{}
+	let mut included = []string{}
+	let mut written = []string{}
+	let mut ds = []Diag{}
+	for m in membersOf(k, decls, p, x, 0) {
+		match syntax.ViewOf(p.Tree, m) {
+		case syntax.Field as fd:
+			match membersDupMethodName(p, fd) {
+			case option.Some{Value: nm}:
+				written = written.Append(syntax.NodeText(p, nm))
+			case option.None:
+			}
+			if fd.Dots < 0 {
+				continue
+			}
+			match dense.Unpack(fd.Type) {
+			case option.Some{Value: ty}:
+				match membersIncluded(k, decls, p, ty) {
+				case option.Some{Value: (shown, inc)}:
+					for name in membersJoin(k, decls, done, inc.File, inc.Spec).All {
+						if option.IsSome(seen.Get(name)) {
+							let at = syntax.NodePos(p, ty)
+							ds = ds.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, ty) - at, Code: CodeType, Message: "method \(name) is declared twice: ..\(shown) includes it"})
+							continue
+						}
+						seen[name] = true
+						included = included.Append(name)
+					}
+				case option.None:
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+	let mut all = included
+	for name in written {
+		if !option.IsSome(seen.Get(name)) {
+			seen[name] = true
+			all = all.Append(name)
+		}
+	}
+	let j = membersJoined{Included: included, All: all, Diags: ds}
+	(*done)[key] = j
+	j
+}
+
+// membersOf is the members of the operation type x of the file p, and none
+// for any other spec. A body of includes alone parses as a record, and is
+// an operation type when its first include names one (stage 0's
+// operationBody); a name the package does not declare decides nothing, so
+// the next include is read.
+func membersOf(k []syntax.Parsed, decls Map[string, membersSpec], p syntax.Parsed, x dense.ID[syntax.Node], depth int) []dense.ID[syntax.Node] {
+	let none = []dense.ID[syntax.Node]{}
+	let mut ms = none
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.InterfaceType as it:
+		if it.Lbrace < 0 {
+			return none
+		}
+		for j in 0..syntax.Len(it.Members) {
+			ms = ms.Append(syntax.Item(p.Tree, it.Members, j))
+		}
+		return ms
+	case syntax.StructType as st:
+		let fl = syntax.FieldListOf(p.Tree, st.Fields)
+		for j in 0..syntax.Len(fl.List) {
+			let m = syntax.Item(p.Tree, fl.List, j)
+			if syntax.KindOf(p.Tree, m) != syntax.KField || syntax.FieldOf(p.Tree, m).Dots < 0 {
+				return none
+			}
+			ms = ms.Append(m)
+		}
+	case _:
+		return none
+	}
+	if depth > decls.Len() {
+		return none
+	}
+	for m in ms {
+		match dense.Unpack(syntax.FieldOf(p.Tree, m).Type) {
+		case option.Some{Value: ty}:
+			match decls.Get(syntax.NodeText(p, membersBase(p, ty))) {
+			case option.Some{Value: d}:
+				return if membersOf(k, decls, k[d.File], d.Spec, depth+1).Len() > 0 { ms } else { none }
+			case option.None:
+			}
+		case option.None:
+		}
+	}
+	none
+}
+
+// membersBase is the type a type expression instantiates, K of K[int], and
+// any other type expression itself.
+func membersBase(p syntax.Parsed, ty dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	if syntax.KindOf(p.Tree, ty) == syntax.KIndexExpr { syntax.IndexExprOf(p.Tree, ty).X } else { ty }
+}
+
+// membersIncluded is the operation type of the package that the include
+// ..ty of the file p names, through its aliases, with the text stage 0
+// shows for it; none for a type the package does not declare, and for one
+// that is no operation type.
+func membersIncluded(k []syntax.Parsed, decls Map[string, membersSpec], p syntax.Parsed, ty dense.ID[syntax.Node]) option.Option[(string, membersSpec)] {
+	let mut q = p
+	let mut at = ty
+	for _ in 0..decls.Len() {
+		let base = membersBase(q, at)
+		if syntax.KindOf(q.Tree, base) != syntax.KIdent {
+			return option.None
+		}
+		match decls.Get(syntax.NodeText(q, base)) {
+		case option.Some{Value: d}:
+			let r = k[d.File]
+			if membersOf(k, decls, r, d.Spec, 0).Len() > 0 {
+				let text = typeText(q, at)
+				return option.Some{Value: (if text == "" { syntax.NodeText(q, at) } else { text }, d)}
+			}
+			if syntax.KindOf(r.Tree, d.Spec) != syntax.KInterfaceType {
+				return option.None
+			}
+			let it = syntax.InterfaceTypeOf(r.Tree, d.Spec)
+			if it.Lbrace >= 0 || syntax.Len(it.Members) != 1 {
+				return option.None
+			}
+			at = syntax.Item(r.Tree, it.Members, 0)
+			q = r
+		case option.None:
+			return option.None
+		}
+	}
+	option.None
+}
+
+// membersFieldTwice is S108 at each field of the record fields fl whose
+// name an earlier field has; _ names no field (stage 0's structType).
+func membersFieldTwice(f int, p syntax.Parsed, fl syntax.FieldList) []Diag {
+	let mut out = []Diag{}
+	let mut seen = Map[string, bool]{}
+	for j in 0..syntax.Len(fl.List) {
+		match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, j)) {
+		case syntax.Field as fd:
+			for i in 0..syntax.Len(fd.Names) {
+				let nm = syntax.Item(p.Tree, fd.Names, i)
+				let name = syntax.NodeText(p, nm)
+				if name != "_" && option.IsSome(seen.Get(name)) {
+					let at = syntax.NodePos(p, nm)
+					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, nm) - at, Code: CodeType, Message: "field \(name) is declared twice"})
+				}
+				seen[name] = true
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// AnOperationBroughtTwiceIsRefused holds for includes of the package's own
+// types; another package's and the prelude's are not joined yet. The second
+// name of seed n's operation is written beside one include, or brought by a
+// second include, and the include names the type, an instance of it, an
+// alias of it or a type that includes it, declared in the same file or in
+// another; Members is S108 once, at the written name or at the second
+// include, with stage 0's text (implements.go interfaceIncludes). The same
+// type with another name in the second place is clean.
+law AnOperationBroughtTwiceIsRefused(n int) {
+	let byInclude = n%2 == 0
+	let form = (n/2%4 + 4) % 4
+	let apart = n/8%2 == 0
+	let writtenFirst = n/16%2 == 0
+	let decl = []string{"type K { Go() string }\n", "type K[T] { Go() T }\n", "type L { Go() string }\ntype K = L\n", "type L { Go() string }\ntype K { ..L }\n"}[form]
+	let named = []string{"K", "K[int]", "K", "K"}[form]
+	let shown = []string{"K", "K[int]", "L", "K"}[form]
+	let holds = func(op string) bool {
+		let rest = decl + "type I { \(op)() int }\n"
+		let body = if byInclude { "..I, ..\(named)" } else if writtenFirst { "\(op)() int, ..\(named)" } else { "..\(named), \(op)() int" }
+		let head = "type M { \(body) }\n"
+		let srcs = if apart { []string{head, rest} } else { []string{head + rest} }
+		let mut k = []syntax.Parsed{}
+		for s in srcs {
+			k = k.Append(syntax.Parse(s))
+		}
+		let mark = if byInclude { named } else { op }
+		let text = if byInclude { "method Go is declared twice: ..\(shown) includes it" } else { "method Go is declared twice" }
+		let want = if op == "Go" { []Diag{Diag{File: 0, Offset: 9 + strings.LastIndex(body, mark), Length: mark.Len(), Code: CodeType, Message: text}} } else { []Diag{} }
+		Members(k) == want
+	}
+	holds("Go") && holds("Put")
+}
+
+// ARecordFieldDeclaredTwiceIsRefused: a record that declares seed n's field
+// twice, in one group of names or in two fields, is S108 at the second name
+// (decl.go structType); two names, and _ twice, are clean.
+law ARecordFieldDeclaredTwiceIsRefused(n int) {
+	let first = []string{"f", "g", "_"}[(n%3+3)%3]
+	let src = if n/3%2 == 0 { "type R { \(first), f int }\n" } else { "type R { \(first) int, X bool, f int }\n" }
+	let p = syntax.Parse(src)
+	let want = if first == "f" { []Diag{Diag{File: 0, Offset: strings.LastIndex(src, "f int"), Length: 1, Code: CodeType, Message: "field f is declared twice"}} } else { []Diag{} }
+	!p.Failed && Members([]syntax.Parsed{p}) == want
 }
 
 // membersNative is the interface specs of the file p's binding types:
@@ -266,4 +546,41 @@ law ABorrowInARecordFieldIsRefused(n int) {
 	let p = syntax.Parse(src)
 	let want = []Diag{diag9Span(src, "mut "+ty, CodeType, "a borrow mut T is only a parameter or receiver type (types.md, Borrows 1)")}
 	!p.Failed && Members([]syntax.Parsed{p}) == want
+}
+
+// membersDupMethodName is the name node of a member of an operation type
+// that is a method: a field with one name and a function type. An include
+// (`..I`) has no name, a type-set term is no field, and a law is a law node.
+func membersDupMethodName(p syntax.Parsed, fd syntax.Field) option.Option[dense.ID[syntax.Node]] {
+	if syntax.Len(fd.Names) == 0 {
+		return option.None
+	}
+	match dense.Unpack(fd.Type) {
+	case option.Some{Value: ty}:
+		if syntax.KindOf(p.Tree, ty) == syntax.KFuncType {
+			return option.Some{Value: syntax.Item(p.Tree, fd.Names, 0)}
+		}
+	case option.None:
+	}
+	option.None
+}
+
+// AnOperationTypeDeclaringOneMethodTwiceIsRefused: an operation type of
+// seed n declares one operation name twice (n picks the name and the
+// count of other operations before and between them), and Members reports
+// S108 at the second declaration of the name with stage 0's text and
+// length (decl.go interfaceType); two different names are clean.
+law AnOperationTypeDeclaringOneMethodTwiceIsRefused(n int) {
+	let k = (n%4 + 4) % 4
+	let name = []string{"Get", "Put", "List", "Close"}[k]
+	let a = []string{"Put", "List", "Close", "Get"}[k]
+	let b = []string{"List", "Close", "Get", "Put"}[k]
+	let before = if n/4%2 == 0 { "" } else { "\t\(a)() int,\n" }
+	let between = if n/8%2 == 0 { "" } else { "\t\(b)(x int) string,\n" }
+	let src = "type Op {\n" + before + "\t\(name)() int,\n" + between + "\t\(name)() int,\n}\n"
+	let p = syntax.Parse(src)
+	let at = strings.LastIndex(src, name)
+	let want = []Diag{Diag{File: 0, Offset: at, Length: name.Len(), Code: CodeType, Message: "method \(name) is declared twice"}}
+	let clean = "type Op {\n\t\(name)() int,\n\t\(a)() int,\n}\n"
+	!p.Failed && Members([]syntax.Parsed{p}) == want && Members([]syntax.Parsed{syntax.Parse(clean)}) == []Diag{}
 }
