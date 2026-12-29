@@ -24,7 +24,7 @@ An Ergo module of this repository (`modules/`, MK0): `work`, copy-on-write works
 | `system` | The tree commands every host `Cloner` shares (`test`, `mkdir`, `mv`, `rm`, `du`, `btrfs filesystem du`), through std `exec` |
 | `btrfs` | `Cloner` by `btrfs subvolume snapshot`: one call for the tree, when the base is a subvolume |
 | `reflink` | `Cloner` by `cp -a --reflink=always`: a `FICLONE` per file (btrfs, XFS) |
-| `clonefile` | `Cloner` by macOS `cp -c` (`clonefile(2)`); only on APFS: elsewhere `cp -c` copies each file silently, so it is `Unsupported` |
+| `clonefile` | `Cloner` by APFS `clonefile(2)` (`fs.FolderCloner`, one call for the whole tree), falling back to `cp -c -pPR` only on `Unsupported`; only on APFS: elsewhere it is `Unsupported` and starts neither |
 | `copy` | `Cloner` by `cp -a`: shares nothing, made only when asked |
 | `git` | `Vcs` by the git command: a reading call with `--no-optional-locks`; a snapshot in an index file of its own (`GIT_INDEX_FILE`), as `git stash create` builds one, kept between snapshots and filled from HEAD by `read-tree -m`, so only the files changed since the last are hashed (`docs/receipts/work-snapshot.md`) |
 
