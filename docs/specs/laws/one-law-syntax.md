@@ -176,7 +176,7 @@ B is chosen. A reads best but makes a type's name stand where a function's stand
 3. Otherwise the body is the `match` above. This form is always right, so the rule needs no type from another package.
 4. The law's comment and name stay. The rule runs again to no change.
 
-The rule also covers the 144 sites the 7 leave out: 120 and 24 in the whole tree, most of them in `models/`.
+The whole tree has 144 sites (120 `reaches`, 24 `never reaches`); the rule covers the 137 beside these seven too, most of them in `models/`.
 
 **The old words stay accepted for one landing.** That landing teaches both routes the new form, and the seven sites and `models/` move by `ergo fix`. The next landing refuses the old words, on both routes, with the new text for that site:
 
