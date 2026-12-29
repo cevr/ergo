@@ -3,9 +3,9 @@ import json
 type Box[T wire] { V T }
 
 func raw(t string) json.Raw fails json.Malformed | wired[json.Raw] {
-	"no" // want S108 "a string literal takes only a string type, not json.Raw"
+	5 // want S108 "cannot use int as json.Raw in the body's tail value"
 }
 
 func box(t string) Box[int] fails json.Malformed | wired[Box[int]] {
-	"no" // want S108 "a string literal takes only a string type, not Box[int]"
+	5 // want S108 "cannot use int as Box[int] in the body's tail value"
 }

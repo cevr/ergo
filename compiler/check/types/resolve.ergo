@@ -999,15 +999,14 @@ let resolveWiredBound = 4096
 func resolveWiredOf(s mut store.Store, e Env, fns []resolveWiredFn, t dense.ID[store.TKey]) option.Option[resolveWiredForm] {
 	let kind = resolveWiredPrelude(s, e, "WireWrongKind")
 	let mut w = resolveWiredWalk{form: resolveWiredForm{errs: []dense.ID[store.TKey]{kind}, uses: []dense.ID[store.TKey]{}}, todo: []dense.ID[store.TKey]{t}}
-	let mut seen = Map[dense.ID[store.TKey], bool]{}
+	let mut seen = dense.NewKeys()
 	let mut i = 0
 	for i < w.todo.Len() {
 		let x = w.todo[i]
 		// A type whose own pair or read is being resolved adds nothing to
 		// itself.
-		if !isSome(seen.Get(x)) && !slices.Contains(e.wired, x) {
-			seen[x] = true
-			if seen.Len() > resolveWiredBound || !w.resolveWiredRead(s, e, fns, x) {
+		if !slices.Contains(e.wired, x) && dense.AddKey(&seen, uint64(0), uint64(dense.Index(x))<<uint64(32)) {
+			if dense.KeyCount(seen) > resolveWiredBound || !w.resolveWiredRead(s, e, fns, x) {
 				return option.None
 			}
 		}
