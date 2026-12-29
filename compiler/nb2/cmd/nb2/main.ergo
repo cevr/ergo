@@ -739,26 +739,47 @@ func mainExternC(src string) bool {
 	false
 }
 
+// mainGoRefusal is why the Go route's module leaves src out, or "": src
+// declares an extern c, or its first comment block has the line
+// "// go route: refused: REASON", REASON being stage 0's own text for a
+// construct its IR does not lower (a type defined over a record). Every
+// tier of a program left out is held to its recorded observation.
+func mainGoRefusal(src string) string {
+	if mainExternC(src) {
+		return "extern c is native only"
+	}
+	let mark = "// go route: refused: "
+	for line in strings.Split(src, "\n") {
+		if !strings.HasPrefix(line, "//") {
+			return ""
+		}
+		if strings.HasPrefix(line, mark) {
+			return line[mark.Len():line.Len()]
+		}
+	}
+	""
+}
+
 // goRoute writes the Go route's module for the entries: package
 // agree/NAME per program (a func main renamed Run) and a main that runs
 // the one its argument names, printing an int result with a newline and a
 // string result as it is. An entry whose name another import of the main
 // binds (io, os, a failure's package) is imported under nb2_<name>, so no
-// two imports of the file bind one name. A program that declares extern c
-// is left out (the Go route lowers no extern c) and refused by name in
-// refused-extern-c.txt.
+// two imports of the file bind one name. A program the Go route
+// lowers no body of (mainGoRefusal: an extern c, or a marked refusal) is
+// left out and named with its reason in refused-extern-c.txt.
 func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 	let mut kept = []entry{}
 	let mut refused = strings.NewBuilder()
 	for e in es {
-		let mut isC = false
+		let mut why = ""
 		for p in e.pkgs {
-			if mainExternC(p.Text) {
-				isC = true
+			if why == "" {
+				why = mainGoRefusal(p.Text)
 			}
 		}
-		if isC {
-			refused.WriteString("\(e.name) refused extern c is native only\n")
+		if why != "" {
+			refused.WriteString("\(e.name) refused \(why)\n")
 		} else {
 			kept = kept.Append(e)
 		}
@@ -827,6 +848,53 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 	try write(dir+"/ergo.mod", "module agree\n")
 	try write(dir+"/main.ergo", main)
 	try write(dir+"/refused-extern-c.txt", refused.String())
+}
+
+// GoRouteNamesEveryProgramItLeavesOut: of a drawn list of plain, marked
+// and extern c programs, the Go route's main imports exactly the plain
+// ones, in order, and refused-extern-c.txt names each other one with its
+// reason. A marker below the first comment block marks nothing.
+// Kills 'nb2-cmd-go-route-marker-ignored' and
+// 'nb2-cmd-go-route-refusal-unnamed'.
+law GoRouteNamesEveryProgramItLeavesOut(seed uint64) {
+	let body = "func Main(argc int) int {\n\targc\n}\n"
+	let mut es = []entry{}
+	let mut kept = []string{}
+	let mut named = ""
+	let mut s = seed
+	for i in 0..6 {
+		let name = "p\(i)"
+		let kind = s % uint64(4)
+		s = s / uint64(4)
+		let mut text = "// \(name): a program.\n" + body
+		if kind == uint64(1) {
+			text = "// \(name): a program.\n// go route: refused: reason \(i)\n" + body
+			named = named + "\(name) refused reason \(i)\n"
+		} else if kind == uint64(2) {
+			text = "extern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n\n" + body
+			named = named + "\(name) refused extern c is native only\n"
+		} else {
+			if kind == uint64(3) {
+				text = text + "\n// go route: refused: below the first block\n"
+			}
+			kept = kept.Append("agree/" + name)
+		}
+		es = es.Append(entry{name: name, kind: "pkg", seed: 0, result: "int", pkgs: []Source{Source{Path: "prog", Text: text}}})
+	}
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/goroute") catch { case fs.Denied | fs.Failed: return false }
+	with context { fs.Writes: mem } {
+		goRoute("/ws/goroute", es) catch { case os.Exit: return false }
+	}
+	let src = mem.ReadFile("/ws/goroute/main.ergo") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let refused = mem.ReadFile("/ws/goroute/refused-extern-c.txt") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let mut got = []string{}
+	for line in strings.Split(src, "\n") {
+		if strings.HasPrefix(line, "import agree/") {
+			got = got.Append(strings.TrimPrefix(line, "import "))
+		}
+	}
+	got == kept && refused == named
 }
 
 // routeNames is the name goRoute's main binds each entry's package under:

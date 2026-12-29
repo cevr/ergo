@@ -1,0 +1,7 @@
+exit 0 |caught boom
+n 2
+s 0
+base b1
+s 10
+fault b2
+s 20
