@@ -848,7 +848,7 @@ func recordsZeroSrc(n int, kind int, withExtra bool) string {
 	let (ft, checkBody) = recordsZeroFieldSpec(kind)
 	let mut fields = ""
 	let mut fieldStmts = "\tlet oB = o.B\n"
-	let mut checks = "o.A == 1"
+	let mut checks = "o.A == 1 && oB.tag == 0"
 	for i in 0..n {
 		if i > 0 {
 			fields = fields + ", "
@@ -875,7 +875,7 @@ func recordsZeroSrc(n int, kind int, withExtra bool) string {
 	} else {
 		"\tlet extraOk = true\n"
 	}
-	"type Some { Value int }\ntype None {}\ntype Opt = Some | None\ntype Nested { k int, s string }\ntype Inner { \(fields) }\ntype Outer { A int, B Inner }\ntype OuterTup { A int, B (\(tupTypes)) }\n\(extraTypes)func checkField(x \(ft)) bool {\n\t\(checkBody)\n}\nfunc MakePlain() Outer {\n\tOuter{A: 1}\n}\nfunc MakeTup() OuterTup {\n\tOuterTup{A: 1}\n}\nfunc Main(argc int) int {\n\tlet o = MakePlain()\n\tlet tp = MakeTup()\n\(fieldStmts)\(extraCheck)\tif \(checks) && tp.A == 1 && extraOk { argc + 1 } else { 0 }\n}\n"
+	"type Some { Value int }\ntype None {}\ntype Opt = Some | None\ntype Nested { k int, s string }\ntype Inner { tag int, \(fields) }\ntype Outer { A int, B Inner }\ntype OuterTup { A int, B (\(tupTypes)) }\n\(extraTypes)func checkField(x \(ft)) bool {\n\t\(checkBody)\n}\nfunc MakePlain() Outer {\n\tOuter{A: 1}\n}\nfunc MakeTup() OuterTup {\n\tOuterTup{A: 1}\n}\nfunc Main(argc int) int {\n\tlet o = MakePlain()\n\tlet tp = MakeTup()\n\(fieldStmts)\(extraCheck)\tif \(checks) && tp.A == 1 && extraOk { argc + 1 } else { 0 }\n}\n"
 }
 
 func recordsZeroHasSubstr(s string, sub string) bool {
