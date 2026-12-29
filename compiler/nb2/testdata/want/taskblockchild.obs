@@ -1,0 +1,7 @@
+exit 0 |task ends
+task's child released
+task gave 7
+acting returns
+action ends
+action's child released
+main returns

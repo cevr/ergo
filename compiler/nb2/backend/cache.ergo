@@ -6,6 +6,7 @@ import compiler/nativert
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
+import compiler/nb2/opt
 import compiler/nb2/rc
 import compiler/syntax
 import compiler/testexec
@@ -49,12 +50,13 @@ func BuildCached(prog load.Program, root string, externs string, cache emit.Func
 	} else {
 		[]nativert.Row{}
 	}
-	let mp = fromcheck.Program(prog, root, entry, rows) catch {
+	let mut mp = fromcheck.Program(prog, root, entry, rows) catch {
 	case fromcheck.Refused as r:
 		let s = GapWithExterns(prog, externs)
 		let top = Refusal{Func: root + "." + entry, Stage: "lower", Node: NodeOfLower(r.Why), Lane: LaneOfLower(r.Why), Why: r.Why}
 		return Refused{FormatRefusalList([]Refusal{top}, s)}
 	}
+	mp = opt.Inline(mp)
 	match layoutRefusal(mp, root+"."+entry) {
 	case option.Some as why:
 		fail Refused{why.Value}

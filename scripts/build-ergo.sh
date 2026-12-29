@@ -27,11 +27,24 @@
 # destination is absent or cmp -s reports different bytes; otherwise the
 # staged file is removed. --only-stage0 builds only bin/ergo.
 #
+# After a build that succeeds in a git checkout, bin/.build-ergo.stamp
+# records the stamp version, script digest, mode, input key (git index
+# entries, dirty/untracked file digests, Go binary/config digests, build
+# environment) and the sha256 of each output. A later call with the same
+# mode, equal key and matching output digests prints one line and exits 0
+# without calling go or any ergo. Any doubt builds: no git or non-root
+# checkout, any changed/unstaged/untracked input, any ignored file outside
+# the known non-input directories, bin/std or share/ergo/std, external
+# ERGO_STD/ERGO_SCHEMATA/ERGO_GO/GOWORK/go.work, another Go binary/config
+# or build environment, another mode (--only-stage0), a missing or changed
+# output, another stamp/script version, or BUILD_ERGO_NO_STAMP=1.
+#
 # BUILD_ERGO_ROOT and BUILD_ERGO_GO name the tree and the go command
 # (defaults: this script's repository root and "go"); --self-test uses
 # them to run the real build paths over stub compilers in a scratch
 # tree and proves unchanged-mtime preservation, changed-bytes
-# replacement and failed-build preservation. It builds nothing real.
+# replacement, failed-build preservation, and the stamp rules. It builds
+# nothing real.
 #
 # --seed prints the path of the verified native seed: the ergo that the
 # `built-by native` stanza of toolchain/seed.lock names for this host. It
@@ -47,15 +60,19 @@
 # Run from the repository root.
 set -eu
 
+STAMP_VERSION=1
+
 self=$0
 case $self in /*) ;; *) self=$(pwd)/$self ;; esac
 root_default=$(cd "$(dirname "$0")/.." && pwd -P)
 
 cleanup=
 scratch=
+stamp_tmp=
 on_exit() {
 	[ -z "$cleanup" ] || rm -f -- $cleanup
 	[ -z "$scratch" ] || remove_scratch
+	[ -z "$stamp_tmp" ] || rm -rf -- "$stamp_tmp"
 }
 
 # remove_scratch: the IR compiler leaves read-only entries in a stage's
@@ -75,10 +92,385 @@ install_staged() {
 	if [ ! -f "$2" ] || ! cmp -s "$1" "$2"; then mv -f -- "$1" "$2"; else rm -f -- "$1"; fi
 }
 
+stamp_drop_tmp() {
+	if [ -n "$stamp_tmp" ]; then
+		rm -rf -- "$stamp_tmp"
+		stamp_tmp=
+	fi
+}
+
+# resolve_path PATH: canonical path with symlinks resolved, without running PATH.
+resolve_path() {
+	if command -v realpath >/dev/null 2>&1; then
+		realpath "$1" 2>/dev/null && return 0
+	fi
+	if command -v readlink >/dev/null 2>&1 && readlink -f "$1" >/dev/null 2>&1; then
+		readlink -f "$1"
+		return 0
+	fi
+	rp=$1
+	rp_n=0
+	while [ -L "$rp" ]; do
+		rp_n=$((rp_n + 1))
+		[ "$rp_n" -le 40 ] || return 1
+		rp_dir=$(cd "$(dirname "$rp")" 2>/dev/null && pwd -P) || return 1
+		rp_t=$(readlink "$rp" 2>/dev/null) || return 1
+		case $rp_t in
+		/*) rp=$rp_t ;;
+		*) rp="$rp_dir/$rp_t" ;;
+		esac
+	done
+	rp_dir=$(cd "$(dirname "$rp")" 2>/dev/null && pwd -P) || return 1
+	printf '%s/%s\n' "$rp_dir" "$(basename "$rp")"
+}
+
+# resolve_cmd CMD: resolved executable file path of CMD without executing it.
+resolve_cmd() {
+	case $1 in
+	''|-*) return 1 ;;
+	*/*)
+		[ -f "$1" ] && [ -x "$1" ] || return 1
+		resolve_path "$1"
+		;;
+	*)
+		rc_found=$(command -v "$1" 2>/dev/null) || return 1
+		case $rc_found in
+		/*) [ -f "$rc_found" ] && [ -x "$rc_found" ] && resolve_path "$rc_found" ;;
+		*) return 1 ;;
+		esac
+		;;
+	esac
+}
+
+# stamp_outputs MODE: relative paths of the binaries MODE produces.
+stamp_outputs() {
+	if [ "$1" = only-stage0 ]; then
+		echo 'bin/ergo'
+		return 0
+	fi
+	if [ "$(uname -s)" = Linux ]; then
+		echo 'bin/ergo bin/ergo-self bin/unitjudge bin/landreach bin/execkeeper'
+	else
+		echo 'bin/ergo bin/ergo-self bin/unitjudge bin/landreach'
+	fi
+}
+
+# stamp_goenv_path: the go/env file Go reads, or "off".
+stamp_goenv_path() {
+	if [ "${GOENV:-}" = off ]; then
+		echo off
+		return 0
+	fi
+	if [ -n "${GOENV:-}" ]; then
+		printf '%s\n' "$GOENV"
+		return 0
+	fi
+	case $(uname -s) in
+	Darwin)
+		[ -n "${HOME:-}" ] || { echo off; return 0; }
+		printf '%s/Library/Application Support/go/env\n' "$HOME"
+		;;
+	*)
+		if [ -n "${XDG_CONFIG_HOME:-}" ]; then
+			printf '%s/go/env\n' "$XDG_CONFIG_HOME"
+		elif [ -n "${HOME:-}" ]; then
+			printf '%s/.config/go/env\n' "$HOME"
+		else
+			echo off
+		fi
+		;;
+	esac
+}
+
+# stamp_build_env: canonical sorted lines for every build-affecting env var
+# (all GO*, CGO_*, ERGO_*, and C/linker toolchain vars, minus pure
+# scheduling, cache-location and runner-wrapper variables).
+stamp_build_env() {
+	awk '
+	BEGIN {
+		for (k in ENVIRON) {
+			if (!(k ~ /^(GO|CGO_|ERGO_)/ || k ~ /^(CC|CXX|AR|LD|CFLAGS|CPPFLAGS|CXXFLAGS|LDFLAGS)$/)) continue
+			if (k ~ /^(GOMAXPROCS|GOMEMLIMIT|GOTMPDIR|GOCACHE|GOMODCACHE|GOPATH|GOTELEMETRY|GOTELEMETRYDIR)$/) continue
+			if (k ~ /^(ERGO_CACHE|ERGO_IRC|ERGO_STAGE_REPORT|ERGO_PARITY_LOG|ERGO_ROUTE|ERGO_TEST_CLI|ERGO_TEST_SELF_CLI|ERGO_BUILD_DEFAULT|ERGO_WORK_SOURCE|ERGO_MAIN_CHECKOUT)$/) continue
+			if (k ~ /^ERGO_(BUDGET|GATE_|VERIFY_|BACKLOG_|BOUND_)/) continue
+			v = ENVIRON[k]
+			gsub(/%/, "%25", v)
+			gsub(/\n/, "%0A", v)
+			gsub(/\r/, "%0D", v)
+			print "env " k "=" v
+		}
+	}' | LC_ALL=C sort
+}
+
+# stamp_allowed_ignored PATH: only these top-level ignored dirs are never
+# read by any of the five builds (bin/std is refused separately).
+stamp_allowed_ignored() {
+	case $1 in
+	bin/|tmp/|.ergo-run/|.bootstrap/|site/tokens/node_modules/) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
+# stamp_compute_key ROOT GO MODE: compute stamp_key, stamp_script_sum and
+# stamp_hashed_files without invoking GO or any ergo and without reading
+# tracked files when git can answer. Returns 1 on any doubt.
+stamp_compute_key() {
+	sk_root=$1
+	sk_go=$2
+	sk_mode=$3
+	stamp_key=
+	stamp_script_sum=
+	stamp_hashed_files=0
+
+	[ -f "$self" ] && [ -r "$self" ] || return 1
+	stamp_script_sum=$(sha256_of "$self") || return 1
+	stamp_hashed_files=$((stamp_hashed_files + 1))
+
+	command -v git >/dev/null 2>&1 || return 1
+	sk_root_real=$(cd "$sk_root" 2>/dev/null && pwd -P) || return 1
+	sk_top=$(git --no-optional-locks -C "$sk_root_real" rev-parse --show-toplevel 2>/dev/null) || return 1
+	sk_top_real=$(cd "$sk_top" 2>/dev/null && pwd -P) || return 1
+	[ "$sk_top_real" = "$sk_root_real" ] || return 1
+
+	# Refuse external paths or hidden std dirs that git here cannot observe.
+	[ -z "${ERGO_STD:-}" ] || return 1
+	[ -z "${ERGO_SCHEMATA:-}" ] || return 1
+	case ${ERGO_GO:-} in ''|system) ;; *) return 1 ;; esac
+	[ ! -e "$sk_root_real/bin/std" ] || return 1
+	[ ! -e "$sk_root_real/share/ergo/std" ] || return 1
+
+	# Refuse active GOWORK or any go.work at or above ROOT.
+	if [ "${GOWORK:-}" != off ]; then
+		[ -z "${GOWORK:-}" ] || return 1
+		sk_gw=$sk_root_real
+		while :; do
+			[ ! -e "$sk_gw/go.work" ] || return 1
+			sk_gwp=$(dirname "$sk_gw")
+			[ "$sk_gwp" != "$sk_gw" ] || break
+			sk_gw=$sk_gwp
+		done
+	fi
+
+	# Identify the go binary and its configuration without calling go.
+	sk_go_real=$(resolve_cmd "$sk_go") || return 1
+	sk_go_sum=$(sha256_of "$sk_go_real") || return 1
+	stamp_hashed_files=$((stamp_hashed_files + 1))
+	sk_goroot_def=$(dirname "$(dirname "$sk_go_real")")
+	if [ -n "${GOROOT:-}" ]; then
+		sk_goroot=$(cd "$GOROOT" 2>/dev/null && pwd -P) || return 1
+	else
+		sk_goroot=$sk_goroot_def
+	fi
+	sk_go_ver_sum=missing
+	sk_go_ver_line=
+	if [ -f "$sk_goroot/VERSION" ]; then
+		sk_go_ver_sum=$(sha256_of "$sk_goroot/VERSION") || return 1
+		stamp_hashed_files=$((stamp_hashed_files + 1))
+		IFS= read -r sk_go_ver_line <"$sk_goroot/VERSION" || true
+	elif [ -e "$sk_goroot/VERSION" ]; then
+		return 1
+	fi
+	sk_go_env_sum=missing
+	if [ -f "$sk_goroot/go.env" ]; then
+		sk_go_env_sum=$(sha256_of "$sk_goroot/go.env") || return 1
+		stamp_hashed_files=$((stamp_hashed_files + 1))
+	elif [ -e "$sk_goroot/go.env" ]; then
+		return 1
+	fi
+	sk_go_compile_sum=default
+	if [ "$sk_goroot" != "$sk_goroot_def" ]; then
+		sk_plat=$(host_platform | tr / _)
+		sk_compile="$sk_goroot/pkg/tool/$sk_plat/compile"
+		[ -f "$sk_compile" ] || return 1
+		sk_go_compile_sum=$(sha256_of "$sk_compile") || return 1
+		stamp_hashed_files=$((stamp_hashed_files + 1))
+	fi
+	# Refuse if GOTOOLCHAIN may auto-switch to another Go binary.
+	if [ "${GOTOOLCHAIN:-}" != local ]; then
+		if [ -f "$sk_root_real/go.mod" ]; then
+			sk_mod_tc=$(awk '$1 == "toolchain" && NF >= 2 { print $2; exit }' "$sk_root_real/go.mod")
+			if [ -n "$sk_mod_tc" ] && [ -n "$sk_go_ver_line" ] && [ "$sk_go_ver_line" != "$sk_mod_tc" ]; then
+				return 1
+			fi
+		fi
+		case ${GOTOOLCHAIN:-} in
+		''|auto) ;;
+		*)
+			if [ -z "$sk_go_ver_line" ] || { [ "$GOTOOLCHAIN" != "$sk_go_ver_line" ] && [ "$GOTOOLCHAIN" != "${sk_go_ver_line}+auto" ] && [ "$GOTOOLCHAIN" != "${sk_go_ver_line}+path" ]; }; then
+				return 1
+			fi
+			;;
+		esac
+	fi
+	sk_goenv_sum=off
+	sk_goenv_file=$(stamp_goenv_path)
+	if [ "$sk_goenv_file" != off ]; then
+		if [ -f "$sk_goenv_file" ]; then
+			sk_goenv_sum=$(sha256_of "$sk_goenv_file") || return 1
+			stamp_hashed_files=$((stamp_hashed_files + 1))
+		elif [ -e "$sk_goenv_file" ]; then
+			return 1
+		else
+			sk_goenv_sum=missing
+		fi
+	fi
+
+	stamp_tmp=$(mktemp -d "${TMPDIR:-/tmp}/build-ergo-stamp.XXXXXX") || return 1
+
+	# Git index entries (0 working-tree files hashed here).
+	git --no-optional-locks -c core.quotepath=true -C "$sk_root_real" ls-files -v -s >"$stamp_tmp/idx.txt" 2>/dev/null || { stamp_drop_tmp; return 1; }
+	sk_idx_sum=$(sha256_of "$stamp_tmp/idx.txt") || { stamp_drop_tmp; return 1; }
+	awk '
+		$1 != "H" || $4 != 0 { exit 2 }
+		$2 == "100644" || $2 == "100755" { next }
+		$2 != "120000" { exit 2 }
+		{ sub(/^[^\t]*\t/, ""); print }
+	' "$stamp_tmp/idx.txt" >"$stamp_tmp/idx.links" || { stamp_drop_tmp; return 1; }
+	while IFS= read -r sk_spath; do
+		[ -n "$sk_spath" ] || continue
+		case $sk_spath in '"'*) stamp_drop_tmp; return 1 ;; esac
+		sk_ltarget=$(resolve_path "$sk_root_real/$sk_spath") || { stamp_drop_tmp; return 1; }
+		[ -f "$sk_ltarget" ] || { stamp_drop_tmp; return 1; }
+		case $sk_ltarget in
+		"$sk_root_real"/bin/*|"$sk_root_real"/tmp/*|"$sk_root_real"/.ergo-run/*|"$sk_root_real"/.bootstrap/*|"$sk_root_real"/site/tokens/node_modules/*) stamp_drop_tmp; return 1 ;;
+		"$sk_root_real"/*) ;;
+		*) stamp_drop_tmp; return 1 ;;
+		esac
+	done <"$stamp_tmp/idx.links"
+
+	# Working-tree modifications, untracked files, and ignored entries.
+	git --no-optional-locks -c core.quotepath=true -c core.fsmonitor=false -C "$sk_root_real" status --porcelain=v1 --no-renames -uall --ignored=matching >"$stamp_tmp/status" 2>/dev/null || { stamp_drop_tmp; return 1; }
+	: >"$stamp_tmp/dirty"
+	while IFS= read -r sk_line; do
+		[ -n "$sk_line" ] || continue
+		sk_rest=${sk_line#??}
+		sk_xy=${sk_line%"$sk_rest"}
+		case $sk_rest in ' '*) sk_p=${sk_rest#' '} ;; *) stamp_drop_tmp; return 1 ;; esac
+		if [ "$sk_xy" = '!!' ]; then
+			stamp_allowed_ignored "$sk_p" || { stamp_drop_tmp; return 1; }
+			continue
+		fi
+		case $sk_xy in *U*|AA|DD) stamp_drop_tmp; return 1 ;; esac
+		case $sk_p in '"'*|*/) stamp_drop_tmp; return 1 ;; esac
+		sk_full="$sk_root_real/$sk_p"
+		if [ -L "$sk_full" ] || [ -d "$sk_full" ]; then
+			stamp_drop_tmp; return 1
+		elif [ -f "$sk_full" ]; then
+			if [ -x "$sk_full" ]; then sk_perm=x; else sk_perm=-; fi
+			sk_fsum=$(sha256_of "$sk_full") || { stamp_drop_tmp; return 1; }
+			stamp_hashed_files=$((stamp_hashed_files + 1))
+			printf 'status %s %s %s %s\n' "$sk_xy" "$sk_perm" "$sk_fsum" "$sk_p" >>"$stamp_tmp/dirty"
+		elif [ ! -e "$sk_full" ]; then
+			printf 'status %s deleted %s\n' "$sk_xy" "$sk_p" >>"$stamp_tmp/dirty"
+		else
+			stamp_drop_tmp; return 1
+		fi
+	done <"$stamp_tmp/status"
+
+	{
+		printf 'host %s %s\n' "$(uname -s)" "$(uname -m)"
+		printf 'go-bin %s\n' "$sk_go_sum"
+		printf 'go-version %s\n' "$sk_go_ver_sum"
+		printf 'go-env %s\n' "$sk_go_env_sum"
+		printf 'go-compile %s\n' "$sk_go_compile_sum"
+		printf 'goenv-file %s\n' "$sk_goenv_sum"
+		stamp_build_env
+		printf 'index %s\n' "$sk_idx_sum"
+		cat "$stamp_tmp/dirty"
+	} >"$stamp_tmp/key.in" || { stamp_drop_tmp; return 1; }
+	stamp_key=$(sha256_of "$stamp_tmp/key.in") || { stamp_drop_tmp; return 1; }
+	stamp_drop_tmp
+	return 0
+}
+
+# stamp_check ROOT MODE KEY SCRIPT_SUM: return 0 iff bin/.build-ergo.stamp
+# matches this script version, MODE and KEY, and every expected output is
+# present, executable and matches its recorded sha256.
+stamp_check() {
+	sc_root=$1
+	sc_mode=$2
+	sc_key=$3
+	sc_script=$4
+	stamp_checked_outputs=0
+	sc_file="$sc_root/bin/.build-ergo.stamp"
+	[ -f "$sc_file" ] && [ ! -L "$sc_file" ] || return 1
+	sc_ver=
+	sc_fscript=
+	sc_fmode=
+	sc_fkey=
+	sc_outs=0
+	while IFS=' ' read -r sc_k sc_v sc_rest || [ -n "$sc_k" ]; do
+		case $sc_k in
+		stamp-version) [ -z "$sc_ver" ] && [ -z "$sc_rest" ] || return 1; sc_ver=$sc_v ;;
+		script-sha256) [ -z "$sc_fscript" ] && [ -z "$sc_rest" ] || return 1; sc_fscript=$sc_v ;;
+		mode) [ -z "$sc_fmode" ] && [ -z "$sc_rest" ] || return 1; sc_fmode=$sc_v ;;
+		key) [ -z "$sc_fkey" ] && [ -z "$sc_rest" ] || return 1; sc_fkey=$sc_v ;;
+		output) sc_outs=$((sc_outs + 1)) ;;
+		*) return 1 ;;
+		esac
+	done <"$sc_file"
+	[ "$sc_ver" = "$STAMP_VERSION" ] || return 1
+	[ "$sc_fscript" = "$sc_script" ] || return 1
+	[ "$sc_fmode" = "$sc_mode" ] || return 1
+	[ "$sc_fkey" = "$sc_key" ] || return 1
+	sc_want=0
+	for sc_out in $(stamp_outputs "$sc_mode"); do
+		sc_want=$((sc_want + 1))
+		[ -f "$sc_root/$sc_out" ] && [ ! -L "$sc_root/$sc_out" ] && [ -x "$sc_root/$sc_out" ] || return 1
+		sc_expect=$(awk -v p="$sc_out" '$1 == "output" && $2 == p && NF == 3 { print $3 }' "$sc_file")
+		[ -n "$sc_expect" ] || return 1
+		sc_got=$(sha256_of "$sc_root/$sc_out") || return 1
+		[ "$sc_got" = "$sc_expect" ] || return 1
+	done
+	[ "$sc_outs" = "$sc_want" ] || return 1
+	stamp_checked_outputs=$sc_want
+	return 0
+}
+
+# stamp_write ROOT MODE KEY SCRIPT_SUM: atomically write bin/.build-ergo.stamp.
+stamp_write() {
+	sw_root=$1
+	sw_mode=$2
+	sw_key=$3
+	sw_script=$4
+	sw_tmp="$sw_root/bin/.build-ergo.stamp.tmp.$$"
+	cleanup="$cleanup $sw_tmp"
+	{
+		printf 'stamp-version %s\n' "$STAMP_VERSION"
+		printf 'script-sha256 %s\n' "$sw_script"
+		printf 'mode %s\n' "$sw_mode"
+		printf 'key %s\n' "$sw_key"
+		for sw_out in $(stamp_outputs "$sw_mode"); do
+			[ -f "$sw_root/$sw_out" ] && [ ! -L "$sw_root/$sw_out" ] || return 1
+			sw_sum=$(sha256_of "$sw_root/$sw_out") || return 1
+			printf 'output %s %s\n' "$sw_out" "$sw_sum"
+		done
+	} >"$sw_tmp"
+	mv -f -- "$sw_tmp" "$sw_root/bin/.build-ergo.stamp"
+}
+
 # build_both ROOT GO ONLY_STAGE0: the staged builds under ROOT.
 build_both() {
 	broot=$1
 	bgo=$2
+	if [ "$3" = 1 ]; then bmode=only-stage0; else bmode=full; fi
+	bkey_ok=0
+	bkey_before=
+	bscript_sum=
+	bhashed=0
+	if [ "${BUILD_ERGO_NO_STAMP:-0}" != 1 ]; then
+		if stamp_compute_key "$broot" "$bgo" "$bmode"; then
+			bkey_ok=1
+			bkey_before=$stamp_key
+			bscript_sum=$stamp_script_sum
+			bhashed=$stamp_hashed_files
+			if stamp_check "$broot" "$bmode" "$bkey_before" "$bscript_sum"; then
+				printf 'build-ergo.sh: up to date (mode=%s, key=%.12s, 0 compiler calls, hashed %s key files + %s outputs)\n' "$bmode" "$bkey_before" "$bhashed" "$stamp_checked_outputs"
+				return 0
+			fi
+		fi
+	fi
+
 	mkdir -p "$broot/bin"
 	tmp0="$broot/bin/.ergo.tmp.$$"
 	tmp1="$broot/bin/.ergo-self.tmp.$$"
@@ -88,18 +480,26 @@ build_both() {
 	if [ "$3" = 1 ]; then cleanup="$tmp0"; else cleanup="$tmp0 $tmp1 $tmp2 $tmp3"; fi
 	(cd "$broot" && CGO_ENABLED=0 "$bgo" build -trimpath -buildvcs=false -o "$tmp0" ./cmd/ergo)
 	install_staged "$tmp0" "$broot/bin/ergo"
-	if [ "$3" = 1 ]; then return 0; fi
-	(cd "$broot/compiler" && ../bin/ergo build -o "$tmp1" ./cmd/ergo)
-	install_staged "$tmp1" "$broot/bin/ergo-self"
-	(cd "$broot/compiler" && ../bin/ergo build -o "$tmp2" ./cmd/unitjudge)
-	install_staged "$tmp2" "$broot/bin/unitjudge"
-	(cd "$broot/compiler" && ../bin/ergo build -o "$tmp3" ./cmd/landreach)
-	install_staged "$tmp3" "$broot/bin/landreach"
-	if [ "$(uname -s)" = Linux ]; then
-		tmp4="$broot/bin/.execkeeper.tmp.$$"
-		cleanup="$cleanup $tmp4"
-		(cd "$broot/compiler" && ../bin/ergo-self build -o "$tmp4" ./cmd/execkeeper)
-		install_staged "$tmp4" "$broot/bin/execkeeper"
+	if [ "$3" != 1 ]; then
+		(cd "$broot/compiler" && ../bin/ergo build -o "$tmp1" ./cmd/ergo)
+		install_staged "$tmp1" "$broot/bin/ergo-self"
+		(cd "$broot/compiler" && ../bin/ergo build -o "$tmp2" ./cmd/unitjudge)
+		install_staged "$tmp2" "$broot/bin/unitjudge"
+		(cd "$broot/compiler" && ../bin/ergo build -o "$tmp3" ./cmd/landreach)
+		install_staged "$tmp3" "$broot/bin/landreach"
+		if [ "$(uname -s)" = Linux ]; then
+			tmp4="$broot/bin/.execkeeper.tmp.$$"
+			cleanup="$cleanup $tmp4"
+			(cd "$broot/compiler" && ../bin/ergo-self build -o "$tmp4" ./cmd/execkeeper)
+			install_staged "$tmp4" "$broot/bin/execkeeper"
+		fi
+	fi
+	if [ "${BUILD_ERGO_NO_STAMP:-0}" != 1 ]; then
+		if [ "$bkey_ok" = 1 ] && stamp_compute_key "$broot" "$bgo" "$bmode" && [ "$stamp_key" = "$bkey_before" ]; then
+			stamp_write "$broot" "$bmode" "$stamp_key" "$stamp_script_sum"
+		else
+			rm -f -- "$broot/bin/.build-ergo.stamp"
+		fi
 	fi
 }
 
@@ -110,11 +510,14 @@ seed_fail() {
 
 # sha256_of FILE: its digest, by sha256sum or macOS's shasum.
 sha256_of() {
+	[ -f "$1" ] && [ -r "$1" ] || return 1
 	if command -v sha256sum >/dev/null 2>&1; then
-		sha256sum <"$1" | cut -d ' ' -f 1
+		sum_out=$(sha256sum <"$1" | cut -d ' ' -f 1)
 	else
-		shasum -a 256 <"$1" | cut -d ' ' -f 1
+		sum_out=$(shasum -a 256 <"$1" | cut -d ' ' -f 1)
 	fi
+	[ "${#sum_out}" = 64 ] || return 1
+	printf '%s\n' "$sum_out"
 }
 
 # host_platform: this host as the lock names it, GOOS/GOARCH.
@@ -395,7 +798,311 @@ self_test() {
 	[ ! -e "$t/unused" ] || self_test_fail 'a plain build touched the seed cache'
 
 	self_test_seed
+	self_test_stamp
 	echo 'self-test: ok'
+}
+
+# self_test_stamp: prove 0 compiler calls on an unchanged git tree
+# (preserving each output's inode and mtime) and a rebuild with fresh
+# outputs after each kind of change or doubt.
+self_test_stamp() {
+	(
+	unset GOROOT GOWORK GOFLAGS GOEXPERIMENT GOTOOLCHAIN GOENV ERGO_STD ERGO_SCHEMATA ERGO_GO ERGO_FALLBACK ERGO_BUILD BUILD_ERGO_NO_STAMP
+	GOENV=off
+	export GOENV
+
+	srepo=$t/stamprepo
+	st_goroot=$t/goroot1
+	st_calls=$t/stamp-calls.log
+	st_seqfile=$t/stamp-seq
+	st_tagfile=$t/stamp-tag
+	st_out=$t/stamp-run.out
+	printf '0\n' >"$st_seqfile"
+	mkdir -p "$srepo/cmd/ergo" "$srepo/compiler/cmd/ergo" "$srepo/std" "$st_goroot/bin"
+	printf '/bin/\ntmp/\ndist/\n' >"$srepo/.gitignore"
+	printf 'module example.invalid/stamp\ngo 1.27\n' >"$srepo/go.mod"
+	printf 'package main\nfunc main() {}\n' >"$srepo/cmd/ergo/main.go"
+	printf 'module compiler\n' >"$srepo/compiler/ergo.mod"
+	printf 'func main() {}\n' >"$srepo/compiler/cmd/ergo/main.ergo"
+	printf 'module github.com/cevr/ergo/std\n' >"$srepo/std/ergo.mod"
+	printf '// prelude\n' >"$srepo/std/prelude.ergo"
+	printf 'go1.27.4\n' >"$st_goroot/VERSION"
+	printf 'GOPROXY=off\n' >"$st_goroot/go.env"
+
+	sgit() {
+		git -C "$srepo" -c user.name=self-test -c user.email=self-test@ergo.invalid -c commit.gpgsign=false -c tag.gpgsign=false -c core.hooksPath=/dev/null "$@" >/dev/null
+	}
+	sgit init -q
+	sgit add .
+	sgit commit -q -m init
+
+	# Stub compiler chain: every call appends a line to $st_calls and stamps
+	# each generated output with the current tag from $st_tagfile.
+	{
+		printf '#!/bin/sh\n'
+		printf 'echo ergo-self >>"%s"\n' "$st_calls"
+		printf 'tag=$(cat "%s")\n' "$st_tagfile"
+		printf 'out=; prev=; for a in "$@"; do if [ "$prev" = -o ]; then out=$a; fi; prev=$a; done\n'
+		printf '[ -n "$out" ] || exit 2\n'
+		printf 'printf '\''#!/bin/sh\\n# tag=%%s\\n'\'' "$tag" >"$out" && chmod +x "$out"\n'
+	} >"$t/stub-self"
+	{
+		printf '#!/bin/sh\n'
+		printf 'echo ergo >>"%s"\n' "$st_calls"
+		printf 'tag=$(cat "%s")\n' "$st_tagfile"
+		printf 'out=; prev=; for a in "$@"; do if [ "$prev" = -o ]; then out=$a; fi; prev=$a; done\n'
+		printf '[ -n "$out" ] || exit 2\n'
+		printf 'printf '\''#!/bin/sh\\n# tag=%%s\\nexec "%s/stub-self" "$@"\\n'\'' "$tag" >"$out" && chmod +x "$out"\n' "$t"
+	} >"$t/stub-ergo"
+	{
+		printf '#!/bin/sh\n'
+		printf 'echo go >>"%s"\n' "$st_calls"
+		printf 'tag=$(cat "%s")\n' "$st_tagfile"
+		printf 'out=; prev=; for a in "$@"; do if [ "$prev" = -o ]; then out=$a; fi; prev=$a; done\n'
+		printf '[ -n "$out" ] || exit 2\n'
+		printf 'printf '\''#!/bin/sh\\n# tag=%%s\\nexec "%s/stub-ergo" "$@"\\n'\'' "$tag" >"$out" && chmod +x "$out"\n' "$t"
+	} >"$st_goroot/bin/go"
+	chmod +x "$t/stub-self" "$t/stub-ergo" "$st_goroot/bin/go"
+
+	next_tag() {
+		nt_n=$(cat "$st_seqfile")
+		nt_n=$((nt_n + 1))
+		printf '%s\n' "$nt_n" >"$st_seqfile"
+		cur_tag="v$nt_n"
+		printf '%s\n' "$cur_tag" >"$st_tagfile"
+	}
+	calls_count() { wc -l <"$st_calls" | tr -d ' '; }
+	file_id() {
+		if stat -c '%i %y' "$1" 2>/dev/null; then return 0; fi
+		stat -f '%i %m' "$1"
+	}
+	check_outputs_tag() {
+		cot_root=$1; cot_mode=$2; cot_tag=$3; cot_why=$4
+		for cot_f in $(stamp_outputs "$cot_mode"); do
+			[ -f "$cot_root/$cot_f" ] && [ -x "$cot_root/$cot_f" ] || self_test_fail "$cot_why: missing $cot_f"
+			grep -q "^# tag=$cot_tag$" "$cot_root/$cot_f" || self_test_fail "$cot_why: $cot_f does not hold tag $cot_tag"
+		done
+	}
+	stamp_run_with() {
+		srw_script=$1; srw_root=$2; srw_go=$3; shift 3
+		BUILD_ERGO_ROOT="$srw_root" BUILD_ERGO_GO="$srw_go" sh "$srw_script" "$@" >"$st_out" 2>&1
+	}
+	expect_stamp_rebuilt() {
+		esr_why=$1; esr_root=$2; esr_mode=$3; esr_go=$4; esr_script=$5; shift 5
+		next_tag
+		: >"$st_calls"
+		stamp_run_with "$esr_script" "$esr_root" "$esr_go" "$@" || { cat "$st_out" >&2; self_test_fail "$esr_why: build failed"; }
+		[ "$(calls_count)" -gt 0 ] || self_test_fail "$esr_why: expected compiler calls, got 0"
+		check_outputs_tag "$esr_root" "$esr_mode" "$cur_tag" "$esr_why"
+	}
+	expect_stamp_hit() {
+		esh_why=$1; esh_root=$2; esh_mode=$3; esh_want_tag=$4; shift 4
+		for esh_f in $(stamp_outputs "$esh_mode"); do
+			touch -t 200001010000.00 "$esh_root/$esh_f"
+		done
+		: >"$t/ids.before"
+		for esh_f in $(stamp_outputs "$esh_mode"); do
+			printf '%s %s\n' "$esh_f" "$(file_id "$esh_root/$esh_f")" >>"$t/ids.before"
+		done
+		next_tag
+		: >"$st_calls"
+		stamp_run_with "$self" "$esh_root" "$st_goroot/bin/go" "$@" || { cat "$st_out" >&2; self_test_fail "$esh_why: build failed"; }
+		[ "$(calls_count)" = 0 ] || self_test_fail "$esh_why: expected 0 compiler calls, got $(calls_count)"
+		grep -q 'up to date' "$st_out" || self_test_fail "$esh_why: missing up to date line"
+		: >"$t/ids.after"
+		for esh_f in $(stamp_outputs "$esh_mode"); do
+			printf '%s %s\n' "$esh_f" "$(file_id "$esh_root/$esh_f")" >>"$t/ids.after"
+		done
+		cmp -s "$t/ids.before" "$t/ids.after" || self_test_fail "$esh_why: output inode or mtime changed"
+		check_outputs_tag "$esh_root" "$esh_mode" "$esh_want_tag" "$esh_why"
+	}
+
+	# Baseline build and unchanged second call (0 compiler calls, inode & mtime preserved).
+	expect_stamp_rebuilt 'stamp initial build' "$srepo" full "$st_goroot/bin/go" "$self"
+	base_tag=$cur_tag
+	[ -f "$srepo/bin/.build-ergo.stamp" ] || self_test_fail 'initial build wrote no bin/.build-ergo.stamp'
+	expect_stamp_hit 'unchanged second call' "$srepo" full "$base_tag"
+	# Pure scheduling env (GOMAXPROCS) changes do not invalidate the stamp.
+	(GOMAXPROCS=2; export GOMAXPROCS; expect_stamp_hit 'unchanged with GOMAXPROCS=2' "$srepo" full "$base_tag")
+	(GOMAXPROCS=5; export GOMAXPROCS; expect_stamp_hit 'unchanged with GOMAXPROCS=5' "$srepo" full "$base_tag")
+
+	stamp_kinds=0
+
+	# 1. No git (non-git dir and non-root subdir of a git repo).
+	nogit=$t/nogit
+	mkdir -p "$nogit/compiler/cmd/ergo"
+	expect_stamp_rebuilt 'no-git first build' "$nogit" full "$st_goroot/bin/go" "$self"
+	expect_stamp_rebuilt 'no-git second build' "$nogit" full "$st_goroot/bin/go" "$self"
+	[ ! -e "$nogit/bin/.build-ergo.stamp" ] || self_test_fail 'no-git build left a stamp'
+	subdir=$srepo/subproj
+	mkdir -p "$subdir/compiler/cmd/ergo"
+	expect_stamp_rebuilt 'git-subdir first build' "$subdir" full "$st_goroot/bin/go" "$self"
+	expect_stamp_rebuilt 'git-subdir second build' "$subdir" full "$st_goroot/bin/go" "$self"
+	expect_stamp_rebuilt 'git-subdir third build' "$subdir" full "$st_goroot/bin/go" "$self"
+	expect_stamp_rebuilt 'git-subdir fourth build' "$subdir" full "$st_goroot/bin/go" "$self"
+	rm -rf -- "$subdir"
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 2. Committed/staged change to a tracked input.
+	printf '// tracked edit\n' >>"$srepo/compiler/cmd/ergo/main.ergo"
+	sgit add compiler/cmd/ergo/main.ergo
+	sgit commit -q -m 'edit tracked'
+	expect_stamp_rebuilt 'committed tracked input' "$srepo" full "$st_goroot/bin/go" "$self"
+	expect_stamp_hit 'unchanged after commit' "$srepo" full "$cur_tag"
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 3. Unstaged change to a tracked input (and a second edit to the same dirty file).
+	printf '// unstaged 1\n' >>"$srepo/cmd/ergo/main.go"
+	expect_stamp_rebuilt 'unstaged input edit 1' "$srepo" full "$st_goroot/bin/go" "$self"
+	expect_stamp_hit 'unchanged dirty tree' "$srepo" full "$cur_tag"
+	printf '// unstaged 2\n' >>"$srepo/cmd/ergo/main.go"
+	expect_stamp_rebuilt 'unstaged input edit 2' "$srepo" full "$st_goroot/bin/go" "$self"
+	sgit checkout -q -- cmd/ergo/main.go
+	expect_stamp_rebuilt 'reverted unstaged input' "$srepo" full "$st_goroot/bin/go" "$self"
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 4. Untracked input file (created, edited, removed).
+	printf '// untracked 1\n' >"$srepo/compiler/cmd/ergo/extra.ergo"
+	expect_stamp_rebuilt 'untracked input added' "$srepo" full "$st_goroot/bin/go" "$self"
+	printf '// untracked 2\n' >>"$srepo/compiler/cmd/ergo/extra.ergo"
+	expect_stamp_rebuilt 'untracked input edited' "$srepo" full "$st_goroot/bin/go" "$self"
+	rm -f -- "$srepo/compiler/cmd/ergo/extra.ergo"
+	expect_stamp_rebuilt 'untracked input removed' "$srepo" full "$st_goroot/bin/go" "$self"
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 5. Ignored file in build paths (.gitignore dist/ and .git/info/exclude).
+	mkdir -p "$srepo/compiler/dist"
+	printf '// ignored dist\n' >"$srepo/compiler/dist/gen.ergo"
+	expect_stamp_rebuilt 'ignored file under compiler/dist' "$srepo" full "$st_goroot/bin/go" "$self"
+	rm -rf -- "$srepo/compiler/dist"
+	printf 'local.ergo\n' >>"$srepo/.git/info/exclude"
+	printf '// excluded\n' >"$srepo/compiler/cmd/ergo/local.ergo"
+	expect_stamp_rebuilt 'ignored file via .git/info/exclude' "$srepo" full "$st_goroot/bin/go" "$self"
+	rm -f -- "$srepo/compiler/cmd/ergo/local.ergo"
+	: >"$srepo/.git/info/exclude"
+	expect_stamp_rebuilt 'clean after ignored file' "$srepo" full "$st_goroot/bin/go" "$self"
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 6. Ignored bin/std (inside gitignored /bin/, checked by stdroot before std/).
+	mkdir -p "$srepo/bin/std"
+	printf 'module github.com/cevr/ergo/std\n' >"$srepo/bin/std/ergo.mod"
+	expect_stamp_rebuilt 'ignored bin/std present' "$srepo" full "$st_goroot/bin/go" "$self"
+	rm -rf -- "$srepo/bin/std"
+	expect_stamp_rebuilt 'clean after bin/std' "$srepo" full "$st_goroot/bin/go" "$self"
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 7. External ERGO_STD (including content change under same path).
+	mkdir -p "$t/extstd"
+	printf 'module github.com/cevr/ergo/std\n' >"$t/extstd/ergo.mod"
+	(ERGO_STD="$t/extstd"; export ERGO_STD; expect_stamp_rebuilt 'external ERGO_STD 1' "$srepo" full "$st_goroot/bin/go" "$self")
+	printf '// extstd edit\n' >"$t/extstd/prelude.ergo"
+	(ERGO_STD="$t/extstd"; export ERGO_STD; expect_stamp_rebuilt 'external ERGO_STD 2' "$srepo" full "$st_goroot/bin/go" "$self")
+	expect_stamp_rebuilt 'clean after ERGO_STD' "$srepo" full "$st_goroot/bin/go" "$self"
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 8. External ERGO_SCHEMATA (including content change under same path).
+	printf '{"mutants":[]}\n' >"$t/schemata.json"
+	(ERGO_SCHEMATA="$t/schemata.json"; export ERGO_SCHEMATA; expect_stamp_rebuilt 'external ERGO_SCHEMATA 1' "$srepo" full "$st_goroot/bin/go" "$self")
+	printf '{"mutants":["x"]}\n' >"$t/schemata.json"
+	(ERGO_SCHEMATA="$t/schemata.json"; export ERGO_SCHEMATA; expect_stamp_rebuilt 'external ERGO_SCHEMATA 2' "$srepo" full "$st_goroot/bin/go" "$self")
+	expect_stamp_rebuilt 'clean after ERGO_SCHEMATA' "$srepo" full "$st_goroot/bin/go" "$self"
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 9. External ancestor go.work.
+	printf 'go 1.27\n' >"$t/go.work"
+	expect_stamp_rebuilt 'ancestor go.work' "$srepo" full "$st_goroot/bin/go" "$self"
+	rm -f -- "$t/go.work"
+	expect_stamp_rebuilt 'clean after go.work' "$srepo" full "$st_goroot/bin/go" "$self"
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 10. Another Go binary (modified bytes in place, same path/VERSION).
+	printf '# go binary v2\n' >>"$st_goroot/bin/go"
+	expect_stamp_rebuilt 'changed go binary bytes' "$srepo" full "$st_goroot/bin/go" "$self"
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 11. Another Go VERSION / go.env / GOENV file.
+	printf 'go1.27.5\n' >"$st_goroot/VERSION"
+	expect_stamp_rebuilt 'changed GOROOT/VERSION' "$srepo" full "$st_goroot/bin/go" "$self"
+	printf 'GOPROXY=direct\n' >"$st_goroot/go.env"
+	expect_stamp_rebuilt 'changed GOROOT/go.env' "$srepo" full "$st_goroot/bin/go" "$self"
+	printf 'GOFLAGS=-tags=a\n' >"$t/goenv"
+	(GOENV="$t/goenv"; export GOENV; expect_stamp_rebuilt 'GOENV file 1' "$srepo" full "$st_goroot/bin/go" "$self")
+	printf 'GOFLAGS=-tags=b\n' >"$t/goenv"
+	(GOENV="$t/goenv"; export GOENV; expect_stamp_rebuilt 'GOENV file 2' "$srepo" full "$st_goroot/bin/go" "$self")
+	expect_stamp_rebuilt 'clean after GOENV' "$srepo" full "$st_goroot/bin/go" "$self"
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 12. Another build environment (GOFLAGS, GOEXPERIMENT, ERGO_FALLBACK).
+	(GOFLAGS='-tags=foo'; export GOFLAGS; expect_stamp_rebuilt 'changed GOFLAGS' "$srepo" full "$st_goroot/bin/go" "$self")
+	(GOEXPERIMENT='arenas'; export GOEXPERIMENT; expect_stamp_rebuilt 'changed GOEXPERIMENT' "$srepo" full "$st_goroot/bin/go" "$self")
+	(ERGO_FALLBACK='off'; export ERGO_FALLBACK; expect_stamp_rebuilt 'changed ERGO_FALLBACK' "$srepo" full "$st_goroot/bin/go" "$self")
+	expect_stamp_rebuilt 'clean after build env' "$srepo" full "$st_goroot/bin/go" "$self"
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 13. Another mode (--only-stage0 vs full).
+	expect_stamp_rebuilt 'mode switch full to only-stage0' "$srepo" only-stage0 "$st_goroot/bin/go" "$self" --only-stage0
+	expect_stamp_hit 'unchanged only-stage0' "$srepo" only-stage0 "$cur_tag" --only-stage0
+	expect_stamp_rebuilt 'mode switch only-stage0 to full' "$srepo" full "$st_goroot/bin/go" "$self"
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 14. Missing output.
+	rm -f -- "$srepo/bin/landreach"
+	expect_stamp_rebuilt 'missing bin/landreach' "$srepo" full "$st_goroot/bin/go" "$self"
+	if [ "$(uname -s)" = Linux ]; then
+		rm -f -- "$srepo/bin/execkeeper"
+		expect_stamp_rebuilt 'missing bin/execkeeper' "$srepo" full "$st_goroot/bin/go" "$self"
+	fi
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 15. Changed output bytes (with old mtime).
+	printf '# tampered\n' >>"$srepo/bin/ergo-self"
+	touch -t 200001010000.00 "$srepo/bin/ergo-self"
+	expect_stamp_rebuilt 'tampered bin/ergo-self' "$srepo" full "$st_goroot/bin/go" "$self"
+	! grep -q '# tampered' "$srepo/bin/ergo-self" || self_test_fail 'tampered bin/ergo-self was not replaced'
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 16. Stamp of another format version.
+	sed 's/^stamp-version .*/stamp-version 0/' "$srepo/bin/.build-ergo.stamp" >"$t/stamp.old"
+	mv -f -- "$t/stamp.old" "$srepo/bin/.build-ergo.stamp"
+	expect_stamp_rebuilt 'stamp of another format version' "$srepo" full "$st_goroot/bin/go" "$self"
+	grep -q "^stamp-version $STAMP_VERSION$" "$srepo/bin/.build-ergo.stamp" || self_test_fail 'stamp-version was not refreshed'
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 17. Stamp of another script copy (script-sha256).
+	cp "$self" "$t/build-ergo-v2.sh"
+	printf '# script copy v2\n' >>"$t/build-ergo-v2.sh"
+	expect_stamp_rebuilt 'another script copy' "$srepo" full "$st_goroot/bin/go" "$t/build-ergo-v2.sh"
+	expect_stamp_rebuilt 'back to original script' "$srepo" full "$st_goroot/bin/go" "$self"
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 18. BUILD_ERGO_NO_STAMP=1.
+	(BUILD_ERGO_NO_STAMP=1; export BUILD_ERGO_NO_STAMP; expect_stamp_rebuilt 'BUILD_ERGO_NO_STAMP=1' "$srepo" full "$st_goroot/bin/go" "$self")
+	expect_stamp_rebuilt 'clean after BUILD_ERGO_NO_STAMP=1' "$srepo" full "$st_goroot/bin/go" "$self"
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 19. assume-unchanged tracked file.
+	sgit update-index --assume-unchanged cmd/ergo/main.go
+	printf '// hidden 1\n' >>"$srepo/cmd/ergo/main.go"
+	expect_stamp_rebuilt 'assume-unchanged edit 1' "$srepo" full "$st_goroot/bin/go" "$self"
+	printf '// hidden 2\n' >>"$srepo/cmd/ergo/main.go"
+	expect_stamp_rebuilt 'assume-unchanged edit 2' "$srepo" full "$st_goroot/bin/go" "$self"
+	sgit update-index --no-assume-unchanged cmd/ergo/main.go
+	sgit checkout -q -- cmd/ergo/main.go
+	expect_stamp_rebuilt 'clean after assume-unchanged' "$srepo" full "$st_goroot/bin/go" "$self"
+	stamp_kinds=$((stamp_kinds + 1))
+
+	# 20. Tracked symlink escaping the repository.
+	printf 'outside 1\n' >"$t/outside.txt"
+	ln -s "$t/outside.txt" "$srepo/compiler/escape.txt"
+	sgit add compiler/escape.txt
+	sgit commit -q -m 'escape symlink'
+	expect_stamp_rebuilt 'escaping symlink 1' "$srepo" full "$st_goroot/bin/go" "$self"
+	printf 'outside 2\n' >"$t/outside.txt"
+	expect_stamp_rebuilt 'escaping symlink 2' "$srepo" full "$st_goroot/bin/go" "$self"
+	stamp_kinds=$((stamp_kinds + 1))
+
+	printf 'self-test: stamp: 0 compiler calls on an unchanged tree; rebuilt after each of %s kinds of change\n' "$stamp_kinds"
+	)
 }
 
 # self_test_seed: --seed and --verify-seed over a stub seed, a stub curl
