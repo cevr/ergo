@@ -102,7 +102,7 @@ law AppendFormsThatAreNoPairAreRefused() {
 // has no lowering, or "".
 func codecAppendWhy(decl string) string {
 	let head = "func Main(argc int) string {"
-	let base = strings.ReplaceAll(builtinPairEncodeSource("s", false), head, decl+"// law-exempt: Ask is a test's capability.\ntype Ask { Text() string }\n\ntype Fixed {} implements Ask\n\nfunc Text(f Fixed) string { \"\" }\n\n"+head+"\n\tcodec.Encode(Slug{Text: \"a\"}, Rec{log: sync.NewRef[string](\"\")})")
+	let base = strings.ReplaceAll(builtinPairEncodeSource("s", false), head, decl+"// law-exempt: Ask is a test's capability.\ntype Ask { Text() string }\n\ntype Fixed {} implements Ask\n\nfunc Text(f Fixed) string { \"\" }\n\n"+head+"\n\tlet first Sink = Rec{log: sync.NewRef[string](\"\")}\n\tcodec.Encode(Slug{Text: \"a\"}, first)")
 	let (_, why) = builtinEncodeProg(if strings.Contains(decl, "needs Ask") { strings.ReplaceAll(base, head, "func Main(argc int) string { with context { Ask: Fixed } { run(argc) } }\n\nfunc run(argc int) string needs Ask {") } else { base })
 	why
 }
