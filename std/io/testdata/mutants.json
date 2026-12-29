@@ -121,6 +121,7 @@
         ]
       }
     },
-    {"name":"auth-io-host-unsealed","origin":"wf10/std/STD-AUTHORITY","file":"std/io/io.ergo","decl":"NewHost","from":"func NewHost() Host needs os.Ambient { Host{live: hostOnly} }","to":"func NewHost() Host needs os.Ambient { Host{live: hostOnly} }\n\n// HostAnywhere is a Host with no row.\nfunc HostAnywhere() Host { Host{live: hostOnly} }","rule":"A host provider (io.Host) is built only by code whose row holds Ambient: no exported io function makes one without it.","killers":["command:hygiene"]}
+    {"name":"auth-io-host-unsealed","origin":"wf10/std/STD-AUTHORITY","file":"std/io/io.ergo","decl":"NewHost","from":"func NewHost() Host needs os.Ambient { Host{live: hostOnly} }","to":"func NewHost() Host needs os.Ambient { Host{live: hostOnly} }\n\n// HostAnywhere is a Host with no row.\nfunc HostAnywhere() Host { Host{live: hostOnly} }","rule":"A host provider (io.Host) is built only by code whose row holds Ambient: no exported io function makes one without it.","killers":["command:hygiene"]},
+    {"name":"io-sink-drops-chunk-reason","origin":"wf10 STD-JSON-ENCODESTREAM-WRITES-A-VALUE-TO-AN-IO-SINK-IN-BOUNDED-MEMORY-WHERE-JSON-ENCODE-HOLDS-THE-WHOLE-TEXT r1","file":"std/io/sink.ergo","decl":"sinkWrite","from":"func sinkWrite(s sinkFn, text string) fails WriteFailed { try s.put(text) }","to":"func sinkWrite(s sinkFn, text string) fails WriteFailed {\n\ts.put(text) catch { case WriteFailed: fail WriteFailed{\"\"} }\n}","rule":"stdlib.md io: SinkOf's Write delivers each chunk and propagates WriteFailed with its exact Reason.","anchor":{"tests":["std/io:law:SinkWritesJoinInOrder"]},"killers":["std/io:law:SinkWritesJoinInOrder"]}
   ]
 }
