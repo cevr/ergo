@@ -37034,17 +37034,17 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "Pb.decodePair", File: "nb2/fromcheck/codec.ergo", Line: 1931, End: 1976},
 	{Name: "Pb.parseFnOf", File: "nb2/fromcheck/codec.ergo", Line: 1980, End: 1992},
 	{Name: "Pb.callParse", File: "nb2/fromcheck/codec.ergo", Line: 1996, End: 2007},
-	{Name: "Pb.decodeMembers", File: "nb2/fromcheck/codec.ergo", Line: 2358, End: 2390},
-	{Name: "Pb.decodeBasic", File: "nb2/fromcheck/codec.ergo", Line: 2396, End: 2412},
-	{Name: "Pb.decodeSlice", File: "nb2/fromcheck/codec.ergo", Line: 2416, End: 2433},
-	{Name: "Pb.decodeMap", File: "nb2/fromcheck/codec.ergo", Line: 2438, End: 2460},
-	{Name: "Pb.decodeTuple", File: "nb2/fromcheck/codec.ergo", Line: 2465, End: 2482},
-	{Name: "Pb.decodeFields", File: "nb2/fromcheck/codec.ergo", Line: 2491, End: 2553},
-	{Name: "Pb.decodeUnion", File: "nb2/fromcheck/codec.ergo", Line: 2558, End: 2583},
-	{Name: "Pb.readerOp", File: "nb2/fromcheck/codec.ergo", Line: 2589, End: 2619},
-	{Name: "Pb.wireFailIf", File: "nb2/fromcheck/codec.ergo", Line: 2623, End: 2631},
-	{Name: "Pb.wireFail", File: "nb2/fromcheck/codec.ergo", Line: 2635, End: 2657},
-	{Name: "Pb.encodeMap", File: "nb2/fromcheck/codec.ergo", Line: 3947, End: 4015},
+	{Name: "Pb.decodeMembers", File: "nb2/fromcheck/codec.ergo", Line: 2367, End: 2399},
+	{Name: "Pb.decodeBasic", File: "nb2/fromcheck/codec.ergo", Line: 2405, End: 2421},
+	{Name: "Pb.decodeSlice", File: "nb2/fromcheck/codec.ergo", Line: 2425, End: 2442},
+	{Name: "Pb.decodeMap", File: "nb2/fromcheck/codec.ergo", Line: 2447, End: 2469},
+	{Name: "Pb.decodeTuple", File: "nb2/fromcheck/codec.ergo", Line: 2474, End: 2491},
+	{Name: "Pb.decodeFields", File: "nb2/fromcheck/codec.ergo", Line: 2500, End: 2562},
+	{Name: "Pb.decodeUnion", File: "nb2/fromcheck/codec.ergo", Line: 2567, End: 2592},
+	{Name: "Pb.readerOp", File: "nb2/fromcheck/codec.ergo", Line: 2598, End: 2628},
+	{Name: "Pb.wireFailIf", File: "nb2/fromcheck/codec.ergo", Line: 2632, End: 2640},
+	{Name: "Pb.wireFail", File: "nb2/fromcheck/codec.ergo", Line: 2644, End: 2666},
+	{Name: "Pb.encodeMap", File: "nb2/fromcheck/codec.ergo", Line: 3956, End: 4024},
 	{Name: "Pb.codecAppendEncode", File: "nb2/fromcheck/codecappend.ergo", Line: 24, End: 29},
 	{Name: "Pb.codecAppendDecode", File: "nb2/fromcheck/codecappend.ergo", Line: 34, End: 39},
 	{Name: "Fb.codecAppendBuffer", File: "nb2/fromcheck/codecappend.ergo", Line: 43, End: 47},
@@ -58765,65 +58765,65 @@ var ergoInlines = [...]struct {
 	{Key: "nb2/fromcheck/codec.ergo@1966.3", Call: 35687, Parent: ""},
 	{Key: "nb2/fromcheck/codec.ergo@1970.3", Call: 35693, Parent: ""},
 	{Key: "nb2/fromcheck/codec.ergo@1971.3", Call: 35694, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2374.2", Call: 35721, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2376.2", Call: 35725, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2377.10", Call: 35726, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2384.2", Call: 35737, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2385.2", Call: 35738, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2400.13", Call: 35744, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2411.2", Call: 35754, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2422.2", Call: 35760, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2424.2", Call: 35764, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2429.2", Call: 35771, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2383.2", Call: 35721, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2385.2", Call: 35725, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2386.10", Call: 35726, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2393.2", Call: 35737, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2394.2", Call: 35738, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2409.13", Call: 35744, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2420.2", Call: 35754, Parent: ""},
 	{Key: "nb2/fromcheck/codec.ergo@243.2", Call: 35030, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2430.2", Call: 35772, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2444.12", Call: 35776, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2448.2", Call: 35780, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2431.2", Call: 35760, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2433.2", Call: 35764, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2438.2", Call: 35771, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2439.2", Call: 35772, Parent: ""},
 	{Key: "nb2/fromcheck/codec.ergo@245.2", Call: 35032, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2450.2", Call: 35784, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2451.10", Call: 35785, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2456.2", Call: 35793, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2457.2", Call: 35794, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2453.12", Call: 35776, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2457.2", Call: 35780, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2459.2", Call: 35784, Parent: ""},
 	{Key: "nb2/fromcheck/codec.ergo@246.2", Call: 35033, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2460.10", Call: 35785, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2465.2", Call: 35793, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2466.2", Call: 35794, Parent: ""},
 	{Key: "nb2/fromcheck/codec.ergo@248.2", Call: 35035, Parent: ""},
 	{Key: "nb2/fromcheck/codec.ergo@249.2", Call: 35036, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2517.2", Call: 35832, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2519.2", Call: 35836, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2525.3", Call: 35844, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2535.3", Call: 35855, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2536.3", Call: 35856, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2539.2", Call: 35858, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2540.2", Call: 35859, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2573.3", Call: 35884, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2576.3", Call: 35889, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2577.3", Call: 35890, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2581.2", Call: 35893, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2627.2", Call: 35915, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@2630.2", Call: 35918, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2526.2", Call: 35832, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2528.2", Call: 35836, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2534.3", Call: 35844, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2544.3", Call: 35855, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2545.3", Call: 35856, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2548.2", Call: 35858, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2549.2", Call: 35859, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2582.3", Call: 35884, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2585.3", Call: 35889, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2586.3", Call: 35890, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2590.2", Call: 35893, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2636.2", Call: 35915, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@2639.2", Call: 35918, Parent: ""},
 	{Key: "nb2/fromcheck/codec.ergo@302.3", Call: 35066, Parent: ""},
 	{Key: "nb2/fromcheck/codec.ergo@306.3", Call: 35071, Parent: ""},
 	{Key: "nb2/fromcheck/codec.ergo@307.3", Call: 35072, Parent: ""},
 	{Key: "nb2/fromcheck/codec.ergo@309.2", Call: 35073, Parent: ""},
 	{Key: "nb2/fromcheck/codec.ergo@387.2", Call: 35122, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@3957.13", Call: 35937, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@3958.12", Call: 35938, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@3959.12", Call: 35939, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@3967.2", Call: 35947, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@3972.2", Call: 35956, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@3966.13", Call: 35937, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@3967.12", Call: 35938, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@3968.12", Call: 35939, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@3976.2", Call: 35947, Parent: ""},
 	{Key: "nb2/fromcheck/codec.ergo@398.2", Call: 35135, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@3981.2", Call: 35970, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@3983.2", Call: 35974, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@3989.2", Call: 35984, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@3981.2", Call: 35956, Parent: ""},
 	{Key: "nb2/fromcheck/codec.ergo@399.2", Call: 35136, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@3992.2", Call: 35989, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@3993.2", Call: 35990, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@3996.2", Call: 35995, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@3997.2", Call: 35996, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@3998.10", Call: 35997, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@4002.2", Call: 36001, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@4004.2", Call: 36005, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@4012.2", Call: 36016, Parent: ""},
-	{Key: "nb2/fromcheck/codec.ergo@4013.2", Call: 36017, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@3990.2", Call: 35970, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@3992.2", Call: 35974, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@3998.2", Call: 35984, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@4001.2", Call: 35989, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@4002.2", Call: 35990, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@4005.2", Call: 35995, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@4006.2", Call: 35996, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@4007.10", Call: 35997, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@4011.2", Call: 36001, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@4013.2", Call: 36005, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@4021.2", Call: 36016, Parent: ""},
+	{Key: "nb2/fromcheck/codec.ergo@4022.2", Call: 36017, Parent: ""},
 	{Key: "nb2/fromcheck/codec.ergo@403.2", Call: 35144, Parent: ""},
 	{Key: "nb2/fromcheck/codec.ergo@404.2", Call: 35145, Parent: ""},
 	{Key: "nb2/fromcheck/codec.ergo@493.12", Call: 35147, Parent: ""},
@@ -98955,313 +98955,313 @@ var ergoCalls = [...]ergoCall{
 	{Func: 7628, Callee: 7283, File: 7490, Line: 2003, Column: 69},
 	{Func: 7628, Callee: 6849, File: 7490, Line: 2004, Column: 2},
 	{Func: 7628, Callee: 7284, File: 7490, Line: 2005, Column: 6},
-	{Func: 7629, Callee: 5934, File: 7490, Line: 2360, Column: 5},
-	{Func: 7629, Callee: 6841, File: 7490, Line: 2361, Column: 8},
-	{Func: 7629, Callee: 5934, File: 7490, Line: 2366, Column: 34},
-	{Func: 7629, Callee: 6841, File: 7490, Line: 2367, Column: 8},
-	{Func: 7629, Callee: 7604, File: 7490, Line: 2369, Column: 14},
-	{Func: 7629, Callee: 7434, File: 7490, Line: 2370, Column: 16},
-	{Func: 7629, Callee: 6853, File: 7490, Line: 2371, Column: 12},
-	{Func: 7629, Callee: 6853, File: 7490, Line: 2372, Column: 13},
-	{Func: 7629, Callee: 6853, File: 7490, Line: 2373, Column: 12},
-	{Func: 7629, Callee: 6855, File: 7490, Line: 2374, Column: 2},
-	{Func: 7629, Callee: 6849, File: 7490, Line: 2375, Column: 2},
-	{Func: 7629, Callee: 6850, File: 7490, Line: 2375, Column: 11},
-	{Func: 7629, Callee: 7604, File: 7490, Line: 2375, Column: 36},
-	{Func: 7629, Callee: 6855, File: 7490, Line: 2376, Column: 2},
-	{Func: 7629, Callee: 7533, File: 7490, Line: 2377, Column: 10},
-	{Func: 7629, Callee: 7604, File: 7490, Line: 2377, Column: 32},
-	{Func: 7629, Callee: 7589, File: 7490, Line: 2378, Column: 14},
-	{Func: 7629, Callee: 6843, File: 7490, Line: 2379, Column: 10},
-	{Func: 7629, Callee: 6849, File: 7490, Line: 2380, Column: 2},
-	{Func: 7629, Callee: 6850, File: 7490, Line: 2380, Column: 21},
-	{Func: 7629, Callee: 6843, File: 7490, Line: 2381, Column: 10},
-	{Func: 7629, Callee: 6849, File: 7490, Line: 2382, Column: 2},
-	{Func: 7629, Callee: 6850, File: 7490, Line: 2382, Column: 11},
-	{Func: 7629, Callee: 6849, File: 7490, Line: 2383, Column: 2},
-	{Func: 7629, Callee: 6850, File: 7490, Line: 2383, Column: 11},
-	{Func: 7629, Callee: 7362, File: 7490, Line: 2384, Column: 2},
+	{Func: 7629, Callee: 5934, File: 7490, Line: 2369, Column: 5},
+	{Func: 7629, Callee: 6841, File: 7490, Line: 2370, Column: 8},
+	{Func: 7629, Callee: 5934, File: 7490, Line: 2375, Column: 34},
+	{Func: 7629, Callee: 6841, File: 7490, Line: 2376, Column: 8},
+	{Func: 7629, Callee: 7604, File: 7490, Line: 2378, Column: 14},
+	{Func: 7629, Callee: 7434, File: 7490, Line: 2379, Column: 16},
+	{Func: 7629, Callee: 6853, File: 7490, Line: 2380, Column: 12},
+	{Func: 7629, Callee: 6853, File: 7490, Line: 2381, Column: 13},
+	{Func: 7629, Callee: 6853, File: 7490, Line: 2382, Column: 12},
+	{Func: 7629, Callee: 6855, File: 7490, Line: 2383, Column: 2},
+	{Func: 7629, Callee: 6849, File: 7490, Line: 2384, Column: 2},
+	{Func: 7629, Callee: 6850, File: 7490, Line: 2384, Column: 11},
+	{Func: 7629, Callee: 7604, File: 7490, Line: 2384, Column: 36},
 	{Func: 7629, Callee: 6855, File: 7490, Line: 2385, Column: 2},
-	{Func: 7629, Callee: 7604, File: 7490, Line: 2386, Column: 14},
-	{Func: 7629, Callee: 6843, File: 7490, Line: 2387, Column: 12},
-	{Func: 7629, Callee: 6849, File: 7490, Line: 2388, Column: 2},
-	{Func: 7629, Callee: 6850, File: 7490, Line: 2388, Column: 21},
-	{Func: 7630, Callee: 7604, File: 7490, Line: 2399, Column: 16},
-	{Func: 7630, Callee: 6921, File: 7490, Line: 2400, Column: 13},
-	{Func: 7630, Callee: 7631, File: 7490, Line: 2404, Column: 7},
-	{Func: 7630, Callee: 7435, File: 7490, Line: 2404, Column: 26},
-	{Func: 7630, Callee: 6865, File: 7490, Line: 2404, Column: 41},
-	{Func: 7630, Callee: 7631, File: 7490, Line: 2405, Column: 7},
-	{Func: 7630, Callee: 7435, File: 7490, Line: 2405, Column: 26},
-	{Func: 7630, Callee: 6865, File: 7490, Line: 2405, Column: 41},
-	{Func: 7630, Callee: 7631, File: 7490, Line: 2409, Column: 7},
-	{Func: 7630, Callee: 7435, File: 7490, Line: 2409, Column: 26},
-	{Func: 7630, Callee: 6865, File: 7490, Line: 2409, Column: 41},
-	{Func: 7630, Callee: 7533, File: 7490, Line: 2411, Column: 2},
-	{Func: 7632, Callee: 7604, File: 7490, Line: 2417, Column: 14},
-	{Func: 7632, Callee: 7434, File: 7490, Line: 2418, Column: 16},
-	{Func: 7632, Callee: 6853, File: 7490, Line: 2419, Column: 12},
-	{Func: 7632, Callee: 6853, File: 7490, Line: 2420, Column: 13},
-	{Func: 7632, Callee: 6853, File: 7490, Line: 2421, Column: 12},
-	{Func: 7632, Callee: 6855, File: 7490, Line: 2422, Column: 2},
-	{Func: 7632, Callee: 6849, File: 7490, Line: 2423, Column: 2},
-	{Func: 7632, Callee: 6850, File: 7490, Line: 2423, Column: 11},
-	{Func: 7632, Callee: 7604, File: 7490, Line: 2423, Column: 36},
-	{Func: 7632, Callee: 6855, File: 7490, Line: 2424, Column: 2},
-	{Func: 7632, Callee: 7589, File: 7490, Line: 2425, Column: 14},
-	{Func: 7632, Callee: 6843, File: 7490, Line: 2426, Column: 10},
-	{Func: 7632, Callee: 6849, File: 7490, Line: 2427, Column: 2},
-	{Func: 7632, Callee: 6850, File: 7490, Line: 2427, Column: 11},
-	{Func: 7632, Callee: 6849, File: 7490, Line: 2428, Column: 2},
-	{Func: 7632, Callee: 6850, File: 7490, Line: 2428, Column: 11},
-	{Func: 7632, Callee: 7362, File: 7490, Line: 2429, Column: 2},
-	{Func: 7632, Callee: 6855, File: 7490, Line: 2430, Column: 2},
-	{Func: 7632, Callee: 7604, File: 7490, Line: 2431, Column: 14},
-	{Func: 7633, Callee: 6841, File: 7490, Line: 2441, Column: 8},
-	{Func: 7633, Callee: 7604, File: 7490, Line: 2443, Column: 14},
-	{Func: 7633, Callee: 7634, File: 7490, Line: 2444, Column: 12},
-	{Func: 7633, Callee: 6853, File: 7490, Line: 2445, Column: 12},
-	{Func: 7633, Callee: 6853, File: 7490, Line: 2446, Column: 13},
-	{Func: 7633, Callee: 6853, File: 7490, Line: 2447, Column: 12},
-	{Func: 7633, Callee: 6855, File: 7490, Line: 2448, Column: 2},
-	{Func: 7633, Callee: 6849, File: 7490, Line: 2449, Column: 2},
-	{Func: 7633, Callee: 6850, File: 7490, Line: 2449, Column: 11},
-	{Func: 7633, Callee: 7604, File: 7490, Line: 2449, Column: 36},
-	{Func: 7633, Callee: 6855, File: 7490, Line: 2450, Column: 2},
-	{Func: 7633, Callee: 7533, File: 7490, Line: 2451, Column: 10},
-	{Func: 7633, Callee: 7604, File: 7490, Line: 2451, Column: 32},
-	{Func: 7633, Callee: 7589, File: 7490, Line: 2452, Column: 14},
-	{Func: 7633, Callee: 6843, File: 7490, Line: 2453, Column: 10},
-	{Func: 7633, Callee: 6849, File: 7490, Line: 2454, Column: 2},
-	{Func: 7633, Callee: 6850, File: 7490, Line: 2454, Column: 11},
-	{Func: 7633, Callee: 6849, File: 7490, Line: 2455, Column: 2},
-	{Func: 7633, Callee: 6850, File: 7490, Line: 2455, Column: 11},
-	{Func: 7633, Callee: 7362, File: 7490, Line: 2456, Column: 2},
+	{Func: 7629, Callee: 7533, File: 7490, Line: 2386, Column: 10},
+	{Func: 7629, Callee: 7604, File: 7490, Line: 2386, Column: 32},
+	{Func: 7629, Callee: 7589, File: 7490, Line: 2387, Column: 14},
+	{Func: 7629, Callee: 6843, File: 7490, Line: 2388, Column: 10},
+	{Func: 7629, Callee: 6849, File: 7490, Line: 2389, Column: 2},
+	{Func: 7629, Callee: 6850, File: 7490, Line: 2389, Column: 21},
+	{Func: 7629, Callee: 6843, File: 7490, Line: 2390, Column: 10},
+	{Func: 7629, Callee: 6849, File: 7490, Line: 2391, Column: 2},
+	{Func: 7629, Callee: 6850, File: 7490, Line: 2391, Column: 11},
+	{Func: 7629, Callee: 6849, File: 7490, Line: 2392, Column: 2},
+	{Func: 7629, Callee: 6850, File: 7490, Line: 2392, Column: 11},
+	{Func: 7629, Callee: 7362, File: 7490, Line: 2393, Column: 2},
+	{Func: 7629, Callee: 6855, File: 7490, Line: 2394, Column: 2},
+	{Func: 7629, Callee: 7604, File: 7490, Line: 2395, Column: 14},
+	{Func: 7629, Callee: 6843, File: 7490, Line: 2396, Column: 12},
+	{Func: 7629, Callee: 6849, File: 7490, Line: 2397, Column: 2},
+	{Func: 7629, Callee: 6850, File: 7490, Line: 2397, Column: 21},
+	{Func: 7630, Callee: 7604, File: 7490, Line: 2408, Column: 16},
+	{Func: 7630, Callee: 6921, File: 7490, Line: 2409, Column: 13},
+	{Func: 7630, Callee: 7631, File: 7490, Line: 2413, Column: 7},
+	{Func: 7630, Callee: 7435, File: 7490, Line: 2413, Column: 26},
+	{Func: 7630, Callee: 6865, File: 7490, Line: 2413, Column: 41},
+	{Func: 7630, Callee: 7631, File: 7490, Line: 2414, Column: 7},
+	{Func: 7630, Callee: 7435, File: 7490, Line: 2414, Column: 26},
+	{Func: 7630, Callee: 6865, File: 7490, Line: 2414, Column: 41},
+	{Func: 7630, Callee: 7631, File: 7490, Line: 2418, Column: 7},
+	{Func: 7630, Callee: 7435, File: 7490, Line: 2418, Column: 26},
+	{Func: 7630, Callee: 6865, File: 7490, Line: 2418, Column: 41},
+	{Func: 7630, Callee: 7533, File: 7490, Line: 2420, Column: 2},
+	{Func: 7632, Callee: 7604, File: 7490, Line: 2426, Column: 14},
+	{Func: 7632, Callee: 7434, File: 7490, Line: 2427, Column: 16},
+	{Func: 7632, Callee: 6853, File: 7490, Line: 2428, Column: 12},
+	{Func: 7632, Callee: 6853, File: 7490, Line: 2429, Column: 13},
+	{Func: 7632, Callee: 6853, File: 7490, Line: 2430, Column: 12},
+	{Func: 7632, Callee: 6855, File: 7490, Line: 2431, Column: 2},
+	{Func: 7632, Callee: 6849, File: 7490, Line: 2432, Column: 2},
+	{Func: 7632, Callee: 6850, File: 7490, Line: 2432, Column: 11},
+	{Func: 7632, Callee: 7604, File: 7490, Line: 2432, Column: 36},
+	{Func: 7632, Callee: 6855, File: 7490, Line: 2433, Column: 2},
+	{Func: 7632, Callee: 7589, File: 7490, Line: 2434, Column: 14},
+	{Func: 7632, Callee: 6843, File: 7490, Line: 2435, Column: 10},
+	{Func: 7632, Callee: 6849, File: 7490, Line: 2436, Column: 2},
+	{Func: 7632, Callee: 6850, File: 7490, Line: 2436, Column: 11},
+	{Func: 7632, Callee: 6849, File: 7490, Line: 2437, Column: 2},
+	{Func: 7632, Callee: 6850, File: 7490, Line: 2437, Column: 11},
+	{Func: 7632, Callee: 7362, File: 7490, Line: 2438, Column: 2},
+	{Func: 7632, Callee: 6855, File: 7490, Line: 2439, Column: 2},
+	{Func: 7632, Callee: 7604, File: 7490, Line: 2440, Column: 14},
+	{Func: 7633, Callee: 6841, File: 7490, Line: 2450, Column: 8},
+	{Func: 7633, Callee: 7604, File: 7490, Line: 2452, Column: 14},
+	{Func: 7633, Callee: 7634, File: 7490, Line: 2453, Column: 12},
+	{Func: 7633, Callee: 6853, File: 7490, Line: 2454, Column: 12},
+	{Func: 7633, Callee: 6853, File: 7490, Line: 2455, Column: 13},
+	{Func: 7633, Callee: 6853, File: 7490, Line: 2456, Column: 12},
 	{Func: 7633, Callee: 6855, File: 7490, Line: 2457, Column: 2},
-	{Func: 7633, Callee: 7604, File: 7490, Line: 2458, Column: 14},
-	{Func: 7635, Callee: 7604, File: 7490, Line: 2467, Column: 14},
-	{Func: 7635, Callee: 5934, File: 7490, Line: 2468, Column: 26},
-	{Func: 7635, Callee: 7604, File: 7490, Line: 2471, Column: 18},
-	{Func: 7635, Callee: 6843, File: 7490, Line: 2472, Column: 12},
-	{Func: 7635, Callee: 6849, File: 7490, Line: 2473, Column: 3},
-	{Func: 7635, Callee: 6850, File: 7490, Line: 2473, Column: 12},
-	{Func: 7635, Callee: 7631, File: 7490, Line: 2474, Column: 7},
-	{Func: 7635, Callee: 6921, File: 7490, Line: 2474, Column: 58},
-	{Func: 7635, Callee: 138, File: 7490, Line: 2475, Column: 8},
-	{Func: 7635, Callee: 7589, File: 7490, Line: 2475, Column: 22},
-	{Func: 7635, Callee: 7631, File: 7490, Line: 2477, Column: 6},
-	{Func: 7635, Callee: 7604, File: 7490, Line: 2477, Column: 29},
-	{Func: 7635, Callee: 6921, File: 7490, Line: 2477, Column: 95},
-	{Func: 7635, Callee: 7604, File: 7490, Line: 2478, Column: 14},
-	{Func: 7635, Callee: 6843, File: 7490, Line: 2479, Column: 10},
-	{Func: 7635, Callee: 6849, File: 7490, Line: 2480, Column: 2},
-	{Func: 7635, Callee: 6850, File: 7490, Line: 2480, Column: 21},
-	{Func: 7636, Callee: 41, File: 7490, Line: 2493, Column: 5},
-	{Func: 7636, Callee: 5934, File: 7490, Line: 2493, Column: 19},
-	{Func: 7636, Callee: 6841, File: 7490, Line: 2494, Column: 8},
-	{Func: 7636, Callee: 41, File: 7490, Line: 2494, Column: 26},
-	{Func: 7636, Callee: 5934, File: 7490, Line: 2494, Column: 58},
-	{Func: 7636, Callee: 7542, File: 7490, Line: 2500, Column: 15},
-	{Func: 7636, Callee: 481, File: 7490, Line: 2501, Column: 10},
-	{Func: 7636, Callee: 7519, File: 7490, Line: 2505, Column: 25},
-	{Func: 7636, Callee: 138, File: 7490, Line: 2506, Column: 11},
-	{Func: 7636, Callee: 7608, File: 7490, Line: 2506, Column: 23},
-	{Func: 7636, Callee: 6843, File: 7490, Line: 2508, Column: 12},
-	{Func: 7636, Callee: 6849, File: 7490, Line: 2509, Column: 4},
-	{Func: 7636, Callee: 6850, File: 7490, Line: 2509, Column: 13},
-	{Func: 7636, Callee: 138, File: 7490, Line: 2510, Column: 11},
-	{Func: 7636, Callee: 138, File: 7490, Line: 2512, Column: 9},
-	{Func: 7636, Callee: 6865, File: 7490, Line: 2512, Column: 20},
-	{Func: 7636, Callee: 6853, File: 7490, Line: 2514, Column: 12},
-	{Func: 7636, Callee: 6853, File: 7490, Line: 2515, Column: 13},
-	{Func: 7636, Callee: 6853, File: 7490, Line: 2516, Column: 12},
-	{Func: 7636, Callee: 6855, File: 7490, Line: 2517, Column: 2},
-	{Func: 7636, Callee: 6849, File: 7490, Line: 2518, Column: 2},
-	{Func: 7636, Callee: 6850, File: 7490, Line: 2518, Column: 11},
-	{Func: 7636, Callee: 7604, File: 7490, Line: 2518, Column: 36},
-	{Func: 7636, Callee: 6855, File: 7490, Line: 2519, Column: 2},
-	{Func: 7636, Callee: 7604, File: 7490, Line: 2520, Column: 14},
-	{Func: 7636, Callee: 6853, File: 7490, Line: 2522, Column: 13},
-	{Func: 7636, Callee: 6853, File: 7490, Line: 2523, Column: 14},
-	{Func: 7636, Callee: 6849, File: 7490, Line: 2524, Column: 3},
-	{Func: 7636, Callee: 6850, File: 7490, Line: 2524, Column: 12},
-	{Func: 7636, Callee: 7435, File: 7490, Line: 2524, Column: 33},
-	{Func: 7636, Callee: 6921, File: 7490, Line: 2524, Column: 46},
-	{Func: 7636, Callee: 6855, File: 7490, Line: 2525, Column: 3},
-	{Func: 7636, Callee: 7519, File: 7490, Line: 2527, Column: 27},
-	{Func: 7636, Callee: 7609, File: 7490, Line: 2528, Column: 16},
-	{Func: 7636, Callee: 6849, File: 7490, Line: 2529, Column: 4},
-	{Func: 7636, Callee: 6850, File: 7490, Line: 2529, Column: 13},
-	{Func: 7636, Callee: 7589, File: 7490, Line: 2531, Column: 16},
-	{Func: 7636, Callee: 6849, File: 7490, Line: 2532, Column: 4},
-	{Func: 7636, Callee: 6850, File: 7490, Line: 2532, Column: 13},
-	{Func: 7636, Callee: 6849, File: 7490, Line: 2534, Column: 3},
-	{Func: 7636, Callee: 6850, File: 7490, Line: 2534, Column: 12},
-	{Func: 7636, Callee: 6865, File: 7490, Line: 2534, Column: 35},
-	{Func: 7636, Callee: 7362, File: 7490, Line: 2535, Column: 3},
-	{Func: 7636, Callee: 6855, File: 7490, Line: 2536, Column: 3},
-	{Func: 7636, Callee: 7604, File: 7490, Line: 2538, Column: 14},
-	{Func: 7636, Callee: 7362, File: 7490, Line: 2539, Column: 2},
-	{Func: 7636, Callee: 6855, File: 7490, Line: 2540, Column: 2},
-	{Func: 7636, Callee: 7604, File: 7490, Line: 2541, Column: 14},
-	{Func: 7636, Callee: 5934, File: 7490, Line: 2542, Column: 14},
-	{Func: 7636, Callee: 6843, File: 7490, Line: 2546, Column: 12},
-	{Func: 7636, Callee: 6849, File: 7490, Line: 2547, Column: 3},
-	{Func: 7636, Callee: 6850, File: 7490, Line: 2547, Column: 12},
-	{Func: 7636, Callee: 7631, File: 7490, Line: 2548, Column: 7},
-	{Func: 7636, Callee: 6921, File: 7490, Line: 2548, Column: 62},
-	{Func: 7636, Callee: 6843, File: 7490, Line: 2550, Column: 10},
-	{Func: 7636, Callee: 6849, File: 7490, Line: 2551, Column: 2},
-	{Func: 7636, Callee: 6850, File: 7490, Line: 2551, Column: 21},
-	{Func: 7637, Callee: 7604, File: 7490, Line: 2560, Column: 14},
-	{Func: 7637, Callee: 7604, File: 7490, Line: 2561, Column: 16},
-	{Func: 7637, Callee: 6843, File: 7490, Line: 2562, Column: 12},
-	{Func: 7637, Callee: 6849, File: 7490, Line: 2563, Column: 2},
-	{Func: 7637, Callee: 6850, File: 7490, Line: 2563, Column: 11},
-	{Func: 7637, Callee: 6853, File: 7490, Line: 2564, Column: 12},
-	{Func: 7637, Callee: 6841, File: 7490, Line: 2567, Column: 9},
-	{Func: 7637, Callee: 7497, File: 7490, Line: 2569, Column: 24},
-	{Func: 7637, Callee: 6853, File: 7490, Line: 2570, Column: 13},
-	{Func: 7637, Callee: 6853, File: 7490, Line: 2571, Column: 14},
-	{Func: 7637, Callee: 6849, File: 7490, Line: 2572, Column: 3},
-	{Func: 7637, Callee: 6850, File: 7490, Line: 2572, Column: 12},
-	{Func: 7637, Callee: 7435, File: 7490, Line: 2572, Column: 33},
-	{Func: 7637, Callee: 6921, File: 7490, Line: 2572, Column: 48},
-	{Func: 7637, Callee: 6855, File: 7490, Line: 2573, Column: 3},
-	{Func: 7637, Callee: 7605, File: 7490, Line: 2574, Column: 15},
-	{Func: 7637, Callee: 7545, File: 7490, Line: 2574, Column: 44},
-	{Func: 7637, Callee: 6849, File: 7490, Line: 2575, Column: 3},
-	{Func: 7637, Callee: 6850, File: 7490, Line: 2575, Column: 12},
-	{Func: 7637, Callee: 7362, File: 7490, Line: 2576, Column: 3},
-	{Func: 7637, Callee: 6855, File: 7490, Line: 2577, Column: 3},
-	{Func: 7637, Callee: 7604, File: 7490, Line: 2579, Column: 17},
-	{Func: 7637, Callee: 7617, File: 7490, Line: 2580, Column: 6},
-	{Func: 7637, Callee: 6855, File: 7490, Line: 2581, Column: 2},
-	{Func: 7638, Callee: 6934, File: 7490, Line: 2591, Column: 6},
-	{Func: 7638, Callee: 6841, File: 7490, Line: 2599, Column: 8},
-	{Func: 7638, Callee: 140, File: 7490, Line: 2602, Column: 30},
-	{Func: 7638, Callee: 140, File: 7490, Line: 2602, Column: 50},
-	{Func: 7638, Callee: 6841, File: 7490, Line: 2603, Column: 8},
-	{Func: 7638, Callee: 140, File: 7490, Line: 2603, Column: 63},
-	{Func: 7638, Callee: 138, File: 7490, Line: 2607, Column: 8},
-	{Func: 7638, Callee: 7533, File: 7490, Line: 2607, Column: 18},
-	{Func: 7638, Callee: 6843, File: 7490, Line: 2609, Column: 10},
-	{Func: 7638, Callee: 6850, File: 7490, Line: 2610, Column: 23},
-	{Func: 7638, Callee: 140, File: 7490, Line: 2611, Column: 5},
-	{Func: 7638, Callee: 6849, File: 7490, Line: 2612, Column: 3},
-	{Func: 7638, Callee: 6853, File: 7490, Line: 2615, Column: 35},
-	{Func: 7638, Callee: 6843, File: 7490, Line: 2615, Column: 56},
-	{Func: 7638, Callee: 7283, File: 7490, Line: 2615, Column: 69},
-	{Func: 7638, Callee: 6849, File: 7490, Line: 2616, Column: 2},
-	{Func: 7638, Callee: 7284, File: 7490, Line: 2617, Column: 6},
-	{Func: 7639, Callee: 6853, File: 7490, Line: 2624, Column: 12},
-	{Func: 7639, Callee: 6853, File: 7490, Line: 2625, Column: 11},
-	{Func: 7639, Callee: 6849, File: 7490, Line: 2626, Column: 2},
-	{Func: 7639, Callee: 6850, File: 7490, Line: 2626, Column: 11},
-	{Func: 7639, Callee: 6855, File: 7490, Line: 2627, Column: 2},
-	{Func: 7639, Callee: 7604, File: 7490, Line: 2628, Column: 17},
-	{Func: 7639, Callee: 7617, File: 7490, Line: 2629, Column: 6},
-	{Func: 7639, Callee: 6855, File: 7490, Line: 2630, Column: 2},
-	{Func: 7640, Callee: 138, File: 7490, Line: 2644, Column: 10},
-	{Func: 7640, Callee: 138, File: 7490, Line: 2646, Column: 10},
-	{Func: 7640, Callee: 6841, File: 7490, Line: 2648, Column: 10},
-	{Func: 7640, Callee: 6843, File: 7490, Line: 2651, Column: 11},
-	{Func: 7640, Callee: 6849, File: 7490, Line: 2652, Column: 3},
-	{Func: 7640, Callee: 6850, File: 7490, Line: 2652, Column: 22},
-	{Func: 7640, Callee: 6849, File: 7490, Line: 2653, Column: 3},
-	{Func: 7640, Callee: 6850, File: 7490, Line: 2653, Column: 12},
-	{Func: 7640, Callee: 6841, File: 7490, Line: 2656, Column: 7},
-	{Func: 7641, Callee: 6841, File: 7490, Line: 3950, Column: 8},
-	{Func: 7641, Callee: 6843, File: 7490, Line: 3952, Column: 10},
-	{Func: 7641, Callee: 6849, File: 7490, Line: 3953, Column: 2},
-	{Func: 7641, Callee: 6850, File: 7490, Line: 3953, Column: 11},
-	{Func: 7641, Callee: 7521, File: 7490, Line: 3954, Column: 6},
-	{Func: 7641, Callee: 6843, File: 7490, Line: 3955, Column: 13},
-	{Func: 7641, Callee: 7071, File: 7490, Line: 3955, Column: 26},
-	{Func: 7641, Callee: 6849, File: 7490, Line: 3956, Column: 2},
-	{Func: 7641, Callee: 6850, File: 7490, Line: 3956, Column: 11},
-	{Func: 7641, Callee: 6865, File: 7490, Line: 3957, Column: 13},
-	{Func: 7641, Callee: 6865, File: 7490, Line: 3958, Column: 12},
-	{Func: 7641, Callee: 6865, File: 7490, Line: 3959, Column: 12},
-	{Func: 7641, Callee: 6853, File: 7490, Line: 3960, Column: 12},
-	{Func: 7641, Callee: 6853, File: 7490, Line: 3961, Column: 13},
-	{Func: 7641, Callee: 6853, File: 7490, Line: 3962, Column: 13},
-	{Func: 7641, Callee: 6853, File: 7490, Line: 3963, Column: 13},
-	{Func: 7641, Callee: 6853, File: 7490, Line: 3964, Column: 14},
-	{Func: 7641, Callee: 6853, File: 7490, Line: 3965, Column: 14},
-	{Func: 7641, Callee: 6853, File: 7490, Line: 3966, Column: 15},
-	{Func: 7641, Callee: 6855, File: 7490, Line: 3967, Column: 2},
-	{Func: 7641, Callee: 6843, File: 7490, Line: 3968, Column: 12},
-	{Func: 7641, Callee: 6849, File: 7490, Line: 3969, Column: 2},
-	{Func: 7641, Callee: 6850, File: 7490, Line: 3969, Column: 11},
-	{Func: 7641, Callee: 6849, File: 7490, Line: 3970, Column: 2},
-	{Func: 7641, Callee: 6850, File: 7490, Line: 3970, Column: 11},
-	{Func: 7641, Callee: 6849, File: 7490, Line: 3971, Column: 2},
-	{Func: 7641, Callee: 6850, File: 7490, Line: 3971, Column: 11},
-	{Func: 7641, Callee: 7435, File: 7490, Line: 3971, Column: 32},
-	{Func: 7641, Callee: 6855, File: 7490, Line: 3972, Column: 2},
-	{Func: 7641, Callee: 6843, File: 7490, Line: 3973, Column: 10},
-	{Func: 7641, Callee: 6849, File: 7490, Line: 3974, Column: 2},
-	{Func: 7641, Callee: 6850, File: 7490, Line: 3974, Column: 11},
-	{Func: 7641, Callee: 6843, File: 7490, Line: 3975, Column: 14},
-	{Func: 7641, Callee: 6849, File: 7490, Line: 3976, Column: 2},
-	{Func: 7641, Callee: 6850, File: 7490, Line: 3976, Column: 11},
-	{Func: 7641, Callee: 6849, File: 7490, Line: 3977, Column: 2},
-	{Func: 7641, Callee: 6850, File: 7490, Line: 3977, Column: 11},
-	{Func: 7641, Callee: 6843, File: 7490, Line: 3978, Column: 11},
+	{Func: 7633, Callee: 6849, File: 7490, Line: 2458, Column: 2},
+	{Func: 7633, Callee: 6850, File: 7490, Line: 2458, Column: 11},
+	{Func: 7633, Callee: 7604, File: 7490, Line: 2458, Column: 36},
+	{Func: 7633, Callee: 6855, File: 7490, Line: 2459, Column: 2},
+	{Func: 7633, Callee: 7533, File: 7490, Line: 2460, Column: 10},
+	{Func: 7633, Callee: 7604, File: 7490, Line: 2460, Column: 32},
+	{Func: 7633, Callee: 7589, File: 7490, Line: 2461, Column: 14},
+	{Func: 7633, Callee: 6843, File: 7490, Line: 2462, Column: 10},
+	{Func: 7633, Callee: 6849, File: 7490, Line: 2463, Column: 2},
+	{Func: 7633, Callee: 6850, File: 7490, Line: 2463, Column: 11},
+	{Func: 7633, Callee: 6849, File: 7490, Line: 2464, Column: 2},
+	{Func: 7633, Callee: 6850, File: 7490, Line: 2464, Column: 11},
+	{Func: 7633, Callee: 7362, File: 7490, Line: 2465, Column: 2},
+	{Func: 7633, Callee: 6855, File: 7490, Line: 2466, Column: 2},
+	{Func: 7633, Callee: 7604, File: 7490, Line: 2467, Column: 14},
+	{Func: 7635, Callee: 7604, File: 7490, Line: 2476, Column: 14},
+	{Func: 7635, Callee: 5934, File: 7490, Line: 2477, Column: 26},
+	{Func: 7635, Callee: 7604, File: 7490, Line: 2480, Column: 18},
+	{Func: 7635, Callee: 6843, File: 7490, Line: 2481, Column: 12},
+	{Func: 7635, Callee: 6849, File: 7490, Line: 2482, Column: 3},
+	{Func: 7635, Callee: 6850, File: 7490, Line: 2482, Column: 12},
+	{Func: 7635, Callee: 7631, File: 7490, Line: 2483, Column: 7},
+	{Func: 7635, Callee: 6921, File: 7490, Line: 2483, Column: 58},
+	{Func: 7635, Callee: 138, File: 7490, Line: 2484, Column: 8},
+	{Func: 7635, Callee: 7589, File: 7490, Line: 2484, Column: 22},
+	{Func: 7635, Callee: 7631, File: 7490, Line: 2486, Column: 6},
+	{Func: 7635, Callee: 7604, File: 7490, Line: 2486, Column: 29},
+	{Func: 7635, Callee: 6921, File: 7490, Line: 2486, Column: 95},
+	{Func: 7635, Callee: 7604, File: 7490, Line: 2487, Column: 14},
+	{Func: 7635, Callee: 6843, File: 7490, Line: 2488, Column: 10},
+	{Func: 7635, Callee: 6849, File: 7490, Line: 2489, Column: 2},
+	{Func: 7635, Callee: 6850, File: 7490, Line: 2489, Column: 21},
+	{Func: 7636, Callee: 41, File: 7490, Line: 2502, Column: 5},
+	{Func: 7636, Callee: 5934, File: 7490, Line: 2502, Column: 19},
+	{Func: 7636, Callee: 6841, File: 7490, Line: 2503, Column: 8},
+	{Func: 7636, Callee: 41, File: 7490, Line: 2503, Column: 26},
+	{Func: 7636, Callee: 5934, File: 7490, Line: 2503, Column: 58},
+	{Func: 7636, Callee: 7542, File: 7490, Line: 2509, Column: 15},
+	{Func: 7636, Callee: 481, File: 7490, Line: 2510, Column: 10},
+	{Func: 7636, Callee: 7519, File: 7490, Line: 2514, Column: 25},
+	{Func: 7636, Callee: 138, File: 7490, Line: 2515, Column: 11},
+	{Func: 7636, Callee: 7608, File: 7490, Line: 2515, Column: 23},
+	{Func: 7636, Callee: 6843, File: 7490, Line: 2517, Column: 12},
+	{Func: 7636, Callee: 6849, File: 7490, Line: 2518, Column: 4},
+	{Func: 7636, Callee: 6850, File: 7490, Line: 2518, Column: 13},
+	{Func: 7636, Callee: 138, File: 7490, Line: 2519, Column: 11},
+	{Func: 7636, Callee: 138, File: 7490, Line: 2521, Column: 9},
+	{Func: 7636, Callee: 6865, File: 7490, Line: 2521, Column: 20},
+	{Func: 7636, Callee: 6853, File: 7490, Line: 2523, Column: 12},
+	{Func: 7636, Callee: 6853, File: 7490, Line: 2524, Column: 13},
+	{Func: 7636, Callee: 6853, File: 7490, Line: 2525, Column: 12},
+	{Func: 7636, Callee: 6855, File: 7490, Line: 2526, Column: 2},
+	{Func: 7636, Callee: 6849, File: 7490, Line: 2527, Column: 2},
+	{Func: 7636, Callee: 6850, File: 7490, Line: 2527, Column: 11},
+	{Func: 7636, Callee: 7604, File: 7490, Line: 2527, Column: 36},
+	{Func: 7636, Callee: 6855, File: 7490, Line: 2528, Column: 2},
+	{Func: 7636, Callee: 7604, File: 7490, Line: 2529, Column: 14},
+	{Func: 7636, Callee: 6853, File: 7490, Line: 2531, Column: 13},
+	{Func: 7636, Callee: 6853, File: 7490, Line: 2532, Column: 14},
+	{Func: 7636, Callee: 6849, File: 7490, Line: 2533, Column: 3},
+	{Func: 7636, Callee: 6850, File: 7490, Line: 2533, Column: 12},
+	{Func: 7636, Callee: 7435, File: 7490, Line: 2533, Column: 33},
+	{Func: 7636, Callee: 6921, File: 7490, Line: 2533, Column: 46},
+	{Func: 7636, Callee: 6855, File: 7490, Line: 2534, Column: 3},
+	{Func: 7636, Callee: 7519, File: 7490, Line: 2536, Column: 27},
+	{Func: 7636, Callee: 7609, File: 7490, Line: 2537, Column: 16},
+	{Func: 7636, Callee: 6849, File: 7490, Line: 2538, Column: 4},
+	{Func: 7636, Callee: 6850, File: 7490, Line: 2538, Column: 13},
+	{Func: 7636, Callee: 7589, File: 7490, Line: 2540, Column: 16},
+	{Func: 7636, Callee: 6849, File: 7490, Line: 2541, Column: 4},
+	{Func: 7636, Callee: 6850, File: 7490, Line: 2541, Column: 13},
+	{Func: 7636, Callee: 6849, File: 7490, Line: 2543, Column: 3},
+	{Func: 7636, Callee: 6850, File: 7490, Line: 2543, Column: 12},
+	{Func: 7636, Callee: 6865, File: 7490, Line: 2543, Column: 35},
+	{Func: 7636, Callee: 7362, File: 7490, Line: 2544, Column: 3},
+	{Func: 7636, Callee: 6855, File: 7490, Line: 2545, Column: 3},
+	{Func: 7636, Callee: 7604, File: 7490, Line: 2547, Column: 14},
+	{Func: 7636, Callee: 7362, File: 7490, Line: 2548, Column: 2},
+	{Func: 7636, Callee: 6855, File: 7490, Line: 2549, Column: 2},
+	{Func: 7636, Callee: 7604, File: 7490, Line: 2550, Column: 14},
+	{Func: 7636, Callee: 5934, File: 7490, Line: 2551, Column: 14},
+	{Func: 7636, Callee: 6843, File: 7490, Line: 2555, Column: 12},
+	{Func: 7636, Callee: 6849, File: 7490, Line: 2556, Column: 3},
+	{Func: 7636, Callee: 6850, File: 7490, Line: 2556, Column: 12},
+	{Func: 7636, Callee: 7631, File: 7490, Line: 2557, Column: 7},
+	{Func: 7636, Callee: 6921, File: 7490, Line: 2557, Column: 62},
+	{Func: 7636, Callee: 6843, File: 7490, Line: 2559, Column: 10},
+	{Func: 7636, Callee: 6849, File: 7490, Line: 2560, Column: 2},
+	{Func: 7636, Callee: 6850, File: 7490, Line: 2560, Column: 21},
+	{Func: 7637, Callee: 7604, File: 7490, Line: 2569, Column: 14},
+	{Func: 7637, Callee: 7604, File: 7490, Line: 2570, Column: 16},
+	{Func: 7637, Callee: 6843, File: 7490, Line: 2571, Column: 12},
+	{Func: 7637, Callee: 6849, File: 7490, Line: 2572, Column: 2},
+	{Func: 7637, Callee: 6850, File: 7490, Line: 2572, Column: 11},
+	{Func: 7637, Callee: 6853, File: 7490, Line: 2573, Column: 12},
+	{Func: 7637, Callee: 6841, File: 7490, Line: 2576, Column: 9},
+	{Func: 7637, Callee: 7497, File: 7490, Line: 2578, Column: 24},
+	{Func: 7637, Callee: 6853, File: 7490, Line: 2579, Column: 13},
+	{Func: 7637, Callee: 6853, File: 7490, Line: 2580, Column: 14},
+	{Func: 7637, Callee: 6849, File: 7490, Line: 2581, Column: 3},
+	{Func: 7637, Callee: 6850, File: 7490, Line: 2581, Column: 12},
+	{Func: 7637, Callee: 7435, File: 7490, Line: 2581, Column: 33},
+	{Func: 7637, Callee: 6921, File: 7490, Line: 2581, Column: 48},
+	{Func: 7637, Callee: 6855, File: 7490, Line: 2582, Column: 3},
+	{Func: 7637, Callee: 7605, File: 7490, Line: 2583, Column: 15},
+	{Func: 7637, Callee: 7545, File: 7490, Line: 2583, Column: 44},
+	{Func: 7637, Callee: 6849, File: 7490, Line: 2584, Column: 3},
+	{Func: 7637, Callee: 6850, File: 7490, Line: 2584, Column: 12},
+	{Func: 7637, Callee: 7362, File: 7490, Line: 2585, Column: 3},
+	{Func: 7637, Callee: 6855, File: 7490, Line: 2586, Column: 3},
+	{Func: 7637, Callee: 7604, File: 7490, Line: 2588, Column: 17},
+	{Func: 7637, Callee: 7617, File: 7490, Line: 2589, Column: 6},
+	{Func: 7637, Callee: 6855, File: 7490, Line: 2590, Column: 2},
+	{Func: 7638, Callee: 6934, File: 7490, Line: 2600, Column: 6},
+	{Func: 7638, Callee: 6841, File: 7490, Line: 2608, Column: 8},
+	{Func: 7638, Callee: 140, File: 7490, Line: 2611, Column: 30},
+	{Func: 7638, Callee: 140, File: 7490, Line: 2611, Column: 50},
+	{Func: 7638, Callee: 6841, File: 7490, Line: 2612, Column: 8},
+	{Func: 7638, Callee: 140, File: 7490, Line: 2612, Column: 63},
+	{Func: 7638, Callee: 138, File: 7490, Line: 2616, Column: 8},
+	{Func: 7638, Callee: 7533, File: 7490, Line: 2616, Column: 18},
+	{Func: 7638, Callee: 6843, File: 7490, Line: 2618, Column: 10},
+	{Func: 7638, Callee: 6850, File: 7490, Line: 2619, Column: 23},
+	{Func: 7638, Callee: 140, File: 7490, Line: 2620, Column: 5},
+	{Func: 7638, Callee: 6849, File: 7490, Line: 2621, Column: 3},
+	{Func: 7638, Callee: 6853, File: 7490, Line: 2624, Column: 35},
+	{Func: 7638, Callee: 6843, File: 7490, Line: 2624, Column: 56},
+	{Func: 7638, Callee: 7283, File: 7490, Line: 2624, Column: 69},
+	{Func: 7638, Callee: 6849, File: 7490, Line: 2625, Column: 2},
+	{Func: 7638, Callee: 7284, File: 7490, Line: 2626, Column: 6},
+	{Func: 7639, Callee: 6853, File: 7490, Line: 2633, Column: 12},
+	{Func: 7639, Callee: 6853, File: 7490, Line: 2634, Column: 11},
+	{Func: 7639, Callee: 6849, File: 7490, Line: 2635, Column: 2},
+	{Func: 7639, Callee: 6850, File: 7490, Line: 2635, Column: 11},
+	{Func: 7639, Callee: 6855, File: 7490, Line: 2636, Column: 2},
+	{Func: 7639, Callee: 7604, File: 7490, Line: 2637, Column: 17},
+	{Func: 7639, Callee: 7617, File: 7490, Line: 2638, Column: 6},
+	{Func: 7639, Callee: 6855, File: 7490, Line: 2639, Column: 2},
+	{Func: 7640, Callee: 138, File: 7490, Line: 2653, Column: 10},
+	{Func: 7640, Callee: 138, File: 7490, Line: 2655, Column: 10},
+	{Func: 7640, Callee: 6841, File: 7490, Line: 2657, Column: 10},
+	{Func: 7640, Callee: 6843, File: 7490, Line: 2660, Column: 11},
+	{Func: 7640, Callee: 6849, File: 7490, Line: 2661, Column: 3},
+	{Func: 7640, Callee: 6850, File: 7490, Line: 2661, Column: 22},
+	{Func: 7640, Callee: 6849, File: 7490, Line: 2662, Column: 3},
+	{Func: 7640, Callee: 6850, File: 7490, Line: 2662, Column: 12},
+	{Func: 7640, Callee: 6841, File: 7490, Line: 2665, Column: 7},
+	{Func: 7641, Callee: 6841, File: 7490, Line: 3959, Column: 8},
+	{Func: 7641, Callee: 6843, File: 7490, Line: 3961, Column: 10},
+	{Func: 7641, Callee: 6849, File: 7490, Line: 3962, Column: 2},
+	{Func: 7641, Callee: 6850, File: 7490, Line: 3962, Column: 11},
+	{Func: 7641, Callee: 7521, File: 7490, Line: 3963, Column: 6},
+	{Func: 7641, Callee: 6843, File: 7490, Line: 3964, Column: 13},
+	{Func: 7641, Callee: 7071, File: 7490, Line: 3964, Column: 26},
+	{Func: 7641, Callee: 6849, File: 7490, Line: 3965, Column: 2},
+	{Func: 7641, Callee: 6850, File: 7490, Line: 3965, Column: 11},
+	{Func: 7641, Callee: 6865, File: 7490, Line: 3966, Column: 13},
+	{Func: 7641, Callee: 6865, File: 7490, Line: 3967, Column: 12},
+	{Func: 7641, Callee: 6865, File: 7490, Line: 3968, Column: 12},
+	{Func: 7641, Callee: 6853, File: 7490, Line: 3969, Column: 12},
+	{Func: 7641, Callee: 6853, File: 7490, Line: 3970, Column: 13},
+	{Func: 7641, Callee: 6853, File: 7490, Line: 3971, Column: 13},
+	{Func: 7641, Callee: 6853, File: 7490, Line: 3972, Column: 13},
+	{Func: 7641, Callee: 6853, File: 7490, Line: 3973, Column: 14},
+	{Func: 7641, Callee: 6853, File: 7490, Line: 3974, Column: 14},
+	{Func: 7641, Callee: 6853, File: 7490, Line: 3975, Column: 15},
+	{Func: 7641, Callee: 6855, File: 7490, Line: 3976, Column: 2},
+	{Func: 7641, Callee: 6843, File: 7490, Line: 3977, Column: 12},
+	{Func: 7641, Callee: 6849, File: 7490, Line: 3978, Column: 2},
+	{Func: 7641, Callee: 6850, File: 7490, Line: 3978, Column: 11},
 	{Func: 7641, Callee: 6849, File: 7490, Line: 3979, Column: 2},
 	{Func: 7641, Callee: 6850, File: 7490, Line: 3979, Column: 11},
 	{Func: 7641, Callee: 6849, File: 7490, Line: 3980, Column: 2},
 	{Func: 7641, Callee: 6850, File: 7490, Line: 3980, Column: 11},
+	{Func: 7641, Callee: 7435, File: 7490, Line: 3980, Column: 32},
 	{Func: 7641, Callee: 6855, File: 7490, Line: 3981, Column: 2},
-	{Func: 7641, Callee: 6849, File: 7490, Line: 3982, Column: 2},
-	{Func: 7641, Callee: 6850, File: 7490, Line: 3982, Column: 11},
-	{Func: 7641, Callee: 7435, File: 7490, Line: 3982, Column: 32},
-	{Func: 7641, Callee: 6855, File: 7490, Line: 3983, Column: 2},
-	{Func: 7641, Callee: 6843, File: 7490, Line: 3984, Column: 13},
+	{Func: 7641, Callee: 6843, File: 7490, Line: 3982, Column: 10},
+	{Func: 7641, Callee: 6849, File: 7490, Line: 3983, Column: 2},
+	{Func: 7641, Callee: 6850, File: 7490, Line: 3983, Column: 11},
+	{Func: 7641, Callee: 6843, File: 7490, Line: 3984, Column: 14},
 	{Func: 7641, Callee: 6849, File: 7490, Line: 3985, Column: 2},
 	{Func: 7641, Callee: 6850, File: 7490, Line: 3985, Column: 11},
-	{Func: 7641, Callee: 6843, File: 7490, Line: 3986, Column: 11},
-	{Func: 7641, Callee: 6849, File: 7490, Line: 3987, Column: 2},
-	{Func: 7641, Callee: 6850, File: 7490, Line: 3987, Column: 11},
+	{Func: 7641, Callee: 6849, File: 7490, Line: 3986, Column: 2},
+	{Func: 7641, Callee: 6850, File: 7490, Line: 3986, Column: 11},
+	{Func: 7641, Callee: 6843, File: 7490, Line: 3987, Column: 11},
 	{Func: 7641, Callee: 6849, File: 7490, Line: 3988, Column: 2},
 	{Func: 7641, Callee: 6850, File: 7490, Line: 3988, Column: 11},
-	{Func: 7641, Callee: 7435, File: 7490, Line: 3988, Column: 32},
-	{Func: 7641, Callee: 6855, File: 7490, Line: 3989, Column: 2},
-	{Func: 7641, Callee: 6849, File: 7490, Line: 3990, Column: 2},
-	{Func: 7641, Callee: 6850, File: 7490, Line: 3990, Column: 11},
+	{Func: 7641, Callee: 6849, File: 7490, Line: 3989, Column: 2},
+	{Func: 7641, Callee: 6850, File: 7490, Line: 3989, Column: 11},
+	{Func: 7641, Callee: 6855, File: 7490, Line: 3990, Column: 2},
 	{Func: 7641, Callee: 6849, File: 7490, Line: 3991, Column: 2},
 	{Func: 7641, Callee: 6850, File: 7490, Line: 3991, Column: 11},
-	{Func: 7641, Callee: 7362, File: 7490, Line: 3992, Column: 2},
-	{Func: 7641, Callee: 6855, File: 7490, Line: 3993, Column: 2},
+	{Func: 7641, Callee: 7435, File: 7490, Line: 3991, Column: 32},
+	{Func: 7641, Callee: 6855, File: 7490, Line: 3992, Column: 2},
+	{Func: 7641, Callee: 6843, File: 7490, Line: 3993, Column: 13},
 	{Func: 7641, Callee: 6849, File: 7490, Line: 3994, Column: 2},
 	{Func: 7641, Callee: 6850, File: 7490, Line: 3994, Column: 11},
-	{Func: 7641, Callee: 6849, File: 7490, Line: 3995, Column: 2},
-	{Func: 7641, Callee: 6850, File: 7490, Line: 3995, Column: 11},
-	{Func: 7641, Callee: 7362, File: 7490, Line: 3996, Column: 2},
-	{Func: 7641, Callee: 6855, File: 7490, Line: 3997, Column: 2},
-	{Func: 7641, Callee: 6865, File: 7490, Line: 3998, Column: 10},
-	{Func: 7641, Callee: 6853, File: 7490, Line: 3999, Column: 13},
-	{Func: 7641, Callee: 6853, File: 7490, Line: 4000, Column: 14},
-	{Func: 7641, Callee: 6853, File: 7490, Line: 4001, Column: 13},
+	{Func: 7641, Callee: 6843, File: 7490, Line: 3995, Column: 11},
+	{Func: 7641, Callee: 6849, File: 7490, Line: 3996, Column: 2},
+	{Func: 7641, Callee: 6850, File: 7490, Line: 3996, Column: 11},
+	{Func: 7641, Callee: 6849, File: 7490, Line: 3997, Column: 2},
+	{Func: 7641, Callee: 6850, File: 7490, Line: 3997, Column: 11},
+	{Func: 7641, Callee: 7435, File: 7490, Line: 3997, Column: 32},
+	{Func: 7641, Callee: 6855, File: 7490, Line: 3998, Column: 2},
+	{Func: 7641, Callee: 6849, File: 7490, Line: 3999, Column: 2},
+	{Func: 7641, Callee: 6850, File: 7490, Line: 3999, Column: 11},
+	{Func: 7641, Callee: 6849, File: 7490, Line: 4000, Column: 2},
+	{Func: 7641, Callee: 6850, File: 7490, Line: 4000, Column: 11},
+	{Func: 7641, Callee: 7362, File: 7490, Line: 4001, Column: 2},
 	{Func: 7641, Callee: 6855, File: 7490, Line: 4002, Column: 2},
 	{Func: 7641, Callee: 6849, File: 7490, Line: 4003, Column: 2},
 	{Func: 7641, Callee: 6850, File: 7490, Line: 4003, Column: 11},
-	{Func: 7641, Callee: 7435, File: 7490, Line: 4003, Column: 32},
-	{Func: 7641, Callee: 6855, File: 7490, Line: 4004, Column: 2},
-	{Func: 7641, Callee: 6843, File: 7490, Line: 4005, Column: 12},
-	{Func: 7641, Callee: 6849, File: 7490, Line: 4006, Column: 2},
-	{Func: 7641, Callee: 6850, File: 7490, Line: 4006, Column: 11},
-	{Func: 7641, Callee: 7521, File: 7490, Line: 4007, Column: 6},
-	{Func: 7641, Callee: 6843, File: 7490, Line: 4008, Column: 10},
-	{Func: 7641, Callee: 6849, File: 7490, Line: 4009, Column: 2},
-	{Func: 7641, Callee: 6850, File: 7490, Line: 4009, Column: 11},
-	{Func: 7641, Callee: 7492, File: 7490, Line: 4010, Column: 6},
-	{Func: 7641, Callee: 6849, File: 7490, Line: 4011, Column: 2},
-	{Func: 7641, Callee: 6850, File: 7490, Line: 4011, Column: 11},
-	{Func: 7641, Callee: 7362, File: 7490, Line: 4012, Column: 2},
+	{Func: 7641, Callee: 6849, File: 7490, Line: 4004, Column: 2},
+	{Func: 7641, Callee: 6850, File: 7490, Line: 4004, Column: 11},
+	{Func: 7641, Callee: 7362, File: 7490, Line: 4005, Column: 2},
+	{Func: 7641, Callee: 6855, File: 7490, Line: 4006, Column: 2},
+	{Func: 7641, Callee: 6865, File: 7490, Line: 4007, Column: 10},
+	{Func: 7641, Callee: 6853, File: 7490, Line: 4008, Column: 13},
+	{Func: 7641, Callee: 6853, File: 7490, Line: 4009, Column: 14},
+	{Func: 7641, Callee: 6853, File: 7490, Line: 4010, Column: 13},
+	{Func: 7641, Callee: 6855, File: 7490, Line: 4011, Column: 2},
+	{Func: 7641, Callee: 6849, File: 7490, Line: 4012, Column: 2},
+	{Func: 7641, Callee: 6850, File: 7490, Line: 4012, Column: 11},
+	{Func: 7641, Callee: 7435, File: 7490, Line: 4012, Column: 32},
 	{Func: 7641, Callee: 6855, File: 7490, Line: 4013, Column: 2},
-	{Func: 7641, Callee: 7521, File: 7490, Line: 4014, Column: 6},
+	{Func: 7641, Callee: 6843, File: 7490, Line: 4014, Column: 12},
+	{Func: 7641, Callee: 6849, File: 7490, Line: 4015, Column: 2},
+	{Func: 7641, Callee: 6850, File: 7490, Line: 4015, Column: 11},
+	{Func: 7641, Callee: 7521, File: 7490, Line: 4016, Column: 6},
+	{Func: 7641, Callee: 6843, File: 7490, Line: 4017, Column: 10},
+	{Func: 7641, Callee: 6849, File: 7490, Line: 4018, Column: 2},
+	{Func: 7641, Callee: 6850, File: 7490, Line: 4018, Column: 11},
+	{Func: 7641, Callee: 7492, File: 7490, Line: 4019, Column: 6},
+	{Func: 7641, Callee: 6849, File: 7490, Line: 4020, Column: 2},
+	{Func: 7641, Callee: 6850, File: 7490, Line: 4020, Column: 11},
+	{Func: 7641, Callee: 7362, File: 7490, Line: 4021, Column: 2},
+	{Func: 7641, Callee: 6855, File: 7490, Line: 4022, Column: 2},
+	{Func: 7641, Callee: 7521, File: 7490, Line: 4023, Column: 6},
 	{Func: 7642, Callee: 7643, File: 7644, Line: 25, Column: 23},
 	{Func: 7642, Callee: 6843, File: 7644, Line: 26, Column: 13},
 	{Func: 7642, Callee: 6849, File: 7644, Line: 27, Column: 2},
@@ -545650,146 +545650,146 @@ func (pb *compiler_snb2_sfromcheck__Pb) encodeSlice(env *ergo__Env, fb *compiler
 
 //line nb2/fromcheck/codec.ergo:792
 
-//line nb2/fromcheck/codec.ergo:3947:1
+//line nb2/fromcheck/codec.ergo:3956:1
 func (pb *compiler_snb2_sfromcheck__Pb) encodeMap(env *ergo__Env, fb *compiler_snb2_sfromcheck__Fb, v int, t int, w int, seen []int) error {
-	/*line nb2/fromcheck/codec.ergo:3947:1*/ env.task.Check()
-	/*line nb2/fromcheck/codec.ergo:3948:1*/ tt := ergo__CloneType(pb.tab.Types[t])
-	/*line nb2/fromcheck/codec.ergo:3949:1*/ if pb.tab.Types[tt.Elem].Kind != uint8(5) {
-		/*line nb2/fromcheck/codec.ergo:3950:2*/ return compiler_snb2_sfromcheck__refuse("encode: a Map of " + pb.tab.Types[tt.Elem].Name + " keys")
+	/*line nb2/fromcheck/codec.ergo:3956:1*/ env.task.Check()
+	/*line nb2/fromcheck/codec.ergo:3957:1*/ tt := ergo__CloneType(pb.tab.Types[t])
+	/*line nb2/fromcheck/codec.ergo:3958:1*/ if pb.tab.Types[tt.Elem].Kind != uint8(5) {
+		/*line nb2/fromcheck/codec.ergo:3959:2*/ return compiler_snb2_sfromcheck__refuse("encode: a Map of " + pb.tab.Types[tt.Elem].Name + " keys")
 	}
-	/*line nb2/fromcheck/codec.ergo:3952:1*/ n := fb.newLocal(2)
-	/*line nb2/fromcheck/codec.ergo:3953:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(84), n, v, (-1), (-1)))
-	/*line nb2/fromcheck/codec.ergo:3954:5*/ err := pb.writerOp(env, fb, w, "BeginObject", []int{n})
-	/*line nb2/fromcheck/codec.ergo:3954:5*/ if err != nil {
-		/*line nb2/fromcheck/codec.ergo:3954:5*/ return err
+	/*line nb2/fromcheck/codec.ergo:3961:1*/ n := fb.newLocal(2)
+	/*line nb2/fromcheck/codec.ergo:3962:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(84), n, v, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:3963:5*/ err := pb.writerOp(env, fb, w, "BeginObject", []int{n})
+	/*line nb2/fromcheck/codec.ergo:3963:5*/ if err != nil {
+		/*line nb2/fromcheck/codec.ergo:3963:5*/ return err
 	}
-	/*line nb2/fromcheck/codec.ergo:3955:1*/ keys := fb.newLocal((&pb.tab).SliceOf(tt.Elem))
-	/*line nb2/fromcheck/codec.ergo:3956:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(130), keys, n, (-1), (-1)))
-	/*line nb2/fromcheck/codec.ergo:3957:1*/ var zero int
-	/*line nb2/fromcheck/codec.ergo:3957:1*/ {
-		/*line nb2/fromcheck/codec.ergo:3957:25*/ p1_inl0 := 2
-		/*line nb2/fromcheck/codec.ergo:3957:35*/ p2_inl0 := 0
-		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3957.13:630:1*/ zero = fb.newLocal(p1_inl0)
-		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3957.13:631:10*/ base_inl0 := compiler_snb2_sfromcheck__ins(uint8(1), zero, (-1), (-1), (-1))
-		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3957.13:631:1*/ fb.emit(compiler_snb2_smir__Ins{K: p2_inl0, Op: base_inl0.Op, D: base_inl0.D, A: base_inl0.A, B: base_inl0.B, C: base_inl0.C, F: base_inl0.F, Xs: base_inl0.Xs, S: base_inl0.S})
+	/*line nb2/fromcheck/codec.ergo:3964:1*/ keys := fb.newLocal((&pb.tab).SliceOf(tt.Elem))
+	/*line nb2/fromcheck/codec.ergo:3965:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(130), keys, n, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:3966:1*/ var zero int
+	/*line nb2/fromcheck/codec.ergo:3966:1*/ {
+		/*line nb2/fromcheck/codec.ergo:3966:25*/ p1_inl0 := 2
+		/*line nb2/fromcheck/codec.ergo:3966:35*/ p2_inl0 := 0
+		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3966.13:630:1*/ zero = fb.newLocal(p1_inl0)
+		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3966.13:631:10*/ base_inl0 := compiler_snb2_sfromcheck__ins(uint8(1), zero, (-1), (-1), (-1))
+		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3966.13:631:1*/ fb.emit(compiler_snb2_smir__Ins{K: p2_inl0, Op: base_inl0.Op, D: base_inl0.D, A: base_inl0.A, B: base_inl0.B, C: base_inl0.C, F: base_inl0.F, Xs: base_inl0.Xs, S: base_inl0.S})
 	}
-	/*line nb2/fromcheck/codec.ergo:3958:1*/ var one int
-	/*line nb2/fromcheck/codec.ergo:3958:1*/ {
-		/*line nb2/fromcheck/codec.ergo:3958:24*/ p1_inl1 := 2
-		/*line nb2/fromcheck/codec.ergo:3958:34*/ p2_inl1 := 1
-		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3958.12:630:1*/ one = fb.newLocal(p1_inl1)
-		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3958.12:631:10*/ base_inl1 := compiler_snb2_sfromcheck__ins(uint8(1), one, (-1), (-1), (-1))
-		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3958.12:631:1*/ fb.emit(compiler_snb2_smir__Ins{K: p2_inl1, Op: base_inl1.Op, D: base_inl1.D, A: base_inl1.A, B: base_inl1.B, C: base_inl1.C, F: base_inl1.F, Xs: base_inl1.Xs, S: base_inl1.S})
-	}
-	/*line nb2/fromcheck/codec.ergo:3959:1*/ var idx int
-	/*line nb2/fromcheck/codec.ergo:3959:1*/ {
-		/*line nb2/fromcheck/codec.ergo:3959:24*/ p1_inl2 := 2
-		/*line nb2/fromcheck/codec.ergo:3959:34*/ p2_inl2 := 0
-		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3959.12:630:1*/ idx = fb.newLocal(p1_inl2)
-		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3959.12:631:10*/ base_inl2 := compiler_snb2_sfromcheck__ins(uint8(1), idx, (-1), (-1), (-1))
-		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3959.12:631:1*/ fb.emit(compiler_snb2_smir__Ins{K: p2_inl2, Op: base_inl2.Op, D: base_inl2.D, A: base_inl2.A, B: base_inl2.B, C: base_inl2.C, F: base_inl2.F, Xs: base_inl2.Xs, S: base_inl2.S})
-	}
-	/*line nb2/fromcheck/codec.ergo:3960:1*/ top := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:3961:1*/ take_2 := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:3962:1*/ sink := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:3963:1*/ step := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:3964:1*/ shift := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:3965:1*/ place := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:3966:1*/ sorted := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:3967:1*/ var one int
 	/*line nb2/fromcheck/codec.ergo:3967:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3967.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), top, (-1), (-1)))
+		/*line nb2/fromcheck/codec.ergo:3967:24*/ p1_inl1 := 2
+		/*line nb2/fromcheck/codec.ergo:3967:34*/ p2_inl1 := 1
+		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3967.12:630:1*/ one = fb.newLocal(p1_inl1)
+		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3967.12:631:10*/ base_inl1 := compiler_snb2_sfromcheck__ins(uint8(1), one, (-1), (-1), (-1))
+		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3967.12:631:1*/ fb.emit(compiler_snb2_smir__Ins{K: p2_inl1, Op: base_inl1.Op, D: base_inl1.D, A: base_inl1.A, B: base_inl1.B, C: base_inl1.C, F: base_inl1.F, Xs: base_inl1.Xs, S: base_inl1.S})
 	}
-	/*line nb2/fromcheck/codec.ergo:3968:1*/ nxt := fb.newLocal(2)
-	/*line nb2/fromcheck/codec.ergo:3969:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(125), nxt, v, idx, (-1)))
-	/*line nb2/fromcheck/codec.ergo:3970:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(2), idx, nxt, (-1), (-1)))
-	/*line nb2/fromcheck/codec.ergo:3971:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), fb.cmpTo(idx, zero, 17), take_2, sorted))
-	/*line nb2/fromcheck/codec.ergo:3972:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3972.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), take_2, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:3968:1*/ var idx int
+	/*line nb2/fromcheck/codec.ergo:3968:1*/ {
+		/*line nb2/fromcheck/codec.ergo:3968:24*/ p1_inl2 := 2
+		/*line nb2/fromcheck/codec.ergo:3968:34*/ p2_inl2 := 0
+		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3968.12:630:1*/ idx = fb.newLocal(p1_inl2)
+		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3968.12:631:10*/ base_inl2 := compiler_snb2_sfromcheck__ins(uint8(1), idx, (-1), (-1), (-1))
+		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3968.12:631:1*/ fb.emit(compiler_snb2_smir__Ins{K: p2_inl2, Op: base_inl2.Op, D: base_inl2.D, A: base_inl2.A, B: base_inl2.B, C: base_inl2.C, F: base_inl2.F, Xs: base_inl2.Xs, S: base_inl2.S})
 	}
-	/*line nb2/fromcheck/codec.ergo:3973:1*/ k := fb.newLocal(tt.Elem)
-	/*line nb2/fromcheck/codec.ergo:3974:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(126), k, v, idx, (-1)))
-	/*line nb2/fromcheck/codec.ergo:3975:1*/ grown_1 := fb.newLocal(fb.locals[keys])
-	/*line nb2/fromcheck/codec.ergo:3976:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(85), grown_1, keys, k, (-1)))
-	/*line nb2/fromcheck/codec.ergo:3977:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(2), keys, grown_1, (-1), (-1)))
-	/*line nb2/fromcheck/codec.ergo:3978:1*/ at := fb.newLocal(2)
-	/*line nb2/fromcheck/codec.ergo:3979:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(84), at, keys, (-1), (-1)))
-	/*line nb2/fromcheck/codec.ergo:3980:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(3), at, at, one, 2))
+	/*line nb2/fromcheck/codec.ergo:3969:1*/ top := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:3970:1*/ take_2 := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:3971:1*/ sink := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:3972:1*/ step := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:3973:1*/ shift := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:3974:1*/ place := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:3975:1*/ sorted := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:3976:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3976.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), top, (-1), (-1)))
+	}
+	/*line nb2/fromcheck/codec.ergo:3977:1*/ nxt := fb.newLocal(2)
+	/*line nb2/fromcheck/codec.ergo:3978:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(125), nxt, v, idx, (-1)))
+	/*line nb2/fromcheck/codec.ergo:3979:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(2), idx, nxt, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:3980:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), fb.cmpTo(idx, zero, 17), take_2, sorted))
 	/*line nb2/fromcheck/codec.ergo:3981:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3981.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), sink, (-1), (-1)))
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3981.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), take_2, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:3982:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), fb.cmpTo(zero, at, 14), step, place))
-	/*line nb2/fromcheck/codec.ergo:3983:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3983.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), step, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:3982:1*/ k := fb.newLocal(tt.Elem)
+	/*line nb2/fromcheck/codec.ergo:3983:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(126), k, v, idx, (-1)))
+	/*line nb2/fromcheck/codec.ergo:3984:1*/ grown_1 := fb.newLocal(fb.locals[keys])
+	/*line nb2/fromcheck/codec.ergo:3985:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(85), grown_1, keys, k, (-1)))
+	/*line nb2/fromcheck/codec.ergo:3986:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(2), keys, grown_1, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:3987:1*/ at := fb.newLocal(2)
+	/*line nb2/fromcheck/codec.ergo:3988:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(84), at, keys, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:3989:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(3), at, at, one, 2))
+	/*line nb2/fromcheck/codec.ergo:3990:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3990.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), sink, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:3984:1*/ prev := fb.newLocal(2)
-	/*line nb2/fromcheck/codec.ergo:3985:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(3), prev, at, one, 2))
-	/*line nb2/fromcheck/codec.ergo:3986:1*/ pk := fb.newLocal(tt.Elem)
-	/*line nb2/fromcheck/codec.ergo:3987:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(82), pk, keys, prev, (-1)))
-	/*line nb2/fromcheck/codec.ergo:3988:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), fb.cmpTo(k, pk, 14), shift, place))
-	/*line nb2/fromcheck/codec.ergo:3989:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3989.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), shift, (-1), (-1)))
-	}
-	/*line nb2/fromcheck/codec.ergo:3990:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(83), keys, pk, at, (-1)))
-	/*line nb2/fromcheck/codec.ergo:3991:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(2), at, prev, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:3991:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), fb.cmpTo(zero, at, 14), step, place))
 	/*line nb2/fromcheck/codec.ergo:3992:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3992.2:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), sink, (-1), (-1)))
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3992.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), step, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:3993:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3993.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), place, (-1), (-1)))
-	}
-	/*line nb2/fromcheck/codec.ergo:3994:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(83), keys, k, at, (-1)))
-	/*line nb2/fromcheck/codec.ergo:3995:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(3), idx, idx, one, 1))
-	/*line nb2/fromcheck/codec.ergo:3996:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3996.2:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), top, (-1), (-1)))
-	}
-	/*line nb2/fromcheck/codec.ergo:3997:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3997.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), sorted, (-1), (-1)))
-	}
-	/*line nb2/fromcheck/codec.ergo:3998:1*/ var i int
+	/*line nb2/fromcheck/codec.ergo:3993:1*/ prev := fb.newLocal(2)
+	/*line nb2/fromcheck/codec.ergo:3994:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(3), prev, at, one, 2))
+	/*line nb2/fromcheck/codec.ergo:3995:1*/ pk := fb.newLocal(tt.Elem)
+	/*line nb2/fromcheck/codec.ergo:3996:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(82), pk, keys, prev, (-1)))
+	/*line nb2/fromcheck/codec.ergo:3997:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), fb.cmpTo(k, pk, 14), shift, place))
 	/*line nb2/fromcheck/codec.ergo:3998:1*/ {
-		/*line nb2/fromcheck/codec.ergo:3998:22*/ p1_inl12 := 2
-		/*line nb2/fromcheck/codec.ergo:3998:32*/ p2_inl12 := 0
-		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3998.10:630:1*/ i = fb.newLocal(p1_inl12)
-		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3998.10:631:10*/ base_inl12 := compiler_snb2_sfromcheck__ins(uint8(1), i, (-1), (-1), (-1))
-		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3998.10:631:1*/ fb.emit(compiler_snb2_smir__Ins{K: p2_inl12, Op: base_inl12.Op, D: base_inl12.D, A: base_inl12.A, B: base_inl12.B, C: base_inl12.C, F: base_inl12.F, Xs: base_inl12.Xs, S: base_inl12.S})
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@3998.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), shift, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:3999:1*/ wtop := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:4000:1*/ wbody := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:4001:1*/ wend := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:3999:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(83), keys, pk, at, (-1)))
+	/*line nb2/fromcheck/codec.ergo:4000:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(2), at, prev, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:4001:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@4001.2:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), sink, (-1), (-1)))
+	}
 	/*line nb2/fromcheck/codec.ergo:4002:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@4002.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), wtop, (-1), (-1)))
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@4002.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), place, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:4003:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), fb.cmpTo(i, n, 14), wbody, wend))
-	/*line nb2/fromcheck/codec.ergo:4004:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@4004.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), wbody, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:4003:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(83), keys, k, at, (-1)))
+	/*line nb2/fromcheck/codec.ergo:4004:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(3), idx, idx, one, 1))
+	/*line nb2/fromcheck/codec.ergo:4005:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@4005.2:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), top, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:4005:1*/ key := fb.newLocal(tt.Elem)
-	/*line nb2/fromcheck/codec.ergo:4006:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(82), key, keys, i, (-1)))
-	/*line nb2/fromcheck/codec.ergo:4007:5*/ err_1 := pb.writerOp(env, fb, w, "Key", []int{key})
-	/*line nb2/fromcheck/codec.ergo:4007:5*/ if err_1 != nil {
-		/*line nb2/fromcheck/codec.ergo:4007:5*/ return err_1
+	/*line nb2/fromcheck/codec.ergo:4006:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@4006.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), sorted, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:4008:1*/ e := fb.newLocal(tt.Value)
-	/*line nb2/fromcheck/codec.ergo:4009:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(122), e, v, key, (-1)))
-	/*line nb2/fromcheck/codec.ergo:4010:5*/ err_2 := pb.encodeValue(env, fb, e, tt.Value, w, seen)
-	/*line nb2/fromcheck/codec.ergo:4010:5*/ if err_2 != nil {
-		/*line nb2/fromcheck/codec.ergo:4010:5*/ return err_2
+	/*line nb2/fromcheck/codec.ergo:4007:1*/ var i int
+	/*line nb2/fromcheck/codec.ergo:4007:1*/ {
+		/*line nb2/fromcheck/codec.ergo:4007:22*/ p1_inl12 := 2
+		/*line nb2/fromcheck/codec.ergo:4007:32*/ p2_inl12 := 0
+		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@4007.10:630:1*/ i = fb.newLocal(p1_inl12)
+		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@4007.10:631:10*/ base_inl12 := compiler_snb2_sfromcheck__ins(uint8(1), i, (-1), (-1), (-1))
+		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@4007.10:631:1*/ fb.emit(compiler_snb2_smir__Ins{K: p2_inl12, Op: base_inl12.Op, D: base_inl12.D, A: base_inl12.A, B: base_inl12.B, C: base_inl12.C, F: base_inl12.F, Xs: base_inl12.Xs, S: base_inl12.S})
 	}
-	/*line nb2/fromcheck/codec.ergo:4011:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(3), i, i, one, 1))
-	/*line nb2/fromcheck/codec.ergo:4012:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@4012.2:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), wtop, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:4008:1*/ wtop := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:4009:1*/ wbody := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:4010:1*/ wend := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:4011:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@4011.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), wtop, (-1), (-1)))
 	}
+	/*line nb2/fromcheck/codec.ergo:4012:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), fb.cmpTo(i, n, 14), wbody, wend))
 	/*line nb2/fromcheck/codec.ergo:4013:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@4013.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), wend, (-1), (-1)))
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@4013.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), wbody, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:4014:5*/ err_3 := pb.writerOp(env, fb, w, "EndObject", []int{})
-	/*line nb2/fromcheck/codec.ergo:4014:5*/ if err_3 != nil {
-		/*line nb2/fromcheck/codec.ergo:4014:5*/ return err_3
+	/*line nb2/fromcheck/codec.ergo:4014:1*/ key := fb.newLocal(tt.Elem)
+	/*line nb2/fromcheck/codec.ergo:4015:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(82), key, keys, i, (-1)))
+	/*line nb2/fromcheck/codec.ergo:4016:5*/ err_1 := pb.writerOp(env, fb, w, "Key", []int{key})
+	/*line nb2/fromcheck/codec.ergo:4016:5*/ if err_1 != nil {
+		/*line nb2/fromcheck/codec.ergo:4016:5*/ return err_1
 	}
-	/*line nb2/fromcheck/codec.ergo:4015:1*/ return nil
+	/*line nb2/fromcheck/codec.ergo:4017:1*/ e := fb.newLocal(tt.Value)
+	/*line nb2/fromcheck/codec.ergo:4018:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(122), e, v, key, (-1)))
+	/*line nb2/fromcheck/codec.ergo:4019:5*/ err_2 := pb.encodeValue(env, fb, e, tt.Value, w, seen)
+	/*line nb2/fromcheck/codec.ergo:4019:5*/ if err_2 != nil {
+		/*line nb2/fromcheck/codec.ergo:4019:5*/ return err_2
+	}
+	/*line nb2/fromcheck/codec.ergo:4020:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(3), i, i, one, 1))
+	/*line nb2/fromcheck/codec.ergo:4021:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@4021.2:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), wtop, (-1), (-1)))
+	}
+	/*line nb2/fromcheck/codec.ergo:4022:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@4022.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), wend, (-1), (-1)))
+	}
+	/*line nb2/fromcheck/codec.ergo:4023:5*/ err_3 := pb.writerOp(env, fb, w, "EndObject", []int{})
+	/*line nb2/fromcheck/codec.ergo:4023:5*/ if err_3 != nil {
+		/*line nb2/fromcheck/codec.ergo:4023:5*/ return err_3
+	}
+	/*line nb2/fromcheck/codec.ergo:4024:1*/ return nil
 }
 
-//line nb2/fromcheck/codec.ergo:3948
+//line nb2/fromcheck/codec.ergo:3957
 
 //line nb2/fromcheck/codec.ergo:815:1
 func (pb *compiler_snb2_sfromcheck__Pb) encodeTuple(env *ergo__Env, fb *compiler_snb2_sfromcheck__Fb, v int, t int, w int, seen []int) error {
@@ -546108,87 +546108,87 @@ func (pb *compiler_snb2_sfromcheck__Pb) decodeNumberText(env *ergo__Env, fb *com
 
 //line nb2/fromcheck/codec.ergo:1914
 
-//line nb2/fromcheck/codec.ergo:2358:1
+//line nb2/fromcheck/codec.ergo:2367:1
 func (pb *compiler_snb2_sfromcheck__Pb) decodeMembers(env *ergo__Env, fb *compiler_snb2_sfromcheck__Fb, t int, r int, seen []int) (int, error) {
-	/*line nb2/fromcheck/codec.ergo:2358:1*/ env.task.Check()
-	/*line nb2/fromcheck/codec.ergo:2359:1*/ tt := ergo__CloneType(pb.tab.Types[t])
-	/*line nb2/fromcheck/codec.ergo:2360:1*/ if len(tt.Fields) != 1 || pb.tab.Types[tt.Fields[0].T].Kind != uint8(8) {
-		/*line nb2/fromcheck/codec.ergo:2361:2*/ return 0, compiler_snb2_sfromcheck__refuse("decode: the members of " + tt.Name + " without one slice field")
+	/*line nb2/fromcheck/codec.ergo:2367:1*/ env.task.Check()
+	/*line nb2/fromcheck/codec.ergo:2368:1*/ tt := ergo__CloneType(pb.tab.Types[t])
+	/*line nb2/fromcheck/codec.ergo:2369:1*/ if len(tt.Fields) != 1 || pb.tab.Types[tt.Fields[0].T].Kind != uint8(8) {
+		/*line nb2/fromcheck/codec.ergo:2370:2*/ return 0, compiler_snb2_sfromcheck__refuse("decode: the members of " + tt.Name + " without one slice field")
 	}
-	/*line nb2/fromcheck/codec.ergo:2363:1*/ lt := tt.Fields[0].T
-	/*line nb2/fromcheck/codec.ergo:2364:1*/ et := pb.tab.Types[lt].Elem
-	/*line nb2/fromcheck/codec.ergo:2365:1*/ entry := ergo__CloneType(pb.tab.Types[et])
-	/*line nb2/fromcheck/codec.ergo:2366:1*/ if entry.Kind != uint8(6) || len(entry.Fields) != 2 {
-		/*line nb2/fromcheck/codec.ergo:2367:2*/ return 0, compiler_snb2_sfromcheck__refuse("decode: the members of " + tt.Name + " without key and value entries")
+	/*line nb2/fromcheck/codec.ergo:2372:1*/ lt := tt.Fields[0].T
+	/*line nb2/fromcheck/codec.ergo:2373:1*/ et := pb.tab.Types[lt].Elem
+	/*line nb2/fromcheck/codec.ergo:2374:1*/ entry := ergo__CloneType(pb.tab.Types[et])
+	/*line nb2/fromcheck/codec.ergo:2375:1*/ if entry.Kind != uint8(6) || len(entry.Fields) != 2 {
+		/*line nb2/fromcheck/codec.ergo:2376:2*/ return 0, compiler_snb2_sfromcheck__refuse("decode: the members of " + tt.Name + " without key and value entries")
 	}
-	/*line nb2/fromcheck/codec.ergo:2369:13*/ v, err := pb.readerOp(env, fb, r, "BeginObject", []int{})
-	/*line nb2/fromcheck/codec.ergo:2369:13*/ _ = v
-	/*line nb2/fromcheck/codec.ergo:2369:13*/ if err != nil {
-		/*line nb2/fromcheck/codec.ergo:2369:13*/ return 0, err
+	/*line nb2/fromcheck/codec.ergo:2378:13*/ v, err := pb.readerOp(env, fb, r, "BeginObject", []int{})
+	/*line nb2/fromcheck/codec.ergo:2378:13*/ _ = v
+	/*line nb2/fromcheck/codec.ergo:2378:13*/ if err != nil {
+		/*line nb2/fromcheck/codec.ergo:2378:13*/ return 0, err
 	}
-	/*line nb2/fromcheck/codec.ergo:2370:15*/ out, err_1 := pb.zeroOf(fb, lt)
-	/*line nb2/fromcheck/codec.ergo:2370:15*/ if err_1 != nil {
-		/*line nb2/fromcheck/codec.ergo:2370:15*/ return 0, err_1
+	/*line nb2/fromcheck/codec.ergo:2379:15*/ out, err_1 := pb.zeroOf(fb, lt)
+	/*line nb2/fromcheck/codec.ergo:2379:15*/ if err_1 != nil {
+		/*line nb2/fromcheck/codec.ergo:2379:15*/ return 0, err_1
 	}
-	/*line nb2/fromcheck/codec.ergo:2371:1*/ top := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:2372:1*/ body := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:2373:1*/ end := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:2374:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2374.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), top, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2380:1*/ top := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:2381:1*/ body := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:2382:1*/ end := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:2383:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2383.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), top, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:2375:35*/ v_2, err_2 := pb.readerOp(env, fb, r, "More", []int{})
-	/*line nb2/fromcheck/codec.ergo:2375:35*/ if err_2 != nil {
-		/*line nb2/fromcheck/codec.ergo:2375:35*/ return 0, err_2
+	/*line nb2/fromcheck/codec.ergo:2384:35*/ v_2, err_2 := pb.readerOp(env, fb, r, "More", []int{})
+	/*line nb2/fromcheck/codec.ergo:2384:35*/ if err_2 != nil {
+		/*line nb2/fromcheck/codec.ergo:2384:35*/ return 0, err_2
 	}
-	/*line nb2/fromcheck/codec.ergo:2375:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), v_2, body, end))
-	/*line nb2/fromcheck/codec.ergo:2376:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2376.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), body, (-1), (-1)))
-	}
-	/*line nb2/fromcheck/codec.ergo:2377:31*/ v_3, err_3 := pb.readerOp(env, fb, r, "Key", []int{})
-	/*line nb2/fromcheck/codec.ergo:2377:31*/ if err_3 != nil {
-		/*line nb2/fromcheck/codec.ergo:2377:31*/ return 0, err_3
-	}
-	/*line nb2/fromcheck/codec.ergo:2377:1*/ var k int
-	/*line nb2/fromcheck/codec.ergo:2377:31*/ {
-		/*line nb2/fromcheck/codec.ergo:2377:84*/ p3_inl2 := entry.Fields[0].T
-		/*line nb2/fromcheck/codec.ergo:2377:31*/ if fb.locals[v_3] == p3_inl2 {
-			/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2377.10:906:2*/ k = v_3
-			/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2377.10:906:2*/ goto inl2
-		}
-		/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2377.10:908:1*/ k = fb.newLocal(p3_inl2)
-		/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2377.10:909:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(5), k, v_3, (-1), (-1)))
-	}
-	/*line nb2/fromcheck/codec.ergo:2377:31*/ inl2:
-	/*line nb2/fromcheck/codec.ergo:2377:31*/ {
-	}
-	/*line nb2/fromcheck/codec.ergo:2378:13*/ x, err_4 := pb.decodeValue(env, fb, entry.Fields[1].T, r, seen)
-	/*line nb2/fromcheck/codec.ergo:2378:13*/ if err_4 != nil {
-		/*line nb2/fromcheck/codec.ergo:2378:13*/ return 0, err_4
-	}
-	/*line nb2/fromcheck/codec.ergo:2379:1*/ e := fb.newLocal(et)
-	/*line nb2/fromcheck/codec.ergo:2380:10*/ base := compiler_snb2_sfromcheck__ins(uint8(40), e, (-1), (-1), (-1))
-	/*line nb2/fromcheck/codec.ergo:2380:1*/ fb.emit(compiler_snb2_smir__Ins{Xs: []int{k, x}, Op: base.Op, D: base.D, A: base.A, B: base.B, C: base.C, K: base.K, F: base.F, S: base.S})
-	/*line nb2/fromcheck/codec.ergo:2381:1*/ d := fb.newLocal(lt)
-	/*line nb2/fromcheck/codec.ergo:2382:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(85), d, out, e, (-1)))
-	/*line nb2/fromcheck/codec.ergo:2383:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(2), out, d, (-1), (-1)))
-	/*line nb2/fromcheck/codec.ergo:2384:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2384.2:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), top, (-1), (-1)))
-	}
+	/*line nb2/fromcheck/codec.ergo:2384:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), v_2, body, end))
 	/*line nb2/fromcheck/codec.ergo:2385:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2385.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), end, (-1), (-1)))
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2385.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), body, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:2386:13*/ v_5, err_5 := pb.readerOp(env, fb, r, "End", []int{})
-	/*line nb2/fromcheck/codec.ergo:2386:13*/ _ = v_5
-	/*line nb2/fromcheck/codec.ergo:2386:13*/ if err_5 != nil {
-		/*line nb2/fromcheck/codec.ergo:2386:13*/ return 0, err_5
+	/*line nb2/fromcheck/codec.ergo:2386:31*/ v_3, err_3 := pb.readerOp(env, fb, r, "Key", []int{})
+	/*line nb2/fromcheck/codec.ergo:2386:31*/ if err_3 != nil {
+		/*line nb2/fromcheck/codec.ergo:2386:31*/ return 0, err_3
 	}
-	/*line nb2/fromcheck/codec.ergo:2387:1*/ rec := fb.newLocal(t)
-	/*line nb2/fromcheck/codec.ergo:2388:10*/ base_1 := compiler_snb2_sfromcheck__ins(uint8(40), rec, (-1), (-1), (-1))
-	/*line nb2/fromcheck/codec.ergo:2388:1*/ fb.emit(compiler_snb2_smir__Ins{Xs: []int{out}, Op: base_1.Op, D: base_1.D, A: base_1.A, B: base_1.B, C: base_1.C, K: base_1.K, F: base_1.F, S: base_1.S})
-	/*line nb2/fromcheck/codec.ergo:2389:1*/ return rec, nil
+	/*line nb2/fromcheck/codec.ergo:2386:1*/ var k int
+	/*line nb2/fromcheck/codec.ergo:2386:31*/ {
+		/*line nb2/fromcheck/codec.ergo:2386:84*/ p3_inl2 := entry.Fields[0].T
+		/*line nb2/fromcheck/codec.ergo:2386:31*/ if fb.locals[v_3] == p3_inl2 {
+			/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2386.10:906:2*/ k = v_3
+			/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2386.10:906:2*/ goto inl2
+		}
+		/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2386.10:908:1*/ k = fb.newLocal(p3_inl2)
+		/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2386.10:909:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(5), k, v_3, (-1), (-1)))
+	}
+	/*line nb2/fromcheck/codec.ergo:2386:31*/ inl2:
+	/*line nb2/fromcheck/codec.ergo:2386:31*/ {
+	}
+	/*line nb2/fromcheck/codec.ergo:2387:13*/ x, err_4 := pb.decodeValue(env, fb, entry.Fields[1].T, r, seen)
+	/*line nb2/fromcheck/codec.ergo:2387:13*/ if err_4 != nil {
+		/*line nb2/fromcheck/codec.ergo:2387:13*/ return 0, err_4
+	}
+	/*line nb2/fromcheck/codec.ergo:2388:1*/ e := fb.newLocal(et)
+	/*line nb2/fromcheck/codec.ergo:2389:10*/ base := compiler_snb2_sfromcheck__ins(uint8(40), e, (-1), (-1), (-1))
+	/*line nb2/fromcheck/codec.ergo:2389:1*/ fb.emit(compiler_snb2_smir__Ins{Xs: []int{k, x}, Op: base.Op, D: base.D, A: base.A, B: base.B, C: base.C, K: base.K, F: base.F, S: base.S})
+	/*line nb2/fromcheck/codec.ergo:2390:1*/ d := fb.newLocal(lt)
+	/*line nb2/fromcheck/codec.ergo:2391:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(85), d, out, e, (-1)))
+	/*line nb2/fromcheck/codec.ergo:2392:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(2), out, d, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2393:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2393.2:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), top, (-1), (-1)))
+	}
+	/*line nb2/fromcheck/codec.ergo:2394:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2394.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), end, (-1), (-1)))
+	}
+	/*line nb2/fromcheck/codec.ergo:2395:13*/ v_5, err_5 := pb.readerOp(env, fb, r, "End", []int{})
+	/*line nb2/fromcheck/codec.ergo:2395:13*/ _ = v_5
+	/*line nb2/fromcheck/codec.ergo:2395:13*/ if err_5 != nil {
+		/*line nb2/fromcheck/codec.ergo:2395:13*/ return 0, err_5
+	}
+	/*line nb2/fromcheck/codec.ergo:2396:1*/ rec := fb.newLocal(t)
+	/*line nb2/fromcheck/codec.ergo:2397:10*/ base_1 := compiler_snb2_sfromcheck__ins(uint8(40), rec, (-1), (-1), (-1))
+	/*line nb2/fromcheck/codec.ergo:2397:1*/ fb.emit(compiler_snb2_smir__Ins{Xs: []int{out}, Op: base_1.Op, D: base_1.D, A: base_1.A, B: base_1.B, C: base_1.C, K: base_1.K, F: base_1.F, S: base_1.S})
+	/*line nb2/fromcheck/codec.ergo:2398:1*/ return rec, nil
 }
 
-//line nb2/fromcheck/codec.ergo:2359
+//line nb2/fromcheck/codec.ergo:2368
 
 //line nb2/fromcheck/codec.ergo:1676:1
 func (pb *compiler_snb2_sfromcheck__Pb) decodeNullable(env *ergo__Env, fb *compiler_snb2_sfromcheck__Fb, t int, r int, seen []int) (int, error) {
@@ -546358,417 +546358,417 @@ func (pb *compiler_snb2_sfromcheck__Pb) decodePair(env *ergo__Env, fb *compiler_
 
 //line nb2/fromcheck/codec.ergo:1932
 
-//line nb2/fromcheck/codec.ergo:2396:1
+//line nb2/fromcheck/codec.ergo:2405:1
 func (pb *compiler_snb2_sfromcheck__Pb) decodeBasic(env *ergo__Env, fb *compiler_snb2_sfromcheck__Fb, t int, r int) (int, error) {
-	/*line nb2/fromcheck/codec.ergo:2396:1*/ env.task.Check()
-	/*line nb2/fromcheck/codec.ergo:2397:1*/ tt := ergo__CloneType(pb.tab.Types[t])
-	/*line nb2/fromcheck/codec.ergo:2398:10*/ var op string
-	/*line nb2/fromcheck/codec.ergo:2398:10*/ if tt.Kind == uint8(1) {
-		/*line nb2/fromcheck/codec.ergo:2398:36*/ op = "Bool"
+	/*line nb2/fromcheck/codec.ergo:2405:1*/ env.task.Check()
+	/*line nb2/fromcheck/codec.ergo:2406:1*/ tt := ergo__CloneType(pb.tab.Types[t])
+	/*line nb2/fromcheck/codec.ergo:2407:10*/ var op string
+	/*line nb2/fromcheck/codec.ergo:2407:10*/ if tt.Kind == uint8(1) {
+		/*line nb2/fromcheck/codec.ergo:2407:36*/ op = "Bool"
 	} else {
-		/*line nb2/fromcheck/codec.ergo:2398:50*/ if tt.Kind == uint8(5) {
-			/*line nb2/fromcheck/codec.ergo:2398:78*/ op = "String"
+		/*line nb2/fromcheck/codec.ergo:2407:50*/ if tt.Kind == uint8(5) {
+			/*line nb2/fromcheck/codec.ergo:2407:78*/ op = "String"
 		} else {
-			/*line nb2/fromcheck/codec.ergo:2398:94*/ if tt.Kind == uint8(4) {
-				/*line nb2/fromcheck/codec.ergo:2398:121*/ op = "Float"
+			/*line nb2/fromcheck/codec.ergo:2407:94*/ if tt.Kind == uint8(4) {
+				/*line nb2/fromcheck/codec.ergo:2407:121*/ op = "Float"
 			} else {
-				/*line nb2/fromcheck/codec.ergo:2398:136*/ if tt.Kind == uint8(3) {
-					/*line nb2/fromcheck/codec.ergo:2398:162*/ op = "Uint"
+				/*line nb2/fromcheck/codec.ergo:2407:136*/ if tt.Kind == uint8(3) {
+					/*line nb2/fromcheck/codec.ergo:2407:162*/ op = "Uint"
 				} else {
-					/*line nb2/fromcheck/codec.ergo:2398:178*/ op = "Int"
+					/*line nb2/fromcheck/codec.ergo:2407:178*/ op = "Int"
 				}
 			}
 		}
 	}
-	/*line nb2/fromcheck/codec.ergo:2399:15*/ raw, err := pb.readerOp(env, fb, r, op, []int{})
-	/*line nb2/fromcheck/codec.ergo:2399:15*/ if err != nil {
-		/*line nb2/fromcheck/codec.ergo:2399:15*/ return 0, err
+	/*line nb2/fromcheck/codec.ergo:2408:15*/ raw, err := pb.readerOp(env, fb, r, op, []int{})
+	/*line nb2/fromcheck/codec.ergo:2408:15*/ if err != nil {
+		/*line nb2/fromcheck/codec.ergo:2408:15*/ return 0, err
 	}
-	/*line nb2/fromcheck/codec.ergo:2400:1*/ var want_1 int
-	/*line nb2/fromcheck/codec.ergo:2400:1*/ {
-		/*line nb2/fromcheck/codec.ergo:2400:32*/ p2_inl0 := tt.Name
-		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2400.13:636:1*/ want_1 = fb.newLocal(3)
-		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2400.13:637:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(80), want_1, pb.strIndex(p2_inl0), (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2409:1*/ var want_1 int
+	/*line nb2/fromcheck/codec.ergo:2409:1*/ {
+		/*line nb2/fromcheck/codec.ergo:2409:32*/ p2_inl0 := tt.Name
+		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2409.13:636:1*/ want_1 = fb.newLocal(3)
+		/*line nb2/fromcheck/expr.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2409.13:637:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(80), want_1, pb.strIndex(p2_inl0), (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:2401:1*/ if tt.Kind == uint8(2) && tt.Size < 8 {
-		/*line nb2/fromcheck/codec.ergo:2402:2*/ half := 1 << (8*tt.Size - 1)
-		/*line nb2/fromcheck/codec.ergo:2403:2*/ rawT := fb.locals[raw]
-		/*line nb2/fromcheck/codec.ergo:2404:6*/ err_1 := pb.wireFailIf(env, fb, fb.cmpTo(raw, fb.constInt(rawT, 0-half), 14), r, "WireWrongKind", "Want", want_1)
-		/*line nb2/fromcheck/codec.ergo:2404:6*/ if err_1 != nil {
-			/*line nb2/fromcheck/codec.ergo:2404:6*/ return 0, err_1
+	/*line nb2/fromcheck/codec.ergo:2410:1*/ if tt.Kind == uint8(2) && tt.Size < 8 {
+		/*line nb2/fromcheck/codec.ergo:2411:2*/ half := 1 << (8*tt.Size - 1)
+		/*line nb2/fromcheck/codec.ergo:2412:2*/ rawT := fb.locals[raw]
+		/*line nb2/fromcheck/codec.ergo:2413:6*/ err_1 := pb.wireFailIf(env, fb, fb.cmpTo(raw, fb.constInt(rawT, 0-half), 14), r, "WireWrongKind", "Want", want_1)
+		/*line nb2/fromcheck/codec.ergo:2413:6*/ if err_1 != nil {
+			/*line nb2/fromcheck/codec.ergo:2413:6*/ return 0, err_1
 		}
-		/*line nb2/fromcheck/codec.ergo:2405:6*/ err_2 := pb.wireFailIf(env, fb, fb.cmpTo(raw, fb.constInt(rawT, half-1), 16), r, "WireWrongKind", "Want", want_1)
-		/*line nb2/fromcheck/codec.ergo:2405:6*/ if err_2 != nil {
-			/*line nb2/fromcheck/codec.ergo:2405:6*/ return 0, err_2
-		}
-	}
-	/*line nb2/fromcheck/codec.ergo:2407:1*/ if tt.Kind == uint8(3) && tt.Size < 8 {
-		/*line nb2/fromcheck/codec.ergo:2408:2*/ max_1 := 1<<(8*tt.Size) - 1
-		/*line nb2/fromcheck/codec.ergo:2409:6*/ err_3 := pb.wireFailIf(env, fb, fb.cmpTo(raw, fb.constInt(fb.locals[raw], max_1), 16), r, "WireWrongKind", "Want", want_1)
-		/*line nb2/fromcheck/codec.ergo:2409:6*/ if err_3 != nil {
-			/*line nb2/fromcheck/codec.ergo:2409:6*/ return 0, err_3
+		/*line nb2/fromcheck/codec.ergo:2414:6*/ err_2 := pb.wireFailIf(env, fb, fb.cmpTo(raw, fb.constInt(rawT, half-1), 16), r, "WireWrongKind", "Want", want_1)
+		/*line nb2/fromcheck/codec.ergo:2414:6*/ if err_2 != nil {
+			/*line nb2/fromcheck/codec.ergo:2414:6*/ return 0, err_2
 		}
 	}
-	/*line nb2/fromcheck/codec.ergo:2411:1*/ {
-		/*line nb2/fromcheck/codec.ergo:2411:1*/ if fb.locals[raw] == t {
-			/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2411.2:906:2*/ return raw, nil
+	/*line nb2/fromcheck/codec.ergo:2416:1*/ if tt.Kind == uint8(3) && tt.Size < 8 {
+		/*line nb2/fromcheck/codec.ergo:2417:2*/ max_1 := 1<<(8*tt.Size) - 1
+		/*line nb2/fromcheck/codec.ergo:2418:6*/ err_3 := pb.wireFailIf(env, fb, fb.cmpTo(raw, fb.constInt(fb.locals[raw], max_1), 16), r, "WireWrongKind", "Want", want_1)
+		/*line nb2/fromcheck/codec.ergo:2418:6*/ if err_3 != nil {
+			/*line nb2/fromcheck/codec.ergo:2418:6*/ return 0, err_3
 		}
-		/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2411.2:908:1*/ d_inl1 := fb.newLocal(t)
-		/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2411.2:909:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(5), d_inl1, raw, (-1), (-1)))
-		/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2411.2:910:1*/ return d_inl1, nil
+	}
+	/*line nb2/fromcheck/codec.ergo:2420:1*/ {
+		/*line nb2/fromcheck/codec.ergo:2420:1*/ if fb.locals[raw] == t {
+			/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2420.2:906:2*/ return raw, nil
+		}
+		/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2420.2:908:1*/ d_inl1 := fb.newLocal(t)
+		/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2420.2:909:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(5), d_inl1, raw, (-1), (-1)))
+		/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2420.2:910:1*/ return d_inl1, nil
 	}
 }
 
-//line nb2/fromcheck/codec.ergo:2397
+//line nb2/fromcheck/codec.ergo:2406
 
-//line nb2/fromcheck/codec.ergo:2416:1
+//line nb2/fromcheck/codec.ergo:2425:1
 func (pb *compiler_snb2_sfromcheck__Pb) decodeSlice(env *ergo__Env, fb *compiler_snb2_sfromcheck__Fb, t int, r int, seen []int) (int, error) {
-	/*line nb2/fromcheck/codec.ergo:2416:1*/ env.task.Check()
-	/*line nb2/fromcheck/codec.ergo:2417:13*/ v, err := pb.readerOp(env, fb, r, "BeginList", []int{})
-	/*line nb2/fromcheck/codec.ergo:2417:13*/ _ = v
-	/*line nb2/fromcheck/codec.ergo:2417:13*/ if err != nil {
-		/*line nb2/fromcheck/codec.ergo:2417:13*/ return 0, err
+	/*line nb2/fromcheck/codec.ergo:2425:1*/ env.task.Check()
+	/*line nb2/fromcheck/codec.ergo:2426:13*/ v, err := pb.readerOp(env, fb, r, "BeginList", []int{})
+	/*line nb2/fromcheck/codec.ergo:2426:13*/ _ = v
+	/*line nb2/fromcheck/codec.ergo:2426:13*/ if err != nil {
+		/*line nb2/fromcheck/codec.ergo:2426:13*/ return 0, err
 	}
-	/*line nb2/fromcheck/codec.ergo:2418:15*/ out, err_1 := pb.zeroOf(fb, t)
-	/*line nb2/fromcheck/codec.ergo:2418:15*/ if err_1 != nil {
-		/*line nb2/fromcheck/codec.ergo:2418:15*/ return 0, err_1
+	/*line nb2/fromcheck/codec.ergo:2427:15*/ out, err_1 := pb.zeroOf(fb, t)
+	/*line nb2/fromcheck/codec.ergo:2427:15*/ if err_1 != nil {
+		/*line nb2/fromcheck/codec.ergo:2427:15*/ return 0, err_1
 	}
-	/*line nb2/fromcheck/codec.ergo:2419:1*/ top := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:2420:1*/ body := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:2421:1*/ end := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:2422:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2422.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), top, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2428:1*/ top := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:2429:1*/ body := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:2430:1*/ end := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:2431:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2431.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), top, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:2423:35*/ v_2, err_2 := pb.readerOp(env, fb, r, "More", []int{})
-	/*line nb2/fromcheck/codec.ergo:2423:35*/ if err_2 != nil {
-		/*line nb2/fromcheck/codec.ergo:2423:35*/ return 0, err_2
+	/*line nb2/fromcheck/codec.ergo:2432:35*/ v_2, err_2 := pb.readerOp(env, fb, r, "More", []int{})
+	/*line nb2/fromcheck/codec.ergo:2432:35*/ if err_2 != nil {
+		/*line nb2/fromcheck/codec.ergo:2432:35*/ return 0, err_2
 	}
-	/*line nb2/fromcheck/codec.ergo:2423:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), v_2, body, end))
-	/*line nb2/fromcheck/codec.ergo:2424:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2424.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), body, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2432:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), v_2, body, end))
+	/*line nb2/fromcheck/codec.ergo:2433:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2433.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), body, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:2425:13*/ e, err_3 := pb.decodeValue(env, fb, pb.tab.Types[t].Elem, r, seen)
-	/*line nb2/fromcheck/codec.ergo:2425:13*/ if err_3 != nil {
-		/*line nb2/fromcheck/codec.ergo:2425:13*/ return 0, err_3
+	/*line nb2/fromcheck/codec.ergo:2434:13*/ e, err_3 := pb.decodeValue(env, fb, pb.tab.Types[t].Elem, r, seen)
+	/*line nb2/fromcheck/codec.ergo:2434:13*/ if err_3 != nil {
+		/*line nb2/fromcheck/codec.ergo:2434:13*/ return 0, err_3
 	}
-	/*line nb2/fromcheck/codec.ergo:2426:1*/ d := fb.newLocal(t)
-	/*line nb2/fromcheck/codec.ergo:2427:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(85), d, out, e, (-1)))
-	/*line nb2/fromcheck/codec.ergo:2428:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(2), out, d, (-1), (-1)))
-	/*line nb2/fromcheck/codec.ergo:2429:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2429.2:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), top, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2435:1*/ d := fb.newLocal(t)
+	/*line nb2/fromcheck/codec.ergo:2436:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(85), d, out, e, (-1)))
+	/*line nb2/fromcheck/codec.ergo:2437:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(2), out, d, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2438:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2438.2:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), top, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:2430:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2430.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), end, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2439:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2439.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), end, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:2431:13*/ v_4, err_4 := pb.readerOp(env, fb, r, "End", []int{})
-	/*line nb2/fromcheck/codec.ergo:2431:13*/ _ = v_4
-	/*line nb2/fromcheck/codec.ergo:2431:13*/ if err_4 != nil {
-		/*line nb2/fromcheck/codec.ergo:2431:13*/ return 0, err_4
+	/*line nb2/fromcheck/codec.ergo:2440:13*/ v_4, err_4 := pb.readerOp(env, fb, r, "End", []int{})
+	/*line nb2/fromcheck/codec.ergo:2440:13*/ _ = v_4
+	/*line nb2/fromcheck/codec.ergo:2440:13*/ if err_4 != nil {
+		/*line nb2/fromcheck/codec.ergo:2440:13*/ return 0, err_4
 	}
-	/*line nb2/fromcheck/codec.ergo:2432:1*/ return out, nil
+	/*line nb2/fromcheck/codec.ergo:2441:1*/ return out, nil
 }
 
-//line nb2/fromcheck/codec.ergo:2417
+//line nb2/fromcheck/codec.ergo:2426
 
-//line nb2/fromcheck/codec.ergo:2438:1
+//line nb2/fromcheck/codec.ergo:2447:1
 func (pb *compiler_snb2_sfromcheck__Pb) decodeMap(env *ergo__Env, fb *compiler_snb2_sfromcheck__Fb, t int, r int, seen []int) (int, error) {
-	/*line nb2/fromcheck/codec.ergo:2438:1*/ env.task.Check()
-	/*line nb2/fromcheck/codec.ergo:2439:1*/ tt := ergo__CloneType(pb.tab.Types[t])
-	/*line nb2/fromcheck/codec.ergo:2440:1*/ if pb.tab.Types[tt.Elem].Kind != uint8(5) {
-		/*line nb2/fromcheck/codec.ergo:2441:2*/ return 0, compiler_snb2_sfromcheck__refuse("decode: a Map of " + pb.tab.Types[tt.Elem].Name + " keys")
+	/*line nb2/fromcheck/codec.ergo:2447:1*/ env.task.Check()
+	/*line nb2/fromcheck/codec.ergo:2448:1*/ tt := ergo__CloneType(pb.tab.Types[t])
+	/*line nb2/fromcheck/codec.ergo:2449:1*/ if pb.tab.Types[tt.Elem].Kind != uint8(5) {
+		/*line nb2/fromcheck/codec.ergo:2450:2*/ return 0, compiler_snb2_sfromcheck__refuse("decode: a Map of " + pb.tab.Types[tt.Elem].Name + " keys")
 	}
-	/*line nb2/fromcheck/codec.ergo:2443:13*/ v, err := pb.readerOp(env, fb, r, "BeginObject", []int{})
-	/*line nb2/fromcheck/codec.ergo:2443:13*/ _ = v
-	/*line nb2/fromcheck/codec.ergo:2443:13*/ if err != nil {
-		/*line nb2/fromcheck/codec.ergo:2443:13*/ return 0, err
+	/*line nb2/fromcheck/codec.ergo:2452:13*/ v, err := pb.readerOp(env, fb, r, "BeginObject", []int{})
+	/*line nb2/fromcheck/codec.ergo:2452:13*/ _ = v
+	/*line nb2/fromcheck/codec.ergo:2452:13*/ if err != nil {
+		/*line nb2/fromcheck/codec.ergo:2452:13*/ return 0, err
 	}
-	/*line nb2/fromcheck/codec.ergo:2444:1*/ var out int
-	/*line nb2/fromcheck/codec.ergo:2444:1*/ {
-		/*line nb2/fromcheck/maps.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2444.12:26:1*/ out = fb.newLocal(t)
-		/*line nb2/fromcheck/maps.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2444.12:27:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(120), out, (-1), (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2453:1*/ var out int
+	/*line nb2/fromcheck/codec.ergo:2453:1*/ {
+		/*line nb2/fromcheck/maps.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2453.12:26:1*/ out = fb.newLocal(t)
+		/*line nb2/fromcheck/maps.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2453.12:27:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(120), out, (-1), (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:2445:1*/ top := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:2446:1*/ body := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:2447:1*/ end := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:2448:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2448.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), top, (-1), (-1)))
-	}
-	/*line nb2/fromcheck/codec.ergo:2449:35*/ v_1, err_1 := pb.readerOp(env, fb, r, "More", []int{})
-	/*line nb2/fromcheck/codec.ergo:2449:35*/ if err_1 != nil {
-		/*line nb2/fromcheck/codec.ergo:2449:35*/ return 0, err_1
-	}
-	/*line nb2/fromcheck/codec.ergo:2449:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), v_1, body, end))
-	/*line nb2/fromcheck/codec.ergo:2450:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2450.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), body, (-1), (-1)))
-	}
-	/*line nb2/fromcheck/codec.ergo:2451:31*/ v_2, err_2 := pb.readerOp(env, fb, r, "Key", []int{})
-	/*line nb2/fromcheck/codec.ergo:2451:31*/ if err_2 != nil {
-		/*line nb2/fromcheck/codec.ergo:2451:31*/ return 0, err_2
-	}
-	/*line nb2/fromcheck/codec.ergo:2451:1*/ var k int
-	/*line nb2/fromcheck/codec.ergo:2451:31*/ {
-		/*line nb2/fromcheck/codec.ergo:2451:71*/ p3_inl3 := tt.Elem
-		/*line nb2/fromcheck/codec.ergo:2451:31*/ if fb.locals[v_2] == p3_inl3 {
-			/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2451.10:906:2*/ k = v_2
-			/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2451.10:906:2*/ goto inl3
-		}
-		/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2451.10:908:1*/ k = fb.newLocal(p3_inl3)
-		/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2451.10:909:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(5), k, v_2, (-1), (-1)))
-	}
-	/*line nb2/fromcheck/codec.ergo:2451:31*/ inl3:
-	/*line nb2/fromcheck/codec.ergo:2451:31*/ {
-	}
-	/*line nb2/fromcheck/codec.ergo:2452:13*/ e, err_3 := pb.decodeValue(env, fb, tt.Value, r, seen)
-	/*line nb2/fromcheck/codec.ergo:2452:13*/ if err_3 != nil {
-		/*line nb2/fromcheck/codec.ergo:2452:13*/ return 0, err_3
-	}
-	/*line nb2/fromcheck/codec.ergo:2453:1*/ d := fb.newLocal(t)
-	/*line nb2/fromcheck/codec.ergo:2454:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(123), d, out, k, e))
-	/*line nb2/fromcheck/codec.ergo:2455:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(2), out, d, (-1), (-1)))
-	/*line nb2/fromcheck/codec.ergo:2456:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2456.2:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), top, (-1), (-1)))
-	}
+	/*line nb2/fromcheck/codec.ergo:2454:1*/ top := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:2455:1*/ body := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:2456:1*/ end := fb.newLabel()
 	/*line nb2/fromcheck/codec.ergo:2457:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2457.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), end, (-1), (-1)))
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2457.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), top, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:2458:13*/ v_4, err_4 := pb.readerOp(env, fb, r, "End", []int{})
-	/*line nb2/fromcheck/codec.ergo:2458:13*/ _ = v_4
-	/*line nb2/fromcheck/codec.ergo:2458:13*/ if err_4 != nil {
-		/*line nb2/fromcheck/codec.ergo:2458:13*/ return 0, err_4
+	/*line nb2/fromcheck/codec.ergo:2458:35*/ v_1, err_1 := pb.readerOp(env, fb, r, "More", []int{})
+	/*line nb2/fromcheck/codec.ergo:2458:35*/ if err_1 != nil {
+		/*line nb2/fromcheck/codec.ergo:2458:35*/ return 0, err_1
 	}
-	/*line nb2/fromcheck/codec.ergo:2459:1*/ return out, nil
+	/*line nb2/fromcheck/codec.ergo:2458:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), v_1, body, end))
+	/*line nb2/fromcheck/codec.ergo:2459:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2459.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), body, (-1), (-1)))
+	}
+	/*line nb2/fromcheck/codec.ergo:2460:31*/ v_2, err_2 := pb.readerOp(env, fb, r, "Key", []int{})
+	/*line nb2/fromcheck/codec.ergo:2460:31*/ if err_2 != nil {
+		/*line nb2/fromcheck/codec.ergo:2460:31*/ return 0, err_2
+	}
+	/*line nb2/fromcheck/codec.ergo:2460:1*/ var k int
+	/*line nb2/fromcheck/codec.ergo:2460:31*/ {
+		/*line nb2/fromcheck/codec.ergo:2460:71*/ p3_inl3 := tt.Elem
+		/*line nb2/fromcheck/codec.ergo:2460:31*/ if fb.locals[v_2] == p3_inl3 {
+			/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2460.10:906:2*/ k = v_2
+			/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2460.10:906:2*/ goto inl3
+		}
+		/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2460.10:908:1*/ k = fb.newLocal(p3_inl3)
+		/*line nb2/fromcheck/codec.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2460.10:909:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(5), k, v_2, (-1), (-1)))
+	}
+	/*line nb2/fromcheck/codec.ergo:2460:31*/ inl3:
+	/*line nb2/fromcheck/codec.ergo:2460:31*/ {
+	}
+	/*line nb2/fromcheck/codec.ergo:2461:13*/ e, err_3 := pb.decodeValue(env, fb, tt.Value, r, seen)
+	/*line nb2/fromcheck/codec.ergo:2461:13*/ if err_3 != nil {
+		/*line nb2/fromcheck/codec.ergo:2461:13*/ return 0, err_3
+	}
+	/*line nb2/fromcheck/codec.ergo:2462:1*/ d := fb.newLocal(t)
+	/*line nb2/fromcheck/codec.ergo:2463:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(123), d, out, k, e))
+	/*line nb2/fromcheck/codec.ergo:2464:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(2), out, d, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2465:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2465.2:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), top, (-1), (-1)))
+	}
+	/*line nb2/fromcheck/codec.ergo:2466:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2466.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), end, (-1), (-1)))
+	}
+	/*line nb2/fromcheck/codec.ergo:2467:13*/ v_4, err_4 := pb.readerOp(env, fb, r, "End", []int{})
+	/*line nb2/fromcheck/codec.ergo:2467:13*/ _ = v_4
+	/*line nb2/fromcheck/codec.ergo:2467:13*/ if err_4 != nil {
+		/*line nb2/fromcheck/codec.ergo:2467:13*/ return 0, err_4
+	}
+	/*line nb2/fromcheck/codec.ergo:2468:1*/ return out, nil
 }
 
-//line nb2/fromcheck/codec.ergo:2439
+//line nb2/fromcheck/codec.ergo:2448
 
-//line nb2/fromcheck/codec.ergo:2465:1
+//line nb2/fromcheck/codec.ergo:2474:1
 func (pb *compiler_snb2_sfromcheck__Pb) decodeTuple(env *ergo__Env, fb *compiler_snb2_sfromcheck__Fb, t int, r int, seen []int) (int, error) {
-	/*line nb2/fromcheck/codec.ergo:2465:1*/ env.task.Check()
-	/*line nb2/fromcheck/codec.ergo:2466:1*/ tt := ergo__CloneType(pb.tab.Types[t])
-	/*line nb2/fromcheck/codec.ergo:2467:13*/ v, err := pb.readerOp(env, fb, r, "BeginList", []int{})
-	/*line nb2/fromcheck/codec.ergo:2467:13*/ _ = v
-	/*line nb2/fromcheck/codec.ergo:2467:13*/ if err != nil {
-		/*line nb2/fromcheck/codec.ergo:2467:13*/ return 0, err
+	/*line nb2/fromcheck/codec.ergo:2474:1*/ env.task.Check()
+	/*line nb2/fromcheck/codec.ergo:2475:1*/ tt := ergo__CloneType(pb.tab.Types[t])
+	/*line nb2/fromcheck/codec.ergo:2476:13*/ v, err := pb.readerOp(env, fb, r, "BeginList", []int{})
+	/*line nb2/fromcheck/codec.ergo:2476:13*/ _ = v
+	/*line nb2/fromcheck/codec.ergo:2476:13*/ if err != nil {
+		/*line nb2/fromcheck/codec.ergo:2476:13*/ return 0, err
 	}
-	/*line nb2/fromcheck/codec.ergo:2468:1*/ want_1 := "a list of " + strconv.FormatInt(int64(len(tt.Fields)), 10)
-	/*line nb2/fromcheck/codec.ergo:2469:1*/ xs := []int{}
-	/*line nb2/fromcheck/codec.ergo:2470:1*/ for _, f := range tt.Fields {
-		/*line nb2/fromcheck/codec.ergo:2471:17*/ v_1, err_1 := pb.readerOp(env, fb, r, "More", []int{})
-		/*line nb2/fromcheck/codec.ergo:2471:17*/ if err_1 != nil {
-			/*line nb2/fromcheck/codec.ergo:2471:17*/ return 0, err_1
+	/*line nb2/fromcheck/codec.ergo:2477:1*/ want_1 := "a list of " + strconv.FormatInt(int64(len(tt.Fields)), 10)
+	/*line nb2/fromcheck/codec.ergo:2478:1*/ xs := []int{}
+	/*line nb2/fromcheck/codec.ergo:2479:1*/ for _, f := range tt.Fields {
+		/*line nb2/fromcheck/codec.ergo:2480:17*/ v_1, err_1 := pb.readerOp(env, fb, r, "More", []int{})
+		/*line nb2/fromcheck/codec.ergo:2480:17*/ if err_1 != nil {
+			/*line nb2/fromcheck/codec.ergo:2480:17*/ return 0, err_1
 		}
-		/*line nb2/fromcheck/codec.ergo:2471:2*/ more := v_1
-		/*line nb2/fromcheck/codec.ergo:2472:2*/ no := fb.newLocal(1)
-		/*line nb2/fromcheck/codec.ergo:2473:2*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(4), no, more, (-1), 2))
-		/*line nb2/fromcheck/codec.ergo:2474:6*/ err_2 := pb.wireFailIf(env, fb, no, r, "WireWrongKind", "Want", pb.constStr(fb, want_1))
-		/*line nb2/fromcheck/codec.ergo:2474:6*/ if err_2 != nil {
-			/*line nb2/fromcheck/codec.ergo:2474:6*/ return 0, err_2
+		/*line nb2/fromcheck/codec.ergo:2480:2*/ more := v_1
+		/*line nb2/fromcheck/codec.ergo:2481:2*/ no := fb.newLocal(1)
+		/*line nb2/fromcheck/codec.ergo:2482:2*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(4), no, more, (-1), 2))
+		/*line nb2/fromcheck/codec.ergo:2483:6*/ err_2 := pb.wireFailIf(env, fb, no, r, "WireWrongKind", "Want", pb.constStr(fb, want_1))
+		/*line nb2/fromcheck/codec.ergo:2483:6*/ if err_2 != nil {
+			/*line nb2/fromcheck/codec.ergo:2483:6*/ return 0, err_2
 		}
-		/*line nb2/fromcheck/codec.ergo:2475:21*/ v_2, err_3 := pb.decodeValue(env, fb, f.T, r, seen)
-		/*line nb2/fromcheck/codec.ergo:2475:21*/ if err_3 != nil {
-			/*line nb2/fromcheck/codec.ergo:2475:21*/ return 0, err_3
+		/*line nb2/fromcheck/codec.ergo:2484:21*/ v_2, err_3 := pb.decodeValue(env, fb, f.T, r, seen)
+		/*line nb2/fromcheck/codec.ergo:2484:21*/ if err_3 != nil {
+			/*line nb2/fromcheck/codec.ergo:2484:21*/ return 0, err_3
 		}
-		/*line nb2/fromcheck/codec.ergo:2475:2*/ xs = append(xs, v_2)
+		/*line nb2/fromcheck/codec.ergo:2484:2*/ xs = append(xs, v_2)
 	}
-	/*line nb2/fromcheck/codec.ergo:2477:28*/ v_3, err_4 := pb.readerOp(env, fb, r, "More", []int{})
-	/*line nb2/fromcheck/codec.ergo:2477:28*/ if err_4 != nil {
-		/*line nb2/fromcheck/codec.ergo:2477:28*/ return 0, err_4
+	/*line nb2/fromcheck/codec.ergo:2486:28*/ v_3, err_4 := pb.readerOp(env, fb, r, "More", []int{})
+	/*line nb2/fromcheck/codec.ergo:2486:28*/ if err_4 != nil {
+		/*line nb2/fromcheck/codec.ergo:2486:28*/ return 0, err_4
 	}
-	/*line nb2/fromcheck/codec.ergo:2477:5*/ err_5 := pb.wireFailIf(env, fb, v_3, r, "WireWrongKind", "Want", pb.constStr(fb, want_1))
-	/*line nb2/fromcheck/codec.ergo:2477:28*/ if err_5 != nil {
-		/*line nb2/fromcheck/codec.ergo:2477:5*/ return 0, err_5
+	/*line nb2/fromcheck/codec.ergo:2486:5*/ err_5 := pb.wireFailIf(env, fb, v_3, r, "WireWrongKind", "Want", pb.constStr(fb, want_1))
+	/*line nb2/fromcheck/codec.ergo:2486:28*/ if err_5 != nil {
+		/*line nb2/fromcheck/codec.ergo:2486:5*/ return 0, err_5
 	}
-	/*line nb2/fromcheck/codec.ergo:2478:13*/ v_4, err_6 := pb.readerOp(env, fb, r, "End", []int{})
-	/*line nb2/fromcheck/codec.ergo:2478:13*/ _ = v_4
-	/*line nb2/fromcheck/codec.ergo:2478:13*/ if err_6 != nil {
-		/*line nb2/fromcheck/codec.ergo:2478:13*/ return 0, err_6
+	/*line nb2/fromcheck/codec.ergo:2487:13*/ v_4, err_6 := pb.readerOp(env, fb, r, "End", []int{})
+	/*line nb2/fromcheck/codec.ergo:2487:13*/ _ = v_4
+	/*line nb2/fromcheck/codec.ergo:2487:13*/ if err_6 != nil {
+		/*line nb2/fromcheck/codec.ergo:2487:13*/ return 0, err_6
 	}
-	/*line nb2/fromcheck/codec.ergo:2479:1*/ d := fb.newLocal(t)
-	/*line nb2/fromcheck/codec.ergo:2480:10*/ base := compiler_snb2_sfromcheck__ins(uint8(40), d, (-1), (-1), (-1))
-	/*line nb2/fromcheck/codec.ergo:2480:1*/ fb.emit(compiler_snb2_smir__Ins{Xs: xs, Op: base.Op, D: base.D, A: base.A, B: base.B, C: base.C, K: base.K, F: base.F, S: base.S})
-	/*line nb2/fromcheck/codec.ergo:2481:1*/ return d, nil
+	/*line nb2/fromcheck/codec.ergo:2488:1*/ d := fb.newLocal(t)
+	/*line nb2/fromcheck/codec.ergo:2489:10*/ base := compiler_snb2_sfromcheck__ins(uint8(40), d, (-1), (-1), (-1))
+	/*line nb2/fromcheck/codec.ergo:2489:1*/ fb.emit(compiler_snb2_smir__Ins{Xs: xs, Op: base.Op, D: base.D, A: base.A, B: base.B, C: base.C, K: base.K, F: base.F, S: base.S})
+	/*line nb2/fromcheck/codec.ergo:2490:1*/ return d, nil
 }
 
-//line nb2/fromcheck/codec.ergo:2466
+//line nb2/fromcheck/codec.ergo:2475
 
-//line nb2/fromcheck/codec.ergo:2589:1
+//line nb2/fromcheck/codec.ergo:2598:1
 func (pb *compiler_snb2_sfromcheck__Pb) readerOp(env *ergo__Env, fb *compiler_snb2_sfromcheck__Fb, r int, op string, args []int) (int, error) {
-	/*line nb2/fromcheck/codec.ergo:2589:1*/ env.task.Check()
-	/*line nb2/fromcheck/codec.ergo:2590:1*/ rt_1 := fb.locals[r]
-	/*line nb2/fromcheck/codec.ergo:2591:5*/ err := pb.callOp(env, pb.tab.Types[rt_1].Key+"\t"+op)
-	/*line nb2/fromcheck/codec.ergo:2591:5*/ if err != nil {
-		/*line nb2/fromcheck/codec.ergo:2591:5*/ return 0, err
+	/*line nb2/fromcheck/codec.ergo:2598:1*/ env.task.Check()
+	/*line nb2/fromcheck/codec.ergo:2599:1*/ rt_1 := fb.locals[r]
+	/*line nb2/fromcheck/codec.ergo:2600:5*/ err := pb.callOp(env, pb.tab.Types[rt_1].Key+"\t"+op)
+	/*line nb2/fromcheck/codec.ergo:2600:5*/ if err != nil {
+		/*line nb2/fromcheck/codec.ergo:2600:5*/ return 0, err
 	}
-	/*line nb2/fromcheck/codec.ergo:2592:1*/ ft := (-1)
-	/*line nb2/fromcheck/codec.ergo:2593:1*/ pc := 1024
-	/*line nb2/fromcheck/codec.ergo:2593:1*/ for _, f := range pb.tab.Types[rt_1].Fields {
-		/*line nb2/fromcheck/codec.ergo:2594:2*/ if f.Name == op {
-			/*line nb2/fromcheck/codec.ergo:2595:3*/ ft = f.T
+	/*line nb2/fromcheck/codec.ergo:2601:1*/ ft := (-1)
+	/*line nb2/fromcheck/codec.ergo:2602:1*/ pc := 1024
+	/*line nb2/fromcheck/codec.ergo:2602:1*/ for _, f := range pb.tab.Types[rt_1].Fields {
+		/*line nb2/fromcheck/codec.ergo:2603:2*/ if f.Name == op {
+			/*line nb2/fromcheck/codec.ergo:2604:3*/ ft = f.T
 		}
-		/*line nb2/fromcheck/codec.ergo:2596:2*/ {
-			/*line nb2/fromcheck/codec.ergo:2593:1*/ pc -= 1
-			/*line nb2/fromcheck/codec.ergo:2596:2*/ if pc == 0 {
-				/*line nb2/fromcheck/codec.ergo:2593:1*/ pc = 1024
-				/*line nb2/fromcheck/codec.ergo:2593:1*/ env.task.Check()
+		/*line nb2/fromcheck/codec.ergo:2605:2*/ {
+			/*line nb2/fromcheck/codec.ergo:2602:1*/ pc -= 1
+			/*line nb2/fromcheck/codec.ergo:2605:2*/ if pc == 0 {
+				/*line nb2/fromcheck/codec.ergo:2602:1*/ pc = 1024
+				/*line nb2/fromcheck/codec.ergo:2602:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line nb2/fromcheck/codec.ergo:2598:1*/ if ft < 0 {
-		/*line nb2/fromcheck/codec.ergo:2599:2*/ return 0, compiler_snb2_sfromcheck__refuse("decode: the Reader has no operation " + op)
+	/*line nb2/fromcheck/codec.ergo:2607:1*/ if ft < 0 {
+		/*line nb2/fromcheck/codec.ergo:2608:2*/ return 0, compiler_snb2_sfromcheck__refuse("decode: the Reader has no operation " + op)
 	}
-	/*line nb2/fromcheck/codec.ergo:2601:1*/ sig := ergo__CloneType(pb.tab.Types[ft])
-	/*line nb2/fromcheck/codec.ergo:2602:1*/ if sig.Kind != uint8(10) || len(sig.Params) != len(args) {
-		/*line nb2/fromcheck/codec.ergo:2603:2*/ return 0, compiler_snb2_sfromcheck__refuse("decode: the Reader's " + op + " is no function of " + strconv.FormatInt(int64(len(args)), 10) + " parameters")
+	/*line nb2/fromcheck/codec.ergo:2610:1*/ sig := ergo__CloneType(pb.tab.Types[ft])
+	/*line nb2/fromcheck/codec.ergo:2611:1*/ if sig.Kind != uint8(10) || len(sig.Params) != len(args) {
+		/*line nb2/fromcheck/codec.ergo:2612:2*/ return 0, compiler_snb2_sfromcheck__refuse("decode: the Reader's " + op + " is no function of " + strconv.FormatInt(int64(len(args)), 10) + " parameters")
 	}
-	/*line nb2/fromcheck/codec.ergo:2605:1*/ xs := []int{}
-	/*line nb2/fromcheck/codec.ergo:2606:1*/ pc_1 := 1024
-	/*line nb2/fromcheck/codec.ergo:2606:1*/ for i, a := range args {
-		/*line nb2/fromcheck/codec.ergo:2607:2*/ xs = append(xs, pb.convertTo(fb, a, sig.Params[i]))
-		/*line nb2/fromcheck/codec.ergo:2606:1*/ {
-			/*line nb2/fromcheck/codec.ergo:2606:1*/ pc_1 -= 1
-			/*line nb2/fromcheck/codec.ergo:2606:1*/ if pc_1 == 0 {
-				/*line nb2/fromcheck/codec.ergo:2606:1*/ pc_1 = 1024
-				/*line nb2/fromcheck/codec.ergo:2606:1*/ env.task.Check()
+	/*line nb2/fromcheck/codec.ergo:2614:1*/ xs := []int{}
+	/*line nb2/fromcheck/codec.ergo:2615:1*/ pc_1 := 1024
+	/*line nb2/fromcheck/codec.ergo:2615:1*/ for i, a := range args {
+		/*line nb2/fromcheck/codec.ergo:2616:2*/ xs = append(xs, pb.convertTo(fb, a, sig.Params[i]))
+		/*line nb2/fromcheck/codec.ergo:2615:1*/ {
+			/*line nb2/fromcheck/codec.ergo:2615:1*/ pc_1 -= 1
+			/*line nb2/fromcheck/codec.ergo:2615:1*/ if pc_1 == 0 {
+				/*line nb2/fromcheck/codec.ergo:2615:1*/ pc_1 = 1024
+				/*line nb2/fromcheck/codec.ergo:2615:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line nb2/fromcheck/codec.ergo:2609:1*/ d := fb.newLocal(sig.Elem)
-	/*line nb2/fromcheck/codec.ergo:2610:12*/ base := compiler_snb2_sfromcheck__ins(uint8(245), d, r, (-1), (-1))
-	/*line nb2/fromcheck/codec.ergo:2610:1*/ call_1 := compiler_snb2_smir__Ins{Xs: xs, S: op, Op: base.Op, D: base.D, A: base.A, B: base.B, C: base.C, K: base.K, F: base.F}
-	/*line nb2/fromcheck/codec.ergo:2611:1*/ if len(sig.Variants) == 0 {
-		/*line nb2/fromcheck/codec.ergo:2612:2*/ fb.emit(call_1)
-		/*line nb2/fromcheck/codec.ergo:2613:2*/ return d, nil
+	/*line nb2/fromcheck/codec.ergo:2618:1*/ d := fb.newLocal(sig.Elem)
+	/*line nb2/fromcheck/codec.ergo:2619:12*/ base := compiler_snb2_sfromcheck__ins(uint8(245), d, r, (-1), (-1))
+	/*line nb2/fromcheck/codec.ergo:2619:1*/ call_1 := compiler_snb2_smir__Ins{Xs: xs, S: op, Op: base.Op, D: base.D, A: base.A, B: base.B, C: base.C, K: base.K, F: base.F}
+	/*line nb2/fromcheck/codec.ergo:2620:1*/ if len(sig.Variants) == 0 {
+		/*line nb2/fromcheck/codec.ergo:2621:2*/ fb.emit(call_1)
+		/*line nb2/fromcheck/codec.ergo:2622:2*/ return d, nil
 	}
-	/*line nb2/fromcheck/codec.ergo:2615:1*/ h := compiler_snb2_sfromcheck__handler{node: (-1), label: fb.newLabel(), local: fb.newLocal(pb.failUnion(sig.Variants)), failset: sig.Variants, viaWith: false}
-	/*line nb2/fromcheck/codec.ergo:2616:1*/ fb.emit(compiler_snb2_smir__Ins{B: h.label, C: h.local, Op: call_1.Op, D: call_1.D, A: call_1.A, K: call_1.K, F: call_1.F, Xs: call_1.Xs, S: call_1.S})
-	/*line nb2/fromcheck/codec.ergo:2617:5*/ err_1 := pb.passOn(env, fb, h, option__Option[dense__ID[compiler_ssyntax__Node]]{}.of1(option__None{}))
-	/*line nb2/fromcheck/codec.ergo:2617:5*/ if err_1 != nil {
-		/*line nb2/fromcheck/codec.ergo:2617:5*/ return 0, err_1
+	/*line nb2/fromcheck/codec.ergo:2624:1*/ h := compiler_snb2_sfromcheck__handler{node: (-1), label: fb.newLabel(), local: fb.newLocal(pb.failUnion(sig.Variants)), failset: sig.Variants, viaWith: false}
+	/*line nb2/fromcheck/codec.ergo:2625:1*/ fb.emit(compiler_snb2_smir__Ins{B: h.label, C: h.local, Op: call_1.Op, D: call_1.D, A: call_1.A, K: call_1.K, F: call_1.F, Xs: call_1.Xs, S: call_1.S})
+	/*line nb2/fromcheck/codec.ergo:2626:5*/ err_1 := pb.passOn(env, fb, h, option__Option[dense__ID[compiler_ssyntax__Node]]{}.of1(option__None{}))
+	/*line nb2/fromcheck/codec.ergo:2626:5*/ if err_1 != nil {
+		/*line nb2/fromcheck/codec.ergo:2626:5*/ return 0, err_1
 	}
-	/*line nb2/fromcheck/codec.ergo:2618:1*/ return d, nil
+	/*line nb2/fromcheck/codec.ergo:2627:1*/ return d, nil
 }
 
-//line nb2/fromcheck/codec.ergo:2590
+//line nb2/fromcheck/codec.ergo:2599
 
-//line nb2/fromcheck/codec.ergo:2491:1
+//line nb2/fromcheck/codec.ergo:2500:1
 func (pb *compiler_snb2_sfromcheck__Pb) decodeFields(env *ergo__Env, fb *compiler_snb2_sfromcheck__Fb, t int, keys []string, r int, seen []int) (int, error) {
-	/*line nb2/fromcheck/codec.ergo:2491:1*/ env.task.Check()
-	/*line nb2/fromcheck/codec.ergo:2492:1*/ tt := ergo__CloneType(pb.tab.Types[t])
-	/*line nb2/fromcheck/codec.ergo:2493:1*/ if len(keys) != len(tt.Fields) {
-		/*line nb2/fromcheck/codec.ergo:2494:2*/ return 0, compiler_snb2_sfromcheck__refuse("decode: " + strconv.FormatInt(int64(len(keys)), 10) + " wire keys for the " + strconv.FormatInt(int64(len(tt.Fields)), 10) + " fields of " + tt.Name)
+	/*line nb2/fromcheck/codec.ergo:2500:1*/ env.task.Check()
+	/*line nb2/fromcheck/codec.ergo:2501:1*/ tt := ergo__CloneType(pb.tab.Types[t])
+	/*line nb2/fromcheck/codec.ergo:2502:1*/ if len(keys) != len(tt.Fields) {
+		/*line nb2/fromcheck/codec.ergo:2503:2*/ return 0, compiler_snb2_sfromcheck__refuse("decode: " + strconv.FormatInt(int64(len(keys)), 10) + " wire keys for the " + strconv.FormatInt(int64(len(tt.Fields)), 10) + " fields of " + tt.Name)
 	}
-	/*line nb2/fromcheck/codec.ergo:2496:1*/ vals := []int{}
-	/*line nb2/fromcheck/codec.ergo:2497:1*/ got := []int{}
-	/*line nb2/fromcheck/codec.ergo:2498:1*/ omit := []bool{}
-	/*line nb2/fromcheck/codec.ergo:2499:1*/ for _, f := range tt.Fields {
-		/*line nb2/fromcheck/codec.ergo:2500:14*/ o, err := pb.isOmittable(env, f.T)
-		/*line nb2/fromcheck/codec.ergo:2500:14*/ if err != nil {
-			/*line nb2/fromcheck/codec.ergo:2500:14*/ return 0, err
+	/*line nb2/fromcheck/codec.ergo:2505:1*/ vals := []int{}
+	/*line nb2/fromcheck/codec.ergo:2506:1*/ got := []int{}
+	/*line nb2/fromcheck/codec.ergo:2507:1*/ omit := []bool{}
+	/*line nb2/fromcheck/codec.ergo:2508:1*/ for _, f := range tt.Fields {
+		/*line nb2/fromcheck/codec.ergo:2509:14*/ o, err := pb.isOmittable(env, f.T)
+		/*line nb2/fromcheck/codec.ergo:2509:14*/ if err != nil {
+			/*line nb2/fromcheck/codec.ergo:2509:14*/ return 0, err
 		}
-		/*line nb2/fromcheck/codec.ergo:2501:2*/ omit = append(omit, o)
-		/*line nb2/fromcheck/codec.ergo:2502:2*/ if o {
-			/*line nb2/fromcheck/codec.ergo:2505:24*/ p_1, err_1 := pb.wrapperParts(f.T)
-			/*line nb2/fromcheck/codec.ergo:2505:24*/ if err_1 != nil {
-				/*line nb2/fromcheck/codec.ergo:2505:24*/ return 0, err_1
+		/*line nb2/fromcheck/codec.ergo:2510:2*/ omit = append(omit, o)
+		/*line nb2/fromcheck/codec.ergo:2511:2*/ if o {
+			/*line nb2/fromcheck/codec.ergo:2514:24*/ p_1, err_1 := pb.wrapperParts(f.T)
+			/*line nb2/fromcheck/codec.ergo:2514:24*/ if err_1 != nil {
+				/*line nb2/fromcheck/codec.ergo:2514:24*/ return 0, err_1
 			}
-			/*line nb2/fromcheck/codec.ergo:2505:3*/ empty := p_1.F0
-			/*line nb2/fromcheck/codec.ergo:2506:3*/ vals = append(vals, pb.emptyVariant(fb, f.T, empty))
+			/*line nb2/fromcheck/codec.ergo:2514:3*/ empty := p_1.F0
+			/*line nb2/fromcheck/codec.ergo:2515:3*/ vals = append(vals, pb.emptyVariant(fb, f.T, empty))
 		} else {
-			/*line nb2/fromcheck/codec.ergo:2508:3*/ z := fb.newLocal(f.T)
-			/*line nb2/fromcheck/codec.ergo:2509:3*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(6), z, (-1), (-1), (-1)))
-			/*line nb2/fromcheck/codec.ergo:2510:3*/ vals = append(vals, z)
+			/*line nb2/fromcheck/codec.ergo:2517:3*/ z := fb.newLocal(f.T)
+			/*line nb2/fromcheck/codec.ergo:2518:3*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(6), z, (-1), (-1), (-1)))
+			/*line nb2/fromcheck/codec.ergo:2519:3*/ vals = append(vals, z)
 		}
-		/*line nb2/fromcheck/codec.ergo:2512:2*/ got = append(got, fb.constInt(1, 0))
+		/*line nb2/fromcheck/codec.ergo:2521:2*/ got = append(got, fb.constInt(1, 0))
 	}
-	/*line nb2/fromcheck/codec.ergo:2514:1*/ top := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:2515:1*/ body := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:2516:1*/ end := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:2517:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2517.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), top, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2523:1*/ top := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:2524:1*/ body := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:2525:1*/ end := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:2526:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2526.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), top, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:2518:35*/ v_3, err_2 := pb.readerOp(env, fb, r, "More", []int{})
-	/*line nb2/fromcheck/codec.ergo:2518:35*/ if err_2 != nil {
-		/*line nb2/fromcheck/codec.ergo:2518:35*/ return 0, err_2
+	/*line nb2/fromcheck/codec.ergo:2527:35*/ v_3, err_2 := pb.readerOp(env, fb, r, "More", []int{})
+	/*line nb2/fromcheck/codec.ergo:2527:35*/ if err_2 != nil {
+		/*line nb2/fromcheck/codec.ergo:2527:35*/ return 0, err_2
 	}
-	/*line nb2/fromcheck/codec.ergo:2518:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), v_3, body, end))
-	/*line nb2/fromcheck/codec.ergo:2519:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2519.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), body, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2527:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), v_3, body, end))
+	/*line nb2/fromcheck/codec.ergo:2528:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2528.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), body, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:2520:13*/ k, err_3 := pb.readerOp(env, fb, r, "Key", []int{})
-	/*line nb2/fromcheck/codec.ergo:2520:13*/ if err_3 != nil {
-		/*line nb2/fromcheck/codec.ergo:2520:13*/ return 0, err_3
+	/*line nb2/fromcheck/codec.ergo:2529:13*/ k, err_3 := pb.readerOp(env, fb, r, "Key", []int{})
+	/*line nb2/fromcheck/codec.ergo:2529:13*/ if err_3 != nil {
+		/*line nb2/fromcheck/codec.ergo:2529:13*/ return 0, err_3
 	}
-	/*line nb2/fromcheck/codec.ergo:2521:1*/ for i, f_1 := range tt.Fields {
-		/*line nb2/fromcheck/codec.ergo:2522:2*/ arm := fb.newLabel()
-		/*line nb2/fromcheck/codec.ergo:2523:2*/ miss := fb.newLabel()
-		/*line nb2/fromcheck/codec.ergo:2524:2*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), fb.cmpTo(k, pb.constStr(fb, keys[i]), 12), arm, miss))
-		/*line nb2/fromcheck/codec.ergo:2525:2*/ {
-			/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2525.3:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), arm, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2530:1*/ for i, f_1 := range tt.Fields {
+		/*line nb2/fromcheck/codec.ergo:2531:2*/ arm := fb.newLabel()
+		/*line nb2/fromcheck/codec.ergo:2532:2*/ miss := fb.newLabel()
+		/*line nb2/fromcheck/codec.ergo:2533:2*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), fb.cmpTo(k, pb.constStr(fb, keys[i]), 12), arm, miss))
+		/*line nb2/fromcheck/codec.ergo:2534:2*/ {
+			/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2534.3:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), arm, (-1), (-1)))
 		}
-		/*line nb2/fromcheck/codec.ergo:2526:2*/ if omit[i] {
-			/*line nb2/fromcheck/codec.ergo:2527:26*/ p_2, err_4 := pb.wrapperParts(f_1.T)
-			/*line nb2/fromcheck/codec.ergo:2527:26*/ if err_4 != nil {
-				/*line nb2/fromcheck/codec.ergo:2527:26*/ return 0, err_4
+		/*line nb2/fromcheck/codec.ergo:2535:2*/ if omit[i] {
+			/*line nb2/fromcheck/codec.ergo:2536:26*/ p_2, err_4 := pb.wrapperParts(f_1.T)
+			/*line nb2/fromcheck/codec.ergo:2536:26*/ if err_4 != nil {
+				/*line nb2/fromcheck/codec.ergo:2536:26*/ return 0, err_4
 			}
-			/*line nb2/fromcheck/codec.ergo:2527:3*/ present := p_2.F1
-			/*line nb2/fromcheck/codec.ergo:2528:15*/ p, err_5 := pb.decodePayload(env, fb, pb.tab.Types[f_1.T].Variants[present], r, seen)
-			/*line nb2/fromcheck/codec.ergo:2528:15*/ if err_5 != nil {
-				/*line nb2/fromcheck/codec.ergo:2528:15*/ return 0, err_5
+			/*line nb2/fromcheck/codec.ergo:2536:3*/ present := p_2.F1
+			/*line nb2/fromcheck/codec.ergo:2537:15*/ p, err_5 := pb.decodePayload(env, fb, pb.tab.Types[f_1.T].Variants[present], r, seen)
+			/*line nb2/fromcheck/codec.ergo:2537:15*/ if err_5 != nil {
+				/*line nb2/fromcheck/codec.ergo:2537:15*/ return 0, err_5
 			}
-			/*line nb2/fromcheck/codec.ergo:2529:3*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(43), vals[i], p, present, (-1)))
+			/*line nb2/fromcheck/codec.ergo:2538:3*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(43), vals[i], p, present, (-1)))
 		} else {
-			/*line nb2/fromcheck/codec.ergo:2531:15*/ v, err_6 := pb.decodeValue(env, fb, f_1.T, r, seen)
-			/*line nb2/fromcheck/codec.ergo:2531:15*/ if err_6 != nil {
-				/*line nb2/fromcheck/codec.ergo:2531:15*/ return 0, err_6
+			/*line nb2/fromcheck/codec.ergo:2540:15*/ v, err_6 := pb.decodeValue(env, fb, f_1.T, r, seen)
+			/*line nb2/fromcheck/codec.ergo:2540:15*/ if err_6 != nil {
+				/*line nb2/fromcheck/codec.ergo:2540:15*/ return 0, err_6
 			}
-			/*line nb2/fromcheck/codec.ergo:2532:3*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(2), vals[i], v, (-1), (-1)))
+			/*line nb2/fromcheck/codec.ergo:2541:3*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(2), vals[i], v, (-1), (-1)))
 		}
-		/*line nb2/fromcheck/codec.ergo:2534:2*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(2), got[i], fb.constInt(1, 1), (-1), (-1)))
-		/*line nb2/fromcheck/codec.ergo:2535:2*/ {
-			/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2535.3:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), top, (-1), (-1)))
+		/*line nb2/fromcheck/codec.ergo:2543:2*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(2), got[i], fb.constInt(1, 1), (-1), (-1)))
+		/*line nb2/fromcheck/codec.ergo:2544:2*/ {
+			/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2544.3:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), top, (-1), (-1)))
 		}
-		/*line nb2/fromcheck/codec.ergo:2536:2*/ {
-			/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2536.3:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), miss, (-1), (-1)))
+		/*line nb2/fromcheck/codec.ergo:2545:2*/ {
+			/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2545.3:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), miss, (-1), (-1)))
 		}
-		/*line nb2/fromcheck/codec.ergo:2521:1*/ env.task.Check()
+		/*line nb2/fromcheck/codec.ergo:2530:1*/ env.task.Check()
 	}
-	/*line nb2/fromcheck/codec.ergo:2538:13*/ v_8, err_7 := pb.readerOp(env, fb, r, "Skip", []int{})
-	/*line nb2/fromcheck/codec.ergo:2538:13*/ _ = v_8
-	/*line nb2/fromcheck/codec.ergo:2538:13*/ if err_7 != nil {
-		/*line nb2/fromcheck/codec.ergo:2538:13*/ return 0, err_7
+	/*line nb2/fromcheck/codec.ergo:2547:13*/ v_8, err_7 := pb.readerOp(env, fb, r, "Skip", []int{})
+	/*line nb2/fromcheck/codec.ergo:2547:13*/ _ = v_8
+	/*line nb2/fromcheck/codec.ergo:2547:13*/ if err_7 != nil {
+		/*line nb2/fromcheck/codec.ergo:2547:13*/ return 0, err_7
 	}
-	/*line nb2/fromcheck/codec.ergo:2539:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2539.2:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), top, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2548:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2548.2:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), top, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:2540:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2540.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), end, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2549:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2549.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), end, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:2541:13*/ v_9, err_8 := pb.readerOp(env, fb, r, "End", []int{})
-	/*line nb2/fromcheck/codec.ergo:2541:13*/ _ = v_9
-	/*line nb2/fromcheck/codec.ergo:2541:13*/ if err_8 != nil {
-		/*line nb2/fromcheck/codec.ergo:2541:13*/ return 0, err_8
+	/*line nb2/fromcheck/codec.ergo:2550:13*/ v_9, err_8 := pb.readerOp(env, fb, r, "End", []int{})
+	/*line nb2/fromcheck/codec.ergo:2550:13*/ _ = v_9
+	/*line nb2/fromcheck/codec.ergo:2550:13*/ if err_8 != nil {
+		/*line nb2/fromcheck/codec.ergo:2550:13*/ return 0, err_8
 	}
-	/*line nb2/fromcheck/codec.ergo:2542:1*/ r_1 := ergo__Range[int]{Start: 0, End: len(tt.Fields)}
-	/*line nb2/fromcheck/codec.ergo:2542:1*/ for i_1 := r_1.Start; i_1 < r_1.End; i_1++ {
-		/*line nb2/fromcheck/codec.ergo:2543:2*/ if omit[i_1] {
-			/*line nb2/fromcheck/codec.ergo:2544:3*/ env.task.Check()
-			/*line nb2/fromcheck/codec.ergo:2544:3*/ continue
+	/*line nb2/fromcheck/codec.ergo:2551:1*/ r_1 := ergo__Range[int]{Start: 0, End: len(tt.Fields)}
+	/*line nb2/fromcheck/codec.ergo:2551:1*/ for i_1 := r_1.Start; i_1 < r_1.End; i_1++ {
+		/*line nb2/fromcheck/codec.ergo:2552:2*/ if omit[i_1] {
+			/*line nb2/fromcheck/codec.ergo:2553:3*/ env.task.Check()
+			/*line nb2/fromcheck/codec.ergo:2553:3*/ continue
 		}
-		/*line nb2/fromcheck/codec.ergo:2546:2*/ no := fb.newLocal(1)
-		/*line nb2/fromcheck/codec.ergo:2547:2*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(4), no, got[i_1], (-1), 2))
-		/*line nb2/fromcheck/codec.ergo:2548:6*/ err_9 := pb.wireFailIf(env, fb, no, r, "WireMissingField", "Field", pb.constStr(fb, keys[i_1]))
-		/*line nb2/fromcheck/codec.ergo:2548:6*/ if err_9 != nil {
-			/*line nb2/fromcheck/codec.ergo:2548:6*/ return 0, err_9
+		/*line nb2/fromcheck/codec.ergo:2555:2*/ no := fb.newLocal(1)
+		/*line nb2/fromcheck/codec.ergo:2556:2*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(4), no, got[i_1], (-1), 2))
+		/*line nb2/fromcheck/codec.ergo:2557:6*/ err_9 := pb.wireFailIf(env, fb, no, r, "WireMissingField", "Field", pb.constStr(fb, keys[i_1]))
+		/*line nb2/fromcheck/codec.ergo:2557:6*/ if err_9 != nil {
+			/*line nb2/fromcheck/codec.ergo:2557:6*/ return 0, err_9
 		}
-		/*line nb2/fromcheck/codec.ergo:2542:1*/ env.task.Check()
+		/*line nb2/fromcheck/codec.ergo:2551:1*/ env.task.Check()
 	}
-	/*line nb2/fromcheck/codec.ergo:2550:1*/ d := fb.newLocal(t)
-	/*line nb2/fromcheck/codec.ergo:2551:10*/ base := compiler_snb2_sfromcheck__ins(uint8(40), d, (-1), (-1), (-1))
-	/*line nb2/fromcheck/codec.ergo:2551:1*/ fb.emit(compiler_snb2_smir__Ins{Xs: vals, Op: base.Op, D: base.D, A: base.A, B: base.B, C: base.C, K: base.K, F: base.F, S: base.S})
-	/*line nb2/fromcheck/codec.ergo:2552:1*/ return d, nil
+	/*line nb2/fromcheck/codec.ergo:2559:1*/ d := fb.newLocal(t)
+	/*line nb2/fromcheck/codec.ergo:2560:10*/ base := compiler_snb2_sfromcheck__ins(uint8(40), d, (-1), (-1), (-1))
+	/*line nb2/fromcheck/codec.ergo:2560:1*/ fb.emit(compiler_snb2_smir__Ins{Xs: vals, Op: base.Op, D: base.D, A: base.A, B: base.B, C: base.C, K: base.K, F: base.F, S: base.S})
+	/*line nb2/fromcheck/codec.ergo:2561:1*/ return d, nil
 }
 
-//line nb2/fromcheck/codec.ergo:2492
+//line nb2/fromcheck/codec.ergo:2501
 
 //line nb2/fromcheck/codec.ergo:943:1
 func (pb *compiler_snb2_sfromcheck__Pb) recordWireKeys(env *ergo__Env, at int, name string) ([]string, error) {
@@ -546927,69 +546927,69 @@ func (pb *compiler_snb2_sfromcheck__Pb) recordWireKeys(env *ergo__Env, at int, n
 
 //line nb2/fromcheck/codec.ergo:944
 
-//line nb2/fromcheck/codec.ergo:2558:1
+//line nb2/fromcheck/codec.ergo:2567:1
 func (pb *compiler_snb2_sfromcheck__Pb) decodeUnion(env *ergo__Env, fb *compiler_snb2_sfromcheck__Fb, t int, r int, seen []int) (int, error) {
-	/*line nb2/fromcheck/codec.ergo:2558:1*/ env.task.Check()
-	/*line nb2/fromcheck/codec.ergo:2559:1*/ tt := ergo__CloneType(pb.tab.Types[t])
-	/*line nb2/fromcheck/codec.ergo:2560:13*/ v_1, err := pb.readerOp(env, fb, r, "BeginObject", []int{})
-	/*line nb2/fromcheck/codec.ergo:2560:13*/ _ = v_1
-	/*line nb2/fromcheck/codec.ergo:2560:13*/ if err != nil {
-		/*line nb2/fromcheck/codec.ergo:2560:13*/ return 0, err
+	/*line nb2/fromcheck/codec.ergo:2567:1*/ env.task.Check()
+	/*line nb2/fromcheck/codec.ergo:2568:1*/ tt := ergo__CloneType(pb.tab.Types[t])
+	/*line nb2/fromcheck/codec.ergo:2569:13*/ v_1, err := pb.readerOp(env, fb, r, "BeginObject", []int{})
+	/*line nb2/fromcheck/codec.ergo:2569:13*/ _ = v_1
+	/*line nb2/fromcheck/codec.ergo:2569:13*/ if err != nil {
+		/*line nb2/fromcheck/codec.ergo:2569:13*/ return 0, err
 	}
-	/*line nb2/fromcheck/codec.ergo:2561:15*/ tag, err_1 := pb.readerOp(env, fb, r, "Tag", []int{})
-	/*line nb2/fromcheck/codec.ergo:2561:15*/ if err_1 != nil {
-		/*line nb2/fromcheck/codec.ergo:2561:15*/ return 0, err_1
+	/*line nb2/fromcheck/codec.ergo:2570:15*/ tag, err_1 := pb.readerOp(env, fb, r, "Tag", []int{})
+	/*line nb2/fromcheck/codec.ergo:2570:15*/ if err_1 != nil {
+		/*line nb2/fromcheck/codec.ergo:2570:15*/ return 0, err_1
 	}
-	/*line nb2/fromcheck/codec.ergo:2562:1*/ out := fb.newLocal(t)
-	/*line nb2/fromcheck/codec.ergo:2563:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(6), out, (-1), (-1), (-1)))
-	/*line nb2/fromcheck/codec.ergo:2564:1*/ end := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:2565:1*/ for i, vt := range tt.Variants {
-		/*line nb2/fromcheck/codec.ergo:2566:2*/ if pb.tab.Types[vt].Kind != uint8(6) {
-			/*line nb2/fromcheck/codec.ergo:2567:3*/ return 0, compiler_snb2_sfromcheck__refuse("decode: the variant " + pb.tab.Types[vt].Name + " of " + tt.Name + ", no record")
+	/*line nb2/fromcheck/codec.ergo:2571:1*/ out := fb.newLocal(t)
+	/*line nb2/fromcheck/codec.ergo:2572:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(6), out, (-1), (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2573:1*/ end := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:2574:1*/ for i, vt := range tt.Variants {
+		/*line nb2/fromcheck/codec.ergo:2575:2*/ if pb.tab.Types[vt].Kind != uint8(6) {
+			/*line nb2/fromcheck/codec.ergo:2576:3*/ return 0, compiler_snb2_sfromcheck__refuse("decode: the variant " + pb.tab.Types[vt].Name + " of " + tt.Name + ", no record")
 		}
-		/*line nb2/fromcheck/codec.ergo:2569:23*/ p, err_2 := pb.wireOwner(vt)
-		/*line nb2/fromcheck/codec.ergo:2569:23*/ if err_2 != nil {
-			/*line nb2/fromcheck/codec.ergo:2569:23*/ return 0, err_2
+		/*line nb2/fromcheck/codec.ergo:2578:23*/ p, err_2 := pb.wireOwner(vt)
+		/*line nb2/fromcheck/codec.ergo:2578:23*/ if err_2 != nil {
+			/*line nb2/fromcheck/codec.ergo:2578:23*/ return 0, err_2
 		}
-		/*line nb2/fromcheck/codec.ergo:2569:2*/ at := p.F0
-		/*line nb2/fromcheck/codec.ergo:2569:2*/ name := p.F1
-		/*line nb2/fromcheck/codec.ergo:2570:2*/ arm := fb.newLabel()
-		/*line nb2/fromcheck/codec.ergo:2571:2*/ miss := fb.newLabel()
-		/*line nb2/fromcheck/codec.ergo:2572:2*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), fb.cmpTo(tag, pb.constStr(fb, name), 12), arm, miss))
-		/*line nb2/fromcheck/codec.ergo:2573:2*/ {
-			/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2573.3:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), arm, (-1), (-1)))
+		/*line nb2/fromcheck/codec.ergo:2578:2*/ at := p.F0
+		/*line nb2/fromcheck/codec.ergo:2578:2*/ name := p.F1
+		/*line nb2/fromcheck/codec.ergo:2579:2*/ arm := fb.newLabel()
+		/*line nb2/fromcheck/codec.ergo:2580:2*/ miss := fb.newLabel()
+		/*line nb2/fromcheck/codec.ergo:2581:2*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), fb.cmpTo(tag, pb.constStr(fb, name), 12), arm, miss))
+		/*line nb2/fromcheck/codec.ergo:2582:2*/ {
+			/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2582.3:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), arm, (-1), (-1)))
 		}
-		/*line nb2/fromcheck/codec.ergo:2574:43*/ v_4, err_3 := pb.recordWireKeys(env, at, name)
-		/*line nb2/fromcheck/codec.ergo:2574:43*/ if err_3 != nil {
-			/*line nb2/fromcheck/codec.ergo:2574:43*/ return 0, err_3
+		/*line nb2/fromcheck/codec.ergo:2583:43*/ v_4, err_3 := pb.recordWireKeys(env, at, name)
+		/*line nb2/fromcheck/codec.ergo:2583:43*/ if err_3 != nil {
+			/*line nb2/fromcheck/codec.ergo:2583:43*/ return 0, err_3
 		}
-		/*line nb2/fromcheck/codec.ergo:2574:14*/ v, err_4 := pb.decodeFields(env, fb, vt, v_4, r, seen)
-		/*line nb2/fromcheck/codec.ergo:2574:43*/ if err_4 != nil {
-			/*line nb2/fromcheck/codec.ergo:2574:14*/ return 0, err_4
+		/*line nb2/fromcheck/codec.ergo:2583:14*/ v, err_4 := pb.decodeFields(env, fb, vt, v_4, r, seen)
+		/*line nb2/fromcheck/codec.ergo:2583:43*/ if err_4 != nil {
+			/*line nb2/fromcheck/codec.ergo:2583:14*/ return 0, err_4
 		}
-		/*line nb2/fromcheck/codec.ergo:2575:2*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(43), out, v, i, (-1)))
-		/*line nb2/fromcheck/codec.ergo:2576:2*/ {
-			/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2576.3:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), end, (-1), (-1)))
+		/*line nb2/fromcheck/codec.ergo:2584:2*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(43), out, v, i, (-1)))
+		/*line nb2/fromcheck/codec.ergo:2585:2*/ {
+			/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2585.3:1874:30*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(7), (-1), end, (-1), (-1)))
 		}
-		/*line nb2/fromcheck/codec.ergo:2577:2*/ {
-			/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2577.3:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), miss, (-1), (-1)))
+		/*line nb2/fromcheck/codec.ergo:2586:2*/ {
+			/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2586.3:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), miss, (-1), (-1)))
 		}
 	}
-	/*line nb2/fromcheck/codec.ergo:2579:16*/ path, err_5 := pb.readerOp(env, fb, r, "Path", []int{})
-	/*line nb2/fromcheck/codec.ergo:2579:16*/ if err_5 != nil {
-		/*line nb2/fromcheck/codec.ergo:2579:16*/ return 0, err_5
+	/*line nb2/fromcheck/codec.ergo:2588:16*/ path, err_5 := pb.readerOp(env, fb, r, "Path", []int{})
+	/*line nb2/fromcheck/codec.ergo:2588:16*/ if err_5 != nil {
+		/*line nb2/fromcheck/codec.ergo:2588:16*/ return 0, err_5
 	}
-	/*line nb2/fromcheck/codec.ergo:2580:5*/ err_6 := pb.wireFail(fb, "WireUnknownTag", path, "Tag", tag)
-	/*line nb2/fromcheck/codec.ergo:2580:5*/ if err_6 != nil {
-		/*line nb2/fromcheck/codec.ergo:2580:5*/ return 0, err_6
+	/*line nb2/fromcheck/codec.ergo:2589:5*/ err_6 := pb.wireFail(fb, "WireUnknownTag", path, "Tag", tag)
+	/*line nb2/fromcheck/codec.ergo:2589:5*/ if err_6 != nil {
+		/*line nb2/fromcheck/codec.ergo:2589:5*/ return 0, err_6
 	}
-	/*line nb2/fromcheck/codec.ergo:2581:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2581.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), end, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2590:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2590.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), end, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:2582:1*/ return out, nil
+	/*line nb2/fromcheck/codec.ergo:2591:1*/ return out, nil
 }
 
-//line nb2/fromcheck/codec.ergo:2559
+//line nb2/fromcheck/codec.ergo:2568
 
 //line nb2/fromcheck/closures.ergo:677:1
 func (pb *compiler_snb2_sfromcheck__Pb) closuresMembersInto(env *ergo__Env, v0 compiler_snb2_sfromcheck__closuresView, out *[]compiler_snb2_sfromcheck__closuresView) error {
@@ -586043,35 +586043,35 @@ func (pb *compiler_snb2_sfromcheck__Pb) bareVariantKind(env *ergo__Env, vt int) 
 
 //line nb2/fromcheck/codec.ergo:1839
 
-//line nb2/fromcheck/codec.ergo:2635:1
+//line nb2/fromcheck/codec.ergo:2644:1
 func (pb *compiler_snb2_sfromcheck__Pb) wireFail(fb *compiler_snb2_sfromcheck__Fb, name string, path int, other string, v int) error {
-	/*line nb2/fromcheck/codec.ergo:2636:1*/ for j, f := range fb.failset {
-		/*line nb2/fromcheck/codec.ergo:2637:2*/ ft := pb.tab.Types[f]
-		/*line nb2/fromcheck/codec.ergo:2638:2*/ if ft.Kind != uint8(6) || ft.Name != name {
-			/*line nb2/fromcheck/codec.ergo:2639:3*/ continue
+	/*line nb2/fromcheck/codec.ergo:2645:1*/ for j, f := range fb.failset {
+		/*line nb2/fromcheck/codec.ergo:2646:2*/ ft := pb.tab.Types[f]
+		/*line nb2/fromcheck/codec.ergo:2647:2*/ if ft.Kind != uint8(6) || ft.Name != name {
+			/*line nb2/fromcheck/codec.ergo:2648:3*/ continue
 		}
-		/*line nb2/fromcheck/codec.ergo:2641:2*/ xs := []int{}
-		/*line nb2/fromcheck/codec.ergo:2642:2*/ for _, fd := range ft.Fields {
-			/*line nb2/fromcheck/codec.ergo:2643:3*/ if fd.Name == "Path" {
-				/*line nb2/fromcheck/codec.ergo:2644:4*/ xs = append(xs, path)
+		/*line nb2/fromcheck/codec.ergo:2650:2*/ xs := []int{}
+		/*line nb2/fromcheck/codec.ergo:2651:2*/ for _, fd := range ft.Fields {
+			/*line nb2/fromcheck/codec.ergo:2652:3*/ if fd.Name == "Path" {
+				/*line nb2/fromcheck/codec.ergo:2653:4*/ xs = append(xs, path)
 			} else {
-				/*line nb2/fromcheck/codec.ergo:2645:10*/ if fd.Name == other {
-					/*line nb2/fromcheck/codec.ergo:2646:4*/ xs = append(xs, v)
+				/*line nb2/fromcheck/codec.ergo:2654:10*/ if fd.Name == other {
+					/*line nb2/fromcheck/codec.ergo:2655:4*/ xs = append(xs, v)
 				} else {
-					/*line nb2/fromcheck/codec.ergo:2648:4*/ return compiler_snb2_sfromcheck__refuse("decode: the field " + fd.Name + " of " + name)
+					/*line nb2/fromcheck/codec.ergo:2657:4*/ return compiler_snb2_sfromcheck__refuse("decode: the field " + fd.Name + " of " + name)
 				}
 			}
 		}
-		/*line nb2/fromcheck/codec.ergo:2651:2*/ l := fb.newLocal(f)
-		/*line nb2/fromcheck/codec.ergo:2652:11*/ base := compiler_snb2_sfromcheck__ins(uint8(40), l, (-1), (-1), (-1))
-		/*line nb2/fromcheck/codec.ergo:2652:2*/ fb.emit(compiler_snb2_smir__Ins{Xs: xs, Op: base.Op, D: base.D, A: base.A, B: base.B, C: base.C, K: base.K, F: base.F, S: base.S})
-		/*line nb2/fromcheck/codec.ergo:2653:2*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(11), (-1), l, j, (-1)))
-		/*line nb2/fromcheck/codec.ergo:2654:2*/ return nil
+		/*line nb2/fromcheck/codec.ergo:2660:2*/ l := fb.newLocal(f)
+		/*line nb2/fromcheck/codec.ergo:2661:11*/ base := compiler_snb2_sfromcheck__ins(uint8(40), l, (-1), (-1), (-1))
+		/*line nb2/fromcheck/codec.ergo:2661:2*/ fb.emit(compiler_snb2_smir__Ins{Xs: xs, Op: base.Op, D: base.D, A: base.A, B: base.B, C: base.C, K: base.K, F: base.F, S: base.S})
+		/*line nb2/fromcheck/codec.ergo:2662:2*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(11), (-1), l, j, (-1)))
+		/*line nb2/fromcheck/codec.ergo:2663:2*/ return nil
 	}
-	/*line nb2/fromcheck/codec.ergo:2656:1*/ return compiler_snb2_sfromcheck__refuse("decode: " + name + " is not in the wrapper's fails row")
+	/*line nb2/fromcheck/codec.ergo:2665:1*/ return compiler_snb2_sfromcheck__refuse("decode: " + name + " is not in the wrapper's fails row")
 }
 
-//line nb2/fromcheck/codec.ergo:2636
+//line nb2/fromcheck/codec.ergo:2645
 
 //line nb2/fromcheck/codec.ergo:1980:1
 func (pb *compiler_snb2_sfromcheck__Pb) parseFnOf(env *ergo__Env, at int, name string) (int, error) {
@@ -586204,30 +586204,30 @@ func (pb *compiler_snb2_sfromcheck__Pb) codecOwnWireCall(env *ergo__Env, fb *com
 
 //line nb2/fromcheck/codec.ergo:1318
 
-//line nb2/fromcheck/codec.ergo:2623:1
+//line nb2/fromcheck/codec.ergo:2632:1
 func (pb *compiler_snb2_sfromcheck__Pb) wireFailIf(env *ergo__Env, fb *compiler_snb2_sfromcheck__Fb, c int, r int, name string, other string, v int) error {
-	/*line nb2/fromcheck/codec.ergo:2623:1*/ env.task.Check()
-	/*line nb2/fromcheck/codec.ergo:2624:1*/ bad := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:2625:1*/ ok := fb.newLabel()
-	/*line nb2/fromcheck/codec.ergo:2626:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), c, bad, ok))
-	/*line nb2/fromcheck/codec.ergo:2627:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2627.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), bad, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2632:1*/ env.task.Check()
+	/*line nb2/fromcheck/codec.ergo:2633:1*/ bad := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:2634:1*/ ok := fb.newLabel()
+	/*line nb2/fromcheck/codec.ergo:2635:1*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(8), (-1), c, bad, ok))
+	/*line nb2/fromcheck/codec.ergo:2636:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2636.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), bad, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:2628:16*/ path, err := pb.readerOp(env, fb, r, "Path", []int{})
-	/*line nb2/fromcheck/codec.ergo:2628:16*/ if err != nil {
-		/*line nb2/fromcheck/codec.ergo:2628:16*/ return err
+	/*line nb2/fromcheck/codec.ergo:2637:16*/ path, err := pb.readerOp(env, fb, r, "Path", []int{})
+	/*line nb2/fromcheck/codec.ergo:2637:16*/ if err != nil {
+		/*line nb2/fromcheck/codec.ergo:2637:16*/ return err
 	}
-	/*line nb2/fromcheck/codec.ergo:2629:5*/ err_1 := pb.wireFail(fb, name, path, other, v)
-	/*line nb2/fromcheck/codec.ergo:2629:5*/ if err_1 != nil {
-		/*line nb2/fromcheck/codec.ergo:2629:5*/ return err_1
+	/*line nb2/fromcheck/codec.ergo:2638:5*/ err_1 := pb.wireFail(fb, name, path, other, v)
+	/*line nb2/fromcheck/codec.ergo:2638:5*/ if err_1 != nil {
+		/*line nb2/fromcheck/codec.ergo:2638:5*/ return err_1
 	}
-	/*line nb2/fromcheck/codec.ergo:2630:1*/ {
-		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2630.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), ok, (-1), (-1)))
+	/*line nb2/fromcheck/codec.ergo:2639:1*/ {
+		/*line nb2/fromcheck/fromcheck.ergo#ergo-inline-nb2/fromcheck/codec.ergo@2639.2:1872:31*/ fb.emit(compiler_snb2_sfromcheck__ins(uint8(9), (-1), ok, (-1), (-1)))
 	}
-	/*line nb2/fromcheck/codec.ergo:2631:1*/ return nil
+	/*line nb2/fromcheck/codec.ergo:2640:1*/ return nil
 }
 
-//line nb2/fromcheck/codec.ergo:2624
+//line nb2/fromcheck/codec.ergo:2633
 
 //line nb2/fromcheck/codec.ergo:571:1
 func (pb *compiler_snb2_sfromcheck__Pb) isOmittable(env *ergo__Env, t int) (bool, error) {
