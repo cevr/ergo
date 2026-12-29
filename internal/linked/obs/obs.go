@@ -618,7 +618,7 @@ func ergo__CloneColumn(v compiler_sobs__Column) compiler_sobs__Column {
 	return c
 }
 
-func ergo__CloneSlice_236(v []compiler_sobs__Column) []compiler_sobs__Column {
+func ergo__CloneSlice_237(v []compiler_sobs__Column) []compiler_sobs__Column {
 	if v == nil {
 		return nil
 	}
@@ -631,7 +631,7 @@ func ergo__CloneSlice_236(v []compiler_sobs__Column) []compiler_sobs__Column {
 
 func ergo__CloneSegment(v compiler_sobs__Segment) compiler_sobs__Segment {
 	c := v
-	c.Columns = ergo__CloneSlice_236(v.Columns)
+	c.Columns = ergo__CloneSlice_237(v.Columns)
 	return c
 }
 
@@ -14758,7 +14758,7 @@ func ergo__Cloneframe_1(v config__frame) config__frame {
 	return c
 }
 
-func ergo__CloneSlice_244(v []config__frame) []config__frame {
+func ergo__CloneSlice_245(v []config__frame) []config__frame {
 	if v == nil {
 		return nil
 	}
@@ -14782,7 +14782,7 @@ func (r config__reader) End(env *ergo__Env) {
 		/*line std/config/reader.ergo:374:2*/ _ = err
 		/*line std/config/reader.ergo:373:1*/ return r_1
 	}, func(v []config__frame) []config__frame {
-		/*line std/config/reader.ergo:373:1*/ return ergo__CloneSlice_244(v)
+		/*line std/config/reader.ergo:373:1*/ return ergo__CloneSlice_245(v)
 	}, false, true)
 }
 
@@ -16635,7 +16635,7 @@ func ergo__CloneIns(v compiler_snb2_smir__Ins) compiler_snb2_smir__Ins {
 	return c
 }
 
-func ergo__CloneSlice_215(v []compiler_snb2_smir__Ins) []compiler_snb2_smir__Ins {
+func ergo__CloneSlice_216(v []compiler_snb2_smir__Ins) []compiler_snb2_smir__Ins {
 	if v == nil {
 		return nil
 	}
@@ -16652,7 +16652,7 @@ func ergo__CloneUnwindSite(v compiler_snb2_smir__UnwindSite) compiler_snb2_smir_
 	return c
 }
 
-func ergo__CloneSlice_217(v []compiler_snb2_smir__UnwindSite) []compiler_snb2_smir__UnwindSite {
+func ergo__CloneSlice_218(v []compiler_snb2_smir__UnwindSite) []compiler_snb2_smir__UnwindSite {
 	if v == nil {
 		return nil
 	}
@@ -16667,7 +16667,7 @@ func ergo__CloneFunc(v compiler_snb2_smir__Func) compiler_snb2_smir__Func {
 	c := v
 	c.Locals = slices.Clone(v.Locals)
 	c.Fails = slices.Clone(v.Fails)
-	c.Code = ergo__CloneSlice_215(v.Code)
+	c.Code = ergo__CloneSlice_216(v.Code)
 	c.MutArgs = slices.Clone(v.MutArgs)
 	c.LabelParams = ergo__CloneSlice_44(v.LabelParams)
 	c.EdgeA = ergo__CloneSlice_44(v.EdgeA)
@@ -16677,7 +16677,7 @@ func ergo__CloneFunc(v compiler_snb2_smir__Func) compiler_snb2_smir__Func {
 	c.BorrowedLocals = slices.Clone(v.BorrowedLocals)
 	c.CodePos = slices.Clone(v.CodePos)
 	c.UnwindSlots = slices.Clone(v.UnwindSlots)
-	c.UnwindSites = ergo__CloneSlice_217(v.UnwindSites)
+	c.UnwindSites = ergo__CloneSlice_218(v.UnwindSites)
 	return c
 }
 
@@ -16689,7 +16689,7 @@ func ergo__CloneType(v compiler_snb2_smir__Type) compiler_snb2_smir__Type {
 	return c
 }
 
-func ergo__CloneSlice_216(v []compiler_snb2_smir__Type) []compiler_snb2_smir__Type {
+func ergo__CloneSlice_217(v []compiler_snb2_smir__Type) []compiler_snb2_smir__Type {
 	if v == nil {
 		return nil
 	}
@@ -16700,7 +16700,7 @@ func ergo__CloneSlice_216(v []compiler_snb2_smir__Type) []compiler_snb2_smir__Ty
 	return c
 }
 
-func ergo__CloneSlice_214(v []compiler_snb2_smir__Func) []compiler_snb2_smir__Func {
+func ergo__CloneSlice_215(v []compiler_snb2_smir__Func) []compiler_snb2_smir__Func {
 	if v == nil {
 		return nil
 	}
@@ -16713,7 +16713,7 @@ func ergo__CloneSlice_214(v []compiler_snb2_smir__Func) []compiler_snb2_smir__Fu
 
 func ergo__CloneTable(v compiler_snb2_smir__Table) compiler_snb2_smir__Table {
 	c := v
-	c.Types = ergo__CloneSlice_216(v.Types)
+	c.Types = ergo__CloneSlice_217(v.Types)
 	c.by = maps.Clone(v.by)
 	c.boxed = maps.Clone(v.boxed)
 	c.open = slices.Clone(v.open)
@@ -18329,7 +18329,7 @@ func (r config__reader) push(env *ergo__Env, members []config__member, list bool
 		/*line std/config/reader.ergo:292:2*/ _ = err
 		/*line std/config/reader.ergo:291:1*/ return r_1
 	}, func(v_1 []config__frame) []config__frame {
-		/*line std/config/reader.ergo:291:1*/ return ergo__CloneSlice_244(v_1)
+		/*line std/config/reader.ergo:291:1*/ return ergo__CloneSlice_245(v_1)
 	}, true, true)
 }
 
@@ -20385,7 +20385,7 @@ func ergo__CloneStore(v compiler_scheck_sstore__Store) compiler_scheck_sstore__S
 	return c
 }
 
-func ergo__CloneSlice_243(v []compiler_ssyntax__Parsed) []compiler_ssyntax__Parsed {
+func ergo__CloneSlice_244(v []compiler_ssyntax__Parsed) []compiler_ssyntax__Parsed {
 	if v == nil {
 		return nil
 	}
@@ -20771,7 +20771,7 @@ func ergo__CloneSlice_74(v []compiler_scheck_sexpr__TypeHead) []compiler_scheck_
 func ergo__ClonePkg(v compiler_scheck_sexpr__Pkg) compiler_scheck_sexpr__Pkg {
 	c := v
 	c.Files = ergo__CloneSlice_52(v.Files)
-	c.Parsed = ergo__CloneSlice_243(v.Parsed)
+	c.Parsed = ergo__CloneSlice_244(v.Parsed)
 	c.U = ergo__CloneUses(v.U)
 	c.Ps = ergo__CloneParents(v.Ps)
 	c.Kinds = ergo__CloneKinds(v.Kinds)
@@ -22021,7 +22021,7 @@ func (r config__reader) setTop(env *ergo__Env, f config__frame) {
 	/*line std/config/reader.ergo:44:1*/ ergo.RefUpdateInPlace[[]config__frame](env.task, r.stack, func(p *[]config__frame) {
 		/*line std/config/reader.ergo:46:2*/ (*p)[len(*p)-1] = ergo__Cloneframe_1(f)
 	}, func(v []config__frame) []config__frame {
-		/*line std/config/reader.ergo:44:1*/ return ergo__CloneSlice_244(v)
+		/*line std/config/reader.ergo:44:1*/ return ergo__CloneSlice_245(v)
 	}, true, true)
 }
 
@@ -22859,7 +22859,7 @@ type dense__Interner[T comparable] struct {
 	rows []T
 }
 
-func ergo__CloneTuple_297(v struct {
+func ergo__CloneTuple_298(v struct {
 	F0 string
 	F1 string
 	F2 []dense__ID[compiler_scheck_sstore__TKey]
@@ -23003,7 +23003,7 @@ func ergo__Cloneea64In(v compiler_sobjfmt__ea64In) compiler_sobjfmt__ea64In {
 	return c
 }
 
-func ergo__CloneSlice_227(v []compiler_sobjfmt__ea64In) []compiler_sobjfmt__ea64In {
+func ergo__CloneSlice_228(v []compiler_sobjfmt__ea64In) []compiler_sobjfmt__ea64In {
 	if v == nil {
 		return nil
 	}
@@ -24439,7 +24439,7 @@ func ergo__CloneSlice_189(v []compiler_snb2_sfromcheck__capsWith) []compiler_snb
 func ergo__CloneFb(v compiler_snb2_sfromcheck__Fb) compiler_snb2_sfromcheck__Fb {
 	c := v
 	c.subst = slices.Clone(v.subst)
-	c.code = ergo__CloneSlice_215(v.code)
+	c.code = ergo__CloneSlice_216(v.code)
 	c.locals = slices.Clone(v.locals)
 	c.vars = maps.Clone(v.vars)
 	c.loops = slices.Clone(v.loops)
@@ -24504,7 +24504,7 @@ func ergo__Cloneblock(v compiler_snb2_src__block) compiler_snb2_src__block {
 func ergo__CloneProgram_2(v compiler_snb2_smir__Program) compiler_snb2_smir__Program {
 	c := v
 	c.Types = ergo__CloneTable(v.Types)
-	c.Funcs = ergo__CloneSlice_214(v.Funcs)
+	c.Funcs = ergo__CloneSlice_215(v.Funcs)
 	c.Strs = slices.Clone(v.Strs)
 	c.Globals = slices.Clone(v.Globals)
 	c.Inits = slices.Clone(v.Inits)
@@ -24716,7 +24716,7 @@ func ergo__ClonelinkIn(v compiler_sobjfmt__linkIn) compiler_sobjfmt__linkIn {
 	return c
 }
 
-func ergo__CloneSlice_230(v []compiler_sobjfmt__linkIn) []compiler_sobjfmt__linkIn {
+func ergo__CloneSlice_231(v []compiler_sobjfmt__linkIn) []compiler_sobjfmt__linkIn {
 	if v == nil {
 		return nil
 	}
@@ -26429,7 +26429,7 @@ func ergo__ClonemachoExecIn(v compiler_sobjfmt__machoExecIn) compiler_sobjfmt__m
 	return c
 }
 
-func ergo__CloneSlice_232(v []compiler_sobjfmt__machoExecIn) []compiler_sobjfmt__machoExecIn {
+func ergo__CloneSlice_233(v []compiler_sobjfmt__machoExecIn) []compiler_sobjfmt__machoExecIn {
 	if v == nil {
 		return nil
 	}
@@ -27194,7 +27194,7 @@ func ergo__CloneSlice_79(v []compiler_scheck_sexpr__eqWork) []compiler_scheck_se
 	return c
 }
 
-func ergo__CloneTuple_237(v struct {
+func ergo__CloneTuple_238(v struct {
 	F0 int
 	F1 []dense__ID[compiler_scheck_sstore__TKey]
 }) struct {
@@ -27412,7 +27412,7 @@ func ergo__CloneEnv(v compiler_scheck_stypes__Env_1) compiler_scheck_stypes__Env
 	c.kinds = ergo__CloneKinds(v.kinds)
 	c.ext = ergo__CloneSlice_130(v.ext)
 	c.foreign = ergo__CloneSlice_131(v.foreign)
-	c.files = ergo__CloneSlice_243(v.files)
+	c.files = ergo__CloneSlice_244(v.files)
 	c.deps = ergo__CloneSlice_134(v.deps)
 	c.selfBounds = slices.Clone(v.selfBounds)
 	return c
@@ -133988,7 +133988,7 @@ func (pb *compiler_snb2_sfromcheck__Pb) dropUncalled(env *ergo__Env) error {
 	/*line nb2/fromcheck/caps.ergo:2965:1*/ env.task.Check()
 	/*line nb2/fromcheck/caps.ergo:2966:1*/ keep := map[int][]int{}
 	/*line nb2/fromcheck/caps.ergo:2967:1*/ pc := 1024
-	/*line nb2/fromcheck/caps.ergo:2967:1*/ for t, ty := range ergo__CloneSlice_216(pb.tab.Types) {
+	/*line nb2/fromcheck/caps.ergo:2967:1*/ for t, ty := range ergo__CloneSlice_217(pb.tab.Types) {
 		/*line nb2/fromcheck/caps.ergo:2968:2*/ if ty.Kind != uint8(13) || !strings__HasPrefix(ty.Key, "cap:") {
 			/*line nb2/fromcheck/caps.ergo:2969:3*/ {
 				/*line nb2/fromcheck/caps.ergo:2969:3*/ pc -= 1
@@ -134036,7 +134036,7 @@ func (pb *compiler_snb2_sfromcheck__Pb) dropUncalled(env *ergo__Env) error {
 			}
 		}
 	}
-	/*line nb2/fromcheck/caps.ergo:2984:1*/ for fi, f_1 := range ergo__CloneSlice_214(pb.funcs) {
+	/*line nb2/fromcheck/caps.ergo:2984:1*/ for fi, f_1 := range ergo__CloneSlice_215(pb.funcs) {
 		/*line nb2/fromcheck/caps.ergo:2985:2*/ dropped := compiler_snb2_sfromcheck__capsDroppedMethodRefs(f_1, keep)
 		/*line nb2/fromcheck/caps.ergo:2986:2*/ code := []compiler_snb2_smir__Ins{}
 		/*line nb2/fromcheck/caps.ergo:2987:2*/ hasPos := len(f_1.CodePos) == len(f_1.Code)
@@ -134125,7 +134125,7 @@ func (pb *compiler_snb2_sfromcheck__Pb) dropUncalled(env *ergo__Env) error {
 func (pb *compiler_snb2_sfromcheck__Pb) finishProgram(env *ergo__Env, e int, inits []int) compiler_snb2_smir__Program {
 	/*line nb2/fromcheck/fromcheck.ergo:757:1*/ env.task.Check()
 	/*line nb2/fromcheck/fromcheck.ergo:758:23*/ arg := ergo__CloneTable(pb.tab)
-	/*line nb2/fromcheck/fromcheck.ergo:758:35*/ v := compiler_snb2_sfromcheck__exitFrames(env, ergo__CloneSlice_214(pb.funcs))
+	/*line nb2/fromcheck/fromcheck.ergo:758:35*/ v := compiler_snb2_sfromcheck__exitFrames(env, ergo__CloneSlice_215(pb.funcs))
 	/*line nb2/fromcheck/fromcheck.ergo:758:1*/ return compiler_snb2_smir__Program{Types: arg, Funcs: v, Strs: slices.Clone[[]string, string](pb.strs), Entry: e, Globals: slices.Clone[[]int, int](pb.gtypes), Inits: inits}
 }
 
@@ -136820,7 +136820,7 @@ func (pb *compiler_snb2_sfromcheck__Pb) typedAt(env *ergo__Env, at int) (compile
 		} else {
 			/*line nb2/fromcheck/types.ergo:1391:3*/ pb.typeDecls.typedSlice[at] = ergo__CloneTyped(d_1.Value)
 			/*line nb2/fromcheck/types.ergo:1392:3*/ pb.typeDecls.typedPs[at] = ergo__CloneParents(d_1.Value.K.Ps)
-			/*line nb2/fromcheck/types.ergo:1393:3*/ pb.typeDecls.typedParsed[at] = ergo__CloneSlice_243(d_1.Value.K.Parsed)
+			/*line nb2/fromcheck/types.ergo:1393:3*/ pb.typeDecls.typedParsed[at] = ergo__CloneSlice_244(d_1.Value.K.Parsed)
 			/*line nb2/fromcheck/types.ergo:1394:3*/ pb.typeDecls.typedFiles[at] = ergo__CloneSlice_52(d_1.Value.K.Files)
 			/*line nb2/fromcheck/types.ergo:1395:3*/ pb.typeDecls.typedReady[at] = true
 		}
@@ -136848,7 +136848,7 @@ func (pb *compiler_snb2_sfromcheck__Pb) typedAt(env *ergo__Env, at int) (compile
 	/*line nb2/fromcheck/types.ergo:1410:1*/ pb.typed[at] = ergo__CloneTyped(d)
 	/*line nb2/fromcheck/types.ergo:1411:1*/ pb.typeDecls.typedSlice[at] = ergo__CloneTyped(d)
 	/*line nb2/fromcheck/types.ergo:1412:1*/ pb.typeDecls.typedPs[at] = ergo__CloneParents(d.K.Ps)
-	/*line nb2/fromcheck/types.ergo:1413:1*/ pb.typeDecls.typedParsed[at] = ergo__CloneSlice_243(d.K.Parsed)
+	/*line nb2/fromcheck/types.ergo:1413:1*/ pb.typeDecls.typedParsed[at] = ergo__CloneSlice_244(d.K.Parsed)
 	/*line nb2/fromcheck/types.ergo:1414:1*/ pb.typeDecls.typedFiles[at] = ergo__CloneSlice_52(d.K.Files)
 	/*line nb2/fromcheck/types.ergo:1415:1*/ pb.typeDecls.typedReady[at] = true
 	/*line nb2/fromcheck/types.ergo:1416:1*/ pb.typeDecls.typedLent[at] = true
@@ -137625,10 +137625,10 @@ func compiler_snb2_sfromcheck__exitFrames(env *ergo__Env, fs []compiler_snb2_smi
 						}
 					}
 				}
-				/*line nb2/fromcheck/tasks.ergo:792:11*/ arg := ergo__CloneSlice_215(rt.SliceCut[[]compiler_snb2_smir__Ins, compiler_snb2_smir__Ins](code, 0, at))
+				/*line nb2/fromcheck/tasks.ergo:792:11*/ arg := ergo__CloneSlice_216(rt.SliceCut[[]compiler_snb2_smir__Ins, compiler_snb2_smir__Ins](code, 0, at))
 				/*line nb2/fromcheck/tasks.ergo:792:29*/ v_1, err_1 := mark(env, "ergo_exit_leave")
 				/*line nb2/fromcheck/tasks.ergo:792:29*/ _ = err_1
-				/*line nb2/fromcheck/tasks.ergo:792:4*/ code = ergo.SlicesConcatOwned[compiler_snb2_smir__Ins](ergo__CloneSlice_215(append(slices.Clip[[]compiler_snb2_smir__Ins, compiler_snb2_smir__Ins](arg), v_1)), ergo__CloneSlice_215(rt.SliceCut[[]compiler_snb2_smir__Ins, compiler_snb2_smir__Ins](code, at, len(code))))
+				/*line nb2/fromcheck/tasks.ergo:792:4*/ code = ergo.SlicesConcatOwned[compiler_snb2_smir__Ins](ergo__CloneSlice_216(append(slices.Clip[[]compiler_snb2_smir__Ins, compiler_snb2_smir__Ins](arg), v_1)), ergo__CloneSlice_216(rt.SliceCut[[]compiler_snb2_smir__Ins, compiler_snb2_smir__Ins](code, at, len(code))))
 			}
 			/*line nb2/fromcheck/tasks.ergo:794:3*/ code = append(code, ergo__CloneIns(x_1))
 			/*line nb2/fromcheck/tasks.ergo:783:2*/ env.task.Check()
@@ -144107,7 +144107,7 @@ func (pb *compiler_snb2_sfromcheck__Pb) typeIn(env *ergo__Env, at int, t dense__
 	}
 	/*line nb2/fromcheck/types.ergo:217:1*/ if kind == 16 || kind == 10 {
 		/*line nb2/fromcheck/types.ergo:218:2*/ pkgPath := pb.paths[at]
-		/*line nb2/fromcheck/types.ergo:219:2*/ p := ergo__CloneTuple_297(compiler_snb2_sfromcheck__typesInstanceOf(pb.typeDecls.typedSlice[at], pkgPath, t))
+		/*line nb2/fromcheck/types.ergo:219:2*/ p := ergo__CloneTuple_298(compiler_snb2_sfromcheck__typesInstanceOf(pb.typeDecls.typedSlice[at], pkgPath, t))
 		/*line nb2/fromcheck/types.ergo:219:2*/ path := p.F0
 		/*line nb2/fromcheck/types.ergo:219:2*/ name_1 := p.F1
 		/*line nb2/fromcheck/types.ergo:219:2*/ targs := p.F2
@@ -144962,7 +144962,7 @@ func (pb *compiler_snb2_sfromcheck__Pb) globalsRead(env *ergo__Env, fi int) ([]i
 			}
 			/*line nb2/fromcheck/globals.ergo:638:3*/ return nil, compiler_snb2_sfromcheck__refuse("initOrder read a placeholder: " + if12)
 		}
-		/*line nb2/fromcheck/globals.ergo:640:2*/ for _, i := range ergo__CloneSlice_215(pb.funcs[f].Code) {
+		/*line nb2/fromcheck/globals.ergo:640:2*/ for _, i := range ergo__CloneSlice_216(pb.funcs[f].Code) {
 			/*line nb2/fromcheck/globals.ergo:641:26*/ b := i.Op == uint8(20)
 			/*line nb2/fromcheck/globals.ergo:641:26*/ if b {
 				/*line nb2/fromcheck/globals.ergo:641:29*/ value_2, found_1 := got[i.A]
@@ -147395,7 +147395,7 @@ func compiler_sobjfmt__LinkLinuxArm64(objs [][]uint8, entry string) (struct {
 	}
 	/*line objfmt/elf_arm64.ergo:846:1*/ (&set).ea64Defined(lay)
 	/*line objfmt/elf_arm64.ergo:847:16*/ var res_1 ergoFlat[map[string]compiler_sobjfmt__ea64Def, compiler_sobjfmt__NotLinked]
-	/*line objfmt/elf_arm64.ergo:847:16*/ if compiler_sobjfmt__ea64GlobalsFlat(ergo__CloneSlice_227(set.ins), &res_1) {
+	/*line objfmt/elf_arm64.ergo:847:16*/ if compiler_sobjfmt__ea64GlobalsFlat(ergo__CloneSlice_228(set.ins), &res_1) {
 		/*line objfmt/elf_arm64.ergo:847:16*/ return struct {
 			F0 []uint8
 			F1 compiler_sobjfmt__LinkReport
@@ -194753,7 +194753,7 @@ func compiler_snb2_semit__maskFolds(p compiler_snb2_smir__Program, f compiler_sn
 			}
 		}
 	}
-	/*line nb2/emit/conv.ergo:161:1*/ code := ergo__CloneSlice_215(ergo.SlicesClone[compiler_snb2_smir__Ins](slices.Clip[[]compiler_snb2_smir__Ins, compiler_snb2_smir__Ins](f.Code)))
+	/*line nb2/emit/conv.ergo:161:1*/ code := ergo__CloneSlice_216(ergo.SlicesClone[compiler_snb2_smir__Ins](slices.Clip[[]compiler_snb2_smir__Ins, compiler_snb2_smir__Ins](f.Code)))
 	/*line nb2/emit/conv.ergo:162:1*/ skip := []bool{}
 	/*line nb2/emit/conv.ergo:163:1*/ for range f.Code {
 		/*line nb2/emit/conv.ergo:164:2*/ skip = append(skip, false)
@@ -219801,7 +219801,7 @@ func compiler_scheck_sexpr__callsInstOf(env *ergo__Env, s *compiler_scheck_sstor
 			}
 		}
 		/*line check/expr/calls_derive.ergo:376:2*/ res := ops[np]
-		/*line check/expr/calls_derive.ergo:377:2*/ p := ergo__CloneTuple_297(compiler_scheck_sexpr__importedRec(*s, k, res))
+		/*line check/expr/calls_derive.ergo:377:2*/ p := ergo__CloneTuple_298(compiler_scheck_sexpr__importedRec(*s, k, res))
 		/*line check/expr/calls_derive.ergo:377:2*/ rname := p.F1
 		/*line check/expr/calls_derive.ergo:378:2*/ if rname == "Task" {
 			/*line check/expr/calls_derive.ergo:379:3*/ return struct {
@@ -220726,7 +220726,7 @@ func compiler_scheck_sexpr__isComparableType(env *ergo__Env, s *compiler_scheck_
 						}
 						/*line check/expr/assign.ergo:4338:6*/ handled = true
 					} else {
-						/*line check/expr/assign.ergo:4340:6*/ p := ergo__CloneTuple_237(compiler_scheck_sexpr__recordOf(*s, k, u))
+						/*line check/expr/assign.ergo:4340:6*/ p := ergo__CloneTuple_238(compiler_scheck_sexpr__recordOf(*s, k, u))
 						/*line check/expr/assign.ergo:4340:6*/ ri := p.F0
 						/*line check/expr/assign.ergo:4340:6*/ targs := p.F1
 						/*line check/expr/assign.ergo:4341:6*/ if ri >= 0 {
@@ -221600,7 +221600,7 @@ func compiler_scheck_sdiag__ImportedMembers(env *ergo__Env, s *compiler_scheck_s
 		/*line check/diag/imported.ergo:22:2*/ files := []compiler_ssyntax__Parsed{}
 		/*line check/diag/imported.ergo:23:2*/ for _, d := range k_Deps {
 			/*line check/diag/imported.ergo:24:3*/ if d.Path == path {
-				/*line check/diag/imported.ergo:25:4*/ files = ergo__CloneSlice_243(d.K.Parsed)
+				/*line check/diag/imported.ergo:25:4*/ files = ergo__CloneSlice_244(d.K.Parsed)
 			}
 			/*line check/diag/imported.ergo:26:3*/ {
 				/*line check/diag/imported.ergo:23:2*/ pc -= 1
@@ -278558,7 +278558,7 @@ func compiler_scheck_sexpr__derivedProviderOperations(env *ergo__Env, s *compile
 		}
 		/*line check/expr/call.ergo:5166:2*/ return m7
 	}
-	/*line check/expr/call.ergo:5177:1*/ p := ergo__CloneTuple_297(compiler_scheck_sexpr__importedRec(*s, k, c))
+	/*line check/expr/call.ergo:5177:1*/ p := ergo__CloneTuple_298(compiler_scheck_sexpr__importedRec(*s, k, c))
 	/*line check/expr/call.ergo:5177:1*/ path := p.F0
 	/*line check/expr/call.ergo:5177:1*/ name := p.F1
 	/*line check/expr/call.ergo:5177:1*/ targs := p.F2
@@ -337718,7 +337718,7 @@ func compiler_snb2_semit__rcLeakHolds[E any](env *ergo__Env, wE struct {
 	/*line nb2/emit/rc.ergo:648:1*/ _ = err_10
 	/*line nb2/emit/rc.ergo:649:1*/ names := []string{}
 	/*line nb2/emit/rc.ergo:650:1*/ hits := []uint32{}
-	/*line nb2/emit/rc.ergo:651:1*/ for _, lt := range ergo__CloneSlice_216(c.P.Types.Types) {
+	/*line nb2/emit/rc.ergo:651:1*/ for _, lt := range ergo__CloneSlice_217(c.P.Types.Types) {
 		/*line nb2/emit/rc.ergo:652:2*/ var sym int
 		/*line nb2/emit/rc.ergo:652:2*/ {
 			/*line nb2/emit/rc.ergo:652:25*/ p0_inl0 := *c
@@ -354391,7 +354391,7 @@ func ergo__rcLeakHoldsAmd64Asm(env *ergo__Env, c *compiler_snb2_semit__Ctx, e *c
 	/*line nb2/emit/rc.ergo:648:1*/ e.Load(x, at, 0, 8, false)
 	/*line nb2/emit/rc.ergo:649:1*/ names := []string{}
 	/*line nb2/emit/rc.ergo:650:1*/ hits := []uint32{}
-	/*line nb2/emit/rc.ergo:651:1*/ for _, lt := range ergo__CloneSlice_216(c.P.Types.Types) {
+	/*line nb2/emit/rc.ergo:651:1*/ for _, lt := range ergo__CloneSlice_217(c.P.Types.Types) {
 		/*line nb2/emit/rc.ergo:652:2*/ var sym int
 		/*line nb2/emit/rc.ergo:652:2*/ {
 			/*line nb2/emit/rc.ergo:652:25*/ p0_inl47 := *c
@@ -370396,7 +370396,7 @@ func ergo__rcLeakHoldsArm64Asm(env *ergo__Env, c *compiler_snb2_semit__Ctx, e *c
 	}
 	/*line nb2/emit/rc.ergo:649:1*/ names := []string{}
 	/*line nb2/emit/rc.ergo:650:1*/ hits := []uint32{}
-	/*line nb2/emit/rc.ergo:651:1*/ for _, lt := range ergo__CloneSlice_216(c.P.Types.Types) {
+	/*line nb2/emit/rc.ergo:651:1*/ for _, lt := range ergo__CloneSlice_217(c.P.Types.Types) {
 		/*line nb2/emit/rc.ergo:652:2*/ var sym int
 		/*line nb2/emit/rc.ergo:652:2*/ {
 			/*line nb2/emit/rc.ergo:652:25*/ p0_inl42 := *c
@@ -381012,7 +381012,7 @@ func compiler_scheck_sexpr__convsHeld(env *ergo__Env, s *compiler_scheck_sstore_
 	/*line check/expr/convs.ergo:209:1*/ if kind != 2 && kind != 10 && kind != 16 {
 		/*line check/expr/convs.ergo:210:2*/ return ""
 	}
-	/*line check/expr/convs.ergo:212:1*/ p := ergo__CloneTuple_297(compiler_scheck_sexpr__ImportedRec(*s, k, u))
+	/*line check/expr/convs.ergo:212:1*/ p := ergo__CloneTuple_298(compiler_scheck_sexpr__ImportedRec(*s, k, u))
 	/*line check/expr/convs.ergo:212:1*/ from := p.F0
 	/*line check/expr/convs.ergo:212:1*/ name := p.F1
 	/*line check/expr/convs.ergo:212:1*/ args_1 := p.F2
@@ -397437,7 +397437,7 @@ func compiler_scheck_sexpr__zeroAuthorityText(env *ergo__Env, s *compiler_scheck
 			F1 string
 		}{F0: "", F1: ""}
 	}
-	/*line check/expr/value_rules.ergo:142:1*/ p_1 := ergo__CloneTuple_237(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/value_rules.ergo:142:1*/ p_1 := ergo__CloneTuple_238(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/value_rules.ergo:142:1*/ r := p_1.F0
 	/*line check/expr/value_rules.ergo:142:1*/ targs := p_1.F1
 	/*line check/expr/value_rules.ergo:143:1*/ if r >= 0 && len(targs) == len(k.Recs[r].Params) && !k.Recs[r].Op && !k.Recs[r].Derived {
@@ -397672,7 +397672,7 @@ func compiler_scheck_sexpr__hasZeroValue(env *ergo__Env, s *compiler_scheck_ssto
 			}
 		}
 	}
-	/*line check/expr/value_rules.ergo:224:1*/ p := ergo__CloneTuple_237(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/value_rules.ergo:224:1*/ p := ergo__CloneTuple_238(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/value_rules.ergo:224:1*/ r := p.F0
 	/*line check/expr/value_rules.ergo:224:1*/ targs := p.F1
 	/*line check/expr/value_rules.ergo:225:1*/ if r >= 0 && len(targs) == len(k.Recs[r].Params) && !k.Recs[r].Op && !k.Recs[r].Derived {
@@ -416399,7 +416399,7 @@ func (pb *compiler_snb2_sfromcheck__Pb) openJoinUnion(a int, b int, hint int) in
 		/*line nb2/fromcheck/control.ergo:213:2*/ return hint
 	}
 	/*line nb2/fromcheck/control.ergo:215:1*/ found := (-1)
-	/*line nb2/fromcheck/control.ergo:216:1*/ for i, tt := range ergo__CloneSlice_216(pb.tab.Types) {
+	/*line nb2/fromcheck/control.ergo:216:1*/ for i, tt := range ergo__CloneSlice_217(pb.tab.Types) {
 		/*line nb2/fromcheck/control.ergo:217:2*/ if tt.Kind == uint8(7) && slices__ContainsMono_i2515107422(tt.Variants, a) && slices__ContainsMono_i2515107422(tt.Variants, b) {
 			/*line nb2/fromcheck/control.ergo:218:3*/ if found >= 0 {
 				/*line nb2/fromcheck/control.ergo:219:4*/ return (-1)
@@ -472488,7 +472488,7 @@ func compiler_scheck_sexpr__bareGeneric(s *compiler_scheck_sstore__Store, k comp
 	/*line check/expr/assign.ergo:5550:1*/ if last < 0 {
 		/*line check/expr/assign.ergo:5551:2*/ return
 	}
-	/*line check/expr/assign.ergo:5553:1*/ files := ergo__CloneSlice_243(k.Parsed)
+	/*line check/expr/assign.ergo:5553:1*/ files := ergo__CloneSlice_244(k.Parsed)
 	/*line check/expr/assign.ergo:5554:1*/ if b.Ref.Import > uint32(0) {
 		/*line check/expr/assign.ergo:5555:2*/ paths := slices.Clone[[]string, string]((*s).ImportPaths())
 		/*line check/expr/assign.ergo:5556:2*/ i_1 := int(b.Ref.Import) - 1
@@ -472499,7 +472499,7 @@ func compiler_scheck_sexpr__bareGeneric(s *compiler_scheck_sstore__Store, k comp
 		/*line check/expr/assign.ergo:5561:2*/ if di < 0 {
 			/*line check/expr/assign.ergo:5562:3*/ return
 		}
-		/*line check/expr/assign.ergo:5564:2*/ files = ergo__CloneSlice_243(k.Deps[di].K.Parsed)
+		/*line check/expr/assign.ergo:5564:2*/ files = ergo__CloneSlice_244(k.Deps[di].K.Parsed)
 	}
 	/*line check/expr/assign.ergo:5566:1*/ names := compiler_scheck_stypes__TypeParamNames(files, name)
 	/*line check/expr/assign.ergo:5567:1*/ if len(names) <= last {
@@ -483768,7 +483768,7 @@ func compiler_snb2_sfromcheck__updatesInPlace(i compiler_snb2_smir__Ins, r int) 
 func (fb *compiler_snb2_sfromcheck__Fb) refreshChainWritten(root compiler_snb2_sfromcheck__back, at int) bool {
 	/*line nb2/fromcheck/control.ergo:5755:1*/ root_index := root.index
 	/*line nb2/fromcheck/control.ergo:5755:1*/ root_into := root.into
-	/*line nb2/fromcheck/control.ergo:5756:1*/ for _, i := range ergo__CloneSlice_215(rt.SliceCut[[]compiler_snb2_smir__Ins, compiler_snb2_smir__Ins](fb.code, at, len(fb.code))) {
+	/*line nb2/fromcheck/control.ergo:5756:1*/ for _, i := range ergo__CloneSlice_216(rt.SliceCut[[]compiler_snb2_smir__Ins, compiler_snb2_smir__Ins](fb.code, at, len(fb.code))) {
 		/*line nb2/fromcheck/control.ergo:5757:2*/ if root_index != (-2) {
 			/*line nb2/fromcheck/control.ergo:5758:3*/ if i.D == root_into {
 				/*line nb2/fromcheck/control.ergo:5759:4*/ return true
@@ -484327,9 +484327,9 @@ func (pb *compiler_snb2_sfromcheck__Pb) yieldFunc(env *ergo__Env, fb *compiler_s
 			/*line nb2/fromcheck/rangefunc.ergo:215:3*/ env.task.Check()
 			/*line nb2/fromcheck/rangefunc.ergo:215:3*/ continue
 		}
-		/*line nb2/fromcheck/rangefunc.ergo:219:2*/ out := ergo__CloneSlice_215(rt.SliceCut[[]compiler_snb2_smir__Ins, compiler_snb2_smir__Ins](cfb.code, 0, from))
+		/*line nb2/fromcheck/rangefunc.ergo:219:2*/ out := ergo__CloneSlice_216(rt.SliceCut[[]compiler_snb2_smir__Ins, compiler_snb2_smir__Ins](cfb.code, 0, from))
 		/*line nb2/fromcheck/rangefunc.ergo:220:2*/ pc_5 := 1024
-		/*line nb2/fromcheck/rangefunc.ergo:220:2*/ for _, x := range ergo__CloneSlice_215(rt.SliceCut[[]compiler_snb2_smir__Ins, compiler_snb2_smir__Ins](cfb.code, from, len(cfb.code))) {
+		/*line nb2/fromcheck/rangefunc.ergo:220:2*/ for _, x := range ergo__CloneSlice_216(rt.SliceCut[[]compiler_snb2_smir__Ins, compiler_snb2_smir__Ins](cfb.code, from, len(cfb.code))) {
 			/*line nb2/fromcheck/rangefunc.ergo:221:3*/ if x.Op == uint8(10) {
 				/*line nb2/fromcheck/rangefunc.ergo:222:4*/ if x.A >= 0 && retRef >= 0 {
 					/*line nb2/fromcheck/rangefunc.ergo:223:5*/ out = append(out, compiler_snb2_sfromcheck__ins(uint8(186), (-1), retRef, x.A, (-1)))
@@ -528421,7 +528421,7 @@ func compiler_scheck_sexpr__PropertyParamWhy(env *ergo__Env, s *compiler_scheck_
 		/*line check/expr/value_rules.ergo:368:1*/ n_2 := option__None{}
 		/*line check/expr/value_rules.ergo:368:1*/ _ = n_2
 	}
-	/*line check/expr/value_rules.ergo:373:1*/ p_2 := ergo__CloneTuple_237(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/value_rules.ergo:373:1*/ p_2 := ergo__CloneTuple_238(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/value_rules.ergo:373:1*/ r := p_2.F0
 	/*line check/expr/value_rules.ergo:373:1*/ targs := p_2.F1
 	/*line check/expr/value_rules.ergo:374:1*/ if r >= 0 && len(targs) == len(k.Recs[r].Params) && !k.Recs[r].Op && !k.Recs[r].Derived {
@@ -532007,7 +532007,7 @@ func compiler_scheck_sexpr__composite(env *ergo__Env, s *compiler_scheck_sstore_
 		}
 		/*line check/expr/call.ergo:5972:2*/ if cl.Base == dense__NoIDMono_i1428406671() && !compiler_scheck_sexpr__outsideRec(*s, k, rt_1.Value) && !compiler_scheck_sexpr__hasInvalidT(*s, rt_1.Value, 0) {
 			/*line check/expr/call.ergo:5973:3*/ repeatedField := compiler_scheck_sexpr__callFieldKeysRepeat(p, cl) || compiler_scheck_sexpr__callBadKeyIn(tr, cl)
-			/*line check/expr/call.ergo:5974:3*/ p_1 := ergo__CloneTuple_237(compiler_scheck_sexpr__recordOf(*s, k, rt_1.Value))
+			/*line check/expr/call.ergo:5974:3*/ p_1 := ergo__CloneTuple_238(compiler_scheck_sexpr__recordOf(*s, k, rt_1.Value))
 			/*line check/expr/call.ergo:5974:3*/ r_2 := p_1.F0
 			/*line check/expr/call.ergo:5974:3*/ targs := p_1.F1
 			/*line check/expr/call.ergo:5975:3*/ if r_2 >= 0 && len(targs) == len(k.Recs[r_2].Params) && !k.Recs[r_2].Op && !k.Recs[r_2].Derived {
@@ -538034,9 +538034,9 @@ func compiler_scheck_stypes__Join(env *ergo__Env, s *compiler_scheck_sstore__Sto
 func compiler_scheck_sexpr__importJoin(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, cur dense__ID[compiler_scheck_sstore__TKey], next dense__ID[compiler_scheck_sstore__TKey]) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
 	/*line check/expr/values.ergo:782:1*/ env.task.Check()
 	/*line check/expr/values.ergo:782:1*/ k_Ifaces := k.Ifaces
-	/*line check/expr/values.ergo:783:1*/ p := ergo__CloneTuple_297(compiler_scheck_sexpr__importedRec(*s, k, cur))
+	/*line check/expr/values.ergo:783:1*/ p := ergo__CloneTuple_298(compiler_scheck_sexpr__importedRec(*s, k, cur))
 	/*line check/expr/values.ergo:783:1*/ path := p.F0
-	/*line check/expr/values.ergo:784:1*/ p_1 := ergo__CloneTuple_297(compiler_scheck_sexpr__importedRec(*s, k, next))
+	/*line check/expr/values.ergo:784:1*/ p_1 := ergo__CloneTuple_298(compiler_scheck_sexpr__importedRec(*s, k, next))
 	/*line check/expr/values.ergo:784:1*/ npath := p_1.F0
 	/*line check/expr/values.ergo:784:1*/ nextName := p_1.F1
 	/*line check/expr/values.ergo:784:1*/ nextArgs := p_1.F2
@@ -538637,7 +538637,7 @@ func compiler_scheck_sexpr__fieldType(env *ergo__Env, s *compiler_scheck_sstore_
 		/*line check/expr/call.ergo:5046:9*/ v := compiler_scheck_sexpr__fieldType(env, s, k, (*s).OperandsOf(ty)[0], name, at)
 		/*line check/expr/call.ergo:5046:2*/ return v
 	}
-	/*line check/expr/call.ergo:5048:1*/ p := ergo__CloneTuple_237(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/call.ergo:5048:1*/ p := ergo__CloneTuple_238(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/call.ergo:5048:1*/ r := p.F0
 	/*line check/expr/call.ergo:5048:1*/ targs := p.F1
 	/*line check/expr/call.ergo:5049:1*/ if r < 0 {
@@ -539708,7 +539708,7 @@ func compiler_scheck_sexpr__recordFieldList(env *ergo__Env, s *compiler_scheck_s
 	/*line check/expr/match_checks.ergo:1032:1*/ inl0:
 	/*line check/expr/match_checks.ergo:1032:1*/ {
 	}
-	/*line check/expr/match_checks.ergo:1033:1*/ p := ergo__CloneTuple_237(compiler_scheck_sexpr__recordOf(*s, k, u))
+	/*line check/expr/match_checks.ergo:1033:1*/ p := ergo__CloneTuple_238(compiler_scheck_sexpr__recordOf(*s, k, u))
 	/*line check/expr/match_checks.ergo:1033:1*/ r := p.F0
 	/*line check/expr/match_checks.ergo:1033:1*/ targs := p.F1
 	/*line check/expr/match_checks.ergo:1034:1*/ if r >= 0 {
@@ -539722,7 +539722,7 @@ func compiler_scheck_sexpr__recordFieldList(env *ergo__Env, s *compiler_scheck_s
 		}
 		/*line check/expr/match_checks.ergo:1043:2*/ return option__Option[[]compiler_scheck_sexpr__mcFieldSpec]{}.of0(option__Some[[]compiler_scheck_sexpr__mcFieldSpec]{Value: out})
 	}
-	/*line check/expr/match_checks.ergo:1045:1*/ p_1 := ergo__CloneTuple_297(compiler_scheck_sexpr__importedRec(*s, k, u))
+	/*line check/expr/match_checks.ergo:1045:1*/ p_1 := ergo__CloneTuple_298(compiler_scheck_sexpr__importedRec(*s, k, u))
 	/*line check/expr/match_checks.ergo:1045:1*/ path := p_1.F0
 	/*line check/expr/match_checks.ergo:1045:1*/ rec := p_1.F1
 	/*line check/expr/match_checks.ergo:1045:1*/ iargs := p_1.F2
@@ -542226,7 +542226,7 @@ func compiler_scheck_sexpr__wireStructFields(env *ergo__Env, s *compiler_scheck_
 } {
 	/*line check/expr/wire_reason.ergo:272:1*/ env.task.Check()
 	/*line check/expr/wire_reason.ergo:272:1*/ k_Deps := k.Deps
-	/*line check/expr/wire_reason.ergo:273:1*/ p := ergo__CloneTuple_237(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/wire_reason.ergo:273:1*/ p := ergo__CloneTuple_238(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/wire_reason.ergo:273:1*/ r := p.F0
 	/*line check/expr/wire_reason.ergo:273:1*/ targs := p.F1
 	/*line check/expr/wire_reason.ergo:274:1*/ if r >= 0 {
@@ -556908,7 +556908,7 @@ func (env compiler_scheck_srows__rowEnv) stepMismatchShaped(env_1 *ergo__Env, s 
 			}
 		}
 	}
-	/*line check/rows/machine_entries.ergo:493:1*/ p := ergo__CloneTuple_297(compiler_scheck_sexpr__ImportedRec(*s, k, t))
+	/*line check/rows/machine_entries.ergo:493:1*/ p := ergo__CloneTuple_298(compiler_scheck_sexpr__ImportedRec(*s, k, t))
 	/*line check/rows/machine_entries.ergo:493:1*/ path := p.F0
 	/*line check/rows/machine_entries.ergo:493:1*/ rec := p.F1
 	/*line check/rows/machine_entries.ergo:494:1*/ pc := 1024
@@ -575369,7 +575369,7 @@ func compiler_scheck_sexpr__callOpenArgRefuses(env *ergo__Env, s *compiler_schec
 	/*line check/expr/call.ergo:5653:127*/ inl22:
 	/*line check/expr/call.ergo:5653:127*/ {
 	}
-	/*line check/expr/call.ergo:5654:1*/ names := compiler_scheck_stypes__TypeParamNames(ergo__CloneSlice_243(compiler_scheck_sexpr__callOpenArgFiles(*s, k, b.Ref)), name)
+	/*line check/expr/call.ergo:5654:1*/ names := compiler_scheck_stypes__TypeParamNames(ergo__CloneSlice_244(compiler_scheck_sexpr__callOpenArgFiles(*s, k, b.Ref)), name)
 	/*line check/expr/call.ergo:5655:1*/ pc_3 := 1024
 	/*line check/expr/call.ergo:5655:1*/ for i_2, row := range b.Rows {
 		/*line check/expr/call.ergo:5656:2*/ if row || given[i_2] {
@@ -579313,7 +579313,7 @@ func compiler_scheck_sexpr__assignMayHold(env *ergo__Env, s *compiler_scheck_sst
 		/*line check/expr/assign.ergo:2651:1*/ n_2 := option__None{}
 		/*line check/expr/assign.ergo:2651:1*/ _ = n_2
 	}
-	/*line check/expr/assign.ergo:2656:1*/ p := ergo__CloneTuple_297(compiler_scheck_sexpr__importedRec(*s, k, u))
+	/*line check/expr/assign.ergo:2656:1*/ p := ergo__CloneTuple_298(compiler_scheck_sexpr__importedRec(*s, k, u))
 	/*line check/expr/assign.ergo:2656:1*/ path := p.F0
 	/*line check/expr/assign.ergo:2656:1*/ name := p.F1
 	/*line check/expr/assign.ergo:2656:1*/ args_1 := p.F2
@@ -581654,7 +581654,7 @@ func compiler_scheck_sexpr__cinteropField(s *compiler_scheck_sstore__Store, k co
 //line check/expr/deps.ergo:345:1
 func compiler_scheck_sexpr__importedField(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, ty dense__ID[compiler_scheck_sstore__TKey], name string, at int) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
 	/*line check/expr/deps.ergo:345:1*/ env.task.Check()
-	/*line check/expr/deps.ergo:346:1*/ p_1 := ergo__CloneTuple_297(compiler_scheck_sexpr__importedRec(*s, k, ty))
+	/*line check/expr/deps.ergo:346:1*/ p_1 := ergo__CloneTuple_298(compiler_scheck_sexpr__importedRec(*s, k, ty))
 	/*line check/expr/deps.ergo:346:1*/ path := p_1.F0
 	/*line check/expr/deps.ergo:346:1*/ rec := p_1.F1
 	/*line check/expr/deps.ergo:346:1*/ targs := p_1.F2
@@ -596506,7 +596506,7 @@ func (cx compiler_scheck_sdiag__authCx) authUnwrapToImportedRec(env *ergo__Env, 
 			/*line check/diag/authority.ergo:1765:3*/ env.task.Check()
 			/*line check/diag/authority.ergo:1765:3*/ continue
 		}
-		/*line check/diag/authority.ergo:1767:2*/ p := ergo__CloneTuple_297(compiler_scheck_sexpr__ImportedRec(*pool, cx.k, t))
+		/*line check/diag/authority.ergo:1767:2*/ p := ergo__CloneTuple_298(compiler_scheck_sexpr__ImportedRec(*pool, cx.k, t))
 		/*line check/diag/authority.ergo:1767:2*/ path := p.F0
 		/*line check/diag/authority.ergo:1767:2*/ recName := p.F1
 		/*line check/diag/authority.ergo:1767:2*/ targs := p.F2
@@ -602582,7 +602582,7 @@ func compiler_scheck_sexpr__wireEach(env *ergo__Env, s *compiler_scheck_sstore__
 		}
 		/*line check/expr/wire.ergo:608:2*/ return
 	}
-	/*line check/expr/wire.ergo:610:1*/ p_1 := ergo__CloneTuple_297(compiler_scheck_sexpr__importedRec(*s, k, ty))
+	/*line check/expr/wire.ergo:610:1*/ p_1 := ergo__CloneTuple_298(compiler_scheck_sexpr__importedRec(*s, k, ty))
 	/*line check/expr/wire.ergo:610:1*/ ipath := p_1.F0
 	/*line check/expr/wire.ergo:610:1*/ iname := p_1.F1
 	/*line check/expr/wire.ergo:610:1*/ iargs := p_1.F2
@@ -602878,7 +602878,7 @@ func compiler_scheck_sexpr__wireEach(env *ergo__Env, s *compiler_scheck_sstore__
 			}
 		}
 	}
-	/*line check/expr/wire.ergo:658:1*/ p_3 := ergo__CloneTuple_237(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/wire.ergo:658:1*/ p_3 := ergo__CloneTuple_238(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/wire.ergo:658:1*/ r := p_3.F0
 	/*line check/expr/wire.ergo:658:1*/ rargs := p_3.F1
 	/*line check/expr/wire.ergo:659:1*/ if r >= 0 {
@@ -611451,7 +611451,7 @@ func compiler_scheck_sexpr__isEquatableType(env *ergo__Env, s *compiler_scheck_s
 						}
 						/*line check/expr/assign.ergo:4209:6*/ handled = true
 					} else {
-						/*line check/expr/assign.ergo:4211:6*/ p := ergo__CloneTuple_237(compiler_scheck_sexpr__recordOf(*s, k, u))
+						/*line check/expr/assign.ergo:4211:6*/ p := ergo__CloneTuple_238(compiler_scheck_sexpr__recordOf(*s, k, u))
 						/*line check/expr/assign.ergo:4211:6*/ ri := p.F0
 						/*line check/expr/assign.ergo:4211:6*/ targs := p.F1
 						/*line check/expr/assign.ergo:4212:6*/ if ri >= 0 {
@@ -633044,7 +633044,7 @@ func compiler_scheck_sexpr__wireNeedsEach(env *ergo__Env, s *compiler_scheck_sst
 		}
 		/*line check/expr/wire.ergo:513:2*/ return
 	}
-	/*line check/expr/wire.ergo:515:1*/ p_2 := ergo__CloneTuple_237(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/wire.ergo:515:1*/ p_2 := ergo__CloneTuple_238(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/wire.ergo:515:1*/ r := p_2.F0
 	/*line check/expr/wire.ergo:516:1*/ if r >= 0 {
 		/*line check/expr/wire.ergo:517:2*/ if k.Recs[r].Op || len(k.Recs[r].Params) > 0 {
@@ -638375,10 +638375,10 @@ func compiler_sobjfmt__elfDynLinkELF64SharedFlat(objs [][]uint8, entry string, s
 			}
 		}
 	}
-	/*line objfmt/elf_dyn.ergo:463:1*/ ls := compiler_sobjfmt__linkSet{ins: ergo__CloneSlice_230(ins)}
+	/*line objfmt/elf_dyn.ergo:463:1*/ ls := compiler_sobjfmt__linkSet{ins: ergo__CloneSlice_231(ins)}
 	/*line objfmt/elf_dyn.ergo:464:1*/ st.GotSlots = (&ls).linkAssignGot()
 	/*line objfmt/elf_dyn.ergo:465:16*/ var res_1 ergoFlat[map[string]compiler_sobjfmt__linkDef, compiler_sobjfmt__NotLinked]
-	/*line objfmt/elf_dyn.ergo:465:16*/ if compiler_sobjfmt__linkGlobalsFlat(ergo__CloneSlice_230(ls.ins), &res_1) {
+	/*line objfmt/elf_dyn.ergo:465:16*/ if compiler_sobjfmt__linkGlobalsFlat(ergo__CloneSlice_231(ls.ins), &res_1) {
 		/*line objfmt/elf_dyn.ergo:465:16*/ out.Err = res_1.Err
 		/*line objfmt/elf_dyn.ergo:465:16*/ return true
 	}
@@ -638404,7 +638404,7 @@ func compiler_sobjfmt__elfDynLinkELF64SharedFlat(objs [][]uint8, entry string, s
 	/*line objfmt/elf_dyn.ergo:482:1*/ nbucket := nchain
 	/*line objfmt/elf_dyn.ergo:483:1*/ hashSize := uint64(8) + uint64(4)*nbucket + uint64(4)*nchain
 	/*line objfmt/elf_dyn.ergo:484:20*/ var res_2 ergoFlat[int, compiler_sobjfmt__NotLinked]
-	/*line objfmt/elf_dyn.ergo:484:20*/ if compiler_sobjfmt__elfDynRelocCountFlat(ergo__CloneSlice_230(ls.ins), mach, st.GotSlots, &res_2) {
+	/*line objfmt/elf_dyn.ergo:484:20*/ if compiler_sobjfmt__elfDynRelocCountFlat(ergo__CloneSlice_231(ls.ins), mach, st.GotSlots, &res_2) {
 		/*line objfmt/elf_dyn.ergo:484:20*/ out.Err = res_2.Err
 		/*line objfmt/elf_dyn.ergo:484:20*/ return true
 	}
@@ -638871,21 +638871,21 @@ func compiler_sobjfmt__linkELF64Flat(objs [][]uint8, entry string, out *ergoFlat
 		/*line objfmt/link.ergo:803:19*/ return true
 	}
 	/*line objfmt/link.ergo:803:1*/ decoded := res.Val
-	/*line objfmt/link.ergo:804:1*/ ins := ergo__CloneSlice_230(decoded)
+	/*line objfmt/link.ergo:804:1*/ ins := ergo__CloneSlice_231(decoded)
 	/*line objfmt/link.ergo:805:1*/ if len(decoded) > 0 && decoded[0].d.Machine == uint32(183) {
 		/*line objfmt/link.ergo:806:12*/ var res_1 ergoFlat[[]compiler_sobjfmt__linkIn, compiler_sobjfmt__NotLinked]
 		/*line objfmt/link.ergo:806:12*/ if compiler_sobjfmt__linkArm64GCFlat(decoded, entry, &res_1) {
 			/*line objfmt/link.ergo:806:12*/ out.Err = res_1.Err
 			/*line objfmt/link.ergo:806:12*/ return true
 		}
-		/*line objfmt/link.ergo:806:2*/ ins = ergo__CloneSlice_230(res_1.Val)
+		/*line objfmt/link.ergo:806:2*/ ins = ergo__CloneSlice_231(res_1.Val)
 	} else {
 		/*line objfmt/link.ergo:808:12*/ var res_2 ergoFlat[[]compiler_sobjfmt__linkIn, compiler_sobjfmt__NotLinked]
 		/*line objfmt/link.ergo:808:12*/ if compiler_sobjfmt__linkReachedFlat(decoded, entry, &res_2) {
 			/*line objfmt/link.ergo:808:12*/ out.Err = res_2.Err
 			/*line objfmt/link.ergo:808:12*/ return true
 		}
-		/*line objfmt/link.ergo:808:2*/ ins = ergo__CloneSlice_230(res_2.Val)
+		/*line objfmt/link.ergo:808:2*/ ins = ergo__CloneSlice_231(res_2.Val)
 	}
 	/*line objfmt/link.ergo:810:1*/ st := compiler_sobjfmt__LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}
 	/*line objfmt/link.ergo:811:1*/ r := ergo__Range[int]{Start: 0, End: len(ins)}
@@ -638912,7 +638912,7 @@ func compiler_sobjfmt__linkELF64Flat(objs [][]uint8, entry string, out *ergoFlat
 		/*line objfmt/link.ergo:825:72*/ if14 = uint64(4096)
 	}
 	/*line objfmt/link.ergo:825:1*/ page := if14
-	/*line objfmt/link.ergo:826:1*/ ls := compiler_sobjfmt__linkSet{ins: ergo__CloneSlice_230(ins)}
+	/*line objfmt/link.ergo:826:1*/ ls := compiler_sobjfmt__linkSet{ins: ergo__CloneSlice_231(ins)}
 	/*line objfmt/link.ergo:827:1*/ st.GotSlots = (&ls).linkAssignGot()
 	/*line objfmt/link.ergo:828:15*/ v, err := (&ls).linkLay(st.GotSlots, page)
 	/*line objfmt/link.ergo:828:15*/ if err != nil {
@@ -638922,7 +638922,7 @@ func compiler_sobjfmt__linkELF64Flat(objs [][]uint8, entry string, out *ergoFlat
 	/*line objfmt/link.ergo:828:1*/ lay := v
 	/*line objfmt/link.ergo:829:1*/ (&ls).linkDefined(lay)
 	/*line objfmt/link.ergo:830:16*/ var res_3 ergoFlat[map[string]compiler_sobjfmt__linkDef, compiler_sobjfmt__NotLinked]
-	/*line objfmt/link.ergo:830:16*/ if compiler_sobjfmt__linkGlobalsFlat(ergo__CloneSlice_230(ls.ins), &res_3) {
+	/*line objfmt/link.ergo:830:16*/ if compiler_sobjfmt__linkGlobalsFlat(ergo__CloneSlice_231(ls.ins), &res_3) {
 		/*line objfmt/link.ergo:830:16*/ out.Err = res_3.Err
 		/*line objfmt/link.ergo:830:16*/ return true
 	}
@@ -639113,7 +639113,7 @@ func compiler_sobjfmt__linkMachOBindingFlat(objs [][]uint8, entry string, libs [
 		}
 		/*line objfmt/machoexec.ergo:635:2*/ ins = append(ins, compiler_sobjfmt__machoExecIn{raw: slices.Clone[[]uint8, uint8](raw), d: ergo__CloneDecodedMachO(d), off: off, symAt: symAt})
 	}
-	/*line objfmt/machoexec.ergo:637:1*/ kept := ergo__CloneSlice_232(compiler_sobjfmt__machoExecReached(ins, entry))
+	/*line objfmt/machoexec.ergo:637:1*/ kept := ergo__CloneSlice_233(compiler_sobjfmt__machoExecReached(ins, entry))
 	/*line objfmt/machoexec.ergo:638:1*/ ins = kept
 	/*line objfmt/machoexec.ergo:639:1*/ st := compiler_sobjfmt__LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}
 	/*line objfmt/machoexec.ergo:640:1*/ textSecs := []compiler_sobjfmt__machoExecSec{}
