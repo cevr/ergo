@@ -2246,7 +2246,13 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
-			ls[ins.D] = allocStr(h, h.p.Strs[ins.A])
+			let lit = h.p.Strs[ins.A]
+			let lt = h.p.Types.Types[f.Locals[ins.D]]
+			ls[ins.D] = if lt.Kind == mir.KSlice { allocSlice(h, lt.Elem, slices.Transform(lit.Bytes(), func(b byte) rv { rvInt(int(b)) }), false) } else { allocStr(h, lit) }
+			if lt.Kind == mir.KSlice {
+				// A static block is no holder's own: every write copies it.
+				shareCell(h, ls[ins.D].cell, ctx)
+			}
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}
@@ -3759,6 +3765,49 @@ func CheckRCHost(p mir.Program, args []V, want Result, wantOut string, tape []Ho
 		return "leak: \(stats.LiveCells) live cells (allocs=\(stats.TotalAllocs) drops=\(stats.TotalDrops))"
 	}
 	""
+}
+
+// AByteSliceLiteralIsCopiedOnWrite: an OStr into a []byte is the text's
+// static block: a write to its only holder copies it (one cell more than
+// the two reads of the literal), a second read of the literal still gives
+// the text, and the counted run agrees with the plain one with every cell
+// dropped.
+//
+// Kills 'interp-static-byte-slice-written-in-place'.
+law AByteSliceLiteralIsCopiedOnWrite(text string, v uint8) {
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let bytes = mir.SliceOf(&t, u8)
+	let op = func(o uint8, d int, a int, b int, c int, k int) mir.Ins {
+		mir.Ins{Op: o, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: []int{}, S: ""}
+	}
+	let code = []mir.Ins{
+		op(mir.OStr, 0, 0, -1, -1, 0),
+		op(mir.OConst, 1, -1, -1, -1, 0),
+		op(mir.OConst, 2, -1, -1, -1, int(v)),
+		op(mir.OSetIndex, 0, 2, 1, -1, 0),
+		op(mir.OStr, 3, 0, -1, -1, 0),
+		op(mir.OIndex, 4, 0, 1, -1, 0),
+		op(mir.OIndex, 5, 3, 1, -1, 0),
+		op(mir.OConv, 6, 4, -1, -1, 0),
+		op(mir.OConv, 7, 5, -1, -1, 0),
+		op(mir.OConst, 8, -1, -1, -1, 256),
+		op(mir.OBin, 9, 6, 8, mir.BMul, 0),
+		op(mir.OBin, 9, 9, 7, mir.BAdd, 0),
+		op(mir.ODrop, -1, 0, -1, -1, 0),
+		op(mir.ODrop, -1, 3, -1, -1, 0),
+		op(mir.ORet, -1, 9, -1, -1, 0),
+	}
+	let s = "a" + text
+	let locals = []int{bytes, mir.TInt, u8, bytes, u8, u8, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{mir.NewFunc("lit", 0, locals, mir.TInt, []int{}, code, 0)}, Strs: []string{s}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let plain = mir.Program{..p, Funcs: []mir.Func{mir.Func{..p.Funcs[0], Code: slices.Filter(code, func(c mir.Ins) bool { c.Op != mir.ODrop })}}}
+	let mut m = New(plain, 1000)
+	let want = Call(&m, 0, []V{})
+	assert (want.Kind == RValue, want.V.N) == (true, int(v)*256 + int(s[0]))
+	assert CheckRC(p, []V{}, want, "") == ""
+	let (_, _, stats) = CallChecked(p, 0, []V{}, 1000)
+	stats.TotalAllocs == 3
 }
 
 // MapOpsPreserveOrderAndValueSemantics: map put keeps an overwritten key's

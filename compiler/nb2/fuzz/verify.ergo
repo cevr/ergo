@@ -280,7 +280,7 @@ func checkInsTypes(p mir.Program, fi int, pc int, at []int, errs mut errBag) {
 		return
 	}
 	if op == mir.OStr {
-		if dty != mir.TString || ins.A < 0 || ins.A >= p.Strs.Len() {
+		if (dty != mir.TString && !isByteSliceType(tab, dty)) || ins.A < 0 || ins.A >= p.Strs.Len() {
 			addErr(errs, "\(where): OStr invalid dest or string index")
 		}
 		return
@@ -648,6 +648,26 @@ func checkInsTypes(p mir.Program, fi int, pc int, at []int, errs mut errBag) {
 		return
 	}
 	addErr(errs, "\(where): unknown op \(op)")
+}
+
+// VerifierAdmitsAByteSliceLiteralOnly: an OStr whose destination is a
+// string or a []byte verifies; one into an []int or an []int8, whose
+// elements the text's bytes are not, is named.
+//
+// Kills 'nb2-fuzz-str-into-any-slice-admitted'.
+law VerifierAdmitsAByteSliceLiteralOnly() {
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let i8 = mir.Int(&t, 1, true)
+	let bytes = mir.SliceOf(&t, u8)
+	let ints = mir.SliceOf(&t, mir.TInt)
+	let int8s = mir.SliceOf(&t, i8)
+	let found = func(ty int) []string {
+		let code = []mir.Ins{insOf(mir.OStr, 0, 0, -1, -1), insOf(mir.OLen, 1, 0, -1, -1), insOf(mir.ORet, -1, 1, -1, -1)}
+		Verify(mir.Program{Types: t, Funcs: []mir.Func{mir.NewFunc("lit", 0, []int{ty, mir.TInt}, mir.TInt, []int{}, code, 0)}, Strs: []string{"ab"}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	}
+	let named = []string{"lit@0: OStr invalid dest or string index"}
+	(found(mir.TString), found(bytes), found(ints), found(int8s)) == ([]string{}, []string{}, named, named)
 }
 
 func bitsWords(n int) int {

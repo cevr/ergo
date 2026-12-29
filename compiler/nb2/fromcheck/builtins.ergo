@@ -51,13 +51,8 @@ func embedded(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr)
 		return refuse("builtin: an embedded file of type \(fun[strings.Index(fun, "[")+1 : fun.Len()-1]) (neither string nor []byte) is not lowered")
 	}
 	let si = strIndex(pb, pb.prog.Assets[at].Bytes.Text())
-	let s = newLocal(fb, mir.TString)
-	emit(fb, ins(mir.OStr, s, si, -1, -1))
-	if !bytes {
-		return s
-	}
-	let d = newLocal(fb, t)
-	emit(fb, ins(mir.OStringBytes, d, s, -1, -1))
+	let d = newLocal(fb, if bytes { t } else { mir.TString })
+	emit(fb, ins(mir.OStr, d, si, -1, -1))
 	d
 }
 

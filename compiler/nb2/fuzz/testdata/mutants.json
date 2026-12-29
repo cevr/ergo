@@ -270,6 +270,7 @@
       "to": "let unsignedBatchSize = 1",
       "rule": "UnsignedValuesAgreeWithGoOnEveryTier compiles and runs all 36 seeds in one batched module so FuzzWorkCountsHold stays within StdLoads <= 2 and BinaryRuns <= 26.",
       "killers": ["compiler/nb2/fuzz:law:fuzzWorkGuard.FuzzWorkCountsHold"]
-    }
+    },
+    {"name":"nb2-fuzz-str-into-any-slice-admitted","origin":"wf10 NB2-FROMCHECK-A-CONSTANT-PACKAGE-LET-AND-AN-EMBEDDED-FILE-ARE-STATIC-DATA-WHERE-A-START-FUNCTION-BUILDS-THEM r1","file":"compiler/nb2/fuzz/verify.ergo","decl":"checkInsTypes","from":"(dty != mir.TString && !isByteSliceType(tab, dty)) ||","to":"(dty != mir.TString && dt.Kind != mir.KSlice) ||","rule":"An OStr's destination is a string or a []byte: a slice of any other element is refused by the verifier.","killers":["compiler/nb2/fuzz:law:VerifierAdmitsAByteSliceLiteralOnly"]}
   ]
 }
