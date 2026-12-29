@@ -27580,7 +27580,7 @@ func ergo__CloneContract(v code__Contract) code__Contract {
 	return c
 }
 
-func ergo__EqualSlice_30(a, b []string) bool {
+func ergo__EqualSlice_31(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -27592,7 +27592,7 @@ func ergo__EqualSlice_30(a, b []string) bool {
 	return true
 }
 
-func ergo__EqualSlice_27(a, b []int) bool {
+func ergo__EqualSlice_28(a, b []int) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -27605,7 +27605,7 @@ func ergo__EqualSlice_27(a, b []int) bool {
 }
 
 func ergo__EqualContract(a, b code__Contract) bool {
-	return (a.Name == b.Name) && (a.Signature == b.Signature) && ergo__EqualSlice_30(a.TypeParameters, b.TypeParameters) && (a.Fails == b.Fails) && (a.Needs == b.Needs) && ergo__EqualSlice_30(a.Takes, b.Takes) && ergo__EqualSlice_27(a.TakesParameters, b.TakesParameters) && (a.TakesSelf == b.TakesSelf) && (a.TakesInferred == b.TakesInferred) && ergo__EqualSlice_30(a.Own, b.Own)
+	return (a.Name == b.Name) && (a.Signature == b.Signature) && ergo__EqualSlice_31(a.TypeParameters, b.TypeParameters) && (a.Fails == b.Fails) && (a.Needs == b.Needs) && ergo__EqualSlice_31(a.Takes, b.Takes) && ergo__EqualSlice_28(a.TakesParameters, b.TakesParameters) && (a.TakesSelf == b.TakesSelf) && (a.TakesInferred == b.TakesInferred) && ergo__EqualSlice_31(a.Own, b.Own)
 }
 
 func ergo__EqualSome_3(a, b option__Some[code__Contract]) bool {
