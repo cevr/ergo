@@ -24463,7 +24463,7 @@ func strings__Compare(a string, b string) int {
 
 //line obs.go:5562
 
-func ergo__EqualSlice_4(a, b []dense__ID[compiler_scheck_sstore__TKey]) bool {
+func ergo__EqualSlice_7(a, b []dense__ID[compiler_scheck_sstore__TKey]) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -24689,7 +24689,7 @@ func ergo__compiler_sobjfmt__tabelfDataRelocTypeFill(i int, a0 compiler_sobjfmt_
 	return v
 }
 
-func ergo__EqualSlice_6(a, b []int) bool {
+func ergo__EqualSlice_9(a, b []int) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -27679,7 +27679,7 @@ func dense__SideSideOfMono_i211582394(s dense__Side[compiler_scheck_sstore__PNod
 
 //line obs.go:6700
 
-func ergo__EqualSlice_9(a, b []string) bool {
+func ergo__EqualSlice_12(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -27692,7 +27692,7 @@ func ergo__EqualSlice_9(a, b []string) bool {
 }
 
 func ergo__EqualExtern(a, b compiler_snativert__Extern) bool {
-	return (a.Path == b.Path) && (a.Name == b.Name) && (a.Symbol == b.Symbol) && ergo__EqualSlice_9(a.Params, b.Params) && ergo__EqualSlice_9(a.Results, b.Results)
+	return (a.Path == b.Path) && (a.Name == b.Name) && (a.Symbol == b.Symbol) && ergo__EqualSlice_12(a.Params, b.Params) && ergo__EqualSlice_12(a.Results, b.Results)
 }
 
 func ergo__EqualRow(a, b compiler_snativert__Row) bool {
@@ -27708,7 +27708,7 @@ func ergo__EqualOption_5(a, b option__Option[compiler_snativert__Row]) bool {
 }
 
 func ergo__EqualSome_1(a, b option__Some[[]int]) bool {
-	return ergo__EqualSlice_6(a.Value, b.Value)
+	return ergo__EqualSlice_9(a.Value, b.Value)
 }
 
 func ergo__EqualOption_1(a, b option__Option[[]int]) bool {
@@ -159145,7 +159145,7 @@ func (pb *compiler_snb2_sfromcheck__Pb) closuresRowConverted(env *ergo__Env, fb 
 	/*line nb2/fromcheck/closures.ergo:167:20*/ if err_9 != nil {
 		/*line nb2/fromcheck/closures.ergo:167:20*/ return 0, err_9
 	}
-	/*line nb2/fromcheck/closures.ergo:168:1*/ if ergo__EqualSlice_4(vmembers, pmembers) {
+	/*line nb2/fromcheck/closures.ergo:168:1*/ if ergo__EqualSlice_7(vmembers, pmembers) {
 		/*line nb2/fromcheck/closures.ergo:169:2*/ return v, nil
 	}
 	/*line nb2/fromcheck/closures.ergo:171:25*/ v_11, err_10 := pb.closuresRowAdapter(env, fb, n, fb.locals[v], vmembers, pmembers, slices.Clone[[]int, int](fb.subst))
@@ -168215,7 +168215,7 @@ func compiler_snb2_semit__callBuildThunkTable(p compiler_snb2_smir__Program) str
 						/*line nb2/emit/call.ergo:1160:6*/ if !byType[ft].called {
 							/*line nb2/emit/call.ergo:1161:7*/ byType[ft] = compiler_snb2_semit__callCloSite{called: true, ok: true, want: compiler_snb2_semit__callCopyInts(got)}
 						} else {
-							/*line nb2/emit/call.ergo:1162:13*/ if byType[ft].ok && !ergo__EqualSlice_6(got, byType[ft].want) {
+							/*line nb2/emit/call.ergo:1162:13*/ if byType[ft].ok && !ergo__EqualSlice_9(got, byType[ft].want) {
 								/*line nb2/emit/call.ergo:1163:7*/ byType[ft] = compiler_snb2_semit__callCloSite{called: true, ok: false, want: slices.Clone[[]int, int](byType[ft].want)}
 							}
 						}
@@ -168299,7 +168299,7 @@ func compiler_snb2_semit__callBuildThunkTable(p compiler_snb2_smir__Program) str
 					/*line nb2/emit/call.ergo:1206:4*/ fnState[fi_1] = uint8(2)
 				}
 			} else {
-				/*line nb2/emit/call.ergo:1208:9*/ if isCalled && !ergo__EqualSlice_6(w, byFunc[fi_1]) {
+				/*line nb2/emit/call.ergo:1208:9*/ if isCalled && !ergo__EqualSlice_9(w, byFunc[fi_1]) {
 					/*line nb2/emit/call.ergo:1209:3*/ byFunc[fi_1] = []int{}
 					/*line nb2/emit/call.ergo:1210:3*/ fnState[fi_1] = uint8(3)
 				}
@@ -327442,7 +327442,7 @@ func (pb *compiler_snb2_sfromcheck__Pb) capHandleSlotTask(env *ergo__Env, fb *co
 		/*line nb2/fromcheck/caps.ergo:2167:2*/ fi := p.F0
 		/*line nb2/fromcheck/caps.ergo:2167:2*/ result := p.F1
 		/*line nb2/fromcheck/caps.ergo:2167:2*/ failset := p.F2
-		/*line nb2/fromcheck/caps.ergo:2168:2*/ if len(fty.Params) > 0 || fty.Elem != result || !ergo__EqualSlice_6(fty.Variants, failset) {
+		/*line nb2/fromcheck/caps.ergo:2168:2*/ if len(fty.Params) > 0 || fty.Elem != result || !ergo__EqualSlice_9(fty.Variants, failset) {
 			/*line nb2/fromcheck/caps.ergo:2169:3*/ return 0, compiler_snb2_sfromcheck__refuse(what + " does not match its set's")
 		}
 		/*line nb2/fromcheck/caps.ergo:2171:2*/ return fi, nil
@@ -333898,7 +333898,7 @@ func compiler_snb2_semit__makeClosure[E any](env *ergo__Env, wE struct {
 		}
 		/*line nb2/emit/call.ergo:693:2*/ want := p_1.F0
 		/*line nb2/emit/call.ergo:693:2*/ ok := p_1.F1
-		/*line nb2/emit/call.ergo:694:2*/ if !ok || c.callCtxCalledThrough(ft) && (!compiler_snb2_semit__adapts(fFails, want) || !ergo__EqualSlice_6(c.callCtxThunkFails(ins.A), want)) {
+		/*line nb2/emit/call.ergo:694:2*/ if !ok || c.callCtxCalledThrough(ft) && (!compiler_snb2_semit__adapts(fFails, want) || !ergo__EqualSlice_9(c.callCtxThunkFails(ins.A), want)) {
 			/*line nb2/emit/call.ergo:695:3*/ return (*c).refuse("closure", "function failset differs from the value's type")
 		}
 	}
@@ -335326,7 +335326,7 @@ func (c *compiler_snb2_semit__Ctx) strSym(i int) uint32 {
 func (c compiler_snb2_semit__Ctx) moveKeepsFails(ins compiler_snb2_smir__Ins) bool {
 	/*line nb2/emit/call.ergo:1552:1*/ d := c.typeOf(ins.D)
 	/*line nb2/emit/call.ergo:1553:1*/ a := c.typeOf(ins.A)
-	/*line nb2/emit/call.ergo:1554:1*/ return d.Kind != uint8(10) || a.Kind != uint8(10) || ergo__EqualSlice_6(d.Variants, a.Variants)
+	/*line nb2/emit/call.ergo:1554:1*/ return d.Kind != uint8(10) || a.Kind != uint8(10) || ergo__EqualSlice_9(d.Variants, a.Variants)
 }
 
 //line nb2/emit/call.ergo:1552
@@ -349783,7 +349783,7 @@ func ergo__makeClosureAmd64Asm(env *ergo__Env, c *compiler_snb2_semit__Ctx, e *c
 		}
 		/*line nb2/emit/call.ergo:693:2*/ want := p_1.F0
 		/*line nb2/emit/call.ergo:693:2*/ ok := p_1.F1
-		/*line nb2/emit/call.ergo:694:2*/ if !ok || c.callCtxCalledThrough(ft) && (!compiler_snb2_semit__adapts(fFails, want) || !ergo__EqualSlice_6(c.callCtxThunkFails(ins.A), want)) {
+		/*line nb2/emit/call.ergo:694:2*/ if !ok || c.callCtxCalledThrough(ft) && (!compiler_snb2_semit__adapts(fFails, want) || !ergo__EqualSlice_9(c.callCtxThunkFails(ins.A), want)) {
 			/*line nb2/emit/call.ergo:695:3*/ return (*c).refuse("closure", "function failset differs from the value's type")
 		}
 	}
@@ -366259,7 +366259,7 @@ func ergo__makeClosureArm64Asm(env *ergo__Env, c *compiler_snb2_semit__Ctx, e *c
 		}
 		/*line nb2/emit/call.ergo:693:2*/ want := p_1.F0
 		/*line nb2/emit/call.ergo:693:2*/ ok := p_1.F1
-		/*line nb2/emit/call.ergo:694:2*/ if !ok || c.callCtxCalledThrough(ft) && (!compiler_snb2_semit__adapts(fFails, want) || !ergo__EqualSlice_6(c.callCtxThunkFails(ins.A), want)) {
+		/*line nb2/emit/call.ergo:694:2*/ if !ok || c.callCtxCalledThrough(ft) && (!compiler_snb2_semit__adapts(fFails, want) || !ergo__EqualSlice_9(c.callCtxThunkFails(ins.A), want)) {
 			/*line nb2/emit/call.ergo:695:3*/ return (*c).refuse("closure", "function failset differs from the value's type")
 		}
 	}
@@ -374871,7 +374871,7 @@ func (k compiler_scheck_sexpr__Pkg) normalDeriveSame(env *ergo__Env, fx int, x d
 			}
 		}
 	}
-	/*line check/expr/normal_derive.ergo:518:1*/ return ergo__EqualSlice_9(compiler_scheck_sexpr__normalDeriveTokens(px, x, mx), compiler_scheck_sexpr__normalDeriveTokens(py, y, my))
+	/*line check/expr/normal_derive.ergo:518:1*/ return ergo__EqualSlice_12(compiler_scheck_sexpr__normalDeriveTokens(px, x, mx), compiler_scheck_sexpr__normalDeriveTokens(py, y, my))
 }
 
 //line check/expr/normal_derive.ergo:481
@@ -489634,7 +489634,7 @@ func compiler_snb2_semit__homeSafe(p compiler_snb2_smir__Program, f compiler_snb
 	/*line nb2/emit/reghome.ergo:135:1*/ a := p.Types.Types[f.Locals[ins.A]]
 	/*line nb2/emit/reghome.ergo:136:1*/ d := p.Types.Types[f.Locals[ins.D]]
 	/*line nb2/emit/reghome.ergo:137:1*/ if op == uint8(2) {
-		/*line nb2/emit/reghome.ergo:138:2*/ return d.Kind != uint8(10) || a.Kind != uint8(10) || ergo__EqualSlice_6(d.Variants, a.Variants)
+		/*line nb2/emit/reghome.ergo:138:2*/ return d.Kind != uint8(10) || a.Kind != uint8(10) || ergo__EqualSlice_9(d.Variants, a.Variants)
 	}
 	/*line nb2/emit/reghome.ergo:140:1*/ if op == uint8(3) || op == uint8(4) {
 		/*line nb2/emit/reghome.ergo:141:2*/ return a.Kind == uint8(2) || a.Kind == uint8(3) || a.Kind == uint8(1)
@@ -637989,7 +637989,7 @@ func compiler_snb2_sfromcheck__letsFlat(env *ergo__Env, pb *compiler_snb2_sfromc
 
 //line nb2/fromcheck/methodvalues.ergo:594:1
 func compiler_snb2_sfromcheck__methodvaluesNeedsAreFlat(have []string, passes []string, out *ergoFlat[struct{}, compiler_snb2_sfromcheck__Refused]) bool {
-	/*line nb2/fromcheck/methodvalues.ergo:595:1*/ if !ergo__EqualSlice_9(have, passes) {
+	/*line nb2/fromcheck/methodvalues.ergo:595:1*/ if !ergo__EqualSlice_12(have, passes) {
 		/*line nb2/fromcheck/methodvalues.ergo:596:2*/ out.Err = compiler_snb2_sfromcheck__refuse("call: a let mut holds a function that needs {" + ergo.StringsJoin(have, ", ") + "}, and a call through it passes {" + ergo.StringsJoin(passes, ", ") + "}: write the closure func(…) { x.f(…) }")
 		/*line nb2/fromcheck/methodvalues.ergo:596:2*/ return true
 	}
