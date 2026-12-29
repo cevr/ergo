@@ -1,0 +1,9 @@
+import task
+
+func work() {}
+
+func main() {
+	let t = task.Go() { work() }
+	let e = task.ExitOf(t) // want S108 "the argument has type Task[no value], which does not match Task[T, E]"
+	let _ = e
+}
