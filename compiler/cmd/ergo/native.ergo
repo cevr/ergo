@@ -58,27 +58,37 @@ func nativeCallsJSON(calls []backend.RefusedCall) string {
 
 // nativeRefusedFixture is a module whose app's main opens a door of the std
 // package dev, whose host has no compiled body: through dev.OpenOne, or the
-// operation dev.Door.Open under dev.Host. The call stands in a function
-// literal or not; dev.OpenOne outside one is passed as a value.
+// operation Open of dev.Door. The call stands in a function literal or not.
+// In one, the operation is called under a context; outside one, on a
+// dev.Door main makes of a dev.Gate, so a function the lowering made in main
+// lies between, and dev.OpenOne is passed as a value.
 func nativeRefusedFixture(mem fstest.Memory, operation bool, literal bool) bool {
 	if !laws.MountFixtureStd(mem) {
 		return false
 	}
 	let dev = "extern go github.com/cevr/ergo/runtime/v1/dev.DevOpen func hostOpen() int\n\n" +
-		"type Door {\n\tOpen() int,\n}\n\ntype Host {} implements Door\n\n" +
-		"func Open(_ Host) int { hostOpen() }\n\nfunc OpenOne() int { hostOpen() }\n"
-	let row = if operation { " needs dev.Door" } else { "" }
+		"type Door {\n\tOpen() int,\n}\n\ntype Host {} implements Door, Gate\n\n" +
+		"func Open(_ Host) int { hostOpen() }\n\nfunc OpenOne() int { hostOpen() }\n\n" +
+		"type Gate {\n\tOpen() int,\n\tShut() int,\n} implements Door\n\nfunc Shut(_ Host) int { 0 }\n"
+	let row = if operation && literal { " needs dev.Door" } else { "" }
 	let call = if operation { "dev.Door.Open()" } else { "dev.OpenOne()" }
 	let body = if literal {
 		"\tlet open = func() int" + row + " {\n\t\t" + call + "\n\t}\n\topen()\n"
 	} else if operation {
-		"\t" + call + "\n"
+		"\tdoor.Open()\n"
 	} else {
 		"\tapply(dev.OpenOne)\n"
 	}
-	let entered = if operation { "with context { dev.Door: dev.Host } { enter() }" } else { "enter()" }
+	let takes = if operation && !literal { "door dev.Door" } else { "" }
+	let entered = if operation && literal {
+		"let _ = with context { dev.Door: dev.Host } { enter() }"
+	} else if operation {
+		"let gate dev.Gate = dev.Host\n\tlet _ = enter(gate)"
+	} else {
+		"let _ = enter()"
+	}
 	let apply = if operation || literal { "" } else { "\nfunc apply(f func() int) int { f() }\n" }
-	let calls = "func enter() int" + row + " {\n" + body + "}\n\nfunc main() {\n\tlet _ = " + entered + "\n}\n" + apply
+	let calls = "func enter(" + takes + ") int" + row + " {\n" + body + "}\n\nfunc main() {\n\t" + entered + "\n}\n" + apply
 	let paths = []string{"/std/dev/dev.ergo", "/std/native.externs", "/ws/ergo.mod", "/ws/app/main.ergo"}
 	let texts = []string{dev, "github.com/cevr/ergo/runtime/v1/dev.DevOpen\tm\t\tint\n", "module sample\n", "import dev\n\n" + calls}
 	for i, path in paths {
