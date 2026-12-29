@@ -1,0 +1,145 @@
+// Package meter is the host meter of std bench (docs/specs/bench.md, BN3):
+// what its counters are, how they are asked of the kernel and read back,
+// and Host, the bench.Meter that runs one block through the program
+// bin/ergo-meter (compiler/cmd/hostmeter). Everything here but Host's run
+// is pure: the system calls are the program's.
+
+import bench
+import compiler/budget
+import compiler/objfmt
+
+// Event is one counter the kernel counts for the child's tree: its name
+// in bench.md's table, and the type and config of perf_event_open.
+type Event { Name string, kind uint32, config uint64 }
+
+// Instructions is the user instructions of the tree (PERF_TYPE_HARDWARE,
+// PERF_COUNT_HW_INSTRUCTIONS). Its descriptor is the child's 3.
+let Instructions = Event{Name: "Instructions", kind: uint32(0), config: uint64(1)}
+
+// Faults is the page faults taken in user mode (PERF_TYPE_SOFTWARE,
+// PERF_COUNT_SW_PAGE_FAULTS). Its descriptor is the child's 4.
+let Faults = Event{Name: "Faults", kind: uint32(1), config: uint64(2)}
+
+// Branches is the branch instructions (PERF_TYPE_HARDWARE,
+// PERF_COUNT_HW_BRANCH_INSTRUCTIONS).
+let Branches = Event{Name: "Branches", kind: uint32(0), config: uint64(4)}
+
+// eventAttrBytes is the size of the kernel's first perf_event_attr
+// (PERF_ATTR_SIZE_VER0), which every kernel takes.
+let eventAttrBytes = 64
+
+// eventFlags is the attr's bit field: disabled (bit 0), inherit (1),
+// exclude_kernel (5), exclude_hv (6) and enable_on_exec (12). pinned (2)
+// stays off: a pinned event the kernel cannot place in a child stops both
+// of its clocks there, so a short count would read as a whole one.
+let eventFlags uint64 = uint64(0x1063)
+
+// eventReadFormat is PERF_FORMAT_TOTAL_TIME_ENABLED and _RUNNING: a read
+// gives the value, then the two times.
+let eventReadFormat uint64 = uint64(3)
+
+// Attr is e's perf_event_attr: counted in user mode, off until the exec
+// that follows and inherited by every process and thread of the child.
+func Attr(e Event) []byte {
+	let mut w = objfmt.NewBufCap(eventAttrBytes)
+	w.U32(e.kind)
+	w.U32(uint32(eventAttrBytes))
+	w.U64(e.config)
+	w.U64(uint64(0))
+	w.U64(uint64(0))
+	w.U64(eventReadFormat)
+	w.U64(eventFlags)
+	w.Zeros(eventAttrBytes - w.Size())
+	w.Bytes()
+}
+
+// TheEventIsOffUntilExecAndCountsTheWholeTree: each event's attr is the
+// kernel's 64 bytes, off when it is opened (so nothing of the meter is
+// counted), on at the child's exec, inherited by its whole tree, without
+// the kernel's own instructions, never pinned, and read with its two
+// times.
+law TheEventIsOffUntilExecAndCountsTheWholeTree(k uint8) {
+	let e = []Event{Instructions, Faults, Branches}[int(k)%3]
+	let a = Attr(e)
+	let bit = func(n int) bool { (a[40+n/8]>>uint8(n%8))&byte(1) == byte(1) }
+	assert a.Len() == 64 && a[4] == byte(64) && a[5] == byte(0)
+	assert bit(0)
+	assert bit(1)
+	assert bit(5) && bit(6)
+	assert bit(12)
+	assert !bit(2)
+	assert a[32] == byte(3)
+	true
+}
+
+// Reading is a counter's value in one run, or why the run has none.
+type Reading = Count | Missing
+
+// Count is a value the run gave.
+type Count { Value uint64 }
+
+// Missing is a counter the run did not give, never 0: Why is the reason.
+type Missing { Why bench.Refusal }
+
+// Tally is the reading of a counter's value with the times the kernel had
+// it enabled and running: a count that ran for part of the run only, or
+// for none of it, is Multiplexed.
+func Tally(value uint64, enabled uint64, running uint64) Reading {
+	let (count, refusal, _) = budget.DecodeCounter(value, enabled, running)
+	if refusal == "" {
+		return Count{count}
+	}
+	if refusal == budget.Multiplexed {
+		return Missing{bench.Multiplexed}
+	}
+	Missing{bench.NoCounter}
+}
+
+// TallyOf is Tally of the 24 bytes a read of an event gives; a shorter
+// read has no count.
+func TallyOf(raw []byte) Reading {
+	let mut r = objfmt.NewReader(raw)
+	let value = r.R64() catch { case objfmt.Short: return Missing{bench.NoMetric} }
+	let enabled = r.R64() catch { case objfmt.Short: return Missing{bench.NoMetric} }
+	let running = r.R64() catch { case objfmt.Short: return Missing{bench.NoMetric} }
+	Tally(value, enabled, running)
+}
+
+// ACountThatRanForPartOfTheRunIsMultiplexed: a count is given only when
+// the counter ran all the time it was enabled; ran for less, and 0 is
+// less, it is Multiplexed and its value is told to no one.
+law ACountThatRanForPartOfTheRunIsMultiplexed(value uint64, enabled uint32, short uint32) {
+	let on = uint64(enabled) + uint64(1)
+	let ran = on - uint64(short)%(on+uint64(1))
+	for r in []uint64{on, ran, uint64(0)} {
+		let mut w = objfmt.NewBuf()
+		w.U64(value)
+		w.U64(on)
+		w.U64(r)
+		let ok = match TallyOf(w.Bytes()) {
+		case Count as c:
+			r == on && c.Value == value
+		case Missing as m:
+			r < on && m.Why == bench.Multiplexed
+		}
+		assert ok
+	}
+	true
+}
+
+// Peak is the peak memory, in bytes, of a child whose wait gave child KiB,
+// when the meter's own peak was own KiB. The kernel carries the peak of
+// the process that spawned it across the child's exec, so a peak no higher
+// than the meter's own may be the meter's: the child has none.
+func Peak(child uint64, own uint64) Reading {
+	if child <= own { Missing{bench.NoMetric} } else { Count{child * uint64(1024)} }
+}
+
+// APeakNoHigherThanTheMetersOwnIsLost: only a peak above the meter's own is
+// the child's.
+law APeakNoHigherThanTheMetersOwnIsLost(own uint32, by uint16) {
+	let o = uint64(own) + uint64(65536)
+	assert Peak(o, o) == Missing{bench.NoMetric}
+	assert Peak(o-uint64(by), o) == Missing{bench.NoMetric}
+	Peak(o+uint64(by)+uint64(1), o) == Count{(o + uint64(by) + uint64(1)) * uint64(1024)}
+}

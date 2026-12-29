@@ -79,6 +79,209 @@ let interpSliceVerKey = 5
 
 let interpSliceDetachHops = 16
 
+// interpByteKey marks a []byte held packed: v.Box[interpByteKey] holds
+// {N: ver, Cap: lo}, v.N holds hi, v.Cap the logical capacity, and v.Xs is
+// empty (CopySize == 1). Its bytes are lo..hi of version ver
+// (Machine.byteVers) of one buffer of Machine.byteSlices, a byte for each
+// element. An append goes in place iff ver is a root made after the mark, hi
+// is its buffer's end and the logical capacity holds the new bytes; else it
+// copies once, as a write through a version that is no root does. A []byte
+// that is no packed one (a literal, a zero, an argument from outside) is
+// packed by its first append, write or concatenation. The bytes leave as
+// values only where a value leaves the machine or meets a deep comparison
+// or a map key (interpMaterializeMut).
+let interpByteKey = 6
+
+// interpByteVer is a version of a packed buffer. A root (next 0) is the
+// buffer `at` of Machine.byteSlices. A version that a write replaced has the
+// byte old at the position `at`, and every other byte of version next.
+type interpByteVer { at int, next int, old uint8 }
+
+func interpByteMeta(v V) (int, int, int) {
+	match v.Box.Get(interpByteKey) {
+	case option.Some as b:
+		(b.Value.N, b.Value.Cap, v.N)
+	case option.None:
+		(0, 0, 0)
+	}
+}
+
+func interpByteV(ver int, lo int, hi int, c int) V {
+	V{..unit(), N: hi, Cap: c, Box: Map[int, V]{}.Put(interpByteKey, V{..unit(), N: ver, Cap: lo})}
+}
+
+// interpByteTy is whether the type ty is a slice of an unsigned byte.
+func interpByteTy(m mut Machine, ty int) bool {
+	let e = m.P.Types.Types[ty].Elem
+	e >= 0 && m.P.Types.Types[ty].Kind == mir.KSlice && m.P.Types.Types[e].Kind == mir.KUint && m.P.Types.Types[e].Width == 1
+}
+
+// interpByteRaw is the bytes of v, whichever form holds them.
+func interpByteRaw(m mut Machine, v V) []byte {
+	let (ver, lo, hi) = v.interpByteMeta()
+	if ver == 0 {
+		let xs = m.interpSliceElemsMut(v)
+		let mut out = MakeSlice[byte](xs.Len())
+		for x in xs {
+			out = out.Append(uint8(x.N))
+		}
+		return out
+	}
+	let mut path = []int{}
+	let mut cur = ver
+	for m.byteVers[cur].next != 0 {
+		path = path.Append(cur)
+		cur = m.byteVers[cur].next
+	}
+	let mut out = MakeSlice[byte](hi - lo).AppendBytes(m.byteSlices[m.byteVers[cur].at][lo:hi])
+	let mut k = path.Len() - 1
+	for k >= 0 {
+		let d = m.byteVers[path[k]]
+		if d.at >= lo && d.at < hi {
+			out[d.at-lo] = d.old
+		}
+		k = k - 1
+	}
+	out
+}
+
+// interpByteValues is bs as the interpreter's values, one for each byte.
+func interpByteValues(bs []byte) []V {
+	let mut out = MakeSlice[V](bs.Len())
+	for b in bs {
+		out = out.Append(IntV(int(b)))
+	}
+	out
+}
+
+// interpByteCopy is the root of a new buffer that holds v's bytes and has
+// host room for add more.
+func interpByteCopy(m mut Machine, v V, add int) int {
+	let bs = m.interpByteRaw(v)
+	let id = m.byteSlices.Len()
+	m.byteSlices = m.byteSlices.Append(MakeSlice[byte](bs.Len() + add))
+	m.byteSlices[id] = m.byteSlices[id].AppendBytes(bs)
+	m.SlicePlaces = m.SlicePlaces + interpHostCap(m.byteSlices[id])
+	m.Copied = m.Copied + bs.Len()
+	let ver = m.byteVers.Len()
+	m.byteVers = m.byteVers.Append(interpByteVer{at: id, next: 0, old: uint8(0)})
+	ver
+}
+
+// interpByteRoom is the root that takes add bytes more after v's: v's own
+// where they go in place, else a copy's.
+func interpByteRoom(m mut Machine, v V, add int) int {
+	let (ver, lo, hi) = v.interpByteMeta()
+	if ver > 0 && ver >= m.byteVerMark && m.byteVers[ver].next == 0 {
+		if hi == m.byteSlices[m.byteVers[ver].at].Len() && hi-lo+add <= capOf(v.Cap, hi-lo) {
+			return ver
+		}
+	}
+	m.interpByteCopy(v, add)
+}
+
+// interpByteGrown is v after add bytes were appended to the buffer of the
+// root ver that interpByteRoom gave, whose host capacity was places.
+func interpByteGrown(m mut Machine, v V, ver int, places int, add int) V {
+	let now = interpHostCap(m.byteSlices[m.byteVers[ver].at])
+	if now > places {
+		m.SlicePlaces = m.SlicePlaces + (now - places)
+	}
+	let (was, _, hi) = v.interpByteMeta()
+	let n = interpSliceLen(*m, v)
+	let c = capAppended(v.Cap, n, add, 1)
+	if was == ver {
+		return V{..v, N: hi + add, Cap: c}
+	}
+	interpByteV(ver, 0, n+add, c)
+}
+
+func interpByteAppend(m mut Machine, v V, b uint8) V {
+	let ver = m.interpByteRoom(v, 1)
+	let id = m.byteVers[ver].at
+	let places = interpHostCap(m.byteSlices[id])
+	m.byteSlices[id] = m.byteSlices[id].Append(b)
+	m.interpByteGrown(v, ver, places, 1)
+}
+
+func interpByteConcat(m mut Machine, a V, b V) V {
+	let add = interpSliceLen(*m, b)
+	if add == 0 {
+		return V{..a, Cap: capOf(a.Cap, interpSliceLen(*m, a))}
+	}
+	let bs = m.interpByteRaw(b)
+	let ver = m.interpByteRoom(a, add)
+	let id = m.byteVers[ver].at
+	let places = interpHostCap(m.byteSlices[id])
+	m.byteSlices[id] = m.byteSlices[id].AppendBytes(bs)
+	m.interpByteGrown(a, ver, places, add)
+}
+
+// interpByteDetach gives version ver a buffer of its own, so a holder that
+// reads it again walks no writes.
+func interpByteDetach(m mut Machine, ver int) {
+	let mut cur = ver
+	for m.byteVers[cur].next != 0 {
+		cur = m.byteVers[cur].next
+	}
+	let n = m.byteSlices[m.byteVers[cur].at].Len()
+	let made = m.interpByteCopy(interpByteV(ver, 0, n, 0), 0)
+	m.byteVers[ver] = interpByteVer{at: m.byteVers[made].at, next: 0, old: uint8(0)}
+}
+
+// interpByteAt is the byte at position pos of version ver.
+func interpByteAt(m mut Machine, ver int, pos int) V {
+	let mut cur = ver
+	let mut hops = 0
+	for m.byteVers[cur].next != 0 {
+		if hops == interpSliceDetachHops && ver >= m.byteVerMark {
+			m.interpByteDetach(ver)
+			cur = ver
+			break
+		}
+		if m.byteVers[cur].at == pos {
+			return IntV(int(m.byteVers[cur].old))
+		}
+		cur = m.byteVers[cur].next
+		hops = hops + 1
+	}
+	IntV(int(m.byteSlices[m.byteVers[cur].at][pos]))
+}
+
+// interpByteSet is x with its byte i set to b: in place where x's version is
+// a root made after the mark, and that version is then the write undone.
+func interpByteSet(m mut Machine, x V, i int, b uint8) V {
+	let (ver, lo, hi) = x.interpByteMeta()
+	if ver == 0 || ver < m.byteVerMark || m.byteVers[ver].next != 0 {
+		let n = interpSliceLen(*m, x)
+		let made = m.interpByteCopy(x, 0)
+		let id = m.byteVers[made].at
+		m.byteSlices[id][i] = b
+		return interpByteV(made, 0, n, x.Cap)
+	}
+	let id = m.byteVers[ver].at
+	let old = m.byteSlices[id][lo+i]
+	let next = m.byteVers.Len()
+	m.byteVers = m.byteVers.Append(interpByteVer{at: id, next: 0, old: uint8(0)})
+	m.byteVers[ver] = interpByteVer{at: lo + i, next: next, old: old}
+	m.byteSlices[id][lo+i] = b
+	interpByteV(next, lo, hi, x.Cap)
+}
+
+// interpByteOf is the []byte of s, its capacity exact.
+func interpByteOf(m mut Machine, s string) V { V{..interpBytesAppendStr(m, unit(), s), Cap: 0} }
+
+// interpByteRepeat is n copies of v's bytes, the capacity exact.
+func interpByteRepeat(m mut Machine, v V, n int) V {
+	let bs = m.interpByteRaw(v)
+	let ver = m.interpByteCopy(unit(), bs.Len()*n)
+	let id = m.byteVers[ver].at
+	for _ in 0..n {
+		m.byteSlices[id] = m.byteSlices[id].AppendBytes(bs)
+	}
+	interpByteV(ver, 0, bs.Len()*n, 0)
+}
+
 type interpSliceVer { buf int, idx int, val V, next int }
 
 func interpSliceVerMeta(v V) (int, int, int) {
@@ -108,6 +311,10 @@ func interpSliceLen(m Machine, v V) int {
 	if id > 0 {
 		return hi - lo
 	}
+	let (bytes, blo, bhi) = v.interpByteMeta()
+	if bytes > 0 {
+		return bhi - blo
+	}
 	xsOf(v).Len()
 }
 
@@ -130,49 +337,6 @@ func interpSliceAt(m Machine, v V, i int) V {
 		return m.slices[id][lo+i]
 	}
 	xsOf(v)[i]
-}
-
-func interpSliceElems(m Machine, v V) []V {
-	let (ver, vlo, vhi) = v.interpSliceVerMeta()
-	if ver > 0 {
-		if m.sliceVers[ver].buf > 0 {
-			let bid = m.sliceVers[ver].buf
-			let mut out = MakeSlice[V](vhi - vlo)
-			for i in vlo..vhi {
-				out = out.Append(m.slices[bid][i])
-			}
-			return out
-		}
-		let mut path = []int{}
-		let mut cur = ver
-		for m.sliceVers[cur].buf == 0 {
-			path = path.Append(cur)
-			cur = m.sliceVers[cur].next
-		}
-		let bid = m.sliceVers[cur].buf
-		let mut out = MakeSlice[V](vhi - vlo)
-		for i in vlo..vhi {
-			out = out.Append(m.slices[bid][i])
-		}
-		let mut k = path.Len() - 1
-		for k >= 0 {
-			let d = m.sliceVers[path[k]]
-			if d.idx >= vlo && d.idx < vhi {
-				out[d.idx-vlo] = d.val
-			}
-			k = k - 1
-		}
-		return out
-	}
-	let (id, lo, hi) = interpSliceMeta(v)
-	if id > 0 {
-		let mut out = MakeSlice[V](hi - lo)
-		for i in lo..hi {
-			out = out.Append(m.slices[id][i])
-		}
-		return out
-	}
-	xsOf(v)
 }
 
 func interpSliceBufPush(m mut Machine, id int, elem V) {
@@ -264,6 +428,10 @@ func interpSliceAtMut(m mut Machine, v V, i int) V {
 		}
 		return m.slices[m.sliceVers[cur].buf][pos]
 	}
+	let (bytes, blo, _) = v.interpByteMeta()
+	if bytes > 0 {
+		return m.interpByteAt(bytes, blo+i)
+	}
 	interpSliceAt(*m, v, i)
 }
 
@@ -285,7 +453,7 @@ func interpSliceSet(m mut Machine, x V, i int, val V) V {
 		m.sliceVers[ver] = interpSliceVer{buf: 0, idx: pos, val: old, next: nextVer}
 		return V{..unit(), N: hi, Cap: x.Cap, Box: Map[int, V]{}.Put(interpSliceVerKey, V{..unit(), N: nextVer, Cap: lo})}
 	}
-	let mut es = interpSliceElems(*m, x)
+	let mut es = m.interpSliceElemsMut(x)
 	m.Copied = m.Copied + es.Len()
 	es[i] = val
 	m.interpNewSliceVer(es, x.Cap)
@@ -642,66 +810,12 @@ func interpSliceVerAppend(m mut Machine, v V, ver int, vlo int, vhi int, elem V,
 		return V{..v, N: vhi + 1, Cap: newCap}
 	}
 	m.Copied = m.Copied + n
-	let src = interpSliceElems(*m, v)
+	let src = m.interpSliceElemsMut(v)
 	let mut buf = MakeSlice[V](n + 1)
 	for x in src {
 		buf = buf.Append(x)
 	}
 	buf = buf.Append(elem)
-	m.interpNewSliceVer(buf, newCap)
-}
-
-func interpBytesVerAppendStr(m mut Machine, v V, ver int, vlo int, vhi int, s string) V {
-	let add = s.Len()
-	let n = vhi - vlo
-	let curCap = capOf(v.Cap, n)
-	let newCap = capAppended(v.Cap, n, add, 1)
-	let bid = m.sliceVers[ver].buf
-	if bid > 0 && bid >= m.sliceMark && vhi == m.slices[bid].Len() && n+add <= curCap {
-		for i in 0..add {
-			interpSliceBufPush(m, bid, IntV(int(s[i])))
-		}
-		return V{..v, N: vhi + add, Cap: newCap}
-	}
-	m.Copied = m.Copied + n
-	let src = interpSliceElems(*m, v)
-	let mut buf = MakeSlice[V](n + add)
-	for x in src {
-		buf = buf.Append(x)
-	}
-	for i in 0..add {
-		buf = buf.Append(IntV(int(s[i])))
-	}
-	m.interpNewSliceVer(buf, newCap)
-}
-
-func interpBytesVerAppendFrom(m mut Machine, v V, ver int, vlo int, vhi int, start int, count int) V fails Defect {
-	let n = vhi - vlo
-	if count < 0 || start < 0 || start > n || (start == n && count > 0) {
-		return Defect{Msg: "panic: runtime error: slice bounds out of range"}
-	}
-	if count == 0 {
-		return v
-	}
-	let curCap = capOf(v.Cap, n)
-	let newCap = capAppended(v.Cap, n, count, 1)
-	let bid = m.sliceVers[ver].buf
-	if bid > 0 && bid >= m.sliceMark && vhi == m.slices[bid].Len() && n+count <= curCap {
-		for k in 0..count {
-			let b = m.slices[bid][vlo+start+k]
-			interpSliceBufPush(m, bid, b)
-		}
-		return V{..v, N: vhi + count, Cap: newCap}
-	}
-	m.Copied = m.Copied + n
-	let src = interpSliceElems(*m, v)
-	let mut buf = MakeSlice[V](n + count)
-	for x in src {
-		buf = buf.Append(x)
-	}
-	for k in 0..count {
-		buf = buf.Append(buf[start+k])
-	}
 	m.interpNewSliceVer(buf, newCap)
 }
 
@@ -718,7 +832,7 @@ func interpSliceVerConcat(m mut Machine, a V, aVer int, aVHi int, b V, elemSize 
 	if aVer > 0 {
 		let aBid = m.sliceVers[aVer].buf
 		if aBid > 0 && aBid >= m.sliceMark && aVHi == m.slices[aBid].Len() && (aLen+bLen <= curCap || elemSize == 0) {
-			let bs = interpSliceElems(*m, b)
+			let bs = m.interpSliceElemsMut(b)
 			for x in bs {
 				interpSliceBufPush(m, aBid, x)
 			}
@@ -727,7 +841,7 @@ func interpSliceVerConcat(m mut Machine, a V, aVer int, aVHi int, b V, elemSize 
 	} else {
 		let (aId, _, aHi) = interpSliceMeta(a)
 		if aId > 0 && aId >= m.sliceMark && aHi == m.slices[aId].Len() && (aLen+bLen <= curCap || elemSize == 0) {
-			let bs = interpSliceElems(*m, b)
+			let bs = m.interpSliceElemsMut(b)
 			for x in bs {
 				interpSliceBufPush(m, aId, x)
 			}
@@ -735,8 +849,8 @@ func interpSliceVerConcat(m mut Machine, a V, aVer int, aVHi int, b V, elemSize 
 		}
 	}
 	m.Copied = m.Copied + aLen
-	let aElems = interpSliceElems(*m, a)
-	let bElems = interpSliceElems(*m, b)
+	let aElems = m.interpSliceElemsMut(a)
+	let bElems = m.interpSliceElemsMut(b)
 	let mut buf = MakeSlice[V](aLen + bLen)
 	for x in aElems {
 		buf = buf.Append(x)
@@ -785,76 +899,28 @@ func interpBytesAppendStr(m mut Machine, v V, s string) V {
 	if add == 0 {
 		return v
 	}
-	let (ver, vlo, vhi) = v.interpSliceVerMeta()
-	if ver > 0 {
-		return m.interpBytesVerAppendStr(v, ver, vlo, vhi, s)
-	}
-	let (id, lo, hi) = interpSliceMeta(v)
-	let n = if id > 0 { hi - lo } else { xsOf(v).Len() }
-	let curCap = capOf(v.Cap, n)
-	let newCap = capAppended(v.Cap, n, add, 1)
-	if id > 0 && hi == m.slices[id].Len() && n+add <= curCap {
-		if id >= m.sliceMark {
-			for i in 0..add {
-				interpSliceBufPush(m, id, IntV(int(s[i])))
-			}
-			return V{..v, N: hi + add, Cap: newCap}
-		}
-	}
-	m.Copied = m.Copied + n
-	let mut buf = MakeSlice[V](n + add)
-	if id > 0 {
-		for i in lo..hi {
-			buf = buf.Append(m.slices[id][i])
-		}
-	} else {
-		for x in xsOf(v) {
-			buf = buf.Append(x)
-		}
-	}
-	for i in 0..add {
-		buf = buf.Append(IntV(int(s[i])))
-	}
-	interpNewSliceBuf(m, buf, newCap)
+	let ver = m.interpByteRoom(v, add)
+	let id = m.byteVers[ver].at
+	let places = interpHostCap(m.byteSlices[id])
+	m.byteSlices[id] = m.byteSlices[id].AppendString(s)
+	m.interpByteGrown(v, ver, places, add)
 }
 
 func interpBytesAppendFrom(m mut Machine, v V, start int, count int) V fails Defect {
-	let (ver, vlo, vhi) = v.interpSliceVerMeta()
-	if ver > 0 {
-		return try m.interpBytesVerAppendFrom(v, ver, vlo, vhi, start, count)
-	}
-	let (id, lo, hi) = interpSliceMeta(v)
-	let n = if id > 0 { hi - lo } else { xsOf(v).Len() }
+	let n = interpSliceLen(*m, v)
 	if count < 0 || start < 0 || start > n || (start == n && count > 0) {
 		return Defect{Msg: "panic: runtime error: slice bounds out of range"}
 	}
 	if count == 0 {
 		return v
 	}
-	let curCap = capOf(v.Cap, n)
-	let newCap = capAppended(v.Cap, n, count, 1)
-	if id > 0 && id >= m.sliceMark && hi == m.slices[id].Len() && n+count <= curCap {
-		for k in 0..count {
-			let b = m.slices[id][lo+start+k]
-			interpSliceBufPush(m, id, b)
-		}
-		return V{..v, N: hi + count, Cap: newCap}
-	}
-	m.Copied = m.Copied + n
-	let mut buf = MakeSlice[V](n + count)
-	if id > 0 {
-		for i in lo..hi {
-			buf = buf.Append(m.slices[id][i])
-		}
-	} else {
-		for x in xsOf(v) {
-			buf = buf.Append(x)
-		}
-	}
-	for k in 0..count {
-		buf = buf.Append(buf[start+k])
-	}
-	interpNewSliceBuf(m, buf, newCap)
+	let ver = m.interpByteRoom(v, count)
+	let (was, lo, _) = v.interpByteMeta()
+	let from = if was == ver { lo + start } else { start }
+	let id = m.byteVers[ver].at
+	let places = interpHostCap(m.byteSlices[id])
+	m.byteSlices[id] = m.byteSlices[id].AppendFrom(from, count)
+	m.interpByteGrown(v, ver, places, count)
 }
 
 func interpSliceConcat(m mut Machine, a V, b V, elemSize int) V {
@@ -925,41 +991,22 @@ func interpSliceSub(m Machine, x V, lo int, hi int, c int) V {
 		}
 		return V{..unit(), N: baseLo + hi, Cap: c, Box: Map[int, V]{}.Put(interpSliceBufKey, V{..unit(), N: id, Cap: baseLo + lo})}
 	}
+	let (bytes, bytesLo, _) = x.interpByteMeta()
+	if bytes > 0 {
+		if lo == 0 {
+			return V{..x, N: bytesLo + hi, Cap: c}
+		}
+		return interpByteV(bytes, bytesLo+lo, bytesLo+hi, c)
+	}
 	sharedV(xsOf(x)[lo:hi], c)
 }
 
-func interpBytesText(m Machine, v V) V {
-	let (ver, vlo, vhi) = v.interpSliceVerMeta()
-	if ver > 0 {
-		if m.sliceVers[ver].buf > 0 {
-			let bid = m.sliceVers[ver].buf
-			let mut raw = MakeSlice[uint8](vhi - vlo)
-			for i in vlo..vhi {
-				raw = raw.Append(uint8(m.slices[bid][i].N))
-			}
-			return V{..unit(), S: raw.Text()}
-		}
-		let bs = interpSliceElems(m, v)
-		let mut raw = MakeSlice[uint8](bs.Len())
-		for b in bs {
-			raw = raw.Append(uint8(b.N))
-		}
-		return V{..unit(), S: raw.Text()}
+func interpBytesText(m mut Machine, v V) V {
+	let (ver, lo, hi) = v.interpByteMeta()
+	if ver > 0 && m.byteVers[ver].next == 0 {
+		return V{..unit(), S: m.byteSlices[m.byteVers[ver].at][lo:hi].Text()}
 	}
-	let (id, lo, hi) = interpSliceMeta(v)
-	if id > 0 {
-		let mut raw = MakeSlice[uint8](hi - lo)
-		for i in lo..hi {
-			raw = raw.Append(uint8(m.slices[id][i].N))
-		}
-		return V{..unit(), S: raw.Text()}
-	}
-	let bs = xsOf(v)
-	let mut raw = MakeSlice[uint8](bs.Len())
-	for b in bs {
-		raw = raw.Append(uint8(b.N))
-	}
-	V{..unit(), S: raw.Text()}
+	V{..unit(), S: m.interpByteRaw(v).Text()}
 }
 
 func interpSliceElemsMut(m mut Machine, v V) []V {
@@ -993,6 +1040,10 @@ func interpSliceElemsMut(m mut Machine, v V) []V {
 			k = k - 1
 		}
 		return out
+	}
+	let (bytes, _, _) = v.interpByteMeta()
+	if bytes > 0 {
+		return interpByteValues(m.interpByteRaw(v))
 	}
 	let (id, lo, hi) = interpSliceMeta(v)
 	if id > 0 {
@@ -1028,6 +1079,10 @@ func interpMaterializeMut(m mut Machine, v V) V {
 			xs = xs.Append(m.interpMaterializeMut(x))
 		}
 		return sharedV(xs, v.Cap)
+	}
+	let (bytes, _, _) = v.interpByteMeta()
+	if bytes > 0 {
+		return sharedV(interpByteValues(m.interpByteRaw(v)), v.Cap)
 	}
 	let (id, lo, hi) = interpSliceMeta(v)
 	if id > 0 {
@@ -1327,6 +1382,8 @@ let RDefect = 2
 type MachineMark {
 	Slices      int,
 	SliceVers   int,
+	bytes       int,
+	byteVers    int,
 	Cells       int,
 	Senders     int,
 	Sent        int,
@@ -1356,7 +1413,7 @@ type MachineMark {
 	fibers      int,
 }
 
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeCur hosttapeReplay, fiberNames hosttapeFibers, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, SlicePlaces int, EdgeClones int, FinishCalls int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int, ctx V, firing bool, sleeps []timelineSleep, advances []timelineAdvancing, transforms []tasksTransform, dies []tasksDie, slices [][]V, sliceVers []interpSliceVer, refused Result, tapeTurn hosttapeTurn, refHeld Map[int, int], sliceMark int, sliceVerMark int, savedMark option.Option[MachineMark] }
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeCur hosttapeReplay, fiberNames hosttapeFibers, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, SlicePlaces int, EdgeClones int, FinishCalls int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int, ctx V, firing bool, sleeps []timelineSleep, advances []timelineAdvancing, transforms []tasksTransform, dies []tasksDie, slices [][]V, sliceVers []interpSliceVer, refused Result, tapeTurn hosttapeTurn, refHeld Map[int, int], byteSlices [][]byte, byteVers []interpByteVer, sliceMark int, sliceVerMark int, byteVerMark int, savedMark option.Option[MachineMark] }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
 
@@ -1378,7 +1435,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeCur: hosttapeNewReplay(), fiberNames: hosttapeNewFibers(), hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, SlicePlaces: 0, EdgeClones: 0, FinishCalls: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}, ctx: unit(), firing: false, sleeps: []timelineSleep{}, advances: []timelineAdvancing{}, transforms: []tasksTransform{}, dies: []tasksDie{}, slices: [][]V{[]V{}}, sliceVers: []interpSliceVer{interpSliceVer{buf: 0, idx: 0, val: unit(), next: 0}}, refused: noResult(), tapeTurn: hosttapeFirstTurn(hosttapeNewReplay()), refHeld: Map[int, int]{}, sliceMark: 0, sliceVerMark: 0, savedMark: option.None}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeCur: hosttapeNewReplay(), fiberNames: hosttapeNewFibers(), hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, SlicePlaces: 0, EdgeClones: 0, FinishCalls: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}, ctx: unit(), firing: false, sleeps: []timelineSleep{}, advances: []timelineAdvancing{}, transforms: []tasksTransform{}, dies: []tasksDie{}, slices: [][]V{[]V{}}, sliceVers: []interpSliceVer{interpSliceVer{buf: 0, idx: 0, val: unit(), next: 0}}, refused: noResult(), tapeTurn: hosttapeFirstTurn(hosttapeNewReplay()), refHeld: Map[int, int]{}, byteSlices: [][]byte{[]byte{}}, byteVers: []interpByteVer{interpByteVer{at: 0, next: 0, old: uint8(0)}}, sliceMark: 0, sliceVerMark: 0, byteVerMark: 0, savedMark: option.None}
 }
 
 // touched for SPIKE (NB2-MAIN-STACK ruling 8a): DepthBound is the deepest
@@ -1577,6 +1634,9 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			ls[ins.D] = V{..unit(), S: m.P.Strs[ins.A]}
 		} else if op == mir.OMove {
 			ls[ins.D] = ls[ins.A]
+		} else if op == mir.OBin && (ins.C == mir.BEq || ins.C == mir.BNe) && m.interpByteTy(f.Locals[ins.A]) {
+			let same = interpBytesText(m, ls[ins.A]).S == interpBytesText(m, ls[ins.B]).S
+			ls[ins.D] = boolV(same == (ins.C == mir.BEq))
 		} else if op == mir.OBin {
 			let ba = if ins.C == mir.BEq || ins.C == mir.BNe { m.interpMaterializeMut(ls[ins.A]) } else { ls[ins.A] }
 			let bb = if ins.C == mir.BEq || ins.C == mir.BNe { m.interpMaterializeMut(ls[ins.B]) } else { ls[ins.B] }
@@ -1748,13 +1808,19 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			} else if ins.S == "concat" {
 				// append(a, b...): a's capacity when it holds b, else grown
 				// (cap.ergo capAppended), as ergo_slice_append.
-				interpSliceConcat(m, vs[0], vs[1], m.P.Types.Types[m.P.Types.Types[f.Locals[ins.Xs[0]]].Elem].Size)
+				if m.interpByteTy(f.Locals[ins.Xs[0]]) {
+					m.interpByteConcat(vs[0], vs[1])
+				} else {
+					interpSliceConcat(m, vs[0], vs[1], m.P.Types.Types[m.P.Types.Types[f.Locals[ins.Xs[0]]].Elem].Size)
+				}
 			} else if ins.S == "ergo_std_append_str" {
 				interpBytesAppendStr(m, vs[0], vs[1].S)
 			} else if ins.S == "ergo_std_append_bytes" {
-				interpSliceConcat(m, vs[0], vs[1], 1)
+				m.interpByteConcat(vs[0], vs[1])
+			} else if ins.S == "ergo_std_str_bytes" {
+				m.interpByteOf(vs[0].S)
 			} else if ins.S == "ergo_std_bytes_text" {
-				interpBytesText(*m, vs[0])
+				interpBytesText(m, vs[0])
 			} else {
 				if strings.HasPrefix(ins.S, "ergo_slots_") {
 					for i, x in vs {
@@ -1836,6 +1902,10 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			if i < 0 || i >= n {
 				return defect(indexDefect(i, n))
 			}
+			if m.interpByteTy(f.Locals[ins.D]) {
+				ls[ins.D] = m.interpByteSet(x, i, uint8(ls[ins.A].N))
+				continue
+			}
 			let (ver, _, _) = x.interpSliceVerMeta()
 			if ver > 0 || n > 4 || ins.C < 0 || ins.C == ins.D {
 				ls[ins.D] = m.interpSliceSet(x, i, ls[ins.A])
@@ -1843,7 +1913,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			}
 			// Copy on write: the elements are copied once, into a new value;
 			// every other holder keeps its own.
-			let mut es = interpSliceElems(*m, x)
+			let mut es = m.interpSliceElemsMut(x)
 			m.Copied = m.Copied + n
 			es[i] = ls[ins.A]
 			ls[ins.D] = sharedV(es, x.Cap)
@@ -1851,6 +1921,10 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			let x = ls[ins.A]
 			ls[ins.D] = IntV(if m.P.Types.Types[f.Locals[ins.A]].Kind == mir.KString { x.S.Len() } else { interpSliceLen(*m, x) })
 		} else if op == mir.OAppend {
+			if m.interpByteTy(f.Locals[ins.A]) {
+				ls[ins.D] = m.interpByteAppend(ls[ins.A], uint8(ls[ins.B].N))
+				continue
+			}
 			ls[ins.D] = interpSliceAppend(m, ls[ins.A], ls[ins.B], m.P.Types.Types[m.P.Types.Types[f.Locals[ins.A]].Elem].Size)
 		} else if op == mir.OCap {
 			ls[ins.D] = IntV(capOf(ls[ins.A].Cap, interpSliceLen(*m, ls[ins.A])))
@@ -2537,7 +2611,7 @@ func external(m mut Machine, name string, args []V) V fails Defect {
 		return V{..unit(), S: if args[0].N != 0 { "true" } else { "false" }}
 	}
 	if name == "concat" {
-		return sharedV(interpSliceElems(*m, args[0]).Concat(interpSliceElems(*m, args[1])), 0)
+		return sharedV(m.interpSliceElemsMut(args[0]).Concat(m.interpSliceElemsMut(args[1])), 0)
 	}
 	Defect{Msg: "nb2 interp: no extern " + name}
 }
@@ -3839,6 +3913,22 @@ func interpCopySliceBufs(xs [][]V, n int) [][]V {
 	out
 }
 
+func interpCopyByteBufs(xs [][]byte, n int) [][]byte {
+	let mut out = MakeSlice[[]byte](n)
+	for i in 0..n {
+		out = out.Append(xs[i])
+	}
+	out
+}
+
+func interpCopyByteVers(xs []interpByteVer, n int) []interpByteVer {
+	let mut out = MakeSlice[interpByteVer](n)
+	for i in 0..n {
+		out = out.Append(xs[i])
+	}
+	out
+}
+
 func interpCopySliceVers(xs []interpSliceVer, n int) []interpSliceVer {
 	if n == 0 {
 		return []interpSliceVer{}
@@ -3910,6 +4000,8 @@ func interpCopyAdvances(xs []timelineAdvancing, n int) []timelineAdvancing {
 type MachineTableCounts {
 	Slices     int,
 	SliceVers  int,
+	Bytes      int,
+	ByteVers   int,
 	Cells      int,
 	Ended      int,
 	Transforms int,
@@ -3922,6 +4014,8 @@ func TableCounts(m Machine) MachineTableCounts {
 	MachineTableCounts{
 		Slices:     m.slices.Len(),
 		SliceVers:  m.sliceVers.Len(),
+		Bytes:      m.byteSlices.Len(),
+		ByteVers:   m.byteVers.Len(),
 		Cells:      m.cells.Len(),
 		Ended:      m.ended.Len(),
 		Transforms: m.transforms.Len(),
@@ -3963,9 +4057,14 @@ func MarkMachine(m mut Machine) MachineMark {
 	if m.sliceVers.Len() > m.sliceVerMark {
 		m.sliceVerMark = m.sliceVers.Len()
 	}
+	if m.byteVers.Len() > m.byteVerMark {
+		m.byteVerMark = m.byteVers.Len()
+	}
 	MachineMark{
 		Slices:      m.slices.Len(),
 		SliceVers:   m.sliceVers.Len(),
+		bytes:       m.byteSlices.Len(),
+		byteVers:    m.byteVers.Len(),
 		Cells:       m.cells.Len(),
 		Senders:     m.senders.Len(),
 		Sent:        m.sent.Len(),
@@ -4005,6 +4104,12 @@ func RewindMachine(m mut Machine, mk MachineMark) {
 	}
 	if m.sliceVers.Len() != mk.SliceVers {
 		m.sliceVers = interpCopySliceVers(m.sliceVers, mk.SliceVers)
+	}
+	if m.byteSlices.Len() != mk.bytes {
+		m.byteSlices = interpCopyByteBufs(m.byteSlices, mk.bytes)
+	}
+	if m.byteVers.Len() != mk.byteVers {
+		m.byteVers = interpCopyByteVers(m.byteVers, mk.byteVers)
 	}
 	m.globals = interpCopyVs(mk.globals, mk.globals.Len())
 	m.cells = interpCopyVs(mk.cells, mk.Cells)
@@ -4069,6 +4174,7 @@ func RewindMachine(m mut Machine, mk MachineMark) {
 	m.fibers = mk.fibers
 	m.sliceMark = mk.Slices
 	m.sliceVerMark = mk.SliceVers
+	m.byteVerMark = mk.byteVers
 }
 
 // SaveMark records m's current mark on m so later calls to RewindSaved rewind
@@ -4279,4 +4385,247 @@ law ARewoundMachineHoldsWhatItsMarkHeld(s int where 0 <= s && s < 3, longer bool
 	m.Steps = 50000
 	let r2 = Call(&m, p.Entry, []V{IntV(arg)})
 	r2.Kind == RValue && r2.V.N == r0.V.N
+}
+
+// interpByteModel is a []byte of the reference: its elements and its
+// capacity.
+type interpByteModel { xs []int, cap int }
+
+func interpByteAdd(a interpByteModel, more []int) interpByteModel {
+	interpByteModel{xs: a.xs.Concat(more), cap: capAppended(a.cap, a.xs.Len(), more.Len(), 1)}
+}
+
+func interpByteInts(s string) []int {
+	let mut out = MakeSlice[int](s.Len())
+	for i in 0..s.Len() {
+		out = out.Append(int(s[i]))
+	}
+	out
+}
+
+// interpByteProg is a program over four []byte locals that steps draws of
+// seed change, with what its result holds on the reference: the four slices
+// and the numbers it read on the way (an element, a length, a capacity, an
+// equality). Its init makes two globals, a buffer with room to spare and the
+// version a write of it replaced, and the locals start as those.
+func interpByteProg(seed int, steps int) (mir.Program, []interpByteModel, []int) {
+	let mut tab = mir.NewTable()
+	let it = mir.TInt
+	let u8 = mir.Int(&tab, 1, false)
+	let sl = mir.SliceOf(&tab, u8)
+	let ins = interpRewindIns
+	let ext = interpRewindExt
+	let strs = []string{"base", "", "a", "hé世", "0123456789abcdefghij"}
+	let initFn = mir.NewFunc("init", 0, []int{sl, it, mir.TString, u8, it, sl}, mir.TUnit, []int{}, []mir.Ins{
+		ins(mir.OConst, 1, -1, -1, -1, 9, []int{}),
+		ins(mir.OSliceMake, 0, 1, -1, -1, 0, []int{}),
+		ins(mir.OStr, 2, 0, -1, -1, 0, []int{}),
+		ins(mir.OBytesAppendStr, 0, 0, 2, -1, 0, []int{}),
+		ins(mir.OConst, 3, -1, -1, -1, 200, []int{}),
+		ins(mir.OConst, 4, -1, -1, -1, 1, []int{}),
+		ins(mir.OSetIndex, 5, 3, 4, 0, 0, []int{}),
+		ins(mir.OSetGlobal, -1, 0, 5, -1, 0, []int{}),
+		ins(mir.OSetGlobal, -1, 1, 0, -1, 0, []int{}),
+		ins(mir.ORet, -1, -1, -1, -1, 0, []int{}),
+	}, 0)
+	let base = interpByteInts(strs[0])
+	let mut wrote = interpSetCloneInts(base)
+	wrote[1] = 200
+	let mut model = []interpByteModel{}
+	// 0 to 3 the slices, 4 a byte, 5 and 6 ints, 7 a text, 8 a literal.
+	let mut locals = []int{sl, sl, sl, sl, u8, it, it, mir.TString, sl}
+	let mut code = []mir.Ins{}
+	for h in 0..4 {
+		code = code.Append(ins(mir.OGlobal, h, h%2, -1, -1, 0, []int{}))
+		model = model.Append(interpByteModel{xs: if h%2 == 0 { wrote } else { base }, cap: 9})
+	}
+	let mut seen = []int{}
+	let mut want = []int{}
+	let mut st = seed & 0x7fffffff
+	for _ in 0..steps {
+		st = interpSetNextRand(st)
+		let drawn = (st >> 8) % 13
+		st = interpSetNextRand(st)
+		let h = (st >> 8) % 4
+		let g = (st >> 12) % 4
+		let d = (st >> 16) % 4
+		st = interpSetNextRand(st)
+		let r = st >> 8
+		let a = model[h]
+		let n = a.xs.Len()
+		let op = if n > 200 { 4 } else { drawn }
+		let at = if n > 0 { r % n } else { 0 }
+		if op == 0 {
+			code = code.Append(ins(mir.OConst, 4, -1, -1, -1, r%256, []int{}))
+			code = code.Append(ins(mir.OAppend, d, h, 4, -1, 0, []int{}))
+			model[d] = interpByteAdd(a, []int{r % 256})
+		} else if op == 1 {
+			let k = r % strs.Len()
+			code = code.Append(ins(mir.OStr, 7, k, -1, -1, 0, []int{}))
+			code = code.Append(ins(mir.OBytesAppendStr, d, h, 7, -1, 0, []int{}))
+			model[d] = interpByteAdd(a, interpByteInts(strs[k]))
+		} else if op == 2 {
+			// A run may read the bytes it has just appended.
+			let count = if n > 0 { (r >> 8) % (n + 5) } else { 0 }
+			code = code.Append(ins(mir.OConst, 5, -1, -1, -1, at, []int{}))
+			code = code.Append(ins(mir.OConst, 6, -1, -1, -1, count, []int{}))
+			code = code.Append(ins(mir.OBytesAppendFrom, d, h, 5, 6, 0, []int{}))
+			let mut run = []int{}
+			for j in 0..count {
+				run = run.Append(a.xs[at+j%(n-at)])
+			}
+			model[d] = interpByteAdd(a, run)
+		} else if op == 3 {
+			code = code.Append(ext("concat", d, []int{h, g}))
+			model[d] = interpByteAdd(a, model[g].xs)
+		} else if op == 4 {
+			let hi = at + (r>>8)%(n-at+1)
+			code = code.Append(ins(mir.OConst, 5, -1, -1, -1, at, []int{}))
+			code = code.Append(ins(mir.OConst, 6, -1, -1, -1, hi, []int{}))
+			code = code.Append(ins(mir.OSub, d, h, 5, 6, 0, []int{}))
+			model[d] = interpByteModel{xs: a.xs[at:hi], cap: a.cap - at}
+		} else if op == 5 && n > 0 {
+			// Enough writes that a holder of the first version, which reads
+			// through them, takes a buffer of its own.
+			let mut xs = interpSetCloneInts(a.xs)
+			for j in 0..(1 + r%24) {
+				let i = (at + j) % n
+				code = code.Append(ins(mir.OConst, 4, -1, -1, -1, (r+j)%256, []int{}))
+				code = code.Append(ins(mir.OConst, 5, -1, -1, -1, i, []int{}))
+				code = code.Append(ins(mir.OSetIndex, d, 4, 5, if j == 0 { h } else { d }, 0, []int{}))
+				xs[i] = (r + j) % 256
+			}
+			model[d] = interpByteModel{xs: xs, cap: a.cap}
+		} else if op == 6 {
+			code = code.Append(ins(mir.OMove, d, h, -1, -1, 0, []int{}))
+			model[d] = a
+		} else if op == 7 {
+			code = code.Append(ins(mir.OBytesText, 7, h, -1, -1, 0, []int{}))
+			code = code.Append(ins(mir.OStringBytes, d, 7, -1, -1, 0, []int{}))
+			model[d] = interpByteModel{xs: a.xs, cap: n}
+		} else if op == 8 {
+			code = code.Append(ins(mir.OConst, 4, -1, -1, -1, r%256, []int{}))
+			code = code.Append(ins(mir.OSlice, 8, -1, -1, -1, 0, []int{4, 4, 4}))
+			let lit = []int{r % 256, r % 256, r % 256}
+			if (r>>8)%2 == 0 {
+				code = code.Append(ext("ergo_std_append_bytes", d, []int{h, 8}))
+				model[d] = interpByteAdd(a, lit)
+			} else {
+				code = code.Append(ext("ergo_std_append_bytes", d, []int{8, h}))
+				model[d] = interpByteAdd(interpByteModel{xs: lit, cap: 3}, a.xs)
+			}
+		} else if op == 9 {
+			let k = r % 3
+			code = code.Append(ins(mir.OConst, 5, -1, -1, -1, k, []int{}))
+			code = code.Append(if k == 1 { ins(mir.OSliceClone, d, h, -1, -1, 0, []int{}) } else { ins(mir.OSliceRepeat, d, h, 5, -1, 0, []int{}) })
+			let mut xs = []int{}
+			for _ in 0..k {
+				xs = xs.Concat(a.xs)
+			}
+			model[d] = interpByteModel{xs: xs, cap: xs.Len()}
+		} else if op == 10 && n > 0 {
+			let to = locals.Len()
+			locals = locals.Append(u8)
+			code = code.Append(ins(mir.OConst, 5, -1, -1, -1, at, []int{}))
+			code = code.Append(ins(mir.OIndex, to, h, 5, -1, 0, []int{}))
+			seen = seen.Append(to)
+			want = want.Append(a.xs[at])
+		} else if op == 11 {
+			let to = locals.Len()
+			locals = locals.Append(it).Append(it)
+			code = code.Append(ins(mir.OLen, to, h, -1, -1, 0, []int{}))
+			code = code.Append(ins(mir.OCap, to+1, h, -1, -1, 0, []int{}))
+			seen = seen.Append(to).Append(to + 1)
+			want = want.Append(n).Append(a.cap)
+		} else {
+			let to = locals.Len()
+			locals = locals.Append(mir.TBool)
+			code = code.Append(ins(mir.OBin, to, h, g, mir.BEq, 0, []int{}))
+			seen = seen.Append(to)
+			want = want.Append(if a.xs == model[g].xs { 1 } else { 0 })
+		}
+	}
+	let held = []int{0, 1, 2, 3}.Concat(seen)
+	let mut parts = []int{}
+	for l in held {
+		parts = parts.Append(locals[l])
+	}
+	let ret = locals.Len()
+	let resT = mir.TupleOf(&tab, parts)
+	locals = locals.Append(resT)
+	code = code.Append(ins(mir.ORec, ret, -1, -1, -1, 0, held))
+	code = code.Append(ins(mir.ORet, -1, ret, -1, -1, 0, []int{}))
+	let main = mir.NewFunc("Main", 0, locals, resT, []int{}, code, 0)
+	(mir.Program{Types: tab, Funcs: []mir.Func{main, initFn}, Strs: strs, Entry: 0, Globals: []int{sl, sl}, Inits: []int{1}}, model, want)
+}
+
+// interpByteDiffers is where the result v leaves the reference, "" where it
+// does not.
+func interpByteDiffers(v V, model []interpByteModel, want []int) string {
+	if v.Xs.Len() != 4+want.Len() {
+		return "\(v.Xs.Len()) parts"
+	}
+	for h, w in model {
+		let got = v.Xs[h].Xs
+		if got.Len() != w.xs.Len() {
+			return "slice \(h) has \(got.Len()) bytes, not \(w.xs.Len())"
+		}
+		for i, x in w.xs {
+			if got[i].N != x {
+				return "byte \(i) of slice \(h) is \(got[i].N), not \(x)"
+			}
+		}
+	}
+	for i, x in want {
+		if v.Xs[4+i].N != x {
+			return "read \(i) is \(v.Xs[4+i].N), not \(x)"
+		}
+	}
+	""
+}
+
+// AByteSliceHoldsOneByteForEachByte: over drawn appends (of a byte, a text,
+// a run of itself), concatenations, sub-slices, clones, conversions and
+// writes, each through a holder that others alias, the machine reads what a
+// reference over []int reads, before and after SSA. No element of a []byte
+// is held as a value: the machine's value buffers stay as New made them,
+// each packed buffer's room is at most what append's growth gives its
+// bytes, and SlicePlaces counts that room. A rewound machine holds the
+// buffers its mark held, as long as they were, and gives the run's answer
+// again. A write costs one interpByteVer besides, which is no place of a
+// buffer and is not counted here.
+//
+// Kills mutants 'nb2-interp-byte-append-falls-back-to-values',
+// 'nb2-interp-byte-append-in-place-under-an-alias' and
+// 'nb2-interp-rewind-keeps-the-byte-buffers'.
+law AByteSliceHoldsOneByteForEachByte(seed int, steps uint8, useSSA bool) {
+	let (pre, model, want) = interpByteProg(seed, 8+int(steps)%40)
+	let mut m = New(if useSSA { mir.ProgramToSSA(pre) } else { pre }, 50000)
+	assert m.RunInits().Kind == RValue
+	let mk = m.MarkMachine()
+	let marked = m.TableCounts()
+	let mut lens = []int{}
+	for b in m.byteSlices {
+		lens = lens.Append(b.Len())
+	}
+	for _ in 0..2 {
+		m.Steps = 50000
+		let r = Call(&m, 0, []V{})
+		assert r.Kind == RValue
+		assert interpByteDiffers(r.V, model, want) == ""
+		assert m.slices.Len() == 1 && m.sliceVers.Len() == 1
+		let mut room = 0
+		for id in 0..m.byteSlices.Len() {
+			let c = interpHostCap(m.byteSlices[id])
+			assert c <= 2*m.byteSlices[id].Len()+16
+			room = room + c
+		}
+		assert room <= m.SlicePlaces
+		m.RewindMachine(mk)
+		assert m.TableCounts() == marked
+		for i, b in m.byteSlices {
+			assert b.Len() == lens[i]
+		}
+	}
+	true
 }
