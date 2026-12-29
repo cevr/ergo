@@ -166,6 +166,7 @@ docs/specs/atlas/ui.md	-	the operator UI pi-autoresearch has that atlas keeps fo
 docs/specs/atlas/units.md	-	ordered atlas build units starting with KERNEL-ENGINE-PROBE
 docs/specs/bench.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/board-pilot.md	-	the board pilot's readiness: what runs today, the gaps, the deployment on this box, the units
+docs/specs/compile-floor/mir-rows.md	-	the row form of a MIR instruction and its spill pool: columns, record, invariants, prior art, and the implementors
 docs/specs/crypto-tls.md	-	native crypto primitives and constant-time rules, TLS 1.3, Linux and macOS root stores, native DNS, and their implementation units
 docs/specs/custom-lint.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/formatting.md	-	delete: SPECS-CITED (merged into docs/spec)
