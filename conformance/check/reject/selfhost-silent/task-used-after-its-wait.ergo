@@ -1,0 +1,21 @@
+import task
+
+func again() int {
+	let t = task.Go() { 1 }
+	let n = t.Wait()
+	n + t.Wait() // want S108 "t was handed off at"
+}
+
+func stopped() int {
+	let t = task.Go() { 1 }
+	let n = t.Wait()
+	t.Stop() // want S108 "t was handed off at"
+	n
+}
+
+func read() int {
+	let t = task.Go() { 1 }
+	let n = t.Wait()
+	let _ = task.ExitOf(t) // want S108 "t was handed off at"
+	n
+}
