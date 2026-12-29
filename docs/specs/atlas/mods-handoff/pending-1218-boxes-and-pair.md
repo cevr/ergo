@@ -60,3 +60,9 @@
 
 - **What we measured:** the bill rose $49.08 in the day, against $99.54 the day before. 446 recorded boxes, 73 at once at the peak. A new purpose, the checks after a landing, took 127.9 of the 153 recorded box-hours and keeps no CPU, memory or disk figures. Check lines used 14% median CPU and 2.8 GB median memory on 8 vCPU and 16 GB, but one reached 15.7 GB.
 - **For Atlas:** give every purpose the same record from its first box, and size by the peak of each line, not by the median of all.
+
+## Dec 29: the plan ended and every box stopped
+
+- **What we measured:** the provider moved the account to its free plan and stopped all machines at once. 69 creations failed and five long runs were cut. On the shared host the same check lines took 1,092 to 1,217 s against 331 to 521 s in a box, and 494 to 565 s against 234 to 298 s.
+- **What held:** each check line fell back to the shared host by itself, and cut runs resumed from their exit files.
+- **For Atlas:** read the plan and its limits as a health figure, and tell the owner when they change, before the first refused creation.

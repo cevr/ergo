@@ -240,6 +240,193 @@
       "rule": "record keeps each word after the program as one of its arguments, with or without --.",
       "anchor": {"tests": ["compiler/obs:law:RecordviewSplitKeepsTheProgramAndArguments"]},
       "killers": ["compiler/obs:law:RecordviewSplitKeepsTheProgramAndArguments"]
+    },
+    {
+      "name": "obs-meter-lost-is-dropped",
+      "origin": "BENCH-THE-HOST-METER-COUNTS-A-FRESH-CHILDS-TREE-ON-LINUX-WHERE-ERGO-BENCH-REFUSES-FOR-WANT-OF-A-METER",
+      "file": "compiler/obs/meter/line.ergo",
+      "decl": "Samples",
+      "from": "\t\tout = out.Append(got)\n",
+      "to": "\t\tif got != (bench.Lost{bench.NoMetric}) {\n\t\t\tout = out.Append(got)\n\t\t}\n",
+      "rule": "The meter answers every series it is asked for, one it has no counter for too.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/meter:law:bench.Meter.ReadsEverySeries"
+        ]
+      },
+      "killers": [
+        "compiler/obs/meter:law:bench.Meter.ReadsEverySeries"
+      ]
+    },
+    {
+      "name": "obs-meter-unnamed-is-zero",
+      "origin": "BENCH-THE-HOST-METER-COUNTS-A-FRESH-CHILDS-TREE-ON-LINUX-WHERE-ERGO-BENCH-REFUSES-FOR-WANT-OF-A-METER",
+      "file": "compiler/obs/meter/line.ergo",
+      "decl": "Samples",
+      "from": "\t\tlet mut got bench.Sample = bench.Lost{bench.NoMetric}\n",
+      "to": "\t\tlet mut got bench.Sample = bench.Got{0.0}\n",
+      "rule": "A counter the child did not give is lost for want of a metric, never 0.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/meter:law:ACounterTheChildDidNotGiveIsLostAndNeverZero"
+        ]
+      },
+      "killers": [
+        "compiler/obs/meter:law:ACounterTheChildDidNotGiveIsLostAndNeverZero"
+      ]
+    },
+    {
+      "name": "obs-meter-start-crosses",
+      "origin": "BENCH-THE-HOST-METER-COUNTS-A-FRESH-CHILDS-TREE-ON-LINUX-WHERE-ERGO-BENCH-REFUSES-FOR-WANT-OF-A-METER",
+      "file": "compiler/obs/meter/line.ergo",
+      "decl": "Start",
+      "from": "if f[0] == Instructions.Name && v.Len() == 3 {",
+      "to": "if v.Len() == 3 {",
+      "rule": "A start counter is the one its mark line names.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/meter:law:ACounterTheChildDidNotGiveIsLostAndNeverZero"
+        ]
+      },
+      "killers": [
+        "compiler/obs/meter:law:ACounterTheChildDidNotGiveIsLostAndNeverZero"
+      ]
+    },
+    {
+      "name": "obs-meter-partial-count",
+      "origin": "BENCH-THE-HOST-METER-COUNTS-A-FRESH-CHILDS-TREE-ON-LINUX-WHERE-ERGO-BENCH-REFUSES-FOR-WANT-OF-A-METER",
+      "file": "compiler/obs/meter/event.ergo",
+      "decl": "Tally",
+      "from": "\tif refusal == \"\" {\n",
+      "to": "\tif refusal == \"\" || refusal == budget.Multiplexed {\n",
+      "rule": "A count that ran for part of the run is Multiplexed, never a value.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/meter:law:ACountThatRanForPartOfTheRunIsMultiplexed"
+        ]
+      },
+      "killers": [
+        "compiler/obs/meter:law:ACountThatRanForPartOfTheRunIsMultiplexed"
+      ]
+    },
+    {
+      "name": "obs-meter-counts-the-meter",
+      "origin": "BENCH-THE-HOST-METER-COUNTS-A-FRESH-CHILDS-TREE-ON-LINUX-WHERE-ERGO-BENCH-REFUSES-FOR-WANT-OF-A-METER",
+      "file": "compiler/obs/meter/event.ergo",
+      "decl": "eventFlags",
+      "from": "uint64(0x1063)",
+      "to": "uint64(0x63)",
+      "rule": "The event turns on at the child's exec, so nothing before it is counted.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/meter:law:TheEventIsOffUntilExecAndCountsTheWholeTree"
+        ]
+      },
+      "killers": [
+        "compiler/obs/meter:law:TheEventIsOffUntilExecAndCountsTheWholeTree"
+      ]
+    },
+    {
+      "name": "obs-meter-counts-one-process",
+      "origin": "BENCH-THE-HOST-METER-COUNTS-A-FRESH-CHILDS-TREE-ON-LINUX-WHERE-ERGO-BENCH-REFUSES-FOR-WANT-OF-A-METER",
+      "file": "compiler/obs/meter/event.ergo",
+      "decl": "eventFlags",
+      "from": "uint64(0x1063)",
+      "to": "uint64(0x1061)",
+      "rule": "The event is inherited by every process and thread of the child.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/meter:law:TheEventIsOffUntilExecAndCountsTheWholeTree"
+        ]
+      },
+      "killers": [
+        "compiler/obs/meter:law:TheEventIsOffUntilExecAndCountsTheWholeTree"
+      ]
+    },
+    {
+      "name": "obs-meter-any-cpu",
+      "origin": "BENCH-THE-HOST-METER-COUNTS-A-FRESH-CHILDS-TREE-ON-LINUX-WHERE-ERGO-BENCH-REFUSES-FOR-WANT-OF-A-METER",
+      "file": "compiler/obs/meter/cpu.ergo",
+      "decl": "PickCpu",
+      "from": "\t\t\tif c == w.Value {\n",
+      "to": "\t\t\tif c <= w.Value {\n",
+      "rule": "A CPU the caller names is refused when the meter's mask does not hold it.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/meter:law:AChildsCpuIsOneOfTheMaskGiven"
+        ]
+      },
+      "killers": [
+        "compiler/obs/meter:law:AChildsCpuIsOneOfTheMaskGiven"
+      ]
+    },
+    {
+      "name": "obs-meter-cpu-range-end",
+      "origin": "BENCH-THE-HOST-METER-COUNTS-A-FRESH-CHILDS-TREE-ON-LINUX-WHERE-ERGO-BENCH-REFUSES-FOR-WANT-OF-A-METER",
+      "file": "compiler/obs/meter/cpu.ergo",
+      "decl": "ParseCpus",
+      "from": "first..(last + 1)",
+      "to": "first..last",
+      "rule": "A range of CPUs holds its last one, as taskset's does.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/meter:law:ACpuListReadsAsTasksetsDoes"
+        ]
+      },
+      "killers": [
+        "compiler/obs/meter:law:ACpuListReadsAsTasksetsDoes"
+      ]
+    },
+    {
+      "name": "obs-meter-own-peak",
+      "origin": "BENCH-THE-HOST-METER-COUNTS-A-FRESH-CHILDS-TREE-ON-LINUX-WHERE-ERGO-BENCH-REFUSES-FOR-WANT-OF-A-METER",
+      "file": "compiler/obs/meter/event.ergo",
+      "decl": "Peak",
+      "from": "\tif child <= own {",
+      "to": "\tif child < own {",
+      "rule": "A peak that may be the meter's own is not the child's.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/meter:law:APeakNoHigherThanTheMetersOwnIsLost"
+        ]
+      },
+      "killers": [
+        "compiler/obs/meter:law:APeakNoHigherThanTheMetersOwnIsLost"
+      ]
+    },
+    {
+      "name": "obs-meter-bss-in-the-file",
+      "origin": "BENCH-THE-HOST-METER-COUNTS-A-FRESH-CHILDS-TREE-ON-LINUX-WHERE-ERGO-BENCH-REFUSES-FOR-WANT-OF-A-METER",
+      "file": "compiler/obs/meter/file.ergo",
+      "decl": "SizesOf",
+      "from": "\t\tif x.Kind == objfmt.ShtNobits {\n",
+      "to": "\t\tif false && x.Kind == objfmt.ShtNobits {\n",
+      "rule": "Zeroed memory takes none of the file's bytes.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/meter:law:SectionBytesAndTheRestTileTheFile"
+        ]
+      },
+      "killers": [
+        "compiler/obs/meter:law:SectionBytesAndTheRestTileTheFile"
+      ]
+    },
+    {
+      "name": "obs-meter-block-side",
+      "origin": "BENCH-THE-HOST-METER-COUNTS-A-FRESH-CHILDS-TREE-ON-LINUX-WHERE-ERGO-BENCH-REFUSES-FOR-WANT-OF-A-METER",
+      "file": "compiler/obs/meter/host.ergo",
+      "decl": "Measure",
+      "from": "\tcase bench.Base:\n\t\th.base\n",
+      "to": "\tcase bench.Base:\n\t\th.head\n",
+      "rule": "A block runs the program of its own side.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/meter:law:ABlockRunsItsOwnSide"
+        ]
+      },
+      "killers": [
+        "compiler/obs/meter:law:ABlockRunsItsOwnSide"
+      ]
     }
   ]
 }

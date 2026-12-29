@@ -1,0 +1,21 @@
+// mainparked: Main returns while a task it never waited for is parked on
+// a latch. Main owns the task (runtime.md, Tasks 8), so its return stops
+// the task and waits for it: the program ends, status 0.
+import io
+import sync
+import task
+import time
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost() } {
+		let ready = sync.NewLatch()
+		let l = sync.NewLatch()
+		let t = task.Go() {
+			sync.Open(ready)
+			sync.Await(l)
+			io.Stdout.Print("CODE AFTER\n")
+		}
+		sync.Await(ready)
+		io.Stdout.Print("returned\n")
+	}
+}
