@@ -390,6 +390,33 @@ func main() {
 	use(Mine)
 }
 `,
+	"json.StreamText": `import json
+
+type Mine {}
+
+func Bool(_ Mine, b bool)          {}
+func Int(_ Mine, n int64)          {}
+func Uint(_ Mine, n uint64)        {}
+func Float(_ Mine, f float64)      {}
+func String(_ Mine, s string)      {}
+func StringBytes(_ Mine, b []byte) {}
+func BeginList(_ Mine, n int)      {}
+func EndList(_ Mine)               {}
+func BeginObject(_ Mine, n int)    {}
+func Tag(_ Mine, name string)      {}
+func Key(_ Mine, k string)         {}
+func EndObject(_ Mine)             {}
+func Null(_ Mine)                  {}
+func Number(_ Mine, text string)   {}
+func finishStream(_ Mine)          {}
+func streamPeak(_ Mine) int        { 0 }
+
+func use(t json.StreamText) { t.EndList() }
+
+func main() {
+	use(Mine)
+}
+`,
 	// std explore (T2c): size is unexported, so only explore's hasher
 	// provides Hasher.
 	"explore.Hasher": `import explore
@@ -1819,6 +1846,18 @@ func main() {
 	use(Mine)
 }
 `,
+	"io.Sink": `import io
+
+type Mine {} implements io.Sink
+
+func Write(_ Mine, text string) fails io.WriteFailed {}
+
+func use(w io.Sink) { w.Write("x") catch { case io.WriteFailed: } }
+
+func main() {
+	use(Mine)
+}
+`,
 	"bench.Meter": `import bench
 
 type Mine {} implements bench.Meter
@@ -2608,6 +2647,7 @@ var unexportedStd = map[string]string{
 	"fs.HostRoot":           "hostRooted is an unexported operation of fs.HostRoot, so only a type of package fs implements it",
 	"http.BodyFile":         "partOnly is an unexported operation of http.BodyFile, so only a type of package http implements it",
 	"json.Text":             "raw is an unexported operation of json.Text, so only a type of package json implements it",
+	"json.StreamText":       "finishStream is an unexported operation of json.StreamText, so only a type of package json implements it",
 	"xml.Text":              "raw is an unexported operation of xml.Text, so only a type of package xml implements it",
 	"explore.Hasher":        "size is an unexported operation of explore.Hasher, so only a type of package explore implements it",
 	"sql.Tx":                "bound is an unexported operation of sql.Tx, so only a type of package sql implements it",
@@ -2697,6 +2737,7 @@ var openStd = map[string]bool{
 	"prelude.Hashing":       true,
 	"ui/layout.Measure":     true,
 	"io.Source":             true,
+	"io.Sink":               true, // open: SinkOf, Host and Recorder are std's providers; a program provides its own Sink as it does a Source
 	"bench.Meter":           true,
 	"pace.Pacing":           true,
 	"pace.Heap":             true, // open: std provides it (pace.HostHeap), and a law or a program binds its own
