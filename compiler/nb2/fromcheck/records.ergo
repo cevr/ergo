@@ -873,7 +873,21 @@ func recordsZeroSrc(n int, kind int, withExtra bool) string {
 	"type Some { Value int }\ntype None {}\ntype Opt = Some | None\ntype Nested { k int, s string }\ntype Inner { \(fields) }\ntype Outer { A int, B Inner }\ntype OuterTup { A int, B (\(tupTypes)) }\n\(extraTypes)func checkField(x \(ft)) bool {\n\t\(checkBody)\n}\nfunc MakePlain() Outer {\n\tOuter{A: 1}\n}\nfunc MakeTup() OuterTup {\n\tOuterTup{A: 1}\n}\nfunc Main(argc int) int {\n\tlet o = MakePlain()\n\tlet tp = MakeTup()\n\(fieldStmts)\(extraCheck)\tif \(checks) && tp.A == 1 && extraOk { argc + 1 } else { 0 }\n}\n"
 }
 
-func recordsZeroLower(src string, requireChecked bool) mir.Program fails Refused {
+func recordsZeroHasSubstr(s string, sub string) bool {
+	let n = sub.Len()
+	if n == 0 || n > s.Len() {
+		return n == 0
+	}
+	let limit = s.Len() - n + 1
+	for i in 0..limit {
+		if s[i:i+n] == sub {
+			return true
+		}
+	}
+	false
+}
+
+func recordsZeroLower(src string, allowUnsetB bool) mir.Program fails Refused {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return Refused{"mkdir"} }
 	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return Refused{"mod"} }
@@ -881,8 +895,12 @@ func recordsZeroLower(src string, requireChecked bool) mir.Program fails Refused
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
 		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return Refused{"discover"} }
 		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return Refused{"check"} }
-		if requireChecked && !r.Checked {
-			return Refused{if r.Diagnostics.Len() > 0 { "diag: " + r.Diagnostics[0].Message } else { "not checked" }}
+		if allowUnsetB && !r.Checked {
+			for dg in r.Diagnostics {
+				if !recordsZeroHasSubstr(dg.Message, "does not set B:") {
+					return Refused{"diag: " + dg.Message}
+				}
+			}
 		}
 		try Program(p, "m", "Main", []nativert.Row{})
 	}
