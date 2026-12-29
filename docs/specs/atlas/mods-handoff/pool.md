@@ -98,3 +98,8 @@ Atlas documents: `docs/specs/atlas/spec.md` §5 and `docs/specs/atlas/machines.m
 - **What we measured:** a start was held two days running because the login's usage reading was stale (102 and 101 minutes old; the limit is 43). The hold named a retry time. Two retry times passed and no reading was taken: it only aged, to 105 minutes. The login had used 1% of its week.
 - **What failed:** the hold says "the pool reads it again at its next usage read", but nothing about the held start causes that read. Why the readings stopped is not found.
 - **For Atlas:** a hold must cause the event that ends it. A start refused for old evidence asks for new evidence, within the provider's own limit on reads.
+
+## Dec 29: a stale reading that holds every start
+
+- **What we measured:** the Antigravity group was held for a third day because its usage reading was old (138 minutes, against a bound of 43), with 3% of the week used. The hold says the pool reads again at its next usage read; the tool's text says the provider is read only on request, so nothing may ever renew it (inferred).
+- **For Atlas:** a hold for a stale reading must itself ask for the new reading.
