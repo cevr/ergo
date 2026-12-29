@@ -1,0 +1,5 @@
+exit 2 panic: runtime error: index out of range [9] with length 2|lent seen 3
+shared seen 3
+8
+lent seen 2
+shared seen 2
