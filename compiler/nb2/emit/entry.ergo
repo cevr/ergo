@@ -2,7 +2,6 @@ import compiler/nativeabi
 import compiler/nb2/mir
 import compiler/nb2/rc
 import compiler/objfmt
-import compiler/objfmt/amd64model
 import compiler/objfmt/debug
 import option
 import slices
@@ -1059,59 +1058,66 @@ law APackageLetIsSharedWhereATaskMayReadIt(kind uint, counted bool) {
 	shares == (counted && at >= 2)
 }
 
-// entryKeepsArgc is whether code, amd64 bytes of the entry with argc in
-// its first argument register, ends with argc there: an address loaded into
-// that register and a call lose it, a store of it to the frame register's
-// slot at -8 keeps it, and a load from that slot gives it back.
-func entryKeepsArgc(code []byte, r Regs) bool fails amd64model.Undecodable {
-	let mut inArg = true
-	let mut inSlot = false
-	let mut at = 0
-	for at < code.Len() {
-		// lea arg, [rip+rel32], AddrSym's form, which DecodeAmd64 refuses.
-		if at+7 <= code.Len() && int(code[at]) == 0x48 && int(code[at+1]) == 0x8D && int(code[at+2])&0xC7 == 5 {
-			inArg = inArg && (int(code[at+2])>>3)&7 != int(r.args[0])
-			at = at + 7
-			continue
-		}
-		let i = try amd64model.DecodeAmd64(code, at)
-		let slot = i.W && !i.Direct && i.Rm == r.frame && i.Disp == -8
-		if i.Op == 0xE8 {
-			inArg = false
-		} else if i.Op == 0x89 && slot {
-			inSlot = i.Reg == r.args[0] && inArg
-		} else if i.Op == 0x8B && i.Reg == r.args[0] {
-			inArg = slot && inSlot
-		} else {
-			return amd64model.Undecodable{At: at, Why: "no form the entry shares its globals with"}
-		}
-		at = at + i.Len
-	}
-	inArg
+// entrySharesAround is entryShareGlobals' code in e, beside the two
+// instructions that keep argc over its calls: its store to the frame
+// register's slot at -8 in store, the load that gives it back in load.
+func entrySharesAround[E objfmt.Emitter](c mut Ctx, e mut E, store mut E, load mut E) fails NotEmitted {
+	let r = c.regs
+	store.Store(r.args[0], r.frame, -8, 8)
+	load.Load(r.args[0], r.frame, -8, 8, false)
+	try entryShareGlobals(c, e)
 }
 
-// MainGetsItsArgcWhereTheEntrySharesTheGlobals: argc is in the first
-// argument register after the entry marked its counted globals shared,
-// however many they are. A law's image reads its argc as the node of its
-// cases to run (compiler/nb2/laws, WrapForNative): with another value a
-// false case is never run, and the law is told ok. It reads the code in
-// process: a law whose cases run natively is in its folder's sandbox, which
-// starts no image. Mutant: emit-shared-globals-lose-argc.
-law MainGetsItsArgcWhereTheEntrySharesTheGlobals(globals int where 0 <= globals && globals <= 4) {
+// entryBracketed is whether code starts with first and ends with last, the
+// two apart.
+func entryBracketed(code []byte, first []byte, last []byte) bool {
+	let n = code.Len()
+	n > first.Len()+last.Len() && slices.Equal(code[:first.Len()], first) && slices.Equal(code[n-last.Len():], last)
+}
+
+// MainGetsItsArgcWhereTheEntrySharesTheGlobals: on amd64 and arm64 the entry
+// stores argc before the first call that marks a counted global shared, and
+// after the last one loads it back into the first argument register, however
+// many the globals are; with none it emits nothing. A law's image reads its
+// argc as the node of its cases to run (compiler/nb2/laws, WrapForNative):
+// with another value a false case is never run, and the law is told ok. It
+// reads the code: a law whose cases run natively is in its folder's sandbox,
+// which starts no image. Mutant: emit-shared-globals-lose-argc.
+law MainGetsItsArgcWhereTheEntrySharesTheGlobals(globals int where 0 <= globals && globals <= 4, arm bool) {
 	let p = entryGlobalProgram("ergo_set_spawn", true)
 	let mut c = newCtx(mir.Program{..p, Globals: slices.Repeat([]int{mir.TString}, globals)})
 	c.rcMode = true
-	let mut e = objfmt.NewAmd64Asm()
-	entryShareGlobals(&c, &e) catch {
-	case NotEmitted:
-		return false
+	if arm {
+		c.arch = objfmt.ArchARM64
 	}
-	let kept = entryKeepsArgc(e.Code.Bytes(), c.regs) catch {
-	case amd64model.Undecodable:
-		return false
+	c.regs = archRegs(c.arch)
+	let mut code = []byte{}
+	let mut store = []byte{}
+	let mut load = []byte{}
+	if arm {
+		let mut e = objfmt.NewArm64Asm()
+		let mut s = objfmt.NewArm64Asm()
+		let mut l = objfmt.NewArm64Asm()
+		entrySharesAround(&c, &e, &s, &l) catch {
+		case NotEmitted:
+			return false
+		}
+		code = e.Code.Bytes()
+		store = s.Code.Bytes()
+		load = l.Code.Bytes()
+	} else {
+		let mut e = objfmt.NewAmd64Asm()
+		let mut s = objfmt.NewAmd64Asm()
+		let mut l = objfmt.NewAmd64Asm()
+		entrySharesAround(&c, &e, &s, &l) catch {
+		case NotEmitted:
+			return false
+		}
+		code = e.Code.Bytes()
+		store = s.Code.Bytes()
+		load = l.Code.Bytes()
 	}
-	let calls = e.Relocs.Len()
-	kept && calls == 3*globals
+	if globals == 0 { code.Len() == 0 } else { entryBracketed(code, store, load) }
 }
 
 // writeInt writes the integer in RetReg(0), signed or not, in decimal
