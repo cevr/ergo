@@ -1,0 +1,25 @@
+// definedfailurereport: main fails with a type defined over a record. The
+// report names the defined type, as the Go route's does: "error:
+// Fault{F:boom}", never the record under it.
+// go route: refused: type defined over a non-basic type; conversion of a non-scalar
+
+import io
+
+type Base { F string }
+
+type Fault Base
+
+func check(x Fault) int fails Fault {
+	if x.F != "" {
+		return x
+	}
+	1
+}
+
+func main() fails Fault needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("n \(try check(Fault(Base{F: ""})))\n")
+		let n = try check(Fault(Base{F: "boom"}))
+		io.Stdout.Print("n \(n)\n")
+	}
+}
