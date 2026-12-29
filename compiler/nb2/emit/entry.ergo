@@ -1,13 +1,11 @@
 import compiler/nativeabi
-import compiler/nativert
 import compiler/nb2/mir
 import compiler/nb2/rc
 import compiler/objfmt
+import compiler/objfmt/amd64model
 import compiler/objfmt/debug
-import exec
-import fs
 import option
-import os
+import slices
 import strings
 
 // Native is p's native executable as nb2 build and ergo-nb2 build write
@@ -1012,87 +1010,6 @@ func entryShareGlobals[E objfmt.Emitter](c mut Ctx, e mut E) fails NotEmitted {
 	}
 }
 
-// entryArgcRuns runs a program of the entry this file emits.
-type entryArgcRuns {
-	// MainSays is the end of a program run with extra arguments beside its
-	// name, whose Main gives back its argc: its status, output and errors.
-	// The program holds a counted global, which an Init fills when inits, and
-	// starts tasks (entryArgcProgram).
-	MainSays(extra int, inits bool) string,
-
-	// MainGetsItsArgcWhereTheEntrySharesTheGlobals: Main's parameter is the
-	// process's argc, whether or not an Init ran before the counted globals
-	// were marked shared. A law's image reads it as the node of its cases to
-	// run (compiler/nb2/laws, WrapForNative): with another value a false case
-	// is never run, and the law is told ok. Mutant:
-	// emit-shared-globals-lose-argc.
-	law MainGetsItsArgcWhereTheEntrySharesTheGlobals(extra int where 0 <= extra && extra <= 3, inits bool) {
-		assert MainSays(extra, inits) == "0|\(extra + 1)\n|"
-		true
-	},
-}
-
-type entryArgcHost { writes fs.Host, runner exec.Host, self os.Host } implements entryArgcRuns
-
-// MainSays runs the program linked with the runtime and the leak check, under
-// a kernel bound of 1 GiB of address space and 10 s of CPU; a host that cannot
-// run a linux/amd64 image links it only.
-func MainSays(h entryArgcHost, extra int, inits bool) string {
-	let img = LinkedRC(rc.Insert(entryArgcProgram(inits)), nativert.PrebuiltLinuxAmd64(), true) catch {
-	case NotEmitted as e:
-		return "\(e.Func) \(e.Op): \(e.Why)"
-	}
-	let plat = os.Current()
-	if plat.OS != "linux" || plat.Arch != "amd64" {
-		return "0|\(extra + 1)\n|"
-	}
-	let dir = h.self.HomeDir() catch {
-	case os.NoDir:
-		return "no home folder"
-	}
-	let bin = dir + "/entry_argc"
-	h.writes.WriteFileMode("entry_argc", img.Text(), fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}) catch {
-	case fs.NotFound | fs.Denied | fs.Failed:
-		return "the image is not written"
-	}
-	let mut args = []string{"--as=1073741824", "--cpu=10", "--", bin}
-	for _ in 0..extra {
-		args = args.Append("x")
-	}
-	let r = h.runner.Run(exec.New("/usr/bin/prlimit", args).WithEnv("PATH", "/usr/bin:/bin")) catch {
-	case exec.NotFound | exec.Denied | exec.Failed:
-		return "the image does not start"
-	}
-	"\(r.Status)|\(r.Stdout)|\(r.Stderr)"
-}
-
-let entryOnArgcHost = context needs os.TestAmbient {
-	entryArgcRuns: entryArgcHost{writes: fs.NewTestHost(), runner: exec.NewTestHost(), self: os.NewTestHost()},
-}
-
-// entryArgcProgram is a Main that gives back its argc, with a global of type
-// string, an Init that fills it when inits, and a function nothing calls that
-// starts a Set's member, which makes the entry share the global (spawns).
-func entryArgcProgram(inits bool) mir.Program {
-	let mut t = mir.NewTable()
-	let setT = mir.Handle(&t, "tasks.Set", mir.TInt)
-	let clo = mir.FuncFails(&t, []int{}, mir.TUnit, []int{})
-	let mainF = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{targetIns(mir.ORet, -1, 0, -1, -1)}, 0), MutArgs: []bool{false}}
-	let starts = mir.Func{
-		..mir.NewFunc("starts", 2, []int{setT, clo, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
-			mir.Ins{..targetIns(mir.OExt, 2, -1, -1, -1), Xs: []int{0, 1}, S: "ergo_set_spawn"},
-			targetIns(mir.ORet, -1, 2, -1, -1),
-		}, 0),
-		MutArgs: []bool{false, false},
-	}
-	let fill = mir.NewFunc("fill", 0, []int{mir.TString}, mir.TUnit, []int{}, []mir.Ins{
-		targetIns(mir.OStr, 0, 0, -1, -1),
-		targetIns(mir.OSetGlobal, -1, 0, 0, -1),
-		targetIns(mir.ORet, -1, -1, -1, -1),
-	}, 0)
-	mir.Program{Types: t, Funcs: []mir.Func{mainF, starts, fill}, Strs: []string{"filled"}, Entry: 0, Globals: []int{mir.TString}, Inits: if inits { []int{2} } else { []int{} }}
-}
-
 // entryTasksCross is whether some function of p may run code on another
 // worker: it spawns, or it calls Transform, which starts a scheduler of
 // its own where none runs.
@@ -1140,6 +1057,61 @@ law APackageLetIsSharedWhereATaskMayReadIt(kind uint, counted bool) {
 		false
 	}
 	shares == (counted && at >= 2)
+}
+
+// entryKeepsArgc is whether code, amd64 bytes of the entry with argc in
+// its first argument register, ends with argc there: an address loaded into
+// that register and a call lose it, a store of it to the frame register's
+// slot at -8 keeps it, and a load from that slot gives it back.
+func entryKeepsArgc(code []byte, r Regs) bool fails amd64model.Undecodable {
+	let mut inArg = true
+	let mut inSlot = false
+	let mut at = 0
+	for at < code.Len() {
+		// lea arg, [rip+rel32], AddrSym's form, which DecodeAmd64 refuses.
+		if at+7 <= code.Len() && int(code[at]) == 0x48 && int(code[at+1]) == 0x8D && int(code[at+2])&0xC7 == 5 {
+			inArg = inArg && (int(code[at+2])>>3)&7 != int(r.args[0])
+			at = at + 7
+			continue
+		}
+		let i = try amd64model.DecodeAmd64(code, at)
+		let slot = i.W && !i.Direct && i.Rm == r.frame && i.Disp == -8
+		if i.Op == 0xE8 {
+			inArg = false
+		} else if i.Op == 0x89 && slot {
+			inSlot = i.Reg == r.args[0] && inArg
+		} else if i.Op == 0x8B && i.Reg == r.args[0] {
+			inArg = slot && inSlot
+		} else {
+			return amd64model.Undecodable{At: at, Why: "no form the entry shares its globals with"}
+		}
+		at = at + i.Len
+	}
+	inArg
+}
+
+// MainGetsItsArgcWhereTheEntrySharesTheGlobals: argc is in the first
+// argument register after the entry marked its counted globals shared,
+// however many they are. A law's image reads its argc as the node of its
+// cases to run (compiler/nb2/laws, WrapForNative): with another value a
+// false case is never run, and the law is told ok. It reads the code in
+// process: a law whose cases run natively is in its folder's sandbox, which
+// starts no image. Mutant: emit-shared-globals-lose-argc.
+law MainGetsItsArgcWhereTheEntrySharesTheGlobals(globals int where 0 <= globals && globals <= 4) {
+	let p = entryGlobalProgram("ergo_set_spawn", true)
+	let mut c = newCtx(mir.Program{..p, Globals: slices.Repeat([]int{mir.TString}, globals)})
+	c.rcMode = true
+	let mut e = objfmt.NewAmd64Asm()
+	entryShareGlobals(&c, &e) catch {
+	case NotEmitted:
+		return false
+	}
+	let kept = entryKeepsArgc(e.Code.Bytes(), c.regs) catch {
+	case amd64model.Undecodable:
+		return false
+	}
+	let calls = e.Relocs.Len()
+	kept && calls == 3*globals
 }
 
 // writeInt writes the integer in RetReg(0), signed or not, in decimal
