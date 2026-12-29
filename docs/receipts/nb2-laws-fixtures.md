@@ -18,6 +18,7 @@ Every other fixture was clean and goes through `loadFixture` too. Each fixture b
 - fixture pkgimageOwing, of PackageImageJudgesWhatACaseStillOwes (pkgimage_test.ergo): S104, it writes a std and was loaded without naming it: moved
 - fixture pkgimageRoutesSource, of PackageImageVerdictsEqualTheOneBodyRoute (pkgimage_test.ergo): S104, a slice has no Len or Append without a std; it is loaded over one that declares both: moved
 - fixture selflawsReuseFixture, of MemberLawLoweringReusesPbCacheAndTypeAt (selflaws.ergo): S108, its empty records were written with braces: moved
+- fixture rowHome, of AnErgoRowsHomePackageIsLoadedWithItsCaller (load.ergo): no diagnostic; the law came with the merge and loaded without the checker: moved
 - fixture leftOutUnbound, of EveryDeclaredLawIsRunOrRefusedByName (laws.ergo): refused: S102 (law EveryDeclaredLawIsRunOrRefusedByName)
 - fixture ARefinementsLawIsListedAndJudged at an empty range (laws.ergo): refused: S108 (law ARefinementsLawIsListedAndJudged)
 - fixture CapabilityMemberLawRunsPerProvider (selflaws.ergo): refused: S102 (nb2-laws-leftout-names-an-ineligible-law)

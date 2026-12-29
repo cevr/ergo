@@ -486,9 +486,7 @@ law AnErgoRowsHomePackageIsLoadedWithItsCaller(operation bool, n int8) {
 	for i, path in paths {
 		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "/std", []string{"./app"}) catch { case LoadError: return false }
-	}
+	let loaded = loadFixture("rowHome", mem, "/ws", "/std", []string{"./app"}, "") catch { case LoadError: return false }
 	let held = slices.Transform(loaded.Program.Loaded, func(d expr.Dep) string { d.Path })
 	if !slices.Contains(held, "row/home") || !slices.Contains(held, "row/inner") || slices.Contains(held, "row/spare") {
 		return false
