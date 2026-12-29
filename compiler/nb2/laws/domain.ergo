@@ -1541,7 +1541,59 @@ func FormatVal(tab mir.Table, ty int, v interp.V) string {
 	if k == mir.KUnion && v.N >= 0 && v.N < t.Variants.Len() && v.Xs.Len() > 0 {
 		return FormatVal(tab, t.Variants[v.N], v.Xs[0])
 	}
+	if k == mir.KFunc && selflawsNoopFunc(t) {
+		// The one function that returns (LAW-GEN-FUNC), printed as the Go
+		// route's literal for it (internal/stage0/lower/literal.go:139).
+		return "func() {}"
+	}
 	"?"
+}
+
+// ADrawnFunctionIsPrintedAsTheGoRoute: a failing law whose drawn input holds
+// a func() with no rows prints it as the Go route's literal "func() {}" in
+// the counterexample, directly (f=func() {}) and inside a record
+// (w=W{f: func() {}}), never as "?". FormatVal formats the input the
+// package's judge reports (laws.ergo judgeInterp through FormatArgs). Kills
+// mutant 'laws-drawn-function-unprinted'.
+law ADrawnFunctionIsPrintedAsTheGoRoute() {
+	let src = "type W { f func() }\n\nlaw FailFunc(f func()) {\n\tfalse\n}\n\nlaw FailRecord(w W) {\n\tfalse\n}\n"
+	let loaded0 = match demoModule(src) {
+	case option.Some as got:
+		got.Value
+	case option.None:
+		return false
+	}
+	let (cands, refs0, _) = collectCandidates(loaded0)
+	let mut loaded = loaded0
+	let mut refs = refs0
+	let mut pb = fromcheck.NewPb(loaded.Program, false)
+	fromcheck.SetRows(&pb, loaded.Rows)
+	let mut trimmed = load.EmptyProgram()
+	let mut lastPkg = ""
+	let opts = Options{..DefaultOptions(""), RunNative: false}
+	let mut sawFunc = false
+	let mut sawRecord = false
+	for c in cands {
+		if c.name != "FailFunc" && c.name != "FailRecord" {
+			continue
+		}
+		let (r, _) = judgeCached(&loaded, &pb, &trimmed, &lastPkg, &refs, c, opts, false)
+		if r.InterpStatus != VDisagree || strings.Contains(r.Input, "?") {
+			return false
+		}
+		if c.name == "FailFunc" {
+			if !strings.Contains(r.Input, "f=func() {}") {
+				return false
+			}
+			sawFunc = true
+		} else {
+			if !strings.Contains(r.Input, "W{f: func() {}}") {
+				return false
+			}
+			sawRecord = true
+		}
+	}
+	sawFunc && sawRecord
 }
 
 // FormatArgs formats a law's argument list with parameter names when available.

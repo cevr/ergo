@@ -24,6 +24,7 @@ docs/receipts/check-expr-load-law-memory.md	-	the peak memory of the check/expr 
 docs/receipts/check-speed.md	-	delete: DEL-DEAD
 docs/receipts/check-summary-cost.md	-	the measured cost of a body-only dependency edit and the decision it gives
 docs/receipts/checker-maps.md	-	delete: DEL-DEAD
+docs/receipts/cmd-ergo-untwinned-tests.md	-	the classification of every Go test of cmd/ergo before it is deleted: what dies with it, what an Ergo law holds, and the living CLI facts with no Ergo case
 docs/receipts/compile-speed.md	-	delete: DEL-DEAD
 docs/receipts/cutoff-count.md	-	delete: DEL-DEAD
 docs/receipts/dod-floor.md	-	the compiler's data-oriented floor: instructions per byte of fmt and parse per target, measured by internal/opcount
@@ -31,7 +32,9 @@ docs/receipts/opt-floor.md	-	the native route against Go: instructions and compi
 docs/receipts/dod0.md	-	delete: DEL-DEAD
 docs/receipts/fixpoint-slowdown-647.md	-	the commit that doubled the fixpoint's stage 2 at landing 647: seconds and instructions at each bisected point, the scratch edit that takes it back, two profiles
 docs/receipts/examples-ledger-killers.md	-	the examples ledgers' rows whose rule names a law while a killer is the recorded cases: the table and counts
+docs/receipts/edit-rebuild-blast.md	-	what an edit rebuild redoes (packages, functions, builds, instructions) for cold, noop, comment, body and export edits on a small program and on ./cmd/ergo-nb2, with a body-edit profile
 docs/receipts/ergo-self-lint-tree.md	-	why bin/ergo-self lint ./... exits 1: each check diagnostic by cause, and each ratchet over its ceiling
+docs/receipts/exported-let-types.md	-	exported package-level lets and contexts by form across std, examples, modules, compiler and models, with every non-exempt let and context listed
 docs/receipts/fkre-patterns.md	-	delete: DEL-DEAD
 docs/receipts/fleet-route.md	-	the routed fleet request: instructions per owner-served and forwarded request against fleet serve, split by stack, and the renewal's lock (FLEET-ROUTE r2)
 docs/receipts/fleet-wal-tail.md	-	the fleet node's log tail: instructions per committed write against a plain SQLite commit, before and after (FLEET-REPLICATE r2)
@@ -41,6 +44,7 @@ docs/receipts/ir-layout.md	-	delete: DEL-DEAD
 docs/receipts/jsonv.md	-	delete: DEL-DEAD
 docs/receipts/laws-that-compare-with-go.md	-	what the Go side of each std and modules law that says Go is under bin/ergo-self: a recorded answer, the same body, a model or none
 docs/receipts/ledger-rows-with-go-killers.md	-	every ledger row whose only killer is a Go test: the file it mutates and the OFF-GO row that holds it, with the six testing-script laws (NO-GO census)
+docs/receipts/linearity-floor-sweep.md	-	instructions, peak memory and bytes per function at 1k to 40k functions for native ergo-nb2 (check and build), Go and TCC, with stage ratios and the 20-package shape
 docs/receipts/lower-map.md	-	delete: DEL-DEAD
 docs/receipts/lower-state.md	-	delete: DEL-DEAD
 docs/receipts/lower-v1.md	-	delete: DEL-DEAD
@@ -58,15 +62,21 @@ docs/receipts/native-workers.md	-	what multi-worker native ergo-self costs and g
 docs/receipts/native-test-silent.md	-	the twelve packages cut at 600 s under bin/ergo-self test: stopping law, own time or bound, and tier (SWEEP7 N9)
 docs/receipts/native-test-memory.md	-	the law, peak memory and live-heap allocation holder for the four packages that end by memory under bin/ergo-self test, to split each holder into its own fix unit
 docs/receipts/native-test-slowdown.md	-	the bisect between 2460afedb6 and caea483b66 that names the commit which slowed the native test of std/tz/host, with its times
+docs/receipts/native-checked-add.md	-	what stopping on integer overflow would cost native programs: instructions wrapped and checked for the accounting sum, stackvm, jsonparse and checkdump
+docs/receipts/ownership-pass-blind-spots.md	-	the sites of std and compiler where the self-hosted ownership pass is silent, by form, each with an ownership error tried behind it on stage 0 and ergo-self
 docs/receipts/nb2-laws-fixtures.md	-	the in-memory fixtures of compiler/nb2/laws the checker refused: which are repaired and which are refused on purpose, by code
 docs/receipts/pace-go-route.md	-	the Go route's receipts for std pace: the heap reading's cost, per-frame instructions and holds, against the controls
 docs/receipts/projections.md	-	every operation of every module's Api against its command line, MCP and RPC surfaces, and which program hosts each
+docs/receipts/rc-and-link-growth.md	-	stage instructions at 1k to 40k functions for native ergo-nb2, rc and link self-time scaling (both linear: loop none), and residual linear growth without controlCloseRecv, DefOf and InitCycles
 docs/receipts/rc-cost.md	-	the RC cost receipt of NB-4E: its static half
 docs/receipts/retire-ef.md	-	delete: DEL-DEAD
 docs/receipts/runtime-199.md	-	delete: DEL-DEAD
+docs/receipts/runtime-untwinned-tests.md	-	the 462 Go runtime/v1 and runtime/rt tests classified A, B or C, with quoted assertions for B and the living fact and 90 drafted C fixture rows
 docs/receipts/rust-rivals.md	-	the std-count cases counted against Go and a Rust rival in one run (benchmarks/rivals/rust/count.sh)
 docs/receipts/self-host.md	-	delete: DEL-DEAD
 docs/receipts/self-layout.md	-	delete: DEL-DEAD
+docs/receipts/slices-drop-allocations.md	-	slices.Drop's allocations in a native image against the Go route: before, after, the sites, the guards
+docs/receipts/stage0-untwinned-tests.md	-	the A/B/C receipt of the internal/stage0 untwinned tests at head, one row per Test function
 docs/receipts/std-count.md	-	delete: STD-TABLES (moves to testdata)
 docs/receipts/work-locks.md	-	delete: RECEIPTS
 docs/receipts/work-race.md	-	delete: RECEIPTS
@@ -158,6 +168,7 @@ docs/specs/atlas/ui.md	-	the operator UI pi-autoresearch has that atlas keeps fo
 docs/specs/atlas/units.md	-	ordered atlas build units starting with KERNEL-ENGINE-PROBE
 docs/specs/bench.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/board-pilot.md	-	the board pilot's readiness: what runs today, the gaps, the deployment on this box, the units
+docs/specs/compile-floor/mir-rows.md	-	the row form of a MIR instruction and its spill pool: columns, record, invariants, prior art, and the implementors
 docs/specs/crypto-tls.md	-	native crypto primitives and constant-time rules, TLS 1.3, Linux and macOS root stores, native DNS, and their implementation units
 docs/specs/custom-lint.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/formatting.md	-	delete: SPECS-CITED (merged into docs/spec)

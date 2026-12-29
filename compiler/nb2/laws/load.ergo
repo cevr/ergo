@@ -6,6 +6,7 @@
 // the smallest failing input.
 
 import compiler/check/bind
+import compiler/check/expr
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
@@ -369,8 +370,39 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 		}
 	}
 	targetPaths = slices.Sort(targetPaths)
-	let diagnose = slices.Repeat([]bool{false}, pkgs.Len())
-	let res = modcheck.Diagnose(pkgs, diagnose, cleanWD, stdDir, 1, false)
+	let mut rows = []nativert.Row{}
+	if stdDir != "" {
+		let extPath = filepath.Join([]string{stdDir, "native.externs"})
+		let extText = fs.Files.ReadFile(extPath) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			""
+		}
+		if extText != "" {
+			rows = fromcheck.Rows(extText) catch {
+			case fromcheck.Refused as rf:
+				return LoadError{Why: rf.Why}
+			}
+		}
+	}
+	let mut res = modcheck.Diagnose(pkgs, slices.Repeat([]bool{false}, pkgs.Len()), cleanWD, stdDir, 1, false)
+	// An Ergo row's body is in a package its caller need not import, and
+	// that package may bind externs of its own: load the homes the program
+	// lacks until it lacks none. A home std has no folder for stays the
+	// lowering's refusal, which names it.
+	for true {
+		let before = pkgs.Len()
+		for home in loadRowHomes(res.Prog, rows) {
+			let dir = filepath.Join([]string{stdDir, home})
+			if seenPath.Get(home) == option.None && fs.IsDir(dir) && driver.HasErgoFiles(dir) {
+				seenPath = seenPath.Put(home, true)
+				pkgs = pkgs.Append(try readPkg(dir, home))
+			}
+		}
+		if pkgs.Len() == before {
+			break
+		}
+		res = modcheck.Diagnose(pkgs, slices.Repeat([]bool{false}, pkgs.Len()), cleanWD, stdDir, 1, false)
+	}
 	// Diagnose reads no assets (every package is undiagnosed), so the
 	// program would hold none for a package that embeds a file: read
 	// each such package's single-file embed.File[T]("lit") calls from the
@@ -395,21 +427,77 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 		assets = assets.Concat(ua.Assets)
 	}
 	let prog = load.Program{..prog0, Assets: assets}
-	let mut rows = []nativert.Row{}
-	if stdDir != "" {
-		let extPath = filepath.Join([]string{stdDir, "native.externs"})
-		let extText = fs.Files.ReadFile(extPath) catch {
-		case fs.NotFound | fs.Denied | fs.Failed:
-			""
-		}
-		if extText != "" {
-			rows = fromcheck.Rows(extText) catch {
-			case fromcheck.Refused as rf:
-				return LoadError{Why: rf.Why}
+	Loaded{Program: prog, Targets: targetPaths, Rows: rows, StdDir: stdDir}
+}
+
+// loadRowHomes is the packages p does not hold that hold the body of an
+// Ergo row of rows whose extern a package of p binds: the row of the
+// extern's own target, or of an operation of the extern type it binds
+// ("PATH.Type.Op"). Each is named once, in the rows' order.
+func loadRowHomes(p load.Program, rows []nativert.Row) []string {
+	let mut held = Map[string, bool]{}
+	let mut bound = Map[string, bool]{}
+	for dep in p.Loaded {
+		held[dep.Path] = true
+		for pf in dep.K.Parsed {
+			for j in 0..syntax.NumNodes(pf.Tree) {
+				let id = syntax.NodeAt(pf.Tree, j)
+				if syntax.KindOf(pf.Tree, id) == syntax.KExternSpec && !syntax.ExternIsC(pf.Tree, id) {
+					bound[syntax.NodeText(pf, syntax.ExternSpecOf(pf.Tree, id).Target)] = true
+				}
 			}
 		}
 	}
-	Loaded{Program: prog, Targets: targetPaths, Rows: rows, StdDir: stdDir}
+	let mut homes = []string{}
+	for r in rows {
+		if r.Package == "" || held.Get(r.Package) != option.None {
+			continue
+		}
+		let target = r.Extern.Path + "." + r.Extern.Name
+		let owner = target[0:strings.LastIndex(target, ".")]
+		if bound.Get(target) != option.None || bound.Get(owner) != option.None {
+			held[r.Package] = true
+			homes = homes.Append(r.Package)
+		}
+	}
+	homes
+}
+
+// AnErgoRowsHomePackageIsLoadedWithItsCaller: a package that binds an extern
+// (a func, or a type whose operation has the row) and does not import the
+// package of its Ergo row has that package in the program LoadPackages
+// loads, and so the package of a row that one binds, while the package of a
+// row nothing binds stays out; a law that calls the func holds instead of
+// being refused "package row/home is not loaded".
+// Mutant: laws-ergo-row-home-is-not-loaded.
+law AnErgoRowsHomePackageIsLoadedWithItsCaller(operation bool, n int8) {
+	let mem = fstest.NewMemory()
+	if !MountFixtureStd(mem) {
+		return false
+	}
+	for d in []string{"/std/row/home", "/std/row/inner", "/std/row/spare", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let base = mem.ReadFile("/std/native.externs") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let externs = base + "example.com/ext.\(if operation { "Cell.Get" } else { "Outer" })\trow/home\touterBody\nexample.com/ext.Inner\trow/inner\tinnerBody\nexample.com/ext.Spare\trow/spare\tspareBody\n"
+	let app = if operation { "extern go example.com/ext.Cell type Cell {\n\tGet() int,\n}\n" } else { "extern go example.com/ext.Outer func outer() int\n\nlaw RunsTheRowsBody() {\n\touter() == \(int(n) + 1)\n}\n" }
+	let paths = []string{"/std/native.externs", "/std/row/home/home.ergo", "/std/row/inner/inner.ergo", "/std/row/spare/spare.ergo", "/ws/ergo.mod", "/ws/app/p.ergo"}
+	let bodies = []string{externs, "extern go example.com/ext.Inner func inner() int\n\nfunc outerBody() int { inner() + 1 }\n", "func innerBody() int { \(n) }\n", "func spareBody() int { 0 }\n", "module sample\n", app}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "/std", []string{"./app"}) catch { case LoadError: return false }
+	}
+	let held = slices.Transform(loaded.Program.Loaded, func(d expr.Dep) string { d.Path })
+	if !slices.Contains(held, "row/home") || !slices.Contains(held, "row/inner") || slices.Contains(held, "row/spare") {
+		return false
+	}
+	if operation {
+		return true
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	sum.Total == 1 && sum.Holds == 1 && sum.Refused == 0
 }
 
 // folderOf is where the loaded package at path keeps its files: a target's

@@ -1,0 +1,162 @@
+import compiler/nb2/fuzz
+import compiler/nb2/mir
+import compiler/nb2/rc
+
+// Counted is a program with its counters, and its sites in code order:
+// site i's counters are the four globals from the first new one plus 4*i.
+type Counted { Prog mir.Program, Sites []Site }
+
+// A site's counters: times run, then for a reuse site its hits, for any
+// other the allocations, frees and live bytes the step added.
+let countSlots = 4
+
+// countReadings is the runtime's ErgoAllocStats as a tuple's fields:
+// live_blocks, live_bytes, allocs, frees, mapped_bytes.
+let countReadings = 5
+
+// countHeapFields are the fields of countReadings a site's counters 1, 2
+// and 3 add up: allocs, frees, live_bytes.
+let countHeapFields = []int{2, 3, 1}
+
+func countIns(op uint8, d int, a int, b int, c int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""}
+}
+
+func countConst(d int, k int) mir.Ins { mir.Ins{..countIns(mir.OConst, d, -1, -1, -1), K: k} }
+
+func countRead(d int) mir.Ins { mir.Ins{..countIns(mir.OExt, d, -1, -1, -1), S: "ergo_alloc_stats"} }
+
+// Count is p, in the plain form with its reference counts inserted
+// (rc.Insert), with a counter at each site and an entry that writes the
+// table (table.ergo) once the old entry has ended. The steps of p stay as
+// they are and in their order; what is added reads the allocator's own
+// totals, writes only the new globals and calls no code of p.
+func Count(p mir.Program) Counted {
+	let mut t = p.Types
+	let mut ints = []int{}
+	for _ in 0..countReadings {
+		ints = ints.Append(mir.TInt)
+	}
+	let stats = mir.TupleOf(&t, ints)
+	let tasks = sitesStartsTasks(p)
+	let mut sites = []Site{}
+	let mut funcs = []mir.Func{}
+	for fi, f in p.Funcs {
+		funcs = funcs.Append(countFunc(p, fi, f, stats, tasks, &sites))
+	}
+	let mut globals = p.Globals
+	for _ in 0..countSlots*sites.Len()+tableSums {
+		globals = globals.Append(mir.TInt)
+	}
+	let q = mir.Program{..p, Types: t, Funcs: funcs, Globals: globals}
+	Counted{Prog: tableAdded(q, sites, p.Globals.Len(), stats), Sites: sites}
+}
+
+// countFunc is f with a counter at each of its sites, which it appends to
+// sites. The scratch is four locals past f's own, set before each use.
+func countFunc(p mir.Program, fi int, f mir.Func, stats int, tasks bool, sites mut []Site) mir.Func {
+	let before = f.Locals.Len()
+	let after = before + 1
+	let x = before + 2
+	let y = before + 3
+	let first = (*sites).Len()
+	let mut code = []mir.Ins{}
+	let mut poss = []mir.Pos{}
+	let mut to = []int{}
+	let mut labels = f.Labels
+	for at, ins in f.Code {
+		let pos = mir.InsPos(f, at)
+		let kind = KindOf(p.Types, f, ins)
+		if kind == "" {
+			to = to.Append(code.Len())
+			code = code.Append(ins)
+			poss = poss.Append(pos)
+			continue
+		}
+		let g = p.Globals.Len() + countSlots*(*sites).Len()
+		let heap = kind != "reuse" && sitesOwnsHeap(p.Types, f, ins, tasks)
+		*sites = (*sites).Append(Site{Kind: kind, Func: fi, At: at, Heap: heap, Pos: pos})
+		code = code.Append(countConst(y, 1)).Append(countIns(mir.OGlobal, x, g, -1, -1)).Append(countIns(mir.OBin, x, x, y, mir.BAdd)).Append(countIns(mir.OSetGlobal, -1, g, x, -1))
+		if heap {
+			code = code.Append(countRead(before))
+		}
+		to = to.Append(code.Len())
+		code = code.Append(ins)
+		if heap {
+			code = code.Append(countRead(after))
+			for i, field in countHeapFields {
+				let slot = g + 1 + i
+				code = code.Append(countIns(mir.OGlobal, x, slot, -1, -1)).Append(countIns(mir.OField, y, after, field, -1)).Append(countIns(mir.OBin, x, x, y, mir.BAdd)).Append(countIns(mir.OField, y, before, field, -1)).Append(countIns(mir.OBin, x, x, y, mir.BSub)).Append(countIns(mir.OSetGlobal, -1, slot, x, -1))
+			}
+		} else if kind == "reuse" {
+			let hit = labels
+			let on = labels + 1
+			labels = labels + 2
+			code = code.Append(countIns(mir.OBranch, -1, ins.D, hit, on)).Append(countIns(mir.OLabel, -1, hit, -1, -1)).Append(countConst(y, 1)).Append(countIns(mir.OGlobal, x, g+1, -1, -1)).Append(countIns(mir.OBin, x, x, y, mir.BAdd)).Append(countIns(mir.OSetGlobal, -1, g+1, x, -1)).Append(countIns(mir.OJump, -1, on, -1, -1)).Append(countIns(mir.OLabel, -1, on, -1, -1))
+		}
+		for poss.Len() < code.Len() {
+			poss = poss.Append(pos)
+		}
+	}
+	if (*sites).Len() == first {
+		return f
+	}
+	let mut unwinds = []mir.UnwindSite{}
+	for u in f.UnwindSites {
+		unwinds = unwinds.Append(mir.UnwindSite{..u, Ins: to[u.Ins]})
+	}
+	mir.Func{..f, Locals: f.Locals.Concat([]int{stats, stats, mir.TInt, mir.TInt}), Code: code, CodePos: poss, Labels: labels, UnwindSites: unwinds}
+}
+
+// countAdded is whether Count added ins to the function f of p: it writes
+// a local or a global f and p do not have, or it is of a label f does not
+// have.
+func countAdded(p mir.Program, f mir.Func, ins mir.Ins) bool {
+	ins.D >= f.Locals.Len() || ins.Op == mir.OSetGlobal && ins.A >= p.Globals.Len() || (ins.Op == mir.OLabel || ins.Op == mir.OJump) && ins.A >= f.Labels || ins.Op == mir.OBranch && ins.B >= f.Labels
+}
+
+// countTakenOut is function i of c with what countAdded names taken out:
+// its code, its locals and labels cut to p's, its unwind sites moved back.
+func countTakenOut(p mir.Program, c Counted, i int) mir.Func {
+	let f = p.Funcs[i]
+	let q = c.Prog.Funcs[i]
+	let mut code = []mir.Ins{}
+	let mut back = []int{}
+	for ins in q.Code {
+		back = back.Append(code.Len())
+		if !countAdded(p, f, ins) {
+			code = code.Append(ins)
+		}
+	}
+	let mut unwinds = []mir.UnwindSite{}
+	for u in q.UnwindSites {
+		unwinds = unwinds.Append(mir.UnwindSite{..u, Ins: if countAdded(p, f, q.Code[u.Ins]) { -1 } else { back[u.Ins] }})
+	}
+	mir.Func{..q, Locals: q.Locals[0:f.Locals.Len()], Labels: f.Labels, Code: code, CodePos: f.CodePos, UnwindSites: unwinds}
+}
+
+// TakingTheCountersOutGivesTheProgramBack: in a generated program after
+// rc.Insert, taking out the instructions that write only new locals and
+// new globals, or are of new labels, gives every function back equal in
+// every field, its unwind sites at the same steps and each step at its own
+// source position; the program's own globals, texts and initializers stay
+// first and as they were.
+law TakingTheCountersOutGivesTheProgramBack(seed int, size uint8) {
+	let p = rc.Insert(fuzz.Gen(seed, 4+int(size%7)))
+	let c = Count(p)
+	let q = c.Prog
+	for i, f in p.Funcs {
+		assert mir.FuncText(p.Types, countTakenOut(p, c, i)) == mir.FuncText(p.Types, f)
+		assert countTakenOut(p, c, i) == f
+		let mut at = 0
+		for j, ins in q.Funcs[i].Code {
+			if !countAdded(p, f, ins) {
+				assert mir.InsPos(q.Funcs[i], j) == mir.InsPos(f, at)
+				at = at + 1
+			}
+		}
+	}
+	assert q.Globals[0:p.Globals.Len()] == p.Globals
+	assert q.Strs[0:p.Strs.Len()] == p.Strs
+	q.Inits == p.Inits && q.Types.Types[0:p.Types.Types.Len()] == p.Types.Types
+}

@@ -1920,9 +1920,9 @@ func addUsedSig(s mut store.Store, t mut Typer, sig dense.ID[store.TKey]) {
 
 let typerHotCheckSources = embed.File[embed.FS]("*.ergo")
 
-let typerHotCheckHelpers = []string{"sigParts", "dropsSite", "resultOf", "callNotError", "assignRefusal", "assignTakesWhy", "exprErrorRow", "hasBadNode", "addUsedSig", "wireNeedsEach"}
+let typerHotCheckHelpers = []string{"sigParts", "dropsSite", "resultOf", "callNotError", "assignRefusal", "assignTakesWhy", "exprErrorRow", "hasBadNode", "addUsedSig", "wireNeedsEach", "substCallSig", "satisfiesConstraint", "typerUsedWithBlock", "assignWrittenOwn", "callOwnIsKnown", "wireEach"}
 
-let typerHotCheckDeclFiles = []string{"call.ergo", "call.ergo", "call.ergo", "call.ergo", "assign.ergo", "assign.ergo", "match_checks.ergo", "typer.ergo", "typer.ergo", "wire.ergo"}
+let typerHotCheckDeclFiles = []string{"call.ergo", "call.ergo", "call.ergo", "call.ergo", "assign.ergo", "assign.ergo", "match_checks.ergo", "typer.ergo", "typer.ergo", "wire.ergo", "match_checks.ergo", "assign.ergo", "typer.ergo", "assign.ergo", "call.ergo", "wire.ergo"}
 
 func typerHotCheckIsIdentByte(b byte) bool {
 	(b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
@@ -2273,10 +2273,13 @@ func typerHotCheckScanShard(hi int, shard int, shards int) string {
 }
 
 func typerHotCheckDrawnAgreement(k int) string {
-	if k < 50 {
-		return typerHotCheckScanShard(k/5, k%5, 5)
+	// 64 cases are drawn, and the last 7 at least are the programs below.
+	let shards = 57 / typerHotCheckHelpers.Len()
+	let scans = shards * typerHotCheckHelpers.Len()
+	if k < scans {
+		return typerHotCheckScanShard(k/shards, k%shards, shards)
 	}
-	let v = k - 50
+	let v = k - scans
 	let kind = v % 7
 	if kind == 0 {
 		let src = "func add(a int, b int) int { a + b }\nfunc id[T](x T) T { x }\nfunc run() int { id(add(\(v), \(v + 1))) }\n"
@@ -2343,11 +2346,15 @@ func typerHotCheckDrawnAgreement(k int) string {
 
 // HotCheckHelpersPassNoTyperOrStoreByValue: the hot checker helpers
 // (sigParts, dropsSite, resultOf, callNotError, assignRefusal,
-// assignTakesWhy, exprErrorRow, hasBadNode, addUsedSig, wireNeedsEach)
+// assignTakesWhy, exprErrorRow, hasBadNode, addUsedSig, wireNeedsEach,
+// substCallSig, satisfiesConstraint, typerUsedWithBlock, assignWrittenOwn,
+// callOwnIsKnown, wireEach)
 // take mut Typer and mut store.Store rather than by value, no call site
 // across compiler/check/expr/ passes a *t/*s value copy to them, and
 // expr.Check produces the expected types and diagnostics on drawn
-// call/generic/catch/wired programs.
+// call/generic/catch/wired programs. Every name of the list is scanned in
+// every run: its files are split into as many shards as keep shards times
+// names within the 64 cases drawn, so a new name needs no new split.
 law HotCheckHelpersPassNoTyperOrStoreByValue(b0 bool, b1 bool, b2 bool, b3 bool, b4 bool, b5 bool) {
 	let k = (if b0 { 1 } else { 0 }) + (if b1 { 2 } else { 0 }) + (if b2 { 4 } else { 0 }) + (if b3 { 8 } else { 0 }) + (if b4 { 16 } else { 0 }) + (if b5 { 32 } else { 0 })
 	let agreeErr = typerHotCheckDrawnAgreement(k)
@@ -2368,6 +2375,15 @@ func noteTry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	if syntax.KindOf(tr, cx) != syntax.KCallExpr {
 		t.tries[top].known = false
 		return
+	}
+	let ce = syntax.CallExprOf(tr, cx)
+	match dense.Unpack(ce.Trailing) {
+	case option.Some{Value: b}:
+		if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && types.NameText(k.Parsed[t.file], ce.Fun) == "with" {
+			typerTryBlock(s, k, t, b)
+			return
+		}
+	case option.None:
 	}
 	let at = pnode(k, t.file, cx)
 	// A function value's call, or a generic call its trailing block
@@ -2422,6 +2438,73 @@ func noteTry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 		sig = store.TSubst(s, sig, t.Insts[inst].Args)
 	}
 	addTried(s, t, top, sig)
+}
+
+// typerTryBlock adds the failures of each call the block x of a tried with
+// runs, wherever it stands in the block: the try covers them all (rows.md,
+// With 6). A catch gets its operand's failures, and a function literal or
+// another call's trailing block is a body of its own.
+func typerTryBlock(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
+	let tr = tree(k, t.file)
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KFuncLit || !t.tries[t.tries.Len()-1].known {
+		return
+	}
+	if kd == syntax.KCatchExpr {
+		let arms = syntax.CatchExprOf(tr, x).Arms
+		for i in 0..syntax.Len(arms) {
+			typerTryBlock(s, k, t, syntax.Item(tr, arms, i))
+		}
+		return
+	}
+	// A conversion is a call of no function: it raises nothing.
+	if kd == syntax.KCallExpr && !isSome(conversionTarget(s, k, t, syntax.CallExprOf(tr, x).Fun)) {
+		noteTry(s, k, t, x)
+	}
+	for c in syntax.Children(tr, x, []uint32{}) {
+		let y = syntax.NodeAt(tr, int(c))
+		if kd != syntax.KCallExpr || syntax.KindOf(tr, y) != syntax.KBlockStmt {
+			typerTryBlock(s, k, t, y)
+		}
+	}
+}
+
+// LiteralFailsRowHoldsItsWiths: a function literal that ends in a tried
+// with infers the failures of the with's block, as it does a tried call's:
+// those of the block's last call, in a with inside it too, and of a call
+// before it, but none a catch or a literal in the block holds. A block that
+// cannot fail leaves the row empty, not unknown. The build of a context tried
+// as the with's operand fails there, past a catch of the with; one not tried
+// adds nothing (noteTry, buildRow; rows.md, With 6).
+law LiteralFailsRowHoldsItsWiths(tail int) {
+	let (body, row) = match (tail%12 + 12) % 12 {
+	case 0:
+		("try d(1)", " fails D")
+	case 1:
+		("try with L { d(1) }", " fails D")
+	case 2:
+		("try with L { with L { d(1) } }", " fails D")
+	case 3:
+		("try with L { let a = e(1); d(a) }", " fails D | E")
+	case 4:
+		("try with L { let a = e(1) catch { case E: 2 }; d(a) }", " fails D")
+	case 5:
+		("try with L { let h = func() int fails E { e(1) }; _ = h; d(1) }", " fails D")
+	case 6:
+		("try with L { d(int(int64(1))) }", " fails D")
+	case 7:
+		("with try B { ok(1) }", " fails E")
+	case 8:
+		("try with try B { d(1) }", " fails D | E")
+	case 9:
+		("with try B { d(1) } catch { case D: 2 }", " fails E")
+	case 10:
+		("with B { ok(1) }", "")
+	case _:
+		("try with L { ok(1) }", "")
+	}
+	let src = "type E {}\ntype D {}\ntype St { Get() int }\ntype Mem {} implements St\nfunc Get(_ Mem) int { 1 }\nlet L = context { St: Mem }\nlet B = context fails E { St: try mem() }\nfunc mem() Mem fails E { Mem }\nfunc e(n int) int fails E { n }\nfunc d(n int) int fails D { n }\nfunc ok(n int) int { n }\nfunc g() int {\n\tlet k = func() int { \(body) }\n\tk()\n}\n"
+	probeEntry(src, "k()", false) == "func() int\(row)"
 }
 
 // addTried adds the failures of the signature sig's fails row to the
@@ -2534,7 +2617,7 @@ func body(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node]) {
 					continue
 				}
 				let prevWhat = t.what
-				t.what = "the body's tail value"
+				t.what = typerBodyTail
 				match result(*s, k, *t) {
 				case option.Some{Value: r}:
 					tail(s, k, t, st, Exactly{T: r})
@@ -2933,6 +3016,65 @@ law FailArmTakesAnErrorType(kind int, named bool, n int) {
 	}
 	let generic = "type Box[E] { Err E }\n\nfunc pick[E](b Box[E]) int fails E {\n\tfail b.Err\n\treturn 0\n}\n"
 	failArmS108(src) == want && failArmS108(generic) == []string{}
+}
+
+// FailTakesAnImportedTypeThisPackagesRowNames: fail takes a struct that an
+// error row of this package or of the package that declares it names, and no
+// other (types.md, Error types 1; stmt's fail arm). The seed draws the
+// declaring package (this one, an import or the prelude), whether a row there
+// names the type, the row of this package that does (none, the failing
+// function's, another function's, one naming a union of the type, or one
+// naming that union's variants), and the value, written at fail or bound, as
+// the union in the last two. An import's union is an error type only where its
+// own package makes each variant one (rule 4).
+law FailTakesAnImportedTypeThisPackagesRowNames(n int, who int, own int, declared bool, bound bool) {
+	let m = ((n % 7) + 7) % 7
+	let w = (who%3 + 3) % 3
+	let o = if w == 2 { (own%3 + 3) % 3 } else { (own%5 + 5) % 5 }
+	let q = if w == 1 { "lib." } else { "" }
+	let ty = "\(q)E"
+	let vt = if o == 4 || o == 3 && bound { "\(q)U" } else { ty }
+	let union = if o >= 3 { "type G { M int }\n\ntype U = E | G\n\n" } else { "" }
+	let decl = "type E { N int }\n\n\(union)" + if declared { "func mark(n int) fails \(if o >= 3 { "U" } else { "E" }) { let _ = n }\n\n" } else { "" }
+	let head = []string{decl, "import m/lib\n\n", ""}[w]
+	let other = if o == 2 { "func g(n int) fails \(ty) { let _ = n }\n\n" } else { "" }
+	let row = []string{"F", ty, "F", "\(q)U", "\(q)E | \(q)G"}[o]
+	let body = if bound || o == 4 { "\tlet v \(vt) = \(ty){N: \(m)}\n\tfail v\n" } else { "\tfail \(ty){N: \(m)}\n" }
+	let src = "\(head)type F { N int }\n\n\(other)func f() fails \(row) {\n\(body)}\n"
+	let want = if declared || o == 1 || o == 2 || o >= 3 && w == 0 {
+		[]string{}
+	} else {
+		[]string{"S108 fail takes a failure: a value of an error type, and this is \(vt) (rows.md, Error rows 4)"}
+	}
+	typerFailDepDiags([]string{"m/own", "m/lib", "prelude"}[w], decl, src) == want
+}
+
+// typerFailDepDiags is the lookup diagnostics of src, each "CODE MESSAGE",
+// checked over the one package depSrc at path: an import, or the prelude,
+// whose type E the foreign table holds as a program's does.
+func typerFailDepDiags(path string, depSrc string, src string) []string {
+	let depFiles = []bind.File{bind.File{Name: "dep.ergo", Parsed: syntax.Parse(depSrc)}}
+	let depPs = bind.BuildParents(depFiles)
+	let depCollected = bind.Collect(path, depFiles)
+	let (depBound, depU) = bind.Bind(depCollected, []store.Frozen{}, depPs, depFiles, 1)
+	let mut ds = depBound
+	let dk = Load(&ds, depFiles, depU, depPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, path == "prelude")
+	let (foreign, ifaces) = if path == "prelude" {
+		([]types.Foreign{types.Foreign{Qual: "-", Name: "E", Arity: 0, Path: path, Print: "E", Key: "E", Variants: []int{}, VarArgs: [][]int{}}}, []types.Iface{})
+	} else {
+		([]types.Foreign{}, []types.Iface{types.Interface(depCollected, []syntax.Parsed{depFiles[0].Parsed}, dk.Kinds, dk.Ext, dk.Foreign, []types.Iface{})})
+	}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let collected = bind.Collect("m/app", files)
+	let (bound, u) = bind.Bind(collected, if path == "prelude" { []store.Frozen{} } else { []store.Frozen{store.Freeze(ds)} }, ps, files, 1)
+	let mut s = bound
+	let k = WithDeps(Load(&s, files, u, ps, types.ExtOf(collected, ifaces), foreign, ifaces, false), []Dep{Dep{Path: path, S: ds, K: dk}})
+	let mut out = []string{}
+	for d in Check(&s, k).LookupDiags {
+		out = out.Append("\(d.Code) \(d.Message)")
+	}
+	out
 }
 
 // contextEntry types only the provider. A key names a capability or an
@@ -3589,6 +3731,58 @@ law SignedLiteralsAreOneConstant(n int) {
 	exprTypes(src, syntax.KBasicLit) == "" && exprTypes(src, syntax.KUnaryExpr) == want && typerDiags(src) == ""
 }
 
+// typerBodyTail names a body's last expression in a refusal (Typer.what).
+let typerBodyTail = "the body's tail value"
+
+// typerTailOfNoValue is whether x, of type ty, is a call of no value that is
+// itself the statement a body ends in. The body then reaches its end without
+// a value, which is S107 there and no misfit at the call. A tried or caught
+// call is no such statement, and its misfit is the one refusal it gets.
+func typerTailOfNoValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty option.Option[dense.ID[store.TKey]]) bool {
+	let tr = tree(k, t.file)
+	if t.what != typerBodyTail || syntax.KindOf(tr, x) != syntax.KCallExpr {
+		return false
+	}
+	match ty {
+	case option.Some{Value: got}:
+		if store.KindOfType(*s, got) != store.KTuple || store.OperandsOf(*s, got).Len() > 0 {
+			return false
+		}
+	case option.None:
+		return false
+	}
+	match dense.Unpack(bind.ParentOf(k.Ps, pnode(k, t.file, x))) {
+	case option.Some{Value: up}:
+		let (_, row) = bind.RowOf(k.Ps, up)
+		syntax.KindOf(tr, syntax.NodeAt(tr, row)) == syntax.KExprStmt
+	case option.None:
+		false
+	}
+}
+
+// ATailCallOfNoValueIsS107Alone: a body that ends in a call of no value
+// reaches its end without one: S107 there, and no S108 at the call, in a
+// branch or a function literal too. A tried call keeps its S108, a let its
+// own, and a call that gives a value is no finding (rows.md, Totality 3).
+law ATailCallOfNoValueIsS107Alone(place int) {
+	let (body, want) = match (place%6 + 6) % 6 {
+	case 0:
+		("nv()", "S107")
+	case 1:
+		("if n > 0 { nv() } else { 1 }", "S107")
+	case 2:
+		("let k = func() int { nv() }; k()", "S107")
+	case 3:
+		("try bad()", "S108")
+	case 4:
+		("let x int = nv(); x", "S108")
+	case _:
+		("ok(1)", "")
+	}
+	let got = typerDiags("type D {}\nfunc nv() {}\nfunc bad() fails D {}\nfunc ok(n int) int { n }\nfunc g(n int) int fails D {\n\t\(body)\n}\n")
+	strings.Contains(got, "S107") == (want == "S107") && strings.Contains(got, "S108") == (want == "S108")
+}
+
 // expr types x in want, records its type when known, and returns it.
 func expr(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want) option.Option[dense.ID[store.TKey]] {
 	let deferHere = t.deferBranchHint
@@ -3600,7 +3794,7 @@ func expr(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want
 	match w {
 	case Exactly as e:
 		let p = k.Parsed[t.file]
-		if syntax.KindOf(p.Tree, x) != syntax.KParenExpr || constIn(p, x) {
+		if (syntax.KindOf(p.Tree, x) != syntax.KParenExpr || constIn(p, x)) && !typerTailOfNoValue(s, k, t, x, ty) {
 			checkExprExpect(s, k, t, x, e.T, ty)
 		}
 	case _:
@@ -3896,7 +4090,7 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		case Exactly as e:
 			isInvalidT(*s, e.T) || isContextType(*s, k, e.T)
 		case Unsure:
-			t.what == "the body's tail value" && fnReturnsContextAst(k, *t)
+			t.what == typerBodyTail && fnReturnsContextAst(k, *t)
 		case _:
 			false
 		}
@@ -4155,17 +4349,18 @@ func typerUsedWithIsUsed(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 }
 
 // AWithThatEndsABodyYieldsAValue: a with block that ends a body with a
-// result, by itself, under an if, in a branch of a value if, in a law or
-// in the block a callee wants a value of, yields one: a last call that
-// returns nothing is S107 at the call, and neither a mismatch nor the
-// body's own end is told beside it. Where nothing asks for the value (a
-// statement before the last, a body with no result, though it fails) it is
-// silent (rows.md, Totality 3; call.go yieldingBlock).
+// result, by itself, under an if, in a branch of a value if, in the arm of
+// a used catch, in a law or in the block a callee wants a value of, yields
+// one: a last call that returns nothing is S107 at the call, and neither a
+// mismatch nor the body's own end is told beside it. Where nothing asks for
+// the value (a statement before the last of a body or of a catch arm, a
+// body with no result, though it fails) it is silent (rows.md, Totality 3;
+// call.go yieldingBlock).
 law AWithThatEndsABodyYieldsAValue(use int, last int) {
-	let u = (use%8 + 8) % 8
+	let u = (use%9 + 9) % 9
 	let none = last%2 == 0
 	let block = if none { "with Live { program() }" } else { "with Live { one() }" }
-	let decls = "let Live = context {}\n\nfunc program() {}\n\nfunc one() int { 1 }\n\nfunc use(f func() int) int { f() }\n\nfunc run(f func()) { f() }\n\n"
+	let decls = "let Live = context {}\n\nfunc program() {}\n\nfunc one() int { 1 }\n\nfunc use(f func() int) int { f() }\n\nfunc run(f func()) { f() }\n\ntype Oops {}\n\nfunc may() int fails Oops {\n\tif one() == 2 { fail Oops }\n\t1\n}\n\n"
 	let src = decls + if u == 0 {
 		"func c() int {\n\t\(block)\n}\n"
 	} else if u == 1 {
@@ -4179,11 +4374,13 @@ law AWithThatEndsABodyYieldsAValue(use int, last int) {
 	} else if u == 5 {
 		"func c() int {\n\tuse() { \(block) }\n}\n"
 	} else if u == 6 {
-		"func c() int {\n\twith Live { program() }\n\trun() { with Live { program() } }\n\t2\n}\n"
+		"func c() int {\n\twith Live { program() }\n\trun() { with Live { program() } }\n\tlet x = may() catch {\n\tcase Oops:\n\t\twith Live { program() }\n\t\treturn 3\n\t}\n\tx\n}\n"
+	} else if u == 8 {
+		"func c() int {\n\tlet x = may() catch {\n\tcase Oops:\n\t\t\(block)\n\t}\n\tx\n}\n"
 	} else {
-		"type Oops {}\n\nfunc c() fails Oops {\n\tif one() == 2 { fail Oops }\n\twith Live { program() }\n}\n"
+		"func c() fails Oops {\n\tif one() == 2 { fail Oops }\n\twith Live { program() }\n}\n"
 	}
-	let want = if u >= 6 || !none {
+	let want = if u == 6 || u == 7 || !none {
 		""
 	} else {
 		"\(strings.LastIndex(src, "program()")) S107 program returns nothing, and the block's value is used: use the block as a statement, without let _ = (rows.md, Totality 3)"
@@ -4206,8 +4403,8 @@ func typerUsedWithEndsBody(k Pkg, t Typer, from dense.ID[store.PNode], known boo
 			let (_, row) = bind.RowOf(k.Ps, up)
 			let x = syntax.NodeAt(tr, row)
 			let kd = syntax.KindOf(tr, x)
-			if kd == syntax.KBlockStmt || kd == syntax.KCaseClause {
-				let l = if kd == syntax.KBlockStmt { syntax.BlockStmtOf(tr, x).List } else { syntax.CaseClauseOf(tr, x).Body }
+			if kd == syntax.KBlockStmt || kd == syntax.KCaseClause || kd == syntax.KCatchArm {
+				let l = if kd == syntax.KBlockStmt { syntax.BlockStmtOf(tr, x).List } else if kd == syntax.KCatchArm { syntax.CatchArmOf(tr, x).Body } else { syntax.CaseClauseOf(tr, x).Body }
 				if syntax.Item(tr, l, syntax.Len(l)-1) != syntax.NodeAt(tr, below) {
 					return false
 				}
@@ -4280,7 +4477,7 @@ func typerUsedWith(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 		}
 	}
 	let mut paths = typerUsedWithPaths{Tails: []dense.ID[syntax.Node]{}, Calls: []dense.ID[syntax.Node]{}, Ends: []int{}, NoneFirst: false}
-	typerUsedWithBlock(k, *t, noValue, c, &paths)
+	typerUsedWithBlock(k, t, noValue, c, &paths)
 	if last {
 		// The body's own rule tells of a path that ends in a statement
 		// (checkYieldStmt); one that ends in a call is told here alone.
@@ -4352,7 +4549,7 @@ func typerUsedWithMark(k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 }
 
 // typerUsedWithBlock reads the paths of the block of the with c.
-func typerUsedWithBlock(k Pkg, t Typer, noValue Map[int, bool], c syntax.CallExpr, out mut typerUsedWithPaths) {
+func typerUsedWithBlock(k Pkg, t mut Typer, noValue Map[int, bool], c syntax.CallExpr, out mut typerUsedWithPaths) {
 	let tr = tree(k, t.file)
 	match dense.Unpack(c.Trailing) {
 	case option.Some{Value: b}:
@@ -4366,7 +4563,7 @@ func typerUsedWithBlock(k Pkg, t Typer, noValue Map[int, bool], c syntax.CallExp
 
 // typerUsedWithList reads the paths of a statement list that ends at the
 // token end: its last statement's (tails.go yieldList).
-func typerUsedWithList(k Pkg, t Typer, noValue Map[int, bool], l syntax.List, end int, out mut typerUsedWithPaths) {
+func typerUsedWithList(k Pkg, t mut Typer, noValue Map[int, bool], l syntax.List, end int, out mut typerUsedWithPaths) {
 	let n = syntax.Len(l)
 	if n == 0 {
 		out.Ends = out.Ends.Append(end)
@@ -4377,7 +4574,7 @@ func typerUsedWithList(k Pkg, t Typer, noValue Map[int, bool], l syntax.List, en
 
 // typerUsedWithStmt reads the paths of the last statement x of a list that
 // ends at the token end (tails.go yieldStmt).
-func typerUsedWithStmt(k Pkg, t Typer, noValue Map[int, bool], x dense.ID[syntax.Node], end int, out mut typerUsedWithPaths) {
+func typerUsedWithStmt(k Pkg, t mut Typer, noValue Map[int, bool], x dense.ID[syntax.Node], end int, out mut typerUsedWithPaths) {
 	let tr = tree(k, t.file)
 	let kd = syntax.KindOf(tr, x)
 	if kd == syntax.KReturnStmt || kd == syntax.KDieStmt || kd == syntax.KBranchStmt {
@@ -4398,7 +4595,7 @@ func typerUsedWithStmt(k Pkg, t Typer, noValue Map[int, bool], x dense.ID[syntax
 		for syntax.KindOf(tr, inner) == syntax.KTryExpr || syntax.KindOf(tr, inner) == syntax.KCatchExpr {
 			inner = unparen(tr, if syntax.KindOf(tr, inner) == syntax.KTryExpr { syntax.TryExprOf(tr, inner).X } else { syntax.CatchExprOf(tr, inner).X })
 		}
-		if withBlockCall(k, t, inner) {
+		if withBlockCall(k, *t, inner) {
 			typerUsedWithBlock(k, t, noValue, syntax.CallExprOf(tr, inner), out)
 			return
 		}

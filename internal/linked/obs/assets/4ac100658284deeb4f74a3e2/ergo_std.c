@@ -263,10 +263,40 @@ ErgoBytes ergo_std_str_bytes(const uint8_t *p, int64_t n) {
     return std_bytes(q, n, n);
 }
 
+/* Static one-byte string blocks (0x00..0xFF), in read-only storage: each
+   entry carries its own static ErgoRCHeader (ERGO_RC_STATIC_HEADER) right
+   before its one byte (as Go's runtime.staticuint64s serves one-byte
+   strings in runtime/string.go). Every string's data pointer remains its
+   block's payload so no part shares its source's block, and dup, drop,
+   share and ergo_rc_is_unique treat ERGO_RC_FLAG_STATIC as read-only and
+   immortal so one-byte slices allocate nothing. */
+typedef struct StdOneByte {
+    ErgoRCHeader hdr;
+    uint8_t b;
+    uint8_t pad[7];
+} StdOneByte;
+
+_Static_assert(offsetof(StdOneByte, b) == sizeof(ErgoRCHeader), "StdOneByte payload must follow header");
+
+#define STD_ONE_BYTE_1(v) {ERGO_RC_STATIC_HEADER(1u, ERGO_STD_BYTES), (uint8_t)(v), {0}}
+#define STD_ONE_BYTE_16(hi)     STD_ONE_BYTE_1((hi) + 0x0u), STD_ONE_BYTE_1((hi) + 0x1u), STD_ONE_BYTE_1((hi) + 0x2u), STD_ONE_BYTE_1((hi) + 0x3u),     STD_ONE_BYTE_1((hi) + 0x4u), STD_ONE_BYTE_1((hi) + 0x5u), STD_ONE_BYTE_1((hi) + 0x6u), STD_ONE_BYTE_1((hi) + 0x7u),     STD_ONE_BYTE_1((hi) + 0x8u), STD_ONE_BYTE_1((hi) + 0x9u), STD_ONE_BYTE_1((hi) + 0xau), STD_ONE_BYTE_1((hi) + 0xbu),     STD_ONE_BYTE_1((hi) + 0xcu), STD_ONE_BYTE_1((hi) + 0xdu), STD_ONE_BYTE_1((hi) + 0xeu), STD_ONE_BYTE_1((hi) + 0xfu)
+
+static const StdOneByte std_one_byte[256] = {
+    STD_ONE_BYTE_16(0x00u), STD_ONE_BYTE_16(0x10u), STD_ONE_BYTE_16(0x20u), STD_ONE_BYTE_16(0x30u),
+    STD_ONE_BYTE_16(0x40u), STD_ONE_BYTE_16(0x50u), STD_ONE_BYTE_16(0x60u), STD_ONE_BYTE_16(0x70u),
+    STD_ONE_BYTE_16(0x80u), STD_ONE_BYTE_16(0x90u), STD_ONE_BYTE_16(0xa0u), STD_ONE_BYTE_16(0xb0u),
+    STD_ONE_BYTE_16(0xc0u), STD_ONE_BYTE_16(0xd0u), STD_ONE_BYTE_16(0xe0u), STD_ONE_BYTE_16(0xf0u),
+};
+
+#undef STD_ONE_BYTE_16
+#undef STD_ONE_BYTE_1
+
 /* s[i:j] of a string on the native route: Go's bounds defect, else the
-   bytes in a block of their own (a string's data word is its block's
-   payload, so a part cannot share its source's block), or the empty
-   string's nil when empty. */
+   empty string's nil when empty, a one-byte static block from std_one_byte
+   when j - i == 1, or the bytes in a block of their own. A string's data
+   pointer is always its block's payload, so a part cannot share its
+   source's block; the static table satisfies that rule by giving each of
+   the 256 one-byte strings its own static RC block. */
 ErgoStr ergo_str_sub(const uint8_t *p, int64_t n, int64_t i, int64_t j) {
     if (j < 0 || j > n || i < 0 || i > j) {
         std_bounds(i, j, n);
@@ -275,6 +305,11 @@ ErgoStr ergo_str_sub(const uint8_t *p, int64_t n, int64_t i, int64_t j) {
     if (i == j) {
         s.ptr = NULL;
         s.len = 0;
+        return s;
+    }
+    if (j - i == 1) {
+        s.ptr = &std_one_byte[p[i]].b;
+        s.len = 1;
         return s;
     }
     uint8_t *q = std_buffer(j - i);
