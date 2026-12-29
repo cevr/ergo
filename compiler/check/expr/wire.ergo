@@ -49,7 +49,7 @@ func decodeCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 	match prelude(s, k, "WireWrongKind") {
 	case option.Some[dense.ID[store.TKey]] as kind:
 		let mut w = wireWalk{row: []dense.ID[store.TKey]{kind.Value}, seen: []dense.ID[store.TKey]{}, ok: true}
-		wireEach(s, k, *t, &w, ty)
+		wireEach(s, k, t, &w, ty)
 		if w.ok {
 			t.Decodes = t.Decodes.Append(DecodeRow{Call: pnode(k, t.file, x), Errs: w.row})
 		}
@@ -84,7 +84,7 @@ func wiredCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], s
 	for e in errs {
 		if store.KindOfType(*s, e) == store.KWired {
 			add(&w, prelude(s, k, "WireWrongKind"))
-			wireEach(s, k, *t, &w, store.TSubst(s, store.OperandsOf(*s, e)[0], targs))
+			wireEach(s, k, t, &w, store.TSubst(s, store.OperandsOf(*s, e)[0], targs))
 		} else {
 			add(&w, option.Some[dense.ID[store.TKey]]{Value: store.TSubst(s, e, targs)})
 		}
@@ -107,7 +107,7 @@ func wiredDecodeByNeedsCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[sy
 		}
 		let mut w = wireWalk{row: []dense.ID[store.TKey]{}, seen: []dense.ID[store.TKey]{}, ok: true}
 		add(&w, prelude(s, k, "WireWrongKind"))
-		wireEach(s, k, *t, &w, store.TSubst(s, store.OperandsOf(*s, e)[0], targs))
+		wireEach(s, k, t, &w, store.TSubst(s, store.OperandsOf(*s, e)[0], targs))
 		if w.ok {
 			t.WiredDecodeByNeeds = t.WiredDecodeByNeeds.Append(DecodeRow{Call: pnode(k, t.file, x), Errs: w.row})
 		}
@@ -130,7 +130,7 @@ func wiredNeedsCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Nod
 	let mut w = wireWalk{row: []dense.ID[store.TKey]{}, seen: []dense.ID[store.TKey]{}, ok: true}
 	for e in members {
 		if store.KindOfType(*s, e) == store.KWiredNeeds {
-			wireNeedsEach(s, k, *t, &w, store.TSubst(s, store.OperandsOf(*s, e)[0], targs))
+			wireNeedsEach(s, k, t, &w, store.TSubst(s, store.OperandsOf(*s, e)[0], targs))
 		} else {
 			add(&w, option.Some[dense.ID[store.TKey]]{Value: store.TSubst(s, e, targs)})
 		}
@@ -267,8 +267,8 @@ law OptionDecodesAsAUnion(n int) {
 	let pick = ((n % 5) + 5) % 5
 	let ty = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(optAt)}, []dense.ID[store.TKey]{store.TBasic(&s, 20+pick)})
 	let mut w = wireWalk{row: []dense.ID[store.TKey]{wrongKind}, seen: []dense.ID[store.TKey]{}, ok: true}
-	let t = Check(&s, k)
-	wireEach(&s, k, t, &w, ty)
+	let mut t = Check(&s, k)
+	wireEach(&s, k, &t, &w, ty)
 	w.ok && optAt >= 0 && wireRowNames(s, k, w.row) == "WireWrongKind,WireMissingField,WireUnknownTag,"
 }
 
@@ -445,7 +445,7 @@ func wiredReachedRows(src string, direct bool) []string {
 // reaches, and wired[U] for each type parameter U, walking what it
 // reaches once, as wireEach; a form wireEach does not read ends the walk's
 // trust.
-func wireNeedsEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[store.TKey]) {
+func wireNeedsEach(s mut store.Store, k Pkg, t mut Typer, w mut wireWalk, ty dense.ID[store.TKey]) {
 	if !w.ok {
 		return
 	}
@@ -523,7 +523,7 @@ func wireNeedsEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.I
 		}
 		return
 	}
-	let vs = types.Variants(s, envOf(*s, k, t), ty)
+	let vs = types.Variants(s, envOf(*s, k, *t), ty)
 	if vs.Len() == 0 {
 		w.ok = false
 		return
@@ -562,7 +562,7 @@ func add(w mut wireWalk, x option.Option[dense.ID[store.TKey]]) {
 
 // wireEach adds the row of ty's wire form and walks what it reaches, each
 // type once (wirecall.go wireEach and wireRow's visit).
-func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[store.TKey]) {
+func wireEach(s mut store.Store, k Pkg, t mut Typer, w mut wireWalk, ty dense.ID[store.TKey]) {
 	if !w.ok {
 		return
 	}
@@ -669,7 +669,7 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 		}
 		return
 	}
-	let vs = types.Variants(s, envOf(*s, k, t), ty)
+	let vs = types.Variants(s, envOf(*s, k, *t), ty)
 	if vs.Len() == 0 {
 		wiredDecodeDefined(s, k, t, w, ty)
 		return
@@ -765,7 +765,7 @@ func wiredDecodeNamed(s store.Store, x dense.ID[store.TKey], name string) bool {
 // its own): the type is read in the import's package, k.Deps, and each
 // part and failure it reaches is ported into s. An import k does not hold
 // whole, or a form wireEach does not read, ends the walk's trust.
-func wiredDecodeImported(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[store.TKey], path string, name string, args []dense.ID[store.TKey]) {
+func wiredDecodeImported(s mut store.Store, k Pkg, t mut Typer, w mut wireWalk, ty dense.ID[store.TKey], path string, name string, args []dense.ID[store.TKey]) {
 	let di = depOf(k, path)
 	if di < 0 {
 		w.ok = false
@@ -833,7 +833,7 @@ func wiredDecodeImported(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty d
 		}
 		return
 	}
-	let vs = types.Variants(s, envOf(*s, k, t), ty)
+	let vs = types.Variants(s, envOf(*s, k, *t), ty)
 	if vs.Len() == 0 {
 		wiredDecodeDefined(s, k, t, w, ty)
 		return
@@ -850,7 +850,7 @@ func wiredDecodeImported(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty d
 // reads under(t)), for a type of the package, of an import or of a
 // package an import reads. A machine, a refined type its callers did not
 // read by its predicate, or another form ends the walk's trust.
-func wiredDecodeDefined(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[store.TKey]) {
+func wiredDecodeDefined(s mut store.Store, k Pkg, t mut Typer, w mut wireWalk, ty dense.ID[store.TKey]) {
 	let (refined, _, _) = isRefinedType(*s, k, k.facts, ty)
 	match Underlying(s, k, ty) {
 	case option.Some{Value: u}:

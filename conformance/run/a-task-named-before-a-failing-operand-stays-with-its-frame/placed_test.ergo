@@ -1,0 +1,397 @@
+import scope
+import sync
+import task
+import testing
+import time
+
+// placedOdd is the failure an operand ends with.
+type placedOdd { N int }
+
+// placedPair is a value whose literal takes a task.
+type placedPair { T task.Task[int, placedOdd], N int }
+
+// say appends s to log.
+func say(log sync.Ref[string], s string) { log.Update(func(v string) string { v + s }) }
+
+// exitText is how a task ended: its value, or its defect.
+func exitText[E](e task.Exit[int, E]) string {
+	match e {
+	case task.Done[int] as d:
+		"done \(d.Value)"
+	case task.Defected:
+		"defect"
+	case _:
+		"other"
+	}
+}
+
+// start gives its caller a task that sleeps until its owner stops it.
+func start(name string, log sync.Ref[string]) task.Task[int, placedOdd] needs time.Scheduler {
+	let t = task.Go(func() int fails placedOdd needs time.Scheduler {
+		scope.OnExit() { say(log, "\(name) ended, ") }
+		time.Scheduler.Sleep(500ns)
+		2
+	})
+	time.Scheduler.Sleep(1ns)
+	t
+}
+
+// operand ends as end says: by its value 0, by its failure, by a defect,
+// or in a sleep that a stop cuts.
+func operand(end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let xs = []int{1}
+	say(log, "operand, ")
+	match end {
+	case "failure":
+		fail placedOdd{N: 3}
+	case "defect":
+		xs[xs.Len()]
+	case "stop":
+		time.Scheduler.Sleep(100ns)
+		0
+	case _:
+		0
+	}
+}
+
+// first takes a task before a number.
+func first(t own task.Task[int, placedOdd], n int, log sync.Ref[string]) int {
+	say(log, "taken, ")
+	n
+}
+
+// last takes a task after a number.
+func last(n int, t own task.Task[int, placedOdd], log sync.Ref[string]) int {
+	say(log, "taken, ")
+	n
+}
+
+// middle takes a task between two numbers.
+func middle(a int, t own task.Task[int, placedOdd], b int, log sync.Ref[string]) int {
+	say(log, "taken, ")
+	a + b
+}
+
+// slot takes a task before the place it writes.
+func slot(t own task.Task[int, placedOdd], n mut int, log sync.Ref[string]) {
+	say(log, "taken, ")
+	*n = 5
+}
+
+// pass gives the task it takes back.
+func pass(t own task.Task[int, placedOdd], n int) task.Task[int, placedOdd] { t }
+
+func before(end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let t = start("t", log)
+	first(t, try operand(end, log), log)
+}
+
+func after(end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let t = start("t", log)
+	last(try operand(end, log), t, log)
+}
+
+func between(end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let t = start("t", log)
+	middle(try operand("value", log), t, try operand(end, log), log)
+}
+
+// placedBox is a receiver that is written.
+type placedBox { N int }
+
+// keepOut takes a task into a call of a receiver it writes.
+func keepOut(b mut placedBox, t own task.Task[int, placedOdd], log sync.Ref[string]) {
+	say(log, "taken, ")
+	b.N = 5
+}
+
+// receiver has the failing operand in the place of its receiver.
+func receiver(end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let mut bs = []placedBox{placedBox{N: 1}}
+	let t = start("t", log)
+	bs[try operand(end, log)].keepOut(t, log)
+	bs[0].N
+}
+
+func nested(end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let t = start("t", log)
+	first(t, 1+(try operand(end, log))*2, log)
+}
+
+// value calls f, a function that takes its task.
+func value(f func(t own task.Task[int, placedOdd], n int) int, end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let t = start("t", log)
+	f(t, try operand(end, log))
+}
+
+func place(end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let mut xs = []int{1}
+	let t = start("t", log)
+	slot(t, &xs[try operand(end, log)], log)
+	xs[0]
+}
+
+func leaves(end string, log sync.Ref[string]) int needs time.Scheduler defects {
+	let t = start("t", log)
+	first(t, operand(end, log) catch {
+	case placedOdd:
+		return 6
+	}, log)
+}
+
+func two(end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let t = start("t", log)
+	let u = start("u", log)
+	both(t, u, try operand(end, log), log)
+}
+
+// both takes two tasks before a number.
+func both(t own task.Task[int, placedOdd], u own task.Task[int, placedOdd], n int, log sync.Ref[string]) int {
+	say(log, "taken, ")
+	n
+}
+
+func literal(end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let t = start("t", log)
+	let p = placedPair{T: t, N: try operand(end, log)}
+	p.N
+}
+
+func tuple(end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let t = start("t", log)
+	let (u, n) = (t, try operand(end, log))
+	n + lend(u)
+}
+
+// lend borrows a task.
+func lend(t task.Task[int, placedOdd]) int {
+	let _ = t
+	0
+}
+
+// passing gives its caller the task its call gave back.
+func passing(end string, log sync.Ref[string]) task.Task[int, placedOdd] fails placedOdd needs time.Scheduler defects {
+	let t = start("t", log)
+	pass(t, try operand(end, log))
+}
+
+func passed(end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let _t = try passing(end, log)
+	say(log, "passed, ")
+	0
+}
+
+func looped(end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let mut n = 0
+	for i in 0..2 {
+		let t = start("t\(i)", log)
+		n = n + first(t, try operand(if i == 0 { "value" } else { end }, log), log)
+	}
+	n
+}
+
+// inner has the failing operand in a call that takes another task.
+func inner(end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let t = start("t", log)
+	let u = start("u", log)
+	first(t, first(u, try operand(end, log), log), log)
+}
+
+// framed has the failing operand in a function literal's body, which
+// catches it: the call then happens.
+func framed(end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let t = start("t", log)
+	first(t, apply(func() int fails placedOdd needs time.Scheduler defects { try operand(end, log) }) catch {
+	case placedOdd as b:
+		b.N
+	}, log)
+}
+
+// apply runs f.
+func apply[E, R](f func() int fails E needs R defects) int fails E needs R defects { try f() }
+
+// truth takes a task before a truth.
+func truth(t own task.Task[int, placedOdd], b bool, log sync.Ref[string]) int {
+	say(log, "taken, ")
+	if b { 1 } else { 0 }
+}
+
+// short has the failing operand on the right of a short circuit.
+func short(end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let t = start("t", log)
+	truth(t, end != "value" && (try operand(end, log)) == 0, log)
+}
+
+// placeFirst has the failing operand in a place before the task's name.
+func placeFirst(end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let mut xs = []int{1}
+	let t = start("t", log)
+	slotFirst(&xs[try operand(end, log)], t, log)
+	xs[0]
+}
+
+// slotFirst takes a task after the place it writes.
+func slotFirst(n mut int, t own task.Task[int, placedOdd], log sync.Ref[string]) {
+	say(log, "taken, ")
+	*n = 5
+}
+
+// wide has two operands after the task's name, and the first one fails.
+func wide(end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	let t = start("t", log)
+	third(t, try operand(end, log), try operand("value", log), log)
+}
+
+// third takes a task before two numbers.
+func third(t own task.Task[int, placedOdd], a int, b int, log sync.Ref[string]) int {
+	say(log, "taken, ")
+	a + b
+}
+
+func ending(how string, end string, log sync.Ref[string]) int fails placedOdd needs time.Scheduler defects {
+	match how {
+	case "before":
+		try before(end, log)
+	case "after":
+		try after(end, log)
+	case "between":
+		try between(end, log)
+	case "receiver":
+		try receiver(end, log)
+	case "nested":
+		try nested(end, log)
+	case "value":
+		try value(func(t own task.Task[int, placedOdd], n int) int { first(t, n, log) }, end, log)
+	case "place":
+		try place(end, log)
+	case "leaves":
+		leaves(end, log)
+	case "two":
+		try two(end, log)
+	case "literal":
+		try literal(end, log)
+	case "tuple":
+		try tuple(end, log)
+	case "passed":
+		try passed(end, log)
+	case "looped":
+		try looped(end, log)
+	case "inner":
+		try inner(end, log)
+	case "framed":
+		try framed(end, log)
+	case "short":
+		try short(end, log)
+	case "placeFirst":
+		try placeFirst(end, log)
+	case "wide":
+		try wide(end, log)
+	case _:
+		0
+	}
+}
+
+// owner runs one form, and logs that it returned or failed.
+func owner(how string, end string, log sync.Ref[string]) int needs time.Scheduler defects {
+	let v = ending(how, end, log) catch {
+	case placedOdd as b:
+		say(log, "failed, ")
+		return b.N
+	}
+	say(log, "returned, ")
+	v
+}
+
+// placed is what ran while a task ran owner, then how that task ended; for
+// end "stop" another task stops it in its operand's sleep.
+func placed(how string, end string) string {
+	let clock = testing.NewVirtualClock(0)
+	let log = sync.NewRef("")
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let t = task.Go(func() int needs time.Scheduler defects {
+			if end != "stop" {
+				return owner(how, end, log)
+			}
+			let o = task.Go(func() int needs time.Scheduler defects { owner(how, end, log) })
+			time.Scheduler.Sleep(50ns)
+			o.Stop()
+			9
+		})
+		let text = exitText(task.ExitOf(t))
+		"\(log.Get())\(text)"
+	}
+}
+
+// wanted is placed's text by the rule: a call that happens takes the task,
+// and one that never happens leaves it with its frame, which stops it and
+// waits for it before it returns.
+func wanted(how string, end string) string {
+	let ran = match how {
+	case "between":
+		"operand, operand, "
+	case "looped":
+		"operand, taken, t0 ended, operand, "
+	case "short":
+		if end == "value" { "" } else { "operand, " }
+	case _:
+		"operand, "
+	}
+	let ended = match how {
+	case "looped":
+		"t1 ended, "
+	case "inner" | "two":
+		// A stop reaches a frame's tasks in the order they started; a frame
+		// that ends itself releases them last first.
+		if end == "stop" { "t ended, u ended, " } else { "u ended, t ended, " }
+	case _:
+		"t ended, "
+	}
+	match end {
+	case "value":
+		match how {
+		case "wide":
+			"operand, operand, taken, t ended, returned, done 0"
+		case "inner":
+			"operand, taken, u ended, taken, t ended, returned, done 0"
+		case "passed":
+			"operand, passed, t ended, returned, done 0"
+		case "nested":
+			"\(ran)taken, \(ended)returned, done 1"
+		case "place" | "placeFirst" | "receiver":
+			"\(ran)taken, \(ended)returned, done 5"
+		case _:
+			"\(ran)taken, \(ended)returned, done 0"
+		}
+	case "failure":
+		match how {
+		case "leaves":
+			"operand, t ended, returned, done 6"
+		case "framed":
+			"operand, taken, t ended, returned, done 3"
+		case _:
+			"\(ran)\(ended)failed, done 3"
+		}
+	case "defect":
+		"\(ran)\(ended)defect"
+	case _:
+		"\(ran)\(ended)done 9"
+	}
+}
+
+// NamedTaskStaysWithItsFrame: a task named in a call or a literal is given
+// when that is made. If an operand after the name fails, raises a defect or
+// is stopped, the frame still owns the task: it stops it and waits for it
+// before it returns. If the call happens, the frame leaves the task
+// alone. Two cells are left out: what a record or a tuple that was made does
+// with the task it holds is not this law's.
+law NamedTaskStaysWithItsFrame() {
+	for how in []string{"before", "after", "between", "receiver", "nested", "value", "place", "leaves", "two", "literal", "tuple", "passed", "looped", "inner", "framed", "short", "placeFirst", "wide"} {
+		for end in []string{"value", "failure", "defect", "stop"} {
+			if end == "value" && (how == "literal" || how == "tuple") {
+				continue
+			}
+			assert placed(how, end) == wanted(how, end)
+		}
+	}
+	true
+}

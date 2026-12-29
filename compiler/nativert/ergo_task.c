@@ -46,12 +46,25 @@ int ergo_unwind_set(ErgoUnwindFrame *frame) __attribute__((returns_twice));
 #pragma weak ergo_actor_tls_get
 #endif
 
+static ErgoExits *exits_now(void);
+
+/* An exit stack whose fiber's last join of the Set parked. */
+typedef struct SetWaited {
+    void *who;
+    struct SetWaited *next;
+} SetWaited;
+
 typedef struct ErgoSet {
     ErgoDropFn drop;
     const ErgoTypeDesc *fail;
     int64_t poff;
     int64_t kind;
     void *decide;
+    /* Guards every word below, and the failure after the struct: members
+       start and end on every worker at once. Held for a few steps, never
+       across a park or a call of the program's code; a member's stop under
+       it takes ergo_task_fiber.c's task_joins_mu, never the other way. */
+    ErgoLock mu;
     int64_t next_id;
     /* The defect that ended the Set, with every later one joined to it,
        until a Wait raises it. */
@@ -64,10 +77,10 @@ typedef struct ErgoSet {
     int64_t running;
     void *waiters;
     void *members;
-    /* 1 when the last join of the Set parked (ergo_set_join writes it at
-       its end, so each Wait reads its own join's): only a Wait that parked
-       is ended by its fiber's stop. */
-    uint32_t waited;
+    /* The fibers whose last join of the Set parked (ergo_set_waited writes
+       it at a join's end, the Wait after it takes its own back): only a
+       Wait that parked is ended by its fiber's stop. */
+    SetWaited *waited;
 } ErgoSet;
 
 #define SET_FAIL ((sizeof(ErgoSet) + 15u) & ~(size_t)15u)
@@ -204,6 +217,13 @@ void ergo_set_drop_payload(void *h) {
     if (s->defect != NULL) {
         ergo_defect_cell_drop(s->defect);
     }
+    /* Joins no Wait followed (a Stop's). */
+    while (s->waited != NULL) {
+        SetWaited *w = s->waited;
+        s->waited = w->next;
+        ergo_free(w);
+    }
+    ergo_lock_destroy(&s->mu);
 }
 
 static void *set_make(const ErgoTypeDesc *fail, int64_t kind, int64_t poff, void *decide) {
@@ -220,7 +240,8 @@ static void *set_make(const ErgoTypeDesc *fail, int64_t kind, int64_t poff, void
     s->running = 0;
     s->waiters = NULL;
     s->members = NULL;
-    s->waited = 0u;
+    s->waited = NULL;
+    ergo_lock_init(&s->mu);
     return s;
 }
 
@@ -240,11 +261,19 @@ void *ergo_tasks_set_policy(const ErgoTypeDesc *fail, int64_t kind, int64_t limi
     }
     void *d = NULL;
     if (kind == 2 && limit != 0 && decide != NULL) {
+        /* Members on every worker call it. */
+        (void)ergo_closure_share(decide);
         d = ergo_rc_dup(decide);
     }
     return set_make(fail, kind, poff, d);
 }
 
+/* The Set's lock, for ergo_task_fiber.c, which reads and writes the words
+   below under it. */
+ErgoLock *ergo_set_lock(void *h);
+ErgoLock *ergo_set_lock(void *h) { return &((ErgoSet *)h)->mu; }
+
+/* The next member's id; under the Set's lock. */
 int64_t ergo_set_take_id(void *h) {
     ErgoSet *s = (ErgoSet *)h;
     int64_t id = s->next_id;
@@ -252,14 +281,24 @@ int64_t ergo_set_take_id(void *h) {
     return id;
 }
 
+static int set_is_closed(ErgoSet *s) {
+    ergo_lock(&s->mu);
+    int closed = s->closed != 0u;
+    ergo_unlock(&s->mu);
+    return closed;
+}
+
 int64_t ergo_set_member_run(void *h, void *body, uint64_t tags, int64_t id);
 
 int64_t ergo_set_go(void *h, void *body, uint64_t tags) {
     ErgoSet *s = (ErgoSet *)h;
+    ergo_lock(&s->mu);
     if (s->closed != 0u) {
+        ergo_unlock(&s->mu);
         return 1;
     }
     int64_t id = ergo_set_take_id(h);
+    ergo_unlock(&s->mu);
     (void)ergo_set_member_run(h, body, tags, id);
     return 0;
 }
@@ -275,18 +314,21 @@ uint8_t *ergo_set_member_buf(void *h) { return task_buf(((ErgoSet *)h)->fail->si
 static int64_t set_member_end(ErgoSet *s, uint8_t *buf, int64_t tag, uint64_t tags) {
     int64_t closes = 0;
     if (tag != 0) {
-        if (s->closed != 0u || s->kind == 1) {
-            uint8_t *e = task_buf(s->fail->size);
-            task_fail_as(e, buf, tag, tags, s->poff, s->fail->size);
-            ergo_desc_drop(s->fail, e);
-            ergo_free(e);
-        } else {
+        uint8_t *e = task_buf(s->fail->size);
+        task_fail_as(e, buf, tag, tags, s->poff, s->fail->size);
+        (void)ergo_desc_share(s->fail, e);
+        ergo_lock(&s->mu);
+        if (s->closed == 0u && s->kind != 1) {
             s->closed = 1u;
             closes = 1;
-            task_fail_as(set_fail(s), buf, tag, tags, s->poff, s->fail->size);
-            (void)ergo_desc_share(s->fail, set_fail(s));
+            task_copy(set_fail(s), e, s->fail->size);
             s->failed = 1u;
         }
+        ergo_unlock(&s->mu);
+        if (closes == 0) {
+            ergo_desc_drop(s->fail, e);
+        }
+        ergo_free(e);
     }
     ergo_free(buf);
     return closes;
@@ -296,6 +338,7 @@ void ergo_set_member_end(void *h, uint8_t *buf, int64_t tag, uint64_t tags) {
     (void)set_member_end((ErgoSet *)h, buf, tag, tags);
 }
 
+/* Under the Set's lock, as the words after it. */
 int32_t ergo_set_closed(void *h) { return ((ErgoSet *)h)->closed != 0u; }
 
 int64_t *ergo_set_running_word(void *h) { return &((ErgoSet *)h)->running; }
@@ -304,43 +347,85 @@ void **ergo_set_waiters_word(void *h) { return &((ErgoSet *)h)->waiters; }
 
 void **ergo_set_members_word(void *h) { return &((ErgoSet *)h)->members; }
 
-uint32_t *ergo_set_waited_word(void *h);
-uint32_t *ergo_set_waited_word(void *h) { return &((ErgoSet *)h)->waited; }
+/* Takes the running fiber's note off the Set's list: whether its last
+   join of the Set parked. The Set's lock is held. */
+static int set_take_waited(ErgoSet *s) {
+    void *me = exits_now();
+    SetWaited **at = &s->waited;
+    while (*at != NULL && (*at)->who != me) {
+        at = &(*at)->next;
+    }
+    SetWaited *w = *at;
+    if (w == NULL) {
+        return 0;
+    }
+    *at = w->next;
+    ergo_free(w);
+    return 1;
+}
+
+/* Notes whether the running fiber's join of the Set parked, in place of
+   its last note; under the Set's lock. */
+void ergo_set_waited(void *h, int did_park);
+void ergo_set_waited(void *h, int did_park) {
+    ErgoSet *s = (ErgoSet *)h;
+    (void)set_take_waited(s);
+    if (did_park) {
+        SetWaited *w = (SetWaited *)ergo_alloc(sizeof(SetWaited));
+        w->who = exits_now();
+        w->next = s->waited;
+        s->waited = w;
+    }
+}
 
 void ergo_set_wait(void *out, void *h, uint64_t e_off) {
     ErgoSet *s = (ErgoSet *)h;
     uint8_t *o = (uint8_t *)out;
-    if (s->defect != NULL) {
+    ergo_lock(&s->mu);
+    int parked = set_take_waited(s);
+    ErgoDefectCell *d = s->defect;
+    s->defect = NULL;
+    int failed = s->failed != 0u;
+    ergo_unlock(&s->mu);
+    if (d != NULL) {
         /* The Set's defects are raised once (Go's Wait raises the failure
            joined with them, a cause of its own, and clears them). */
-        ErgoDefectCell *d = s->defect;
-        s->defect = NULL;
-        if (s->failed != 0u) {
+        if (failed) {
             d->cause_count += 1;
         }
         ergo_raise_recorded_defect(d);
     }
-    if (s->waited != 0u) {
+    if (parked) {
         /* The waiter was stopped while it waited (Go's Set.Wait checks its
            stop after each park, and only then). */
         ergo_unwind_stop();
     }
-    if (s->failed == 0u) {
+    if (!failed) {
         if (s->fail != NULL) {
             task_zero(o + e_off, s->fail->size);
         }
         *(int64_t *)o = 0;
         return;
     }
+    /* Written once, before failed was, and shared: read without the lock. */
     task_copy(o + e_off, set_fail(s), s->fail->size);
     ergo_desc_dup(s->fail, o + e_off);
     *(int64_t *)o = 1;
 }
 
-void ergo_set_stop(void *h) { ((ErgoSet *)h)->closed = 1u; }
+void ergo_set_stop(void *h) {
+    ErgoSet *s = (ErgoSet *)h;
+    ergo_lock(&s->mu);
+    s->closed = 1u;
+    ergo_unlock(&s->mu);
+}
 
 int64_t ergo_set_len(void *h) {
-    return ((ErgoSet *)h)->running;
+    ErgoSet *s = (ErgoSet *)h;
+    ergo_lock(&s->mu);
+    int64_t n = s->running;
+    ergo_unlock(&s->mu);
+    return n;
 }
 
 typedef void (*ExitBody)(void *arg);
@@ -373,7 +458,7 @@ typedef struct ErgoTask {
     int64_t tag;
     uint32_t taken;
     /* Whether a join read the task's defect (ExitOf, OutcomeOf, Wait). */
-    uint32_t observed;
+    _Atomic uint32_t observed;
     /* The defect that ended the run (status 2), or NULL. */
     ErgoDefectCell *defect;
     /* The fiber a spawned task runs on until ergo_task_join takes it
@@ -478,7 +563,9 @@ void ergo_task_run(void *h, void *body, uint64_t tags, int64_t poff) {
     } else if ((k->tag = run.tag) == 0) {
         task_copy(task_held(k), buf, k->t->size);
     } else {
+        /* Two tasks may each read it: every read takes a reference. */
         task_fail_as(task_held(k), buf, k->tag, tags, poff, k->e->size);
+        (void)ergo_desc_share(k->e, task_held(k));
     }
     ergo_free(buf);
 }
@@ -885,20 +972,25 @@ static int64_t set_member_end(ErgoSet *s, uint8_t *buf, int64_t tag, uint64_t ta
    closes, the defect is kept for Wait). 1 when this end closed the Set:
    the member's fiber then stops the others. */
 static int64_t set_member_defect_end(ErgoSet *s, ErgoDefectCell *d) {
-    if (s->kind == 1 && s->closed == 0u) {
+    if (s->kind == 1 && !set_is_closed(s)) {
         if (d->msg != NULL && d->msg_len > 0) {
             (void)ergo_write(2, d->msg, d->msg_len);
         }
         ergo_defect_cell_drop(d);
         return 0;
     }
+    ergo_lock(&s->mu);
     int64_t closes = s->closed == 0u;
     s->closed = 1u;
-    if (s->defect == NULL) {
-        s->defect = d;
-    } else {
+    int joined = s->defect != NULL;
+    if (joined) {
         s->defect->defect_count += 1;
         s->defect->cause_count += 1;
+    } else {
+        s->defect = d;
+    }
+    ergo_unlock(&s->mu);
+    if (joined) {
         ergo_defect_cell_drop(d);
     }
     return closes;
@@ -910,13 +1002,13 @@ static int64_t set_member_defect_end(ErgoSet *s, ErgoDefectCell *d) {
    id a wait >= 0 (a positive wait is slept on the Scheduler by the Ergo
    decide body), after which the Set is still open and no stop came. */
 static int set_restarts(ErgoSet *s, int64_t id) {
-    if (s->kind != 2 || s->decide == NULL || s->closed != 0u || exit_stop_requested()) {
+    if (s->kind != 2 || s->decide == NULL || set_is_closed(s) || exit_stop_requested()) {
         return 0;
     }
     int64_t idv = id;
     int64_t waitv = 0;
     int64_t dtag = ergo_call_closure(s->decide, &idv, &waitv);
-    return dtag == 0 && waitv >= 0 && s->closed == 0u && !exit_stop_requested();
+    return dtag == 0 && waitv >= 0 && !set_is_closed(s) && !exit_stop_requested();
 }
 
 /* ergo_set_member_run runs a Set member's body under a boundary until its
@@ -988,22 +1080,33 @@ static void exit_call_action(void *a) {
    the running fiber, masked (I2: a stop waits until the action ends) and
    under a boundary of its own, so a defect inside it ends only it: the
    owned defect is answered, the caller joins it and runs the remaining
-   actions. */
-static ErgoDefectCell *exit_run_one(void *a) {
+   actions. A stop raised inside it (a Wait on a task a stop ended) ends
+   only it too, and sets *stopped; an action no stop ended leaves *stopped
+   as it was, so one word folds a whole segment's answers. */
+static ErgoDefectCell *exit_run_action(void *a, int64_t *stopped) {
     ErgoExits *x = exits_now();
     ErgoFiber *f = exit_fiber_now();
     if (f != NULL) {
         atomic_fetch_add_explicit(&f->mask, 1u, memory_order_seq_cst);
     }
     x->in_action++;
-    int64_t stopped = 0;
-    ErgoDefectCell *d = exit_contain(x, exit_call_action, a, &stopped);
+    int64_t raised = 0;
+    ErgoDefectCell *d = exit_contain(x, exit_call_action, a, &raised);
+    *stopped |= raised;
     x->in_action--;
     ergo_closure_drop(a);
     if (f != NULL) {
         atomic_fetch_sub_explicit(&f->mask, 1u, memory_order_seq_cst);
     }
     return d;
+}
+
+/* exit_run_one is one action of a fiber that unwinds: a stop it raised
+   changes nothing, for the fiber unwinds for a stop already, or for a
+   defect, which is the end before a stop. */
+static ErgoDefectCell *exit_run_one(void *a) {
+    int64_t stopped = 0;
+    return exit_run_action(a, &stopped);
 }
 
 /* exit_unwind_down runs x's actions above depth base, innermost first,
@@ -1040,19 +1143,23 @@ void ergo_on_exit(void *body) { exit_push(exits_now(), ergo_rc_dup(body)); }
 _Noreturn static void exit_raise(ErgoDefectCell *c);
 
 /* Leave runs the segment's actions; a defect one raised is raised after
-   the segment's other actions ran (Go's panic in a deferred call). */
+   the segment's other actions ran (Go's panic in a deferred call), and
+   with no defect so is a stop one raised (runtime/v1 exits.go, end): the
+   frame's task ends stopped. Outside every boundary (Main's top) there is
+   no task to end, and the stop is dropped. */
 void ergo_exit_leave(void) {
     ErgoExits *x = exits_now();
     ErgoDefectCell *first = NULL;
+    int64_t stopped = 0;
     while (x->len > 0u) {
         void *a = exit_slots(x)[--x->len];
         if (a == NULL) {
             break;
         }
-        ergo_defect_cell_record(&first, exit_run_one(a));
+        ergo_defect_cell_record(&first, exit_run_action(a, &stopped));
     }
     exit_settle(x);
-    if (first != NULL) {
+    if (first != NULL || (stopped != 0 && x->boundary != NULL)) {
         exit_raise(first);
     }
 }
@@ -1163,6 +1270,8 @@ _Noreturn void ergo_die_raise(const uint8_t *text, int64_t n, const ErgoTypeDesc
     }
     ergo_free(b);
     if (desc != NULL && payload != NULL) {
+        /* Two tasks may each read the payload of the defect they join. */
+        (void)ergo_desc_share(desc, (void *)(uintptr_t)payload);
         (void)ergo_defect_cell_set_payload(c, desc, payload, type_key, type_key_len);
     }
     exit_raise(c);

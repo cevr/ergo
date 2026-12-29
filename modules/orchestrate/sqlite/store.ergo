@@ -209,7 +209,16 @@ func executeTx(env orchestrate.Envelope) orchestrate.ExecuteResult fails orchest
 				sql.Text{encodeEvent(ev)},
 			},
 		)
-		try applyEventSQL(ev, seq)
+		match ev {
+		case orchestrate.CommandAccepted as e:
+			if e.Command == env.Command {
+				try insertCommandTx(e, payloadJSON, digest)
+			} else {
+				try applyEventSQL(ev, seq)
+			}
+		case _:
+			try applyEventSQL(ev, seq)
+		}
 	}
 	orchestrate.ExecuteResult{Seq: seq, Events: events, Duplicate: events.Len() == 0}
 }
@@ -293,6 +302,66 @@ func Events(s Store, fromSeq int) []orchestrate.StoredEvent fails orchestrate.St
 // Events reads all persisted WAL events with Seq > fromSeq in ascending order.
 func Events(w WALStore, fromSeq int) []orchestrate.StoredEvent fails orchestrate.StoreFailed needs go.Foreign {
 	try readOn(w.db, w.err, func() []orchestrate.StoredEvent fails orchestrate.StoreFailed needs sql.Tx { try queryEventsTx(fromSeq) })
+}
+
+// LastSeq is the largest Seq of the stored events.
+func LastSeq(s Store) int fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() int fails orchestrate.StoreFailed needs sql.Tx { try lastSeqTx() })
+}
+
+// LastSeq is the largest Seq of the stored events on WALStore.
+func LastSeq(w WALStore) int fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() int fails orchestrate.StoreFailed needs sql.Tx { try lastSeqTx() })
+}
+
+// CommandEvents returns the events the command id appended, by the index on their command.
+func CommandEvents(s Store, id orchestrate.CommandID) []orchestrate.Event fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []orchestrate.Event fails orchestrate.StoreFailed needs sql.Tx { try queryCommandEventsTx(id) })
+}
+
+// CommandEvents returns the events the command id appended, by the index on their command on WALStore.
+func CommandEvents(w WALStore, id orchestrate.CommandID) []orchestrate.Event fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []orchestrate.Event fails orchestrate.StoreFailed needs sql.Tx { try queryCommandEventsTx(id) })
+}
+
+// CommandRows returns the rows env's command reads and writes, each by its key.
+func CommandRows(s Store, env orchestrate.Envelope) orchestrate.State fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx { try commandRowsTx(env) })
+}
+
+// CommandRows returns the rows env's command reads and writes, each by its key on WALStore.
+func CommandRows(w WALStore, env orchestrate.Envelope) orchestrate.State fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx { try commandRowsTx(env) })
+}
+
+// Standing reads the State without its logs, with the sessions of the scope, by the tables' own rows.
+func Standing(s Store, sessions option.Option[orchestrate.SessionScope]) orchestrate.State fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx { try standingTx(sessions) })
+}
+
+// Standing reads the State without its logs, with the sessions of the scope, by the tables' own rows on WALStore.
+func Standing(w WALStore, sessions option.Option[orchestrate.SessionScope]) orchestrate.State fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx { try standingTx(sessions) })
+}
+
+// Lanes returns every lane.
+func Lanes(s Store) Map[orchestrate.LaneKey, orchestrate.Lane] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() Map[orchestrate.LaneKey, orchestrate.Lane] fails orchestrate.StoreFailed needs sql.Tx { try lanesWhereTx("", []sql.Value{}) })
+}
+
+// Lanes returns every lane on WALStore.
+func Lanes(w WALStore) Map[orchestrate.LaneKey, orchestrate.Lane] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() Map[orchestrate.LaneKey, orchestrate.Lane] fails orchestrate.StoreFailed needs sql.Tx { try lanesWhereTx("", []sql.Value{}) })
+}
+
+// Runs returns every run the store holds a row of.
+func Runs(s Store) []orchestrate.RunKey fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []orchestrate.RunKey fails orchestrate.StoreFailed needs sql.Tx { try queryRunsTx() })
+}
+
+// Runs returns every run the store holds a row of on WALStore.
+func Runs(w WALStore) []orchestrate.RunKey fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []orchestrate.RunKey fails orchestrate.StoreFailed needs sql.Tx { try queryRunsTx() })
 }
 
 // UnknownRows counts the stored commands and events whose tag this binary does not know.

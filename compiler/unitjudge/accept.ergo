@@ -310,53 +310,100 @@ func digitsValue(s string) int {
 	v
 }
 
-// acceptVerifyMutantsReceipt says whether output carries a green receipt
-// from bin/ergo-self verify mutants: a full-judge summary that kills every
-// judged row and judged at least one, a check-apply that names no row
-// that does not apply, or a check-touched that found no touched row.
-func acceptVerifyMutantsReceipt(output string) bool {
+// acceptVerifyMutantsReceipt is why output carries no green receipt from
+// bin/ergo-self verify mutants, or "" when it carries one: a full-judge
+// summary that kills every judged row and judged at least one, a check-apply
+// that names no row that does not apply, or a check-touched that found no
+// touched row. A receipt with 0 judged rows is refused, and one whose rows are
+// all gap rows is refused by that name, since a gap row is one no judge runs
+// and its unit names the run by hand instead.
+func acceptVerifyMutantsReceipt(output string) string {
+	let mut onlyGap = false
 	for line in strings.Split(output, "\n") {
-		if strings.HasPrefix(line, "summary: ") && acceptSummaryKillsEveryJudgedRow(line) {
-			return true
+		if strings.HasPrefix(line, "summary: ") {
+			let counts = acceptSummaryCounts(line)
+			if acceptSummaryKillsEveryJudgedRow(counts) {
+				return ""
+			}
+			if acceptSummaryHasOnlyGapRows(counts) {
+				onlyGap = true
+			}
 		}
 		if line == "check-apply: 0 rows do not apply" {
-			return true
+			return ""
 		}
 		if strings.HasPrefix(line, "no row touched since ") {
-			return true
+			return ""
 		}
 	}
-	false
+	if onlyGap {
+		return "only gap rows touched: nothing is judged; name the run by hand that judges them"
+	}
+	"no Ergo runner receipt in a verify mutants segment: want a summary that kills every judged row, check-apply: 0 rows do not apply, or no row touched since BASE"
 }
 
-// acceptSummaryKillsEveryJudgedRow parses a FormatReportText summary line
+// acceptSummaryCounts reads the six counts of a FormatReportText summary line
 // ("summary: K killed, S survived, I invalid, U unjudged, G gap, X skipped")
-// and says whether at least one row was judged and every judged row was
-// killed.
-func acceptSummaryKillsEveryJudgedRow(line string) bool {
+// in that order; a line of another form has none.
+func acceptSummaryCounts(line string) []int {
 	let rest = line.Slice("summary: ".Len(), line.Len())
 	let parts = strings.Split(rest, ", ")
 	let labels = []string{" killed", " survived", " invalid", " unjudged", " gap", " skipped"}
 	if parts.Len() != labels.Len() {
-		return false
+		return []int{}
 	}
 	let mut nums = []int{}
 	let mut i = 0
 	for part in parts {
 		let label = labels[i]
 		if !strings.HasSuffix(part, label) {
-			return false
+			return []int{}
 		}
 		let d = part.Slice(0, part.Len()-label.Len())
 		if !allDigits(d) {
-			return false
+			return []int{}
 		}
 		nums = nums.Append(digitsValue(d))
 		i = i + 1
 	}
-	let killed = nums[0]
-	let judged = nums[0] + nums[1] + nums[2] + nums[3]
-	judged >= 1 && killed == judged
+	nums
+}
+
+// acceptSummaryKillsEveryJudgedRow says whether a summary's counts judged at
+// least one row and killed every judged row.
+func acceptSummaryKillsEveryJudgedRow(counts []int) bool {
+	if counts.Len() != 6 {
+		return false
+	}
+	let judged = counts[0] + counts[1] + counts[2] + counts[3]
+	judged >= 1 && counts[0] == judged
+}
+
+// acceptSummaryHasOnlyGapRows says whether a summary's counts judged no row
+// and left at least one out for its gap.
+func acceptSummaryHasOnlyGapRows(counts []int) bool {
+	if counts.Len() != 6 {
+		return false
+	}
+	counts[0]+counts[1]+counts[2]+counts[3] == 0 && counts[4] >= 1
+}
+
+// AReceiptOfOnlyGapRowsIsRefusedByName: the output of a check-touched run
+// over gap rows alone (the text of a run over evict's live-head-misses-lanes,
+// with a seeded number of gap and skipped rows) is refused by the one reason
+// that says nothing is judged; a killed row beside the gap rows makes the
+// receipt green, and a summary with no row at all is refused as no receipt.
+law AReceiptOfOnlyGapRowsIsRefusedByName(seed uint64) {
+	let gaps = int(seed%uint64(4)) + 1
+	let skipped = int(seed % uint64(3))
+	let seg = "cd compiler && ../bin/ergo-self verify mutants --check-touched BASE ./evict"
+	let gapText = "known gaps: \(gaps)\n" + strings.Repeat("  GAP live-head-misses-lanes: not-run-crunch\n", gaps)
+	let onlyGap = JudgeAcceptOutput(seg, 0, gapText+"summary: 0 killed, 0 survived, 0 invalid, 0 unjudged, \(gaps) gap, \(skipped) skipped\n")
+	let withKill = JudgeAcceptOutput(seg, 0, gapText+"summary: 1 killed, 0 survived, 0 invalid, 0 unjudged, \(gaps) gap, \(skipped) skipped\n")
+	let noRow = JudgeAcceptOutput(seg, 0, "summary: 0 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, \(skipped) skipped\n")
+		onlyGap.Len() == 1 && strings.HasPrefix(onlyGap[0], "only gap rows touched: nothing is judged") &&
+		withKill.Len() == 0 &&
+		noRow.Len() == 1 && strings.HasPrefix(noRow[0], "no Ergo runner receipt")
 }
 
 // NoTestsRan says whether an output carries the marker a test runner
@@ -411,8 +458,9 @@ func JudgeAcceptOutput(seg string, code int, output string) []string {
 		}
 	}
 	if strings.Contains(seg, "verify mutants") {
-		if !acceptVerifyMutantsReceipt(output) {
-			reasons = reasons.Append("no Ergo runner receipt in a verify mutants segment: want a summary that kills every judged row, check-apply: 0 rows do not apply, or no row touched since BASE")
+		let why = acceptVerifyMutantsReceipt(output)
+		if why != "" {
+			reasons = reasons.Append(why)
 		}
 	}
 	if code != 0 {

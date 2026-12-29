@@ -1,0 +1,35 @@
+{
+  "about": "compiler/nb2/opt: mid-level MIR optimization passes (small-leaf inlining).",
+  "mutants": [
+    {
+      "name": "nb2-opt-inline-keeps-the-callees-labels",
+      "origin": "wf10 NB2-OPT-A-SMALL-LEAF-FUNCTION-IS-INLINED-WHERE-THE-COMPILER-HAS-NO-INLINER-AND-CALLS-IT-FOR-EACH-BYTE r1",
+      "file": "compiler/nb2/opt/inline.ergo",
+      "decl": "inlineSpliceFunc",
+      "from": "\t\tlet labelBase = labels\n",
+      "to": "\t\tlet labelBase = 0\n",
+      "rule": "Splicing a leaf callee renumbers its labels past the caller's labels; keeping the callee's original label numbers collides with the caller's labels and corrupts control flow.",
+      "killers": ["compiler/nb2/opt:law:InlinedProgramsMeanWhatTheyMeant"]
+    },
+    {
+      "name": "nb2-opt-inline-takes-nothing",
+      "origin": "wf10 NB2-OPT-A-SMALL-LEAF-FUNCTION-IS-INLINED-WHERE-THE-COMPILER-HAS-NO-INLINER-AND-CALLS-IT-FOR-EACH-BYTE r1",
+      "file": "compiler/nb2/opt/inline.ergo",
+      "decl": "inlineQualifies",
+      "from": "\tif n == 0 || n > inlineMaxIns {\n",
+      "to": "\tif n == 0 || n <= inlineMaxIns {\n",
+      "rule": "A leaf callee of at most inlineMaxIns instructions qualifies for inlining; turning the size test round takes no small leaf while leaving InlinedProgramsMeanWhatTheyMeant green.",
+      "killers": ["compiler/nb2/opt:law:ACallOfASmallLeafIsGone"]
+    },
+    {
+      "name": "nb2-opt-inline-takes-div",
+      "origin": "wf10 NB2-OPT-A-SMALL-LEAF-FUNCTION-IS-INLINED-WHERE-THE-COMPILER-HAS-NO-INLINER-AND-CALLS-IT-FOR-EACH-BYTE r1",
+      "file": "compiler/nb2/opt/inline.ergo",
+      "decl": "inlineLeafOp",
+      "from": "\t\treturn bt >= 0 && bt < st.scalar.Len() && st.scalar[bt] && insC != mir.BDiv && insC != mir.BRem && insC != mir.BShl && insC != mir.BShr\n",
+      "to": "\t\treturn bt >= 0 && bt < st.scalar.Len() && st.scalar[bt] && insC != mir.BRem && insC != mir.BShl && insC != mir.BShr\n",
+      "rule": "A callee with integer division (BDiv) can raise a defect and is not in leafOp, so it must not qualify for inlining.",
+      "killers": ["compiler/nb2/opt:law:ACallOfASmallLeafIsGone"]
+    }
+  ]
+}

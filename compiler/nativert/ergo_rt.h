@@ -489,6 +489,8 @@ void *ergo_task_alarm_arm(void *alarms, void *task, int64_t d);
 int64_t ergo_task_alarm_cancel(void *h);
 int64_t ergo_task_alarm_settle(void *tl, int64_t now);
 int ergo_task_alarm_next(void *tl, int64_t *at);
+void ergo_timeline_alarm_armed(void *tl);
+void ergo_timeline_alarm_left(void *tl);
 void ergo_task_alarm_settle_ended(void);
 int64_t ergo_queue_len(void *h);
 void ergo_queue_drain(ErgoSlice *out, void *h);
@@ -814,6 +816,17 @@ void *ergo_map_val_at(const ErgoMap *m, int64_t i);
 void ergo_map_drop(ErgoMap *m);
 /* Marks m and what it holds shared: ergo_rc_share's walk for a map. */
 uint32_t ergo_map_share(ErgoMap *m);
+/* The seed every map's keys are hashed with: 8 bytes of the system's
+   random source, read when the process makes its first map; a failed read
+   ends the process. Nothing a program prints depends on it (iteration is
+   insertion order). The two entries below are for ergo_map_test.c only:
+   ergo_map_seed_from forgets the seed and the count and reads the next
+   one from source (NULL is the system's), so a map made before it answers
+   no lookup until its own seed is back; ergo_map_seed_read gives the seed
+   (0: not drawn yet) and how often a source was read. */
+typedef int64_t (*ErgoMapSeedSource)(void *buf, size_t n);
+void ergo_map_seed_from(ErgoMapSeedSource source);
+uint64_t ergo_map_seed_read(uint32_t *reads);
 
 /* Scoped O(1) chunked bump arena */
 

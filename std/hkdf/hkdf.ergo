@@ -1,0 +1,275 @@
+// Package hkdf is HMAC-based key derivation (RFC 5869) and TLS 1.3's
+// HKDF-Expand-Label (RFC 8446 section 7.1), over SHA-256 and SHA-384, the
+// hashes of TLS 1.3's cipher suites (docs/specs/crypto-tls.md, CR-1). It is
+// Go's crypto/hkdf over Ergo's strings, which hold bytes, with the hash a
+// union, as hmac's is; where Go panics or gives an error text for a length
+// out of bounds, Expand and ExpandLabel fail BadLength.
+
+import hex
+import hmac
+import sha512
+import strings
+
+// SHA256 is HKDF-SHA-256: 32-byte keys, at most 8160 bytes expanded.
+type SHA256 {}
+
+// SHA384 is HKDF-SHA-384: 48-byte keys, at most 12240 bytes expanded.
+type SHA384 {}
+
+// Hash is the hash of a derivation.
+type Hash = SHA256 | SHA384
+
+// Size is the bytes of h's digest: the length of Extract's key.
+func Size(h Hash) int {
+	match h {
+	case SHA256:
+		32
+	case SHA384:
+		48
+	}
+}
+
+// Output is the bytes a caller asks for: 0 to 255 digests.
+type Output {}
+
+// Label is ExpandLabel's label with "tls13 " before it: at most 255 bytes.
+type Label {}
+
+// Context is ExpandLabel's context: at most 255 bytes.
+type Context {}
+
+// Part is the part of a derivation a length bounds.
+type Part = Output | Label | Context
+
+// BadLength is a part whose length is not in 0..Max.
+type BadLength { Part Part, Length int, Max int }
+
+// hkdf256 is the HMAC-SHA-256 of one key, its pads hashed.
+type hkdf256 { key hmac.Keyed }
+
+// hkdf384 is the HMAC-SHA-384 of one key: the states after its two pads.
+type hkdf384 { inner sha512.Prefix384, outer sha512.Prefix384 }
+
+// hkdfKeyed is an HMAC whose key is hashed: each tag costs its message.
+type hkdfKeyed = hkdf256 | hkdf384
+
+// hkdfPad is RFC 2104's pad of a key of at most 128 bytes: key XOR fill,
+// filled to SHA-384's block.
+func hkdfPad(key string, fill byte) string {
+	let mut b = MakeSlice[byte](128)
+	for i in 0..128 {
+		b = b.Append(if i < key.Len() { key[i] ^ fill } else { fill })
+	}
+	b.Text()
+}
+
+// hkdfBlocks256 is the 64-byte blocks SHA-256 pads n bytes to. hmac gives
+// no count, so the SHA-256 work is counted with it where hmac is called.
+func hkdfBlocks256(n int) int { (n+8)/64 + 1 }
+
+// hkdfKey is the HMAC of key, and the blocks its making compressed: the two
+// pads, and a key longer than a block hashed first.
+func hkdfKey(h Hash, key string) (hkdfKeyed, int) {
+	match h {
+	case SHA256:
+		let long = if key.Len() > 64 { hkdfBlocks256(key.Len()) } else { 0 }
+		(hkdf256{hmac.Key(hmac.SHA256, key)}, 2 + long)
+	case SHA384:
+		let mut k = key
+		let mut long = 0
+		if key.Len() > 128 {
+			let d, blocks = sha512.DigestWork(sha512.NewPrefix384(""), key)
+			k = d
+			long = blocks
+		}
+		let inner = sha512.NewPrefix384(hkdfPad(k, byte(0x36)))
+		let outer = sha512.NewPrefix384(hkdfPad(k, byte(0x5c)))
+		(hkdf384{inner: inner, outer: outer}, long + sha512.Blocks(inner) + sha512.Blocks(outer))
+	}
+}
+
+// hkdfTag is the HMAC of message under k, and the blocks it compressed.
+func hkdfTag(k hkdfKeyed, message string) (string, int) {
+	match k {
+	case hkdf256 as m:
+		(hmac.Tag(m.key, message), hkdfBlocks256(message.Len()) + 1)
+	case hkdf384 as m:
+		let digest, inner = sha512.DigestWork(m.inner, message)
+		let tag, outer = sha512.DigestWork(m.outer, digest)
+		(tag, inner + outer)
+	}
+}
+
+// Extract is HKDF-Extract (RFC 5869 section 2.2): the pseudorandom key of
+// Size(h) bytes, HMAC of ikm keyed with salt. No salt is the empty text.
+func Extract(h Hash, salt string, ikm string) string {
+	let keyed, _ = hkdfKey(h, salt)
+	let prk, _ = hkdfTag(keyed, ikm)
+	prk
+}
+
+// hkdfBounded fails BadLength when length is not in 0..max.
+func hkdfBounded(part Part, length int, max int) int fails BadLength {
+	if length < 0 || length > max {
+		return BadLength{Part: part, Length: length, Max: max}
+	}
+	length
+}
+
+// hkdfExpand is Expand of a length in bounds, and the blocks it compressed.
+// T(i) is the HMAC of T(i-1), info and the byte i under one key state; the
+// output is one buffer of length bytes, the last T cut to fill it.
+func hkdfExpand(h Hash, prk string, info string, length int) (string, int) {
+	let keyed, pads = hkdfKey(h, prk)
+	let mut work = pads
+	let mut out = MakeSlice[byte](length)
+	let mut last = ""
+	let mut i = 1
+	for out.Len() < length {
+		let message = MakeSlice[byte](last.Len() + info.Len() + 1).AppendString(last).AppendString(info).Append(byte(i))
+		let t, blocks = hkdfTag(keyed, message.Text())
+		work = work + blocks
+		let left = length - out.Len()
+		out = out.AppendString(if left < t.Len() { t[0:left] } else { t })
+		last = t
+		i = i + 1
+	}
+	(out.Text(), work)
+}
+
+// Expand is HKDF-Expand (RFC 5869 section 2.3): length bytes of key
+// material from the pseudorandom key prk for the use info names. Its
+// counter is one byte, so it fails BadLength past 255 digests.
+func Expand(h Hash, prk string, info string, length int) string fails BadLength {
+	let n = try hkdfBounded(Output, length, 255*Size(h))
+	let okm, _ = hkdfExpand(h, prk, info, n)
+	okm
+}
+
+// ExpandLabel is TLS 1.3's HKDF-Expand-Label (RFC 8446 section 7.1): Expand
+// for the info that holds length, "tls13 " and label, and ctx, the RFC's
+// Context. It fails BadLength for a length Expand refuses, and for a label
+// or a context its one length byte cannot hold.
+func ExpandLabel(h Hash, secret string, label string, ctx string, length int) string fails BadLength {
+	let n = try hkdfBounded(Output, length, 255*Size(h))
+	let name = "tls13 " + label
+	let nameLen = try hkdfBounded(Label, name.Len(), 255)
+	let contextLen = try hkdfBounded(Context, ctx.Len(), 255)
+	let head = []byte{byte(n >> 8), byte(n & 0xff), byte(nameLen)}
+	let info = head.AppendString(name).Append(byte(contextLen)).AppendString(ctx)
+	let okm, _ = hkdfExpand(h, secret, info.Text(), n)
+	okm
+}
+
+// hkdfExtracted is one Extract vector and hkdfExpanded one Expand vector,
+// their bytes in hex; hkdfLabeled is one ExpandLabel vector over SHA-256.
+type hkdfExtracted { Hash Hash, Salt string, Ikm string, Prk string }
+
+type hkdfExpanded { Prk string, Info string, Okm string }
+
+type hkdfLabeled { Secret string, Label string, Context string, Okm string }
+
+// hkdfBytes is the bytes a vector's hex text writes, or "not hex".
+func hkdfBytes(s string) string {
+	hex.Decode(s) catch { case hex.Malformed: "not hex" }
+}
+
+// hkdfHexOr is the hex of an expansion, or "refused" for a BadLength.
+func hkdfHexOr(f func() string fails BadLength) string {
+	let okm = f() catch { case BadLength: return "refused" }
+	hex.Encode(okm)
+}
+
+// HkdfOfTheRfcVectors: Extract and Expand give RFC 5869 appendix A.1 to
+// A.3's keys and output; Extract with SHA-384 gives RFC 4231's
+// HMAC-SHA-384 tags (test cases 1, 2 and 6, a key past the block), which
+// Extract is by its definition; and Extract and ExpandLabel give the early
+// and handshake secrets, the client's traffic secret and the server's key
+// and iv of RFC 8448 section 3's handshake.
+law HkdfOfTheRfcVectors() {
+	let extracts = []hkdfExtracted{
+		hkdfExtracted{Hash: SHA256, Salt: "000102030405060708090a0b0c", Ikm: "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b", Prk: "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5"},
+		hkdfExtracted{Hash: SHA256, Salt: "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf", Ikm: "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f", Prk: "06a6b88c5853361a06104c9ceb35b45cef760014904671014a193f40c15fc244"},
+		hkdfExtracted{Hash: SHA256, Salt: "", Ikm: "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b", Prk: "19ef24a32c717b167f33a91d6f648bdf96596776afdb6377ac434c1c293ccb04"},
+		hkdfExtracted{Hash: SHA256, Salt: "", Ikm: "0000000000000000000000000000000000000000000000000000000000000000", Prk: "33ad0a1c607ec03b09e6cd9893680ce210adf300aa1f2660e1b22e10f170f92a"},
+		hkdfExtracted{Hash: SHA256, Salt: "6f2615a108c702c5678f54fc9dbab69716c076189c48250cebeac3576c3611ba", Ikm: "8bd4054fb55b9d63fdfbacf9f04b9f0d35e6d63f537563efd46272900f89492d", Prk: "1dc826e93606aa6fdc0aadc12f741b01046aa6b99f691ed221a9f0ca043fbeac"},
+		hkdfExtracted{Hash: SHA384, Salt: "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b", Ikm: "4869205468657265", Prk: "afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59cfaea9ea9076ede7f4af152e8b2fa9cb6"},
+		hkdfExtracted{Hash: SHA384, Salt: "4a656665", Ikm: "7768617420646f2079612077616e7420666f72206e6f7468696e673f", Prk: "af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649"},
+		hkdfExtracted{Hash: SHA384, Salt: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Ikm: "54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b6579202d2048617368204b6579204669727374", Prk: "4ece084485813e9088d2c63a041bc5b44f9ef1012a2b588f3cd11f05033ac4c60c2ef6ab4030fe8296248df163f44952"},
+	}
+	for v in extracts {
+		assert hex.Encode(Extract(v.Hash, hkdfBytes(v.Salt), hkdfBytes(v.Ikm))) == v.Prk
+	}
+	let expands = []hkdfExpanded{
+		hkdfExpanded{Prk: "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5", Info: "f0f1f2f3f4f5f6f7f8f9", Okm: "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"},
+		hkdfExpanded{Prk: "06a6b88c5853361a06104c9ceb35b45cef760014904671014a193f40c15fc244", Info: "b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff", Okm: "b11e398dc80327a1c8e7f78c596a49344f012eda2d4efad8a050cc4c19afa97c59045a99cac7827271cb41c65e590e09da3275600c2f09b8367793a9aca3db71cc30c58179ec3e87c14c01d5c1f3434f1d87"},
+		hkdfExpanded{Prk: "19ef24a32c717b167f33a91d6f648bdf96596776afdb6377ac434c1c293ccb04", Info: "", Okm: "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"},
+	}
+	for v in expands {
+		assert hkdfHexOr(func() string fails BadLength { try Expand(SHA256, hkdfBytes(v.Prk), hkdfBytes(v.Info), v.Okm.Len()/2) }) == v.Okm
+	}
+	let labels = []hkdfLabeled{
+		hkdfLabeled{Secret: "33ad0a1c607ec03b09e6cd9893680ce210adf300aa1f2660e1b22e10f170f92a", Label: "derived", Context: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", Okm: "6f2615a108c702c5678f54fc9dbab69716c076189c48250cebeac3576c3611ba"},
+		hkdfLabeled{Secret: "1dc826e93606aa6fdc0aadc12f741b01046aa6b99f691ed221a9f0ca043fbeac", Label: "c hs traffic", Context: "860c06edc07858ee8e78f0e7428c58edd6b43f2ca3e6e95f02ed063cf0e1cad8", Okm: "b3eddb126e067f35a780b3abf45e2d8f3b1a950738f52e9600746a0e27a55a21"},
+		hkdfLabeled{Secret: "b67b7d690cc16c4e75e54213cb2d37b4e9c912bcded9105d42befd59d391ad38", Label: "key", Context: "", Okm: "3fce516009c21727d0f2e4e86ee403bc"},
+		hkdfLabeled{Secret: "b67b7d690cc16c4e75e54213cb2d37b4e9c912bcded9105d42befd59d391ad38", Label: "iv", Context: "", Okm: "5d313eb2671276ee13000b30"},
+	}
+	for v in labels {
+		assert hkdfHexOr(func() string fails BadLength { try ExpandLabel(SHA256, hkdfBytes(v.Secret), v.Label, hkdfBytes(v.Context), v.Okm.Len()/2) }) == v.Okm
+	}
+	true
+}
+
+// ExpandHashesItsKeyOnce: n digests of output compress the key's two pads
+// once and then two blocks each, the inner and the outer hash of a message
+// that fits one block; an HMAC keyed anew for each digest makes it 4n.
+law ExpandHashesItsKeyOnce(b uint8) {
+	let n = int(b % uint8(9))
+	let _, work256 = hkdfExpand(SHA256, strings.Repeat("p", 32), "ten bytes.", 32*n)
+	let _, work384 = hkdfExpand(SHA384, strings.Repeat("p", 48), "ten bytes.", 48*n)
+	work256 == 2+2*n && work384 == 2+2*n
+}
+
+// ExpandChainsHmac: SHA-384's Expand is RFC 5869's own definition over
+// Extract, which is HMAC: T(i) = HMAC(prk, T(i-1) | info | i), joined and
+// cut to length, on both sides of a digest's end. No RFC gives SHA-384
+// output past one digest.
+law ExpandChainsHmac() {
+	let prk = Extract(SHA384, "salt", "secret")
+	let mut t = ""
+	let mut all = ""
+	for i in 1..5 {
+		t = Extract(SHA384, prk, t+"info"+strings.FromBytes([]byte{byte(i)}))
+		all = all + t
+	}
+	for length in []int{0, 1, 48, 49, 145} {
+		assert hkdfHexOr(func() string fails BadLength { try Expand(SHA384, prk, "info", length) }) == hex.Encode(all[0:length])
+	}
+	true
+}
+
+// hkdfRefusal is the BadLength of f, or none's: an Output of length 0.
+func hkdfRefusal(f func() string fails BadLength) BadLength {
+	let _ = f() catch { case BadLength as b: return b }
+	BadLength{Part: Output, Length: 0, Max: 0}
+}
+
+// LengthsPastTheirBoundFail: the longest output, label and context pass,
+// one byte more fails with the part, its length and its bound, and so does
+// a negative length.
+law LengthsPastTheirBoundFail() {
+	let none = BadLength{Part: Output, Length: 0, Max: 0}
+	for h in []Hash{SHA256, SHA384} {
+		let max = 255 * Size(h)
+		assert hkdfRefusal(func() string fails BadLength { try Expand(h, "k", "", max) }) == none
+		assert hkdfRefusal(func() string fails BadLength { try Expand(h, "k", "", max+1) }) == BadLength{Part: Output, Length: max + 1, Max: max}
+		assert hkdfRefusal(func() string fails BadLength { try Expand(h, "k", "", -1) }) == BadLength{Part: Output, Length: -1, Max: max}
+		assert hkdfRefusal(func() string fails BadLength { try ExpandLabel(h, "k", "l", "", max+1) }) == BadLength{Part: Output, Length: max + 1, Max: max}
+	}
+	let longest = strings.Repeat("l", 249)
+	let longestCtx = strings.Repeat("c", 255)
+	assert hkdfRefusal(func() string fails BadLength { try ExpandLabel(SHA256, "k", longest, longestCtx, 1) }) == none
+	assert hkdfRefusal(func() string fails BadLength { try ExpandLabel(SHA256, "k", longest+"l", longestCtx, 1) }) == BadLength{Part: Label, Length: 256, Max: 255}
+	assert hkdfRefusal(func() string fails BadLength { try ExpandLabel(SHA256, "k", longest, longestCtx+"c", 1) }) == BadLength{Part: Context, Length: 256, Max: 255}
+	true
+}
