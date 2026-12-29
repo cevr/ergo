@@ -1309,23 +1309,42 @@ func fieldTypes(b mut binder, x dense.ID[syntax.Node]) {
 }
 
 // signature declares a function type's parameters and walks its result
-// and clauses.
+// and its needs row. A fact clause is not walked: it is refused where it
+// stands (diag.FactClauses), as the Go checker refuses it unread.
 func signature(b mut binder, x dense.ID[syntax.Node]) {
 	if syntax.KindOf(b.p.Tree, x) != syntax.KFuncType {
 		walk(b, x)
 		return
 	}
-	// A function type's children are its parameters, then its result and
-	// its clauses, those present.
-	let n = dense.Index(pnode(*b, x))
-	for i in 0..numKids(b.ps, n) {
-		let c = syntax.NodeAt(b.p.Tree, kidAt(b.ps, n, i))
-		if i == 0 {
-			params(b, dense.OptOf(c))
-		} else {
-			typed(b, c)
-		}
+	// Read by field: a row's fact clauses come before its parameters among
+	// its children.
+	let ft = syntax.FuncTypeOf(b.p.Tree, x)
+	params(b, dense.OptOf(ft.Params))
+	typedOpt(b, ft.Results)
+	typedOpt(b, ft.Needs)
+}
+
+// FactClausesLeaveTheParametersDeclared: a function or a function literal
+// with zero to three fact clauses declares its parameters as one with none
+// does: each use in its body is of the local, and no name of a clause is a
+// use (facts.md). Seed n picks the form and the clauses.
+// Mutant: signature-params-are-its-first-child.
+law FactClausesLeaveTheParametersDeclared(n int) {
+	let mut m = (n%128 + 128) % 128
+	let lit = m%2 == 1
+	m = m / 2
+	let mut clauses = ""
+	for _ in 0..3 {
+		clauses = clauses + []string{"", " given x903 > 0", " gives it == x903", " keeps x903 != 0 when x903 > 1"}[m%4]
+		m = m / 4
 	}
+	let src = if lit {
+		"func F903() int {\n\tlet f = func(x903 int) int\(clauses) { x903 + x903 }\n\tf(1)\n}\n"
+	} else {
+		"func F903(x903 int) int\(clauses) { x903 + x903 }\n"
+	}
+	let (u, ps, p) = bindSrc(src)
+	!p.Failed && localDefCount(u, ps, p, "x903") == 1 && localUseCount(u, ps, p, "x903") == 2 && useCount(u, ps, p, "x903") == 2
 }
 
 // pattern declares the names a pattern binds and walks the rest as uses

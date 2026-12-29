@@ -1,4 +1,5 @@
 import compiler/objfmt
+import option
 import slices
 
 // SiteCapability marks a capability call site in Obs.
@@ -150,15 +151,64 @@ func AddRoot(o mut Obs, name string, sym string, typeId uint32) {
 	o.RootType = o.RootType.Append(typeId)
 }
 
+// obsDefOfCount scans o's definitions in row order like DefOf and also
+// returns the number of definition rows inspected.
+func obsDefOfCount(o Obs, name string) (uint32, bool, int) {
+	let mut reads = 0
+	for i in 0..o.DefSym.Len() {
+		reads = reads + 1
+		if o.DefSym[i] == name || o.DefId[i] == name {
+			return (uint32(i), true, reads)
+		}
+	}
+	(uint32(0), false, reads)
+}
+
 // DefOf is the definition row a function symbol name or a definition id
 // names, if one does.
 func DefOf(o Obs, name string) (uint32, bool) {
-	for i in 0..o.DefSym.Len() {
-		if o.DefSym[i] == name || o.DefId[i] == name {
-			return (uint32(i), true)
+	let (row, ok, _) = o.obsDefOfCount(name)
+	(row, ok)
+}
+
+// obsDefIndex indexes an Obs's definitions by symbol and definition id in row
+// order so lookups match DefOf without scanning. reads counts the definition
+// rows inspected while building the index.
+type obsDefIndex {
+	byName Map[string, uint32],
+	reads  int,
+}
+
+func obsNewDefIndex(o Obs) obsDefIndex {
+	let mut byName = Map[string, uint32]{}
+	let n = o.DefSym.Len()
+	for i in 0..n {
+		let row = uint32(i)
+		let sym = o.DefSym[i]
+		match byName.Get(sym) {
+		case option.None:
+			byName[sym] = row
+		case option.Some:
+		}
+		let id = o.DefId[i]
+		if id != sym {
+			match byName.Get(id) {
+			case option.None:
+				byName[id] = row
+			case option.Some:
+			}
 		}
 	}
-	(uint32(0), false)
+	obsDefIndex{byName: byName, reads: n}
+}
+
+func obsLookup(idx obsDefIndex, name string) (uint32, bool, int) {
+	match idx.byName.Get(name) {
+	case option.Some as row:
+		(row.Value, true, 1)
+	case option.None:
+		(uint32(0), false, 1)
+	}
 }
 
 func putStr(w mut objfmt.Buf, p mut objfmt.StrPool, s string) {

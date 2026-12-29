@@ -77,9 +77,12 @@ Sources: the riffs' proposals file (folded in whole), the daily and weekly riffs
 | Dec 27 daily #1 | Round 3 of a unit starts with a ruling, and shows its rounds and tokens | not built | filed Dec 27 (188.5M tokens on two units in rounds 4 and 5) |
 | Dec 27 daily #2 | A round that passes 250 requests tells its orchestrator once | not built | filed Dec 27 (one round of 733 requests, 91.3M, reverted) |
 | Dec 27 daily #3 | A background shell with no new output for 30 minutes sends one notice | not built | filed Dec 27 (a loop of 2 h 49 min beside an idle verifier) |
-| Dec 28 daily #1 | An install does not start turns in idle sessions | not built | filed Dec 28 (84 idle sessions woken by one install, 2.18M written) |
-| Dec 28 daily #2 | A land starts its check at once, whatever the host's load | not built | filed Dec 28 (over 4 hours of waiting in three lands, for checks of about 8 minutes) |
+| Dec 28 daily #1 | An install does not start turns in idle sessions | built, one part open | mods `82e2a6fa`, `c518cdf9`, `52a1e843`, installed Dec 29 with the fork's half: an idle root or a finished worker gets no turn. A worker whose wait was a background shell still wakes to start the wait again (Dec 29 #1) |
+| Dec 28 daily #2 | A land starts its check at once, whatever the host's load | built | `82c7b40e`: the kernel's tests hold the clock; the load wait is gone from the land |
 | Dec 28 daily #3 | A verifier's pass is recorded where the land reads it | not built | filed Dec 28 (six attempts to land one verified change) |
+| Dec 29 daily #1 | A wait for a file is a monitor, not a background shell | not built | filed Dec 29 (110 of the 147 shells lost in two installs on one host were loops waiting for a file) |
+| Dec 29 daily #2 | A child's progress line does not wake its root | not built | filed Dec 29 (125 root wakes with nothing to do, 27.4M prompt tokens in a day) |
+| Dec 29 daily #3 | The pool renews an old Antigravity reading before it holds a start | not built | filed Dec 29 (a reading 138 minutes old held the planner with 3% of the week used) |
 
 ## For Atlas
 
