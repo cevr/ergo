@@ -1,6 +1,6 @@
 # Bench: a performance referee for Ergo
 
-Status: **design record** (STROBE BN0, 2026-11-12). The statistics, the referee machine and the report are **built**: std `bench`, `std/bench/stats.ergo` (BN1), `referee.ergo` (BN2) and `report.ergo` (BN5) ([stdlib.md, Bench statistics](../spec/stdlib.md#bench-statistics)). The host meter, the `bench` declaration, the `ergo bench` command (with `ergo bench report --update`), the gate step and the examples are not built yet ([Not built yet](#not-built-yet)). The terms are defined in [GLOSSARY.md](../../GLOSSARY.md#tooling-and-testing) and nowhere else.
+Status: **design record** (STROBE BN0, 2026-11-12). The statistics, the referee machine and the report are **built**: std `bench`, `std/bench/stats.ergo` (BN1), `referee.ergo` (BN2) and `report.ergo` (BN5) ([stdlib.md, Bench statistics](../spec/stdlib.md#bench-statistics)). The host meter is **built** on Linux (BN3): package `compiler/obs/meter`, whose `Host` is std `bench`'s `Meter`, over the program `bin/ergo-meter` (`compiler/cmd/hostmeter`), a separate installed file only until `bin/ergo-self` is itself built natively (the Go route lowers no `extern c`). The `bench` declaration, the `ergo bench` command (with `ergo bench report --update`), the gate step and the examples are not built yet ([Not built yet](#not-built-yet)). The terms are defined in [GLOSSARY.md](../../GLOSSARY.md#tooling-and-testing) and nowhere else.
 
 Owner, 2026-11-12: "What I want is also something like hona/strobe for ergo - if we could either add support for strobe or just copy it". Ergo copies strobe's method and rules, not its code: strobe (MIT, release 0.32.0) is 127,332 lines of Rust for browsers, native windows, phones, profilers and a daemon; about 4,800 of them are the part Ergo needs (measured: `stats.rs` 856, `validity.rs` 874, `host/spawn.rs` 1,145, `app/report.rs` 740, `app/card.rs` 1,146).
 
@@ -51,12 +51,20 @@ The kind of a counter is a type. An exact counter may stand in a `hold` clause a
 | Counter | Kind | Source |
 | --- | --- | --- |
 | `Copied`: elements copied by a value-semantics append, concat or update | exact | the lowering's counter in bench and test builds |
-| `ChecksLeft` (bounds, nil, divide, shift), `BoxSites`, `DictLoads`, `TextBytes` | exact, one value per build | the build report |
+| `ChecksLeft` (bounds, nil, divide, shift), `BoxSites`, `DictLoads` | exact, one value per build | the build report |
 | `Allocs`, `AllocBytes`, `GCCycles` | exact when `procs 1`; the referee checks that they hold | an exit hook over the runtime's statistics, in bench builds only |
 | a program's own count (`bench.Add("frames", 1)`) | exact | the program, in bench builds only |
-| `Instructions`, `Branches` | counted | `perf_event_open`, user mode, the child's whole tree, events enabled at exec |
+| `Instructions`, `Branches`, `Faults` (page faults) | counted | `perf_event_open`, user mode, the child's whole tree, events enabled at exec |
 | `GCShare` | counted, derived | (the run less the run with `GOGC=off`) over the run |
-| `CPU`, `Wall`, `PeakRSS` | timed | `wait4`'s rusage; the program's own `VmHWM` at exit |
+| `PeakRSS` | counted: a number of pages, given in bytes, and not a time | `wait4`'s `ru_maxrss`: the peak of the tree's largest process, not the tree's sum; `NoMetric` when it is no higher than the meter's own peak, which the kernel carries across the exec |
+| `StartInstructions`, `StartFaults` | counted | the same two events, read by the child at `main`'s first statement and written in its start mark; a child that writes no mark has none (`NoMetric`) |
+| `StartTime` | timed | `CLOCK_MONOTONIC` at `main`'s first statement less the meter's reading just before the spawn, in ns |
+| `CPU`, `Wall` | timed | `wait4`'s rusage, user and system; `CLOCK_MONOTONIC` around the run; in ns |
+| `FileBytes`, `TextBytes`, `RodataBytes`, `DataBytes`, `BssBytes` | exact, one value per build | the program's file and its ELF section headers, by each section's flags (runs, read only, writable, zeroed) |
+
+**How peak and start are judged.** Over pairs, with an interval, as every counted claim is, and never against a bound in seconds or bytes. A gate judges `PeakRSS`, `StartInstructions` and `StartFaults`; `StartTime` is judged over pairs by `ergo bench` and never by a gate.
+
+**The meter.** `ergo-meter [--cpu N] [--bytes N] -- PROGRAM ARGS...` runs the program once and prints `counter NAME VALUE` or `lost NAME REFUSAL` a counter; the program's own output goes to the meter's standard error. The child leads its own process group, runs on one CPU of `ERGO_BENCH_CPUS` (else of the meter's affinity) and starts under `RLIMIT_DATA` (`--bytes`, 8 GiB when left out), which the kernel holds each process to, not their sum. A run that fails or leaves a process in the group loses every counter. The child gets the instruction counter as `ERGO_PERF_FDS=instructions=3`, the page faults as `ERGO_BENCH_FAULTS_FD=4` and the file for its start mark as `ERGO_BENCH_MARK`.
 
 ## The `bench` declaration
 
@@ -127,7 +135,7 @@ The owner's 2026-11-12 rule "decide, don't ask" applies; each decision names its
 - **Q2.** Decided: a `bench` declaration (above). By *Syntax for compiler-known constructs beats special-cased library items*: the checker must know a counter's kind to refuse `hold Instructions`. Reverse by: a library registration read by std `bench`, which loses the check-time refusal.
 - **Q3.** Decided: the card belongs to the batch (Ergo has no CI and no pull requests): batch accept runs `ergo bench --check --base origin/main` and writes the block and the card; no workflow. By *subtract before you add*. Reverse by: a workflow that runs `--check` on push.
 - **Q4.** Decided: no frame or latency numbers now. Reverse by: the strobe emitter, with a journey form designed first.
-- **Q5.** Decided: the one `perf_event_open` call lives in one reviewed `runtime/v1` body, admitted by name, with its invariant (the kernel's 64-byte first `perf_event_attr`) and a test that fails if the size changes; the unsafe rule's "benchmark that shows a gain" clause does not apply to a system call. By the unsafe rule's "only in reviewed `runtime/v1` bodies" and `go.mod` having no dependency. Reverse by: `golang.org/x/sys` as the first dependency.
+- **Q5.** Decided: the one `perf_event_open` call lives in one reviewed `runtime/v1` body, admitted by name, with its invariant (the kernel's 64-byte first `perf_event_attr`) and a test that fails if the size changes; the unsafe rule's "benchmark that shows a gain" clause does not apply to a system call. By the unsafe rule's "only in reviewed `runtime/v1` bodies" and `go.mod` having no dependency. Reverse by: `golang.org/x/sys` as the first dependency. Since 2026-12-25 (BN3) the meter's call is Ergo's own, libc's `syscall` through `extern c` in `compiler/cmd/hostmeter`, with no Go and no C of ours; law `TheEventIsOffUntilExecAndCountsTheWholeTree` holds the 64 bytes.
 - **Q6.** Decided: a timed claim is a paired verdict with its interval, taken at any load; `Unclear` and `Underpowered` are no claim; an absolute target ("under 1.000 s alone on 16 cores") stays a quiet-host item run by hand. By *Measured implementation evidence beats familiar API names* and pillar 7 ("claims need measured evidence"): a paired interval is evidence at any load, a quiet window that never comes is none. Reverse by: keeping the quiet-window rule and judging only counts.
 - **Q7.** Decided: no CPU reservation; the referee pins its child inside the mask it is given. Reverse by: a root-delegated `cpuset` with CPUs kept for the referee.
 - **Q8.** Decided: no contact with strobe's authors; nothing here depends on a change in strobe.
@@ -145,7 +153,7 @@ The owner's 2026-11-12 rule "decide, don't ask" applies; each decision names its
 
 | Unit | What |
 | --- | --- |
-| BN3 | The host meter: the child in its own process group, pinned, under the memory bound, counted with events enabled at exec, `Multiplexed` from the read times. |
+| BN3, darwin | The host meter on darwin/arm64, where every counter is `NoCounter` today. |
 | BN4a, BN4b | The `bench` declaration, its diagnostics and erasure; the `ergo bench` command, its harness, sides, modes, ledger and lock. |
 | BN6 to BN9 | The gate step, the receipt tools, the batch card and the examples' bench files. |
 

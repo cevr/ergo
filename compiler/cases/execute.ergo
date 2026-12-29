@@ -18,11 +18,11 @@ type ExecuteRefusal { What string, Status int, Output string }
 // (internal/cases, Exec): in a fresh empty folder below tmpRoot, with
 // exactly environ's PATH, HOME (that folder) and c's env lines, setup.sh
 // first (`sh CASEDIR/setup.sh CASEDIR`), then program with c's arguments
-// and standard input. Both commands go through bounded, so the setup is
-// within the program's bounds. A setup that fails is an ExecuteRefusal and
-// program does not run. A program that cannot start is a Result of status 1
-// that says why. The folder is removed on every return.
-func Execute(c Case, program string, tmpRoot string, environ Map[string, string], bounded func(cmd exec.Command) exec.Command) exec.Result fails ExecuteRefusal needs exec.Runner | fs.Files | fs.Writes {
+// and standard input. Both commands run with the exec.Runner in force: a
+// caller that bounds them provides a Runner that does. A setup that fails is
+// an ExecuteRefusal and program does not run. A program that cannot start is
+// a Result of status 1 that says why. The folder is removed on every return.
+func Execute(c Case, program string, tmpRoot string, environ Map[string, string]) exec.Result fails ExecuteRefusal needs exec.Runner | fs.Files | fs.Writes {
 	let work = executeFolder(tmpRoot) catch {
 	case fs.NotFound as e:
 		return ExecuteRefusal{What: "make its directory: " + e.Path + ": no such file or directory", Status: 1, Output: ""}
@@ -31,7 +31,7 @@ func Execute(c Case, program string, tmpRoot string, environ Map[string, string]
 	case fs.Failed as e:
 		return ExecuteRefusal{What: "make its directory: " + e.Path + ": " + e.Reason, Status: 1, Output: ""}
 	}
-	let res = executeIn(c, program, work, environ, bounded) catch {
+	let res = executeIn(c, program, work, environ) catch {
 	case ExecuteRefusal as r:
 		executeRemove(work)
 		return r
@@ -51,7 +51,7 @@ func executeRemove(work string) needs fs.Files | fs.Writes {
 	}
 }
 
-func executeIn(c Case, program string, work string, environ Map[string, string], bounded func(cmd exec.Command) exec.Command) exec.Result fails ExecuteRefusal needs exec.Runner | fs.Files {
+func executeIn(c Case, program string, work string, environ Map[string, string]) exec.Result fails ExecuteRefusal needs exec.Runner | fs.Files {
 	let mut env = Map[string, string]{}
 	match environ.Get("PATH") {
 	case option.Some[string] as p:
@@ -68,7 +68,7 @@ func executeIn(c Case, program string, work string, environ Map[string, string],
 	}
 	if c.Setup {
 		let setup = executeCommand("sh", []string{filepath.Join([]string{c.Dir, "setup.sh"}), c.Dir}, work, env)
-		let o = exec.Runner.Run(bounded(setup)) catch {
+		let o = exec.Runner.Run(setup) catch {
 		case exec.NotFound as nf:
 			return ExecuteRefusal{What: "setup.sh could not start: " + nf.Name + ": not found", Status: 1, Output: ""}
 		case exec.Denied as dn:
@@ -88,7 +88,7 @@ func executeIn(c Case, program string, work string, environ Map[string, string],
 			""
 		}
 	}
-	exec.Runner.Run(bounded(executeCommand(program, c.Args, work, env).WithStdin(stdin))) catch {
+	exec.Runner.Run(executeCommand(program, c.Args, work, env).WithStdin(stdin)) catch {
 	case exec.NotFound as nf:
 		exec.Result{Status: 1, Stdout: "", Stderr: nf.Name + ": not found"}
 	case exec.Denied as dn:
@@ -121,8 +121,8 @@ func executeCommand(name string, args []string, work string, env Map[string, str
 // executeHost is the law's exec.Runner: a host with two programs over Mem.
 // "sh" is the case's setup, which makes the file made in its folder and
 // exits SetupStatus; "prog" says what its folder holds and leaves a file
-// there. Either exits 97 for an environment that is not exactly the case's
-// or a command the bound (a Grace of 1s) did not reach.
+// there. Either exits 97 for an environment that is not exactly the case's.
+// Any other command is not found.
 type executeHost { Mem fstest.Memory, SetupStatus int, Laid Map[string, string] } implements exec.Runner
 
 func Run(h executeHost, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
@@ -143,24 +143,24 @@ func Run(h executeHost, c exec.Command) exec.Result fails exec.NotFound | exec.D
 			words = words[1:words.Len()]
 		}
 	}
+	let setup = slices.Equal(words, []string{"sh", "/cases/one/setup.sh", "/cases/one"})
+	if !setup && !slices.Equal(words, []string{"prog", "x=y"}) {
+		return exec.NotFound{Name: c.Name}
+	}
 	let exact = env.Len() == 3 && maps.GetOr(env, "PATH", "") == "/bin" && maps.GetOr(env, "HOME", "") == c.Dir && maps.GetOr(env, "KEY", "") == "a=b"
-	if !exact || c.Grace != 1s {
-		return exec.Result{Status: 97, Stdout: "", Stderr: "environment or bound"}
+	if !exact {
+		return exec.Result{Status: 97, Stdout: "", Stderr: "environment"}
 	}
 	let held = h.Mem.ReadDir(c.Dir) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return exec.Failed{Name: c.Name, Reason: "no folder"}
 	}
-	let setup = slices.Equal(words, []string{"sh", "/cases/one/setup.sh", "/cases/one"})
 	h.Mem.WriteFile(filepath.Join([]string{c.Dir, if setup { "made" } else { "left" }}), "") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return exec.Failed{Name: c.Name, Reason: "no file"}
 	}
 	if setup {
 		return exec.Result{Status: h.SetupStatus, Stdout: "", Stderr: "setup said\n"}
-	}
-	if !slices.Equal(words, []string{"prog", "x=y"}) {
-		return exec.NotFound{Name: c.Name}
 	}
 	exec.Result{Status: 0, Stdout: "holds " + strings.Join(held, ","), Stderr: ""}
 }
@@ -174,8 +174,8 @@ func Env(h executeHost) Map[string, string] { h.Laid }
 // ACaseRunsItsSetupFirst: a case with a setup.sh runs it in the folder the
 // program then runs in, which is otherwise empty (of a run before it too);
 // both see exactly PATH, HOME and the case's entries, whatever the Runner
-// lays under them, and both are bounded. A setup that fails is a refusal
-// that names it, in place of the program's result. No folder is left.
+// lays under them. A setup that fails is a refusal that names it, in place
+// of the program's result. No folder is left.
 law ACaseRunsItsSetupFirst(setup bool, exit uint8, inherits bool) {
 	let mem = fstest.NewMemory()
 	let status = int(exit % uint8(3))
@@ -198,7 +198,7 @@ law ACaseRunsItsSetupFirst(setup bool, exit uint8, inherits bool) {
 		fs.Writes:   mem,
 	} {
 		for _ in 0..2 {
-			let got = c.Execute("prog", "/tmp", environ, func(cmd exec.Command) exec.Command { cmd.WithGrace(1s) }) catch {
+			let got = c.Execute("prog", "/tmp", environ) catch {
 			case ExecuteRefusal as r:
 				exec.Result{Status: r.Status, Stdout: "refused: " + r.What + ": " + r.Output, Stderr: ""}
 			}
