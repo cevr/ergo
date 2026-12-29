@@ -317,11 +317,12 @@ func readTar(data []byte, maxBytes int) Archive fails Unsafe | UnsafeLink | Thro
 		}
 		let flag = data[pos+156]
 		let mut size = try parseNumber(data, pos+124, 12, 0)
-		if x.hasSize {
+		let meta = flag == byte('x') || flag == byte('g') || flag == byte('L') || flag == byte('K')
+		if x.hasSize && !meta {
 			size = x.size
 		}
 		let start = pos + blockSize
-		let carries = flag == byte('0') || flag == byte(0) || flag == byte('7') || flag == byte('x') || flag == byte('g') || flag == byte('L') || flag == byte('K')
+		let carries = flag == byte('0') || flag == byte(0) || flag == byte('7') || meta
 		let length = if carries { size } else { 0 }
 		if length > n-start {
 			return Truncated{Offset: n}
@@ -404,6 +405,47 @@ law GnuLongNameIsRead(seg string) {
 	}
 	let got = Entries(a)
 	got.Len() == 1 && got[0].Path == long && got[0].Kind == File
+}
+
+// tarSizedByPax is a tar of one file: a PAX header whose size record is
+// body.Len(), then one entry per flag of metas (each a record its own header
+// frames, name as its body), then a file entry of body whose own header says
+// one byte more than it holds.
+func tarSizedByPax(metas string, name string, body []byte) []byte {
+	let rec = paxRecord("size", "\(body.Len())")
+	let mut t = padTo(appendHeader([]byte{}, "PaxHeaders/f", "", byte('x'), 420, rec.Len(), 0, "").AppendString(rec))
+	for flag in metas.Bytes() {
+		t = appendHeader(t, "././@LongLink", "", flag, 420, name.Len()+1, 0, "")
+		t = padTo(t.AppendString(name).Append(byte(0)))
+	}
+	t = appendHeader(t, "f", "", byte('0'), 420, body.Len()+1, 0, "")
+	padTo(t.AppendBytes(body)).AppendBytes(zeros(2 * blockSize))
+}
+
+// tarReadsAsOne reports whether t reads as the one file name with body.
+func tarReadsAsOne(t []byte, name string, body []byte) bool {
+	let a = readTar(t, body.Len()) catch {
+	case Unsafe, UnsafeLink, ThroughLink, Malformed, Truncated, Unsupported, LimitExceeded:
+		return false
+	}
+	let got = Entries(a)
+	got.Len() == 1 && got[0].Path == name && got[0].Kind == File && Content(a, 0) == body
+}
+
+// APaxSizeFramesOnlyTheEntryItDescribes: a PAX header's size is the size of
+// the file after it, whatever that file's own header says, and never of a
+// record between the two (a GNU long name or long link, a global header):
+// each is framed by its own header, as Go's reader frames it.
+law APaxSizeFramesOnlyTheEntryItDescribes(seg string, body []byte, pick int) {
+	let name = "d/" + safeSegment(seg) + "/" + strings.Repeat("q", 100) + "/f"
+	let metas = []string{"L", "gL", "KL", "Lg"}[pick&3]
+	tarReadsAsOne(tarSizedByPax(metas, name, body), name, body) && tarReadsAsOne(tarSizedByPax(metas, name, []byte{}), name, []byte{})
+}
+
+// The smallest repro of the fault: a PAX size of 0 before a long name read
+// the name's own block as the next header.
+test APaxSizeOfZeroSkipsNoLongName {
+	assert tarReadsAsOne(tarSizedByPax("L", "n", []byte{}), "n", []byte{})
 }
 
 // HeadersAreChecked: a tar whose header names a path that climbs above the

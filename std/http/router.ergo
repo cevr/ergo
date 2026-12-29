@@ -2,6 +2,7 @@ import json
 import option
 import slices
 import strings
+import testing/allocs
 
 // Route matches exact path segments; :name captures one non-empty segment.
 // Routes are considered in slice order. An explicit HEAD route wins over
@@ -86,28 +87,85 @@ func parameters(pattern string, path string) option.Option[Map[string, string]] 
 }
 
 // segmentsMatch reports whether path matches pattern segment by segment,
-// as parameters' split does, with no allocation: the two have as many
-// segments, each :name segment (with a name) takes a non-empty one, and
-// every other segment is equal.
+// as parameters' split does, with no allocation: it walks pattern and path
+// once by byte index; the two have as many segments, each :name segment
+// (with a name) takes a non-empty one, and every other segment is equal.
 func segmentsMatch(pattern string, path string) bool {
-	let mut want = pattern
-	let mut got = path
+	let pn = pattern.Len()
+	let sn = path.Len()
+	let mut i = 0
+	let mut j = 0
 	for {
-		let wi = strings.Index(want, "/")
-		let gi = strings.Index(got, "/")
-		if (wi < 0) != (gi < 0) { return false }
-		let w = if wi < 0 { want } else { strings.Slice(want, 0, wi) }
-		let g = if gi < 0 { got } else { strings.Slice(got, 0, gi) }
-		if strings.HasPrefix(w, ":") && w.Len() > 1 {
-			if g == "" { return false }
-		} else if w != g {
-			return false
+		if i+1 < pn && pattern[i] == ':' && pattern[i+1] != '/' {
+			if j == sn || path[j] == '/' { return false }
+			for i < pn && pattern[i] != '/' { i = i + 1 }
+			for j < sn && path[j] != '/' { j = j + 1 }
+		} else {
+			for i < pn && pattern[i] != '/' {
+				if j == sn || path[j] != pattern[i] { return false }
+				i = i + 1
+				j = j + 1
+			}
+			if j < sn && path[j] != '/' { return false }
 		}
-		if wi < 0 { return true }
-		want = strings.Slice(want, wi+1, want.Len())
-		got = strings.Slice(got, gi+1, got.Len())
+		if i == pn || j == sn { return i == pn && j == sn }
+		i = i + 1
+		j = j + 1
 	}
 }
+
+// routerAllocs provides the test heap allocation counter (std testing/allocs)
+// to router's allocation law under TestAmbient.
+type routerAllocs {
+	routerPerRun(runs int, f func()) int,
+
+	// ARouteThatDoesNotMatchAllocatesNothing: Match over a table of n routes
+	// that all miss allocates what it does over none, for a miss in the first,
+	// the second and the last segment.
+	law ARouteThatDoesNotMatchAllocatesNothing(nPick uint8) {
+		let n = 1 + int(nPick%uint8(16))
+		let empty = []Route[int]{}
+		let mut routes = []Route[int]{}
+		for i in 0..n {
+			routes = routes.Append(Route{Value: i, Method: "GET", Path: "/shop/area/:id/orders\(i)", Status: 200})
+		}
+		let misses = []string{
+			"/other/area/17/orders0",
+			"/shop/other/17/orders0",
+			"/shop/area/17/other",
+		}
+		for p in misses {
+			let mut gotMiss = false
+			let mut emptyMiss = false
+			let got = routerPerRun(8, func() {
+				gotMiss = match Match(routes, "GET", p) {
+				case NotFound:
+					true
+				case Found | MethodNotAllowed:
+					false
+				}
+			})
+			let base = routerPerRun(8, func() {
+				emptyMiss = match Match(empty, "GET", p) {
+				case NotFound:
+					true
+				case Found | MethodNotAllowed:
+					false
+				}
+			})
+			if !gotMiss || !emptyMiss || got != base {
+				return false
+			}
+		}
+		true
+	},
+}
+
+type routerAllocHost { c allocs.Counter } implements routerAllocs
+
+func routerPerRun(h routerAllocHost, runs int, f func()) int { allocs.PerRun(h.c, runs, f) }
+
+let routerAllocCounts = context needs TestAmbient { routerAllocs: routerAllocHost{allocs.New()} }
 
 // MatchIsSplitMatch: Match finds a route exactly when its path and the
 // asked path split into as many segments, each :name segment (with a

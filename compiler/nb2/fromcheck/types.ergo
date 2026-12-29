@@ -303,7 +303,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		// with the instance's arguments for its parameters.
 		match try declaredUnder(pb, dep, name) {
 		case option.Some as u:
-			return try typeIn(pb, dep, u.Value, args)
+			return try typesOverRecord(pb, dep, u.Value, args, key, name)
 		case option.None:
 		}
 		return try newtypeIn(pb, at, t, subst, path+"."+name)
@@ -716,7 +716,8 @@ func typesRowValueRun(src string) (int, string) {
 
 // newtypeIn is the mir type of the newtype or refined type t (named
 // name) of package at: its underlying type's, as Go lowers a defined type
-// to its underlying representation. Finding it may intern the instance's
+// to its underlying representation, but for one over a record, which is a
+// record type of its own (typesOverRecord). Finding it may intern the instance's
 // declared type in the package's store, kept as variantsIn keeps it.
 func newtypeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int, name string) int fails Refused {
 	try typesFresh(pb, at)
@@ -731,7 +732,69 @@ func newtypeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int, name stri
 		pb.typed[at] = load.Typed{..pb.typeDecls.typedSlice[at], S: sm}
 		pb.typeDecls.typedSlice[at].S = sm
 	}
-	try typeIn(pb, at, u, subst)
+	if store.KindOfType(sm, t) != store.KNamed {
+		return try typeIn(pb, at, u, subst)
+	}
+	// The name stands for one type however it is read, so its key has
+	// type arguments only where its declaration has parameters.
+	let args = if concrete(sm, u, []int{}) { []int{} } else { subst }
+	try typesOverRecord(pb, at, u, subst, pb.paths[at]+"."+name+argKey(pb, args), name)
+}
+
+// typesOverRecord is the mir type key, named name, of a type defined over
+// u, a type of package at: over a record, a record type of its own with
+// u's fields, so a failure of it, a union's variant and a catch arm are
+// told apart from the record's (types.md, Defined types); over anything
+// else, u's own type. The fields are read from u's declaration, not from
+// its mir type: a record that holds its own defined type through a slice
+// is not filled yet when its field asks for it.
+func typesOverRecord(pb mut Pb, at int, u dense.ID[store.TKey], subst []int, key string, name string) int fails Refused {
+	let base = try typeIn(pb, at, u, subst)
+	match try known(pb, key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	if pb.tab.Types[base].Kind != mir.KRecord {
+		return base
+	}
+	let d = try typedAt(pb, at)
+	let (dep, rec, args) = if store.KindOfType(d.S, u) == store.KNamed {
+		(at, store.TypeNameText(d.S, store.ArgOf(d.S, u)), subst)
+	} else {
+		let (path, from, targs) = instanceOf(pb, at, d, u)
+		if from == "" {
+			return base
+		}
+		let mut ts = []int{}
+		for a in targs {
+			ts = ts.Append(try typeIn(pb, at, a, subst))
+		}
+		(try pkgIndex(pb, path), from, ts)
+	}
+	for r in (try typedAt(pb, dep)).K.Recs {
+		if r.Name != rec || r.Op || r.Provider {
+			continue
+		}
+		let i = mir.Reserve(&pb.tab, key)
+		let mut fs = []mir.Field{}
+		for f in r.Fields {
+			let ft = typeIn(pb, dep, f.T, args) catch {
+			case Refused as why:
+				return spoil(pb, i, why)
+			}
+			fs = fs.Append(mir.Field{Name: f.Name, T: ft, Off: 0})
+		}
+		mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KRecord, Name: name, Fields: fs})
+		return i
+	}
+	// u is itself a type its package defines over the record.
+	match try declaredUnder(pb, dep, rec) {
+	case option.Some as v:
+		try typesOverRecord(pb, dep, v.Value, args, key, name)
+	case option.None:
+		base
+	}
 }
 
 func isNone(o option.Option[int]) bool {
