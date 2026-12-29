@@ -1,9 +1,13 @@
 import compiler/nativeabi
+import compiler/nativert
 import compiler/nb2/mir
 import compiler/nb2/rc
 import compiler/objfmt
 import compiler/objfmt/debug
+import exec
+import fs
 import option
+import os
 import strings
 
 // Native is p's native executable as nb2 build and ergo-nb2 build write
@@ -984,19 +988,109 @@ func callInits[E objfmt.Emitter](c mut Ctx, e mut E) fails NotEmitted {
 
 // entryShareGlobals marks every counted global shared (ergo_desc_share)
 // after the Inits built them, in a counted program whose tasks may read
-// them on another worker: from here on their counts are atomic.
+// them on another worker: from here on their counts are atomic. C's argc
+// stays at frame register - 8 over the calls, as callInits keeps it.
 func entryShareGlobals[E objfmt.Emitter](c mut Ctx, e mut E) fails NotEmitted {
 	if !c.rcMode || !entryTasksCross(c.P) {
 		return
 	}
+	let mut kept = false
 	for gi, gTy in c.P.Globals {
 		if gi < c.GlobalSyms.Len() && c.P.Types.Types[gTy].Desc.Drop {
+			if !kept {
+				e.Store(c.regs.args[0], c.regs.frame, -8, 8)
+				kept = true
+			}
 			let desc = try TypeDescSym(c, gTy)
 			e.AddrSym(c.regs.args[0], desc, uint64(0))
 			e.AddrSym(c.regs.args[1], c.GlobalSyms[gi], uint64(0))
 			e.Call(rtSym(c, "ergo_desc_share"))
 		}
 	}
+	if kept {
+		e.Load(c.regs.args[0], c.regs.frame, -8, 8, false)
+	}
+}
+
+// entryArgcRuns runs a program of the entry this file emits.
+type entryArgcRuns {
+	// MainSays is the end of a program run with extra arguments beside its
+	// name, whose Main gives back its argc: its status, output and errors.
+	// The program holds a counted global, which an Init fills when inits, and
+	// starts tasks (entryArgcProgram).
+	MainSays(extra int, inits bool) string,
+
+	// MainGetsItsArgcWhereTheEntrySharesTheGlobals: Main's parameter is the
+	// process's argc, whether or not an Init ran before the counted globals
+	// were marked shared. A law's image reads it as the node of its cases to
+	// run (compiler/nb2/laws, WrapForNative): with another value a false case
+	// is never run, and the law is told ok. Mutant:
+	// emit-shared-globals-lose-argc.
+	law MainGetsItsArgcWhereTheEntrySharesTheGlobals(extra int where 0 <= extra && extra <= 3, inits bool) {
+		assert MainSays(extra, inits) == "0|\(extra + 1)\n|"
+		true
+	},
+}
+
+type entryArgcHost { writes fs.Host, runner exec.Host, self os.Host } implements entryArgcRuns
+
+// MainSays runs the program linked with the runtime and the leak check, under
+// a kernel bound of 1 GiB of address space and 10 s of CPU; a host that cannot
+// run a linux/amd64 image links it only.
+func MainSays(h entryArgcHost, extra int, inits bool) string {
+	let img = LinkedRC(rc.Insert(entryArgcProgram(inits)), nativert.PrebuiltLinuxAmd64(), true) catch {
+	case NotEmitted as e:
+		return "\(e.Func) \(e.Op): \(e.Why)"
+	}
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return "0|\(extra + 1)\n|"
+	}
+	let dir = h.self.HomeDir() catch {
+	case os.NoDir:
+		return "no home folder"
+	}
+	let bin = dir + "/entry_argc"
+	h.writes.WriteFileMode("entry_argc", img.Text(), fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "the image is not written"
+	}
+	let mut args = []string{"--as=1073741824", "--cpu=10", "--", bin}
+	for _ in 0..extra {
+		args = args.Append("x")
+	}
+	let r = h.runner.Run(exec.New("/usr/bin/prlimit", args).WithEnv("PATH", "/usr/bin:/bin")) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return "the image does not start"
+	}
+	"\(r.Status)|\(r.Stdout)|\(r.Stderr)"
+}
+
+let entryOnArgcHost = context needs os.TestAmbient {
+	entryArgcRuns: entryArgcHost{writes: fs.NewTestHost(), runner: exec.NewTestHost(), self: os.NewTestHost()},
+}
+
+// entryArgcProgram is a Main that gives back its argc, with a global of type
+// string, an Init that fills it when inits, and a function nothing calls that
+// starts a Set's member, which makes the entry share the global (spawns).
+func entryArgcProgram(inits bool) mir.Program {
+	let mut t = mir.NewTable()
+	let setT = mir.Handle(&t, "tasks.Set", mir.TInt)
+	let clo = mir.FuncFails(&t, []int{}, mir.TUnit, []int{})
+	let mainF = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{targetIns(mir.ORet, -1, 0, -1, -1)}, 0), MutArgs: []bool{false}}
+	let starts = mir.Func{
+		..mir.NewFunc("starts", 2, []int{setT, clo, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mir.Ins{..targetIns(mir.OExt, 2, -1, -1, -1), Xs: []int{0, 1}, S: "ergo_set_spawn"},
+			targetIns(mir.ORet, -1, 2, -1, -1),
+		}, 0),
+		MutArgs: []bool{false, false},
+	}
+	let fill = mir.NewFunc("fill", 0, []int{mir.TString}, mir.TUnit, []int{}, []mir.Ins{
+		targetIns(mir.OStr, 0, 0, -1, -1),
+		targetIns(mir.OSetGlobal, -1, 0, 0, -1),
+		targetIns(mir.ORet, -1, -1, -1, -1),
+	}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{mainF, starts, fill}, Strs: []string{"filled"}, Entry: 0, Globals: []int{mir.TString}, Inits: if inits { []int{2} } else { []int{} }}
 }
 
 // entryTasksCross is whether some function of p may run code on another
