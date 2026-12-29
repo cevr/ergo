@@ -1,55 +1,33 @@
 import compiler/check/modcheck
-import compiler/check/store
 import compiler/driver
 import compiler/nb2/interp
 import compiler/nb2/mir
-import dense
 import fs
 import fstest
 import option
 import strings
 
 // std/actor's exit actions on the native route
-// (docs/specs/native-backend/actor-rows.md, AR-7, gap G9): the runner runs
-// a state's exit action (start's hasExit and leave) when the actor leaves
-// the entry, once, with the state the entry holds then, where the Go
-// route's runner runs leaveEntry (runtime/v1/actor.go, rule 18):
+// (docs/specs/native-backend/actor-rows.md, AR-7, gap G9): the turn
+// (actorclo.ergo) runs a state's exit action (start's hasExit and leave)
+// when the actor leaves the entry, once, with the state the entry holds
+// then, where the Go route's runner runs leaveEntry (runtime/v1/actor.go,
+// rule 18):
 //
 //   - an Enter or an Emit: after its output (out) and before next and
 //     the commit that opens the next entry (actor.go:966-980);
 //   - a Done: after its output and the Ask's answer, at the end, before
 //     the OnEnd actions and the published end (actor.go:940-990, then
-//     finish, actor.go:1622, before onEnd);
-//   - a Stop or a drained queue: the committed state, at the end, before
-//     the OnEnd actions (finish).
+//     finish, actor.go:1622, before onEnd): the end probe;
+//   - a failed step's end, a Stop or a drained queue: the committed
+//     state, at the end, before the OnEnd actions (finish): the end probe.
 //
-// Before each step the runner marks whether the open entry owes one
-// (ergo_actor_m_owe, interp/actor_leave.ergo), cleared before the action
+// Before each step the turn marks whether the open entry owes one
+// (ergo_actor_clo_owe, interp/actor_leave.ergo), cleared before the action
 // runs, so a step's defect, after which the Go route runs it on a crash
 // (actor.go:778), is refused by name on a dead runner, never skipped. The
-// compiled tier refuses the cell's calls with AR-4b's name
-// (emit/extern.ergo).
-
-// actorsLeaveOwe marks, in the runner fb, whether the entry of the actor
-// h, open in the state s, owes an exit action (hasExit of s).
-func actorsLeaveOwe(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], hasExit int, h int, s int) fails Refused {
-	let hx = try actorsCall(pb, fb, ops[10], hasExit, []int{s})
-	let _ = actorsExt(fb, -1, "ergo_actor_m_owe", []int{h, hx})
-}
-
-// actorsLeave runs, in the runner fb, the exit action of the entry the
-// actor h leaves in the state s: the mark cleared, then leave(s) when
-// hasExit(s).
-func actorsLeave(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], hasExit int, leave int, h int, s int) fails Refused {
-	let _ = actorsExt(fb, -1, "ergo_actor_m_owe", []int{h, constInt(fb, mir.TBool, 0)})
-	let hx = try actorsCall(pb, fb, ops[10], hasExit, []int{s})
-	let run = newLabel(fb)
-	let past = newLabel(fb)
-	emit(fb, ins(mir.OBranch, -1, hx, run, past))
-	label(fb, run)
-	let _ = try actorsCall(pb, fb, ops[11], leave, []int{s})
-	label(fb, past)
-}
+// compiled tier's end does not call the end probe yet: there a state with
+// an exit action is refused by name (ergo_actor_clo_end, actorclo.ergo).
 
 // ActorExitRunsOncePerEntryAtItsLastState: a drawn actor (a seed draws
 // its signals, each an Enter, a Stay, an Emit, an Ignore, a Reject, a Done

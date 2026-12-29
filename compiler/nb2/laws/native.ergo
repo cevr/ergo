@@ -863,6 +863,14 @@ func classifyNode(b nativeBound, secs int, r exec.Result, n int, counted bool) n
 	if counted && r.Status == 2 && strings.Contains(r.Stderr, "live blocks at exit") {
 		return nodeOutcome{Kind: nodeFinal, Case: -1, Missed: 0, Res: NativeResult{Status: NativeLeak, Why: "rc native leak: " + trimmedFirst, FailCase: -1}}
 	}
+	// The compiled runtime's named refusal (actor_clo.c's
+	// ergo_actor_clo_refuse, the interpreter tier's words: nb2run's
+	// refuse): exit 1 and a first line "refused: <why>". Any such refusal,
+	// whatever its why, is the tier's refusal, never its verdict.
+	if r.Status == 1 && strings.HasPrefix(r.Stderr, nodeRefusedMark) {
+		let rawFirst, _ = strings.CutOrAll(r.Stderr, "\n")
+		return nodeOutcome{Kind: nodeFinal, Case: -1, Missed: 0, Res: NativeResult{Status: NativeRefused, Why: "\(who) runtime: " + strings.TrimPrefix(rawFirst, nodeRefusedMark), FailCase: -1}}
+	}
 	let cut = b.nativeCut(secs, r, if counted { "rc image" } else { "image" })
 	if cut != "" {
 		return nodeOutcome{Kind: nodeDies, Case: -1, Missed: 0, Res: NativeResult{Status: NativeRefused, Why: cut, FailCase: -1}}
@@ -877,6 +885,29 @@ func classifyNode(b nativeBound, secs int, r exec.Result, n int, counted bool) n
 		"native exit \(r.Status)\(sig): " + strings.TrimSpace(r.Stderr)
 	}
 	nodeOutcome{Kind: nodeDies, Case: -1, Missed: 0, Res: NativeResult{Status: bad, Why: why, FailCase: -1}}
+}
+
+// nodeRefusedMark starts the first line of a compiled run that its
+// runtime refused by name (classifyNode).
+let nodeRefusedMark = "refused: "
+
+// ClassifyNodeReadsTheRuntimesRefusalByItsForm: a process that exits 1
+// with a first line "refused: " and a drawn why is refused with that why
+// on both tiers, whatever the why; a defect whose words are the same
+// ("panic: refused: ...", exit 2) is a death; a counted run's leak line
+// is a leak; the same line on another exit status is a death.
+law ClassifyNodeReadsTheRuntimesRefusalByItsForm(why string, counted bool, status uint8) {
+	let w = strings.ReplaceAll(why, "\n", " ")
+	let who = if counted { "rc native" } else { "native" }
+	let refused = nativeDefaultBound.classifyNode(1, exec.Result{Status: 1, Stdout: "", Stderr: "refused: " + w + "\n"}, 3, counted)
+	let defect = nativeDefaultBound.classifyNode(1, exec.Result{Status: 2, Stdout: "", Stderr: "panic: refused: " + w + "\n"}, 3, counted)
+	let leak = nativeDefaultBound.classifyNode(1, exec.Result{Status: 2, Stdout: "", Stderr: "fatal error: rc: live blocks at exit\n"}, 3, counted)
+	let other = if int(status) == 1 { 3 } else { int(status) }
+	let elsewhere = nativeDefaultBound.classifyNode(1, exec.Result{Status: other, Stdout: "", Stderr: "refused: " + w + "\n"}, 3, counted)
+	assert refused.Kind == nodeFinal && refused.Res.Status == NativeRefused && refused.Res.Why == "\(who) runtime: "+w
+	assert defect.Kind == nodeDies && defect.Res.Status != NativeRefused
+	assert !counted || leak.Res.Status == NativeLeak
+	other == 0 || elsewhere.Kind == nodeDies
 }
 
 // nativeDefectEnd is how an image whose case i does not hold ends, for the
