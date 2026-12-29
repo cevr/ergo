@@ -1,0 +1,21 @@
+import io
+
+// ovfconst: an expression of constants (literals and operators, no name)
+// past its type is refused when the program is checked, at each operator,
+// and never left to run time (types.md, Integer overflow 4).
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let a int8 = 127 + 1
+		let b int8 = -128 - 1
+		let c int8 = 64 * 2
+		let d int8 = -(-128)
+		let e int8 = -128 / -1
+		let g = 9223372036854775807 + 1
+		let h uint8 = 255 + 1
+		let i int64 = 9223372036854775807 * 2
+		let j uint64 = 18446744073709551615 + 1
+		let k = -9223372036854775808 - 1
+		io.Stdout.Print("\(a) \(b) \(c) \(d) \(e) \(g) \(h) \(i) \(j) \(k)\n")
+	}
+}

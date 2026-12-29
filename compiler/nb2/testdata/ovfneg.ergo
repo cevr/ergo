@@ -1,0 +1,41 @@
+import io
+import task
+
+// ovfneg: the negation of a signed type's least value is past the type,
+// and a defect at the minus sign (types.md, Integer overflow 2). The
+// negation of every other value is a value.
+
+// how is a task's end: the value it came to, or its defect's text.
+func how[E](e task.Exit[string, E]) string {
+	match e {
+	case task.Done[string] as d:
+		d.Value
+	case task.Defected as d:
+		d.Reason
+	case task.Failed[E]:
+		"failed"
+	case task.Stopped:
+		"stopped"
+	}
+}
+
+func neg8(x int8) int8 { -x }
+
+func neg16(x int16) int16 { -x }
+
+func neg32(x int32) int32 { -x }
+
+func neg64(x int64) int64 { -x }
+
+func neg(x int) int { -x }
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let a = how(task.ExitOf(task.Go() { "\(neg8(-128))" }))
+		let b = how(task.ExitOf(task.Go() { "\(neg16(-32768))" }))
+		let c = how(task.ExitOf(task.Go() { "\(neg32(-2147483648))" }))
+		let d = how(task.ExitOf(task.Go() { "\(neg64(-9223372036854775808))" }))
+		let e = how(task.ExitOf(task.Go() { "\(neg(-9223372036854775808))" }))
+		io.Stdout.Print("\(neg8(-127)) \(neg(9223372036854775807)); \(a); \(b); \(c); \(d); \(e)\n")
+	}
+}

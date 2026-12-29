@@ -1,0 +1,59 @@
+import io
+import task
+
+// ovfdiv: a signed type's least value divided by -1 is past the type,
+// and a defect at the operator, in the plain and the assignment form
+// (types.md, Integer overflow 2). Its remainder by -1 is 0, a value.
+
+// how is a task's end: the value it came to, or its defect's text.
+func how[E](e task.Exit[string, E]) string {
+	match e {
+	case task.Done[string] as d:
+		d.Value
+	case task.Defected as d:
+		d.Reason
+	case task.Failed[E]:
+		"failed"
+	case task.Stopped:
+		"stopped"
+	}
+}
+
+func div8(x int8, y int8) int8 { x / y }
+
+func rem8(x int8, y int8) int8 { x % y }
+
+func div16(x int16, y int16) int16 { x / y }
+
+func rem16(x int16, y int16) int16 { x % y }
+
+func div32(x int32, y int32) int32 { x / y }
+
+func rem32(x int32, y int32) int32 { x % y }
+
+func div64(x int64, y int64) int64 { x / y }
+
+func rem64(x int64, y int64) int64 { x % y }
+
+func div(x int, y int) int { x / y }
+
+func rem(x int, y int) int { x % y }
+
+func divBy(x int, y int) int {
+	let mut n = x
+	n /= y
+	n
+}
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let a = how(task.ExitOf(task.Go() { "\(div8(-128, -1))" }))
+		let b = how(task.ExitOf(task.Go() { "\(div16(-32768, -1))" }))
+		let c = how(task.ExitOf(task.Go() { "\(div32(-2147483648, -1))" }))
+		let d = how(task.ExitOf(task.Go() { "\(div64(-9223372036854775808, -1))" }))
+		let e = how(task.ExitOf(task.Go() { "\(div(-9223372036854775808, -1))" }))
+		let f = how(task.ExitOf(task.Go() { "\(divBy(-9223372036854775808, -1))" }))
+		let rems = "\(rem8(-128, -1)) \(rem16(-32768, -1)) \(rem32(-2147483648, -1)) \(rem64(-9223372036854775808, -1)) \(rem(-9223372036854775808, -1))"
+		io.Stdout.Print("\(rems); \(a); \(b); \(c); \(d); \(e); \(f)\n")
+	}
+}

@@ -1,0 +1,36 @@
+import io
+import task
+
+// ovfduration: a duration is a signed 64-bit count of nanoseconds, and
+// its operators stop where int64's do (types.md, Integer overflow 1, 2).
+
+// how is a task's end: the value it came to, or its defect's text.
+func how[E](e task.Exit[duration, E]) string {
+	match e {
+	case task.Done[duration] as d:
+		"\(d.Value)"
+	case task.Defected as d:
+		d.Reason
+	case task.Failed[E]:
+		"failed"
+	case task.Stopped:
+		"stopped"
+	}
+}
+
+func add(d duration, e duration) duration { d + e }
+
+func sub(d duration, e duration) duration { d - e }
+
+func neg(d duration) duration { -d }
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let top = duration(int64(9223372036854775807))
+		let bottom = duration(int64(-9223372036854775808))
+		let a = how(task.ExitOf(task.Go() { add(top, 1ns) }))
+		let b = how(task.ExitOf(task.Go() { sub(bottom, 1ns) }))
+		let c = how(task.ExitOf(task.Go() { neg(bottom) }))
+		io.Stdout.Print("\(add(1s, 500ms)); \(a); \(b); \(c)\n")
+	}
+}

@@ -43,7 +43,7 @@ Status: **implemented**. `Task[T, E]` and `tasks.Set[E]` declare `Close()` and f
 Status: **implemented** (`bool`, `string`, `int`..`int64`, `uint`..`uint64`, `float32`, `float64`, `complex64`, `complex128`, `duration`, `byte`, `rune`).
 
 1. `string` holds bytes decoded from its literal ([grammar.md](grammar.md#literals)).
-2. Integer types have Go's sizes. Non-constant arithmetic wraps; constant overflow is S108 (rule 7).
+2. Integer types have Go's sizes. Unsigned arithmetic wraps, and signed arithmetic past its type is a defect ([Integer overflow](#integer-overflow), whose Status says what is built); constant overflow is S108 (rule 7).
 3. `bool` is the type of comparisons and `if` conditions.
 4. `duration` is a predeclared basic type usable in all type positions.
 5. Composite types: slices `[]T`, fixed arrays `[N]T` ([Arrays](#arrays)), maps `Map[K, V]`, `queue.Queue[T]` ([runtime](runtime.md#channels)), function types, tuples ([Tuples](#tuples)), and `Option[T]`. Ordered types belong to `ordered` ([Generics](#generics) 2); explicit orders pass `cmp.Order[T]` ([stdlib](stdlib.md#slices-maps-and-cmp) 11).
@@ -190,6 +190,21 @@ Status: **implemented** (196u).
 4. `duration` supports `+`, `-`, ordering, and `==` between durations; integer literals are not durations (S108).
 5. **Float arithmetic rounds each operation.** Every `+`, `-`, `*`, `/` on `float32`/`float64` (and defined types over them) rounds per IEEE 754 operation with no FMA contraction across hosts (the lowering prevents contraction via explicit conversions). Explicit fused multiply-add uses `math.FMA(x, y, z)`.
 3. `&&` and `||` short-circuit. `comparable` is a constraint; ordering uses `ordered`, and custom ordering passes `cmp.Order[T]` ([stdlib](stdlib.md#slices-maps-and-cmp) 11).
+
+## Integer overflow
+
+Status: **designed**. Rules 3, 5 and 6 are what every route does today. Rule 4 holds in the Go checker; the Ergo checker still lets an untyped `int` constant past 64 bits through (`let n = 9223372036854775807 + 1`). Rules 1 and 2 are not built: a signed result past its type still wraps on every route ([receipt](../receipts/integer-overflow-red-today.md)), and rule 7's operations are not in std yet.
+
+1. **Signed stops.** `+`, `-` and `*`, and their assignment forms `+=`, `-=` and `*=`, on a signed integer of any width (`int`, `int8`, `int16`, `int32` with its alias `rune`, `int64`, and a type defined over one), are a defect when the mathematical result is outside the type: `panic: integer overflow at FILE:LINE:COL`, the position of the operator. Each operator is judged alone, so `a + b - b` stops at its `+` though the whole would fit, and no route may reorder, fold or drop an operator in a way that hides or adds a stop. `duration`'s `+` and `-` stop as `int64`'s do. An operation that states its own rule keeps it: `time.Times` and `time.Sub` saturate, and an atomic `Add` wraps ([stdlib](stdlib.md)).
+2. **The least value.** Unary minus of a signed type's least value (and of the least `duration`), and signed `/` and `/=` of the least value by -1, are the same defect, at the operator. The remainder of the least value by -1 is 0, a value.
+3. **Unsigned wraps.** `+`, `-`, `*` and unary minus on `uint`, `uint8` (`byte`), `uint16`, `uint32`, `uint64` and `uintptr` give the result modulo 2 to the type's width, and never stop.
+4. **Constants are refused.** An expression of literals and operators past its type, signed or unsigned, is S108 at the operator ([Basic types](#basic-types) 7), never a defect left to run time. A name is not such an expression: over a package or local `let`, rules 1 to 3 hold at run time, whatever a route folds.
+5. **Shifts are unchanged.** `<<` drops the bits past the type's width, signed or not, and is no overflow; a count at or past the width gives 0, or -1 for a negative value shifted right; a negative count is its own defect (`negative shift amount`).
+6. **Conversions are unchanged.** An integer conversion keeps its value or is the conversion's own defect, and std `bits`' same-width sign changes keep the bits ([Conversions](#conversions) 5, 6): neither is integer overflow.
+7. **A signed wrap has a name.** `bits.WrappingAdd`, `bits.WrappingSub` and `bits.WrappingMul` on `int`, and the same names ending in `8`, `16`, `32` and `64` on that width, give the two's complement result and never stop; `bits.WrappingSub(0, x)` is the wrapped negation. Every route lowers a call to the one plain instruction. There is no operator for it.
+8. **Contained and reported as a bounds fault is.** No `catch` takes it, a task contains it, and `task.Defected`'s `Reason` is its text after `panic: `; uncontained, the program exits with status 2 ([runtime.md, Exit causes](runtime.md#exit-causes) 3, 6).
+9. **One answer.** The Go route, the evaluator, the interpreter, and native and counted native code on amd64 and arm64 give the same value or the same defect text for the same program.
+10. *Prior art:* Swift's trapping `+` and Rust's `wrapping_add` names ([PRIOR_ART.md](../../PRIOR_ART.md#integer-overflow-2026-12-28)). Unlike both, unsigned arithmetic wraps, as Go's does.
 
 ## Conversions
 
