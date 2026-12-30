@@ -722,6 +722,24 @@ func rowMs(xs []Row) []Map[int, Row] { []Map[int, Row]{Map[int, Row]{0: xs[0]}} 
 
 func gridM(xs [][]int) Map[int, []int] { Map[int, []int]{0: xs[0]} }
 
+func putRowM(xs []Row) Map[int, Row] { Map[int, Row]{}.Put(0, xs[0]) }
+
+func setGenericM[T](xs []T) Map[int, T] {
+	let mut m = Map[int, T]{}
+	m[0] = xs[0]
+	m
+}
+
+func viaRowM(xs []Row) Map[int, Row] { rowM(xs) }
+
+func assignGenericM[T](empty T, xs []T) Map[int, T] {
+	let mut cur = empty
+	cur = xs[0]
+	Map[int, T]{0: cur}
+}
+
+func recRowM(xs [][]int) Map[int, Row] { Map[int, Row]{0: Row{L: xs[0]}} }
+
 func rowOf(m Map[int, Row]) int {
 	match m.Get(0) {
 	case Some[Row] as r:
@@ -738,6 +756,28 @@ func gridOf(m Map[int, []int]) int {
 	case None:
 		-1
 	}
+}
+
+// A pure call that reads an element whose type holds a Map from a mut
+// parameter without putting any part of the parameter into a Map copies
+// the result, never the whole parameter (interpSliceAtMut).
+type Cell { L []int, Box Map[int, Cell] }
+type Shelf { Cells []Cell }
+
+func shelfAt(s Shelf, i int) Cell {
+	let mut at = i
+	for at < 0 {
+		at = at + 1
+	}
+	s.Cells[at]
+}
+
+func shelfAtMut(i int, s mut Shelf) Cell {
+	let mut at = i
+	for at < 0 {
+		at = at + 1
+	}
+	shelfAt(*s, at)
 }
 
 // crossS stores a slice of one place into another place and into another
@@ -1557,6 +1597,20 @@ func (g *valueGen) entryStmt() {
 		g.printInt(fmt.Sprintf("gridOf(%s)", m), was)
 		g.printInt(fmt.Sprintf("ds(%s[0])", ys), now)
 		g.reached["entry of a moved list"] = true
+		ax, am := g.fresh(), g.fresh()
+		g.line(fmt.Sprintf("let mut %s = []Row{Row{L: []int{%d, %d}}}", ax, k, k+1))
+		g.line(fmt.Sprintf("let %s = assignGenericM[Row](Row{L: []int{}}, %s)", am, ax))
+		g.line(fmt.Sprintf("%s[0].L[0] = 77", ax))
+		g.printInt(fmt.Sprintf("rowOf(%s)", am), was)
+		g.printInt(fmt.Sprintf("ds(%s[0].L)", ax), now)
+		g.reached["entry through assigned local"] = true
+		rx, rm := g.fresh(), g.fresh()
+		g.line(fmt.Sprintf("let mut %s = [][]int{[]int{%d, %d}}", rx, k, k+1))
+		g.line(fmt.Sprintf("let %s = recRowM(%s)", rm, rx))
+		g.line(fmt.Sprintf("%s[0][0] = 77", rx))
+		g.printInt(fmt.Sprintf("rowOf(%s)", rm), was)
+		g.printInt(fmt.Sprintf("ds(%s[0])", rx), now)
+		g.reached["entry through record literal field"] = true
 		return
 	}
 	made, read := "rowM", m
@@ -1569,6 +1623,38 @@ func (g *valueGen) entryStmt() {
 	g.printInt(fmt.Sprintf("rowOf(%s)", read), was)
 	g.printInt(fmt.Sprintf("ds(%s[0].L)", xs), now)
 	g.reached["entry of a list, "+made] = true
+	if t%3 == 0 {
+		px, pm := g.fresh(), g.fresh()
+		g.line(fmt.Sprintf("let mut %s = []Row{Row{L: []int{%d, %d}}}", px, k, k+1))
+		g.line(fmt.Sprintf("let %s = putRowM(%s)", pm, px))
+		g.line(fmt.Sprintf("%s[0].L[0] = 77", px))
+		g.printInt(fmt.Sprintf("rowOf(%s)", pm), was)
+		g.printInt(fmt.Sprintf("ds(%s[0].L)", px), now)
+		g.reached["entry via Put"] = true
+		vx, vm := g.fresh(), g.fresh()
+		g.line(fmt.Sprintf("let mut %s = []Row{Row{L: []int{%d, %d}}}", vx, k, k+1))
+		g.line(fmt.Sprintf("let %s = viaRowM(%s)", vm, vx))
+		g.line(fmt.Sprintf("%s[0].L[0] = 77", vx))
+		g.printInt(fmt.Sprintf("rowOf(%s)", vm), was)
+		g.printInt(fmt.Sprintf("ds(%s[0].L)", vx), now)
+		g.reached["entry via callee"] = true
+	}
+	if t%3 == 1 {
+		sh, c := g.fresh(), g.fresh()
+		g.line(fmt.Sprintf("let mut %s = Shelf{Cells: []Cell{Cell{L: []int{%d, %d}, Box: Map[int, Cell]{}}}}", sh, k, k+1))
+		g.line(fmt.Sprintf("let %s = shelfAtMut(0, &%s)", c, sh))
+		g.line(fmt.Sprintf("%s.Cells[0].L[0] = 77", sh))
+		g.printInt(fmt.Sprintf("ds(%s.L)", c), was)
+		g.printInt(fmt.Sprintf("ds(%s.Cells[0].L)", sh), now)
+		g.reached["element of a borrow holding a Map"] = true
+		sx, sm := g.fresh(), g.fresh()
+		g.line(fmt.Sprintf("let mut %s = []Row{Row{L: []int{%d, %d}}}", sx, k, k+1))
+		g.line(fmt.Sprintf("let %s = setGenericM[Row](%s)", sm, sx))
+		g.line(fmt.Sprintf("%s[0].L[0] = 77", sx))
+		g.printInt(fmt.Sprintf("rowOf(%s)", sm), was)
+		g.printInt(fmt.Sprintf("ds(%s[0].L)", sx), now)
+		g.reached["entry via Map index assignment"] = true
+	}
 }
 
 // printInt prints the int expression x, which the model says is d.
@@ -1855,6 +1941,9 @@ func TestValueRuleAgrees(t *testing.T) {
 			if body := goFunc(t, p.mainGo(), fn); strings.Contains(strings.SplitN(body, "\n", 2)[0], "*Env") {
 				t.Errorf("%s is not lowered pure:\n%s", fn, body)
 			}
+		}
+		if body := goFunc(t, p.mainGo(), "shelfAtMut"); strings.Contains(body, goHelper("ergoCloneShelf")) || !strings.Contains(body, goHelper("ergoCloneCell")) {
+			t.Errorf("%s: shelfAtMut copies the Shelf argument instead of the Cell result:\n%s", p.name, body)
 		}
 	}
 	exes := buildAll(t, programs, true)
