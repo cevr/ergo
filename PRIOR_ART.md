@@ -734,6 +734,35 @@ See showcases, [pattern review](docs/research/effect-native-showcases.md), [tool
 - Application-specific state machines, identity, transaction and overflow policies remain explicit even when syntax becomes shorter.
 - Liveness under fairness (X-LIVE, 2026-11-29; owner: "let's close the gap" against TLA+). TLA+ states `P ~> Q` with `WF_vars(A)` and `SF_vars(A)` conjoined to the specification, and TLC decides it by a search for a fair cycle in the product of the behaviour graph and the formula's tableau; Quint writes `temporal` properties with `weakFair` and `strongFair` and passes them to Apalache or TLC; SPIN searches acceptance cycles under weak fairness; everystate (mattzcarey/everystate) checks safety only. Adopted: one temporal form, `law L leadsto p q`, and its dual `never leadsto p q` proved by a lasso, as `never reaches` pairs with `reaches`; fairness declared once per signal variant on the machine (`fair weak V`, `fair strong V`), not per formula; the decision is Streett emptiness on the explored graph (Tarjan components, Emerson and Lei refinement for strong fairness) in `runtime/explore`'s `Leadsto`. Rejected: a general LTL operator set (`<>`, `[]` nesting) and a tableau, since a machine's specifications need leads-to; "eventually q" is leads-to from the start.
 
+### Law syntax and temporal forms, 2026-12-29
+
+Read for [one law syntax](docs/specs/laws/one-law-syntax.md); its Prior art section says what each gives.
+
+| Source | What it has | Taken or refused |
+|---|---|---|
+| [Alloy](https://github.com/AlloyTools/org.alloytools.alloy/tree/ed89fdb1) `ed89fdb1`; `Command.java:74` | `check` and `run` over one formula language, one flag apart | taken: one binder, two readings |
+| [TLA+ operators](https://docs.tlapl.us/learning:tla_summary) | `[]P`, `<>P`, `P ~> Q`; fairness in the specification | taken: `leadsto` and `fair` stay with the machine |
+| [FizzBee](https://github.com/fizzbee-io/fizzbee/tree/9fedd616) `9fedd616` and its [liveness tutorial](https://fizzbee.io/design/tutorials/liveness/) | `always`, `exists`, `always eventually`; fairness on an action | taken: reachability is the "some" reading |
+| [P](https://github.com/p-org/P/tree/05038c89) `05038c89`; `Docs/docs/manual/monitors.md` | safety asserts and `hot` states in `spec` machines | agrees: liveness belongs to a machine |
+| [Quickstrom](https://github.com/quickstrom/quickstrom/tree/21ae3e40) `21ae3e40`; [QuickLTL](https://arxiv.org/abs/2203.11532) | likely answers from finite traces of a length the formula sets | refused: Ergo has no "likely"; `leadsto[n]` states its whole bound |
+| [QuickCheck](https://github.com/nick8325/quickcheck/tree/3d8fe868) `3d8fe868`, `src/Test/QuickCheck/Property.hs:582-602`, `:723`; [Hedgehog](https://github.com/hedgehogqa/haskell-hedgehog/tree/6ae07bba) `6ae07bba` | `cover`: a share of cases, which QuickCheck enforces only under `checkCoverage` | refused: `sometimes` needs one case and always fails without it |
+| [PropCheck](https://github.com/alfert/propcheck/tree/270e00c6) `270e00c6`, `lib/targeted.ex:72-87`; [StreamData](https://github.com/whatyouhide/stream_data/tree/d4df9f20) `d4df9f20` | `forall`, `exists`, `not_exists`; `check all` | taken: two readings of one binder |
+| Gleam's [qcheck](https://github.com/mooreryan/gleam_qcheck/tree/cf683fc3) `cf683fc3`; ReScript | `given`, a function; no construct | nothing to take |
+
+For the test of a variant, `x is V` (the same document, The word `is`):
+
+| language | what one writes | what it becomes |
+|---|---|---|
+| Gleam | no test. A `case` with `True` and `False`: `result.is_ok` is written so (`stdlib` `38bd7a18`, `src/gleam/result.gleam:18-23`). For a variant without fields also `w == Wibble` | on JavaScript a variant is a class, and both forms are `w instanceof Wibble` (`ef7d751d`, `compiler-core/src/javascript/decision.rs:1255`, `expression.rs:2248-2254`) |
+| ReScript | no test. A `switch`: `Option.isSome` is written so (`6877e4e5`, `packages/@rescript/runtime/Stdlib_Option.res:72`) | a comparison of the tag, `t1.TAG === "Leaf"` (`tests/runtime_tests/belt/src/rec_module_opt.mjs:7`); for an option `x !== undefined` (`Stdlib_Option.mjs:60`) |
+| Elixir | `match?(pattern, expr)`, any pattern | a macro: a `case` with `true` and `_ -> false` (`ae54390a`, `lib/elixir/lib/kernel.ex:3637-3649`) |
+| Rust | `matches!(expr, pattern if guard)` | a macro: a `match` with `true` and `_ => false` (`1ed841bf`, `library/core/src/macros/mod.rs:433-441`) |
+| Kotlin | `x is T`, `x !is T` | the checker narrows `x` after it, and after an early return ([Type checks and casts](https://kotlinlang.org/docs/typecasts.html)) |
+| C# | `x is T`, `x is T t`, and any pattern | narrows by binding a name ([the `is` operator](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/is)) |
+| Swift | `x is T` for class types; for an enum's case, `if case .stale = x`, which is a condition and no expression | ([Patterns](https://github.com/swiftlang/swift-book/blob/16a2a4ca/TSPL.docc/ReferenceManual/Patterns.md)) |
+
+Taken: the word and its place from Kotlin and C#; the meaning from Elixir and Rust, where the test is its match and nothing more; the lowering from Gleam and ReScript, a tag test with no value built. Refused: patterns on the right (a second place to write `match`), `!is` (a second way to write `!(x is V)`), and narrowing.
+
 ## To survey
 
 - Make the [Effect language/library partition](docs/research/effect-language-boundary.md) executable through common typed functions, rows and ownership rather than library-specific compiler branches. Preserve automatic Go standard-protocol interoperability through the [finite four-unit contract](docs/spec/interop.md): method-set assignability, native values, partial results and explicit lifetime/cancellation contracts. Installed Go1.27.0 `src/io`, `src/io/fs`, `src/os`, `src/net`, `src/context` and `src/go/types` ground the acceptance cases. Current primitive imports establish none of the wider host-object guarantees.

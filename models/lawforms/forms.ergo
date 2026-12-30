@@ -1,0 +1,175 @@
+// The meaning of each form of a law over a machine, and the laws that fold
+// them (docs/specs/laws/one-law-syntax.md, The fold).
+
+// Reaches is `reaches V`: some run ends in v.
+func Reaches(m Small, v Place) bool {
+	for s in Ends(m) {
+		if s == v {
+			return true
+		}
+	}
+	false
+}
+
+// NeverReaches is `never reaches V`: no run ends in v.
+func NeverReaches(m Small, v Place) bool {
+	for s in Ends(m) {
+		if s == v {
+			return false
+		}
+	}
+	true
+}
+
+// AlwaysNamed is `always p` with p named: the search for a run that ends
+// where p is false finds none.
+func AlwaysNamed(m Small, p Set) bool {
+	for s in Ends(m) {
+		if !Has(p, s) {
+			return false
+		}
+	}
+	true
+}
+
+// SometimesNamed is `sometimes p` with p named: some run ends where p
+// holds.
+func SometimesNamed(m Small, p Set) bool {
+	for s in Ends(m) {
+		if Has(p, s) {
+			return true
+		}
+	}
+	false
+}
+
+// Always is `always(s M) { body }`: the body is true in the case of each
+// reachable state.
+func Always(m Small, body func(s Place) bool) bool {
+	let cases = Reached(m)
+	for s in places() {
+		if Has(cases, s) && !body(s) {
+			return false
+		}
+	}
+	true
+}
+
+// Sometimes is `sometimes(s M) { body }`: the body is true in one case at
+// least.
+func Sometimes(m Small, body func(s Place) bool) bool {
+	let cases = Reached(m)
+	for s in places() {
+		if Has(cases, s) && body(s) {
+			return true
+		}
+	}
+	false
+}
+
+// ReachesIsSometimesAtThatState: `reaches V` is the sometimes law whose
+// body says the state is V.
+law ReachesIsSometimesAtThatState(one Row, two Row, three Row, v Place) {
+	let m = Small{One: one, Two: two, Three: three}
+	Reaches(m, v) == Sometimes(m, func(s Place) bool { s == v })
+}
+
+// NeverReachesIsAlwaysNotAtThatState: `never reaches V` is the always law
+// whose body says the state is not V.
+law NeverReachesIsAlwaysNotAtThatState(one Row, two Row, three Row, v Place) {
+	let m = Small{One: one, Two: two, Three: three}
+	NeverReaches(m, v) == Always(m, func(s Place) bool { s != v })
+}
+
+// APredicateFormIsItsBodyForm: a named predicate is short for the body
+// that calls it, for always and for sometimes.
+law APredicateFormIsItsBodyForm(one Row, two Row, three Row) {
+	let m = Small{One: one, Two: two, Three: three}
+	for p in sets() {
+		let body = func(s Place) bool { Has(p, s) }
+		if AlwaysNamed(m, p) != Always(m, body) || SometimesNamed(m, p) != Sometimes(m, body) {
+			return false
+		}
+	}
+	true
+}
+
+// Statements is a law over a machine whose body is the statements
+// `always p` and `sometimes q`, then true: each reachable state is one
+// case, the first where p is false refutes the law, and q must hold in one
+// case of all.
+func Statements(m Small, p Set, q Set) bool {
+	let cases = Reached(m)
+	let mut hit = false
+	for s in places() {
+		if !Has(cases, s) {
+			continue
+		}
+		if !Has(p, s) {
+			return false
+		}
+		hit = hit || Has(q, s)
+	}
+	hit
+}
+
+// StatementsAreTheirHeaders: the statements of a body mean what the two
+// headers mean.
+law StatementsAreTheirHeaders(one Row, two Row, three Row) {
+	let m = Small{One: one, Two: two, Three: three}
+	for p in sets() {
+		for q in sets() {
+			if Statements(m, p, q) != (AlwaysNamed(m, p) && SometimesNamed(m, q)) {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// AlwaysBeside is `always(s M, b bool) { body }`: a case is a reachable
+// state and a value beside it, and the body is true in each.
+func AlwaysBeside(m Small, body func(s Place, b bool) bool) bool {
+	let cases = Reached(m)
+	for s in places() {
+		for b in []bool{false, true} {
+			if Has(cases, s) && !body(s, b) {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// SometimesBeside is `sometimes(s M, b bool) { body }`: the body is true
+// for one state and one value.
+func SometimesBeside(m Small, body func(s Place, b bool) bool) bool {
+	let cases = Reached(m)
+	for s in places() {
+		for b in []bool{false, true} {
+			if Has(cases, s) && body(s, b) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// AMachineParameterIsOneParameterOfMany: a law over a machine's states and
+// a value is the law over the states, asked for each value. So a machine
+// is a parameter's type like any other, in any law.
+law AMachineParameterIsOneParameterOfMany(one Row, two Row, three Row) {
+	let m = Small{One: one, Two: two, Three: three}
+	for p in sets() {
+		for q in sets() {
+			let body = func(s Place, b bool) bool { if b { Has(p, s) } else { Has(q, s) } }
+			if AlwaysBeside(m, body) != (AlwaysNamed(m, p) && AlwaysNamed(m, q)) {
+				return false
+			}
+			if SometimesBeside(m, body) != (SometimesNamed(m, p) || SometimesNamed(m, q)) {
+				return false
+			}
+		}
+	}
+	true
+}
