@@ -256,28 +256,51 @@ Kotlin and C# narrow after `is`. That is prior art, not a promise.
 
 **Cost.** The left side is evaluated once and nothing is copied. It lowers to the test an arm of `match` has: the tag of a flat union, or the Go type where the union is a Go interface.
 
-**The word is reserved**, as `as` is, and becomes the 27th. The tree's own parser (`internal/stage0/syntax`) read the 4,650 .ergo files of std, modules, examples, compiler and models at `345192ef3c`, all but one (`examples/toktree/testdata/sample.ergo`, which does not parse). It found 378 identifiers named `is`, in 58 files:
-
-| declared by | count | example |
-|---|---|---|
-| `let`, `let mut` | 40 | `let is = syntax.ImportSpecOf(p.Tree, spec)` |
-| a parameter | 21 | `func matcherText(is Matcher) string` (`std/ui/locate.ergo`) |
-| `as` in a case | 18 | `case syntax.IfStmt as is:` |
-| `func` | 2 | `func is(t Token, w string) bool` (`examples/twig/syntax/parse.ergo`; the other is in `modules/sqlmap/sqlmap/lex.ergo`) |
-| a field | 0 | |
-
-The other 297 are uses. 46 of the files are in `compiler`, 6 in `modules`, 5 in `std` and 1 in `examples`; `models` has none.
-
-`ergo fix` renames them. In a package that has one, every `is` in name position becomes `is1`, or the first of `is2`, `is3` … that the package does not use:
+**The word is a name everywhere else.** `is` is the test only where it follows an expression on the same line. Two designs were open:
 
 ```ergo
+// A: reserved, as law and as are. The 378 names that are `is` today change:
 let is = p.i            // before
-let is1 = p.i           // after
+let is1 = p.i           // after ergo fix
+
+// B: chosen. A word only in its place. Nothing changes:
+let is = p.i            // legal, before and after
+is is Stale             // the value named is, tested
 ```
 
-A lower-case name is not seen outside its package, so no other package changes. Position tells the two apart: the operator follows an operand on the same line, and no name does. None of the 378 breaks that. A hand-written name is better than `is1`; the two functions get one in the landing.
+B is chosen for three reasons.
 
-A word with meaning only in that position, like `replace` or `skip`, would need no renaming. It is not chosen: `is is is` would be legal, and the language's other operators in words are not names.
+1. *It is how Ergo treats its newer words.* `law` and `as` are reserved, and `as` was the last word to be. `own`, `always`, `sometimes`, `reaches`, `pure`, `given`, `skip` and `fail` have their meaning only in their place (`docs/spec/grammar.md:53`; the owner decided it on 2026-11-15).
+2. *It is unambiguous.* The name `is` after an expression on the same line is S001 today (`expected end of statement, found "is"`). So no program that compiles today can hold the test, and none changes its meaning. The parser needs no lookahead: after an operand `is` is the test, and where an operand may start it is a name.
+3. *It changes no code.* The tree's own parser (`internal/stage0/syntax`) read the 4,650 .ergo files of std, modules, examples, compiler and models at `345192ef3c`, all but one (`examples/toktree/testdata/sample.ergo`, which does not parse). It found 378 identifiers named `is`, in 58 files: 81 declare the name (40 with `let`, 21 parameters, 18 after `as`, 2 functions) and 297 use it. None follows an operand. All of them stay, and `ergo fix` has nothing to do.
+
+How each place reads:
+
+```ergo
+is is Stale             // (the value is) is Stale
+is(x)                   // a call of the function is, as today
+is == b                 // a comparison of the value is, as today
+is.At                   // a field, as today
+x.is is Stale           // the field is of x, tested
+case Stale as is:       // binds the name is, as today
+func f(is Feed) bool    // a parameter, as today
+x is is                 // tests for a type whose name is `is`: the right side is always a type's name
+```
+
+A test stands on one line. A line that ends in `is`, or starts with it, does not join its neighbour, since a newline ends a statement after a name:
+
+```text
+is Stale        S001 expected end of statement, found "Stale"        (today's text: is is a name here)
+s is            S001 expected a variant's name after "is", found the end of the line
+```
+
+`always`, `sometimes`, `fail` and `die` at the start of a statement keep their own rule: with a name after them on the line they begin a statement. A value with such a name is tested in parentheses:
+
+```ergo
+fail is                 // fails with the value is, as today
+(fail) is Stale         // tests the value named fail
+fail is Stale           // S001 expected end of statement, found "Stale", as today
+```
 
 **The matches it could replace.** The same parser counted 903 matches of one subject with two arms, one `true` and one `false`, and nothing else in them:
 
@@ -431,16 +454,15 @@ In this order. Each unit keeps both routes equal and lands alone.
 1. **The two parsers.** `compiler/syntax/parse_decl.ergo:1101` (`parseMachineLaw` takes the word after the name as a graph form, so `always(` never reaches `parseLawDecl`) and `:1527` (`parseLawDecl` takes no predicate name). Tree readers: `compiler/syntax/{view.ergo:85,readers.ergo:576,span.ergo:115,tree.ergo:20,parse.ergo:392}`. Go route: `internal/stage0/syntax/{ast_decided.go:211,decode.go:449}` decode the same tree. The `law L p` tree at top level is the machine's `LawReach` with a predicate, so no new node. Law: a header parses the same in the three places. Red today: `law Q sometimes(s Shifter) { … }` in a machine is S001 `expected a name, found "("`, and `law Q always small` at top level is S001 `expected "(", found "always"`.
 2. **The checker.** A machine's name as a law parameter's type is the machine's state type, marked reachable: `internal/stage0/check/laws.go:193` (`checkReachLaw`), `:233` (`planMachineLaw`), `internal/stage0/check/machinelaw.go:41` (`lawPredicate`: at top level it checks the law's own parameters); self route `compiler/check/types/resolve.ergo:281`, `compiler/check/summary/extract.ergo:1532`, `compiler/check/rows/clause.ergo:423`, and `compiler/semhash/walk.ergo:423`. Law: `(s M)` has `M`'s state type and the graph law's refusals. Red today: `law P(s M) { true }` is S108 `law P cannot run: its parameter s has no generator: M is a machine (types.md, Laws 10)`.
 3. **The two law runners.** Graph search: `compiler/testexec/machinelaws.ergo:179` (read), `:789` (decide), `:1095` (invariant), `:1244` (the words of the verdict); Go route `internal/stage0/lower/machinelaws.go:246`, `:597`, `:634` and `internal/stage0/eval/machine.go`. Value cases: `compiler/eval/law_runner.ergo:643` (`RunPropertyTarget`), `internal/stage0/lower/tests.go:1483`. The search visits a state and runs the body there once per value beside it. `ergo conform` takes `always` laws with a body as invariants too: `compiler/cmd/ergo/conform_cmd.ergo:462`, `cmd/ergo/conform.go:306`. Law: on generated machines, the predicate form and its body form give one verdict and one shortest run. Red today: no body law has reachable cases.
-4. **The word `is`.** Four commits in one landing, in this order.
-   - *The names.* `ergo fix` renames an `is` in name position (81 declarations and 297 uses, in 58 files), and the tree moves, while the word is still a name. The rule stands beside `compiler/fix/retired.ergo:98`.
-   - *The parsers.* The token: `compiler/syntax/token.ergo:97` (beside `As`), `compiler/syntax/diag.ergo:54-68` (the two-letter words) and `:213` (`isKeyword`), `compiler/syntax/scan.ergo:869` (`kwTable`), `internal/stage0/syntax/token.go:188`. The production: `compiler/syntax/parse_expr.ergo:54` (`parseBinary`). A new node `KIsExpr`, the value and the type's name, since the right side is no expression: `compiler/syntax/{tree.ergo:43,view.ergo:122,view.ergo:240,view.ergo:515,readers.ergo:38,span.ergo:32,span.ergo:153,parse.ergo:246,shape.ergo:70}`. Go route, which decodes the same tree: `internal/stage0/syntax/{ast.go:654,decode.go:553,decode.go:784,walk.go:160}` and the generated `codec_gen.go`. Printers: `compiler/format/pretty.ergo:1543` (`rsExpr`) and `compiler/format/nodes.ergo:1691` (`expr1`). The hash of a declaration: `compiler/semhash/walk.ergo:522`.
+4. **The word `is`.** Three commits in one landing, in this order. No name in the tree changes.
+   - *The parsers.* No new token: `compiler/syntax/parse_expr.ergo:54` (`parseBinary`) asks `isWord(p, "is")` (`compiler/syntax/parse.ergo:768`) after an operand, at the precedence of a comparison. A new node `KIsExpr`, the value and the type's name, since the right side is no expression: `compiler/syntax/{tree.ergo:43,view.ergo:122,view.ergo:240,view.ergo:515,readers.ergo:38,span.ergo:32,span.ergo:153,parse.ergo:246,shape.ergo:70}`. Go route, which decodes the same tree: `internal/stage0/syntax/{ast.go:654,decode.go:553,decode.go:784,walk.go:160}` and the generated `codec_gen.go`. Printers: `compiler/format/pretty.ergo:1543` (`rsExpr`) and `compiler/format/nodes.ergo:1691` (`expr1`). The hash of a declaration: `compiler/semhash/walk.ergo:522`. Law: a source whose names are renamed to `is` parses to the same tree.
    - *The checker.* `compiler/check/expr/typer.ergo:4028` (`exprType`) asks `compiler/check/expr/match_checks.ergo:2615` (`resolveHeadType`), which resolves a case's type today; Go route `internal/stage0/check/expr.go:324` (`expr0`) and `internal/stage0/check/switchunion.go:184` (`caseVariant`). A `try` in the left side: `compiler/check/rows/rows.ergo:1318` (`tryWithReach`).
    - *The three back ends.* Each emits the test a match arm has. Go route: `internal/stage0/lower/expr.go:407` (`exprOf`) and `internal/stage0/lower/ir_expr.go:274`, with `internal/stage0/lower/match.go:295` (`typeTest`). Native: `compiler/nb2/fromcheck/expr.ergo:573` (`exprAsWritten`), with `compiler/nb2/fromcheck/match.ergo:154` (`patTest`). Evaluators: `compiler/eval/compile_expr.ergo:341` (type) and `:590` (code), with `compiler/eval/compile_stmt.ergo:1516` (`CompilePatternNode`) and `compiler/eval/vm.ergo:778` (`OpTestType`); `internal/stage0/eval/expr.go:168`, with `internal/stage0/eval/stmt.go:1026` (`match`).
 
    Law: on generated unions and values, `x is V` and its match give one answer on both routes and in both evaluators. Fixtures: each refusal text of [The word `is`](#the-word-is). Red today, all S001: in a body `expected end of statement, found "is"`, in parentheses `expected ")", found "is"`, after `if` `expected "{" after the if condition, found "is"`.
 5. **`ergo fix`.** A rule beside `compiler/fix/retired.ergo:98`, called from `compiler/cmd/ergo/fix_cmd.ergo:340`; it goes to `ergo check` with the rest of `ergo fix` when that moves. Law: the verdict of a law is the same before and after the rule, and a second run changes nothing. Red today: the rule does not exist.
 6. **The formatter.** `compiler/format/pretty.ergo:1112` and `compiler/format/nodes.ergo:1053`: the header in a machine is printed as at top level, and the predicate form at top level as in a machine. (`is` is printed by unit 4.) Law: format, parse, format is one text for each form in each place. Red today: neither text parses.
-7. **The spec pages.** `docs/spec/grammar.md:53` (words), `:125-135` (productions), `:183` (rule 6); `docs/spec/types.md` Laws 1, 4, 9 and 13. For `is`: `docs/spec/grammar.md:41` and `:52` (the keyword), `:110` (binding strength), `:249` (`Binary`) and a rule under Expressions; `docs/spec/types.md:81` (Unions, the type rule and that nothing narrows); `docs/spec/rows.md`, Totality 1 (the meaning). Each sentence gets the fixture that holds it. Red today: Laws 13 lists `reaches` as the form, and no page has `is`.
+7. **The spec pages.** `docs/spec/grammar.md:53` (words), `:125-135` (productions), `:183` (rule 6); `docs/spec/types.md` Laws 1, 4, 9 and 13. For `is`: `docs/spec/grammar.md:53` (the word in its place), `:110` (binding strength), `:249` (`Binary`) and a rule under Expressions; `docs/spec/types.md:81` (Unions, the type rule and that nothing narrows); `docs/spec/rows.md`, Totality 1 (the meaning). Each sentence gets the fixture that holds it. Red today: Laws 13 lists `reaches` as the form, and no page has `is`.
 8. **The seven sites**, and `models/`, by `ergo fix`; then the refusal in the checker. Law: the seven laws keep their verdicts, and a fixture holds each refusal's text. Red today: seven old texts, none in the `is` form. The refusal lands after the sites.
 9. **The matches `is` could replace** (a proposal, not a rule of this design). `ergo fix` rewrites the 129 matches of one type against `_` as `x is V` or `!(x is V)`. It does not touch the 491 that name every variant. Law: both texts give one answer, and a second run changes nothing. Red today: the rule does not exist.
 
