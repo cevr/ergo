@@ -2179,10 +2179,10 @@ law EveryRowOfAGivenLedgerIsJudgedOrNamed(pkgs uint8, picks []uint8, folder bool
 // the bug "a root ledger loses the rows of a package with its own": the
 // module's root holds a ledger and no package, one of its rows names a file
 // no package of the run holds, and one names an unknown command. Each was
-// neither run nor reported, and the summary said "0 gap". The tree is the
-// same for every n: n only makes the law enumerated, not drawn.
-law EveryRowOfAGivenLedgerIsJudgedOrNamedOnAFixedTree(n uint8) {
-	n >= 0 && givenLedgerRowsAreReported(uint8(0), []uint8{uint8(0), uint8(136)}, false)
+// neither run nor reported, and the summary said "0 gap". Both orders of
+// the two rows are tried, so the law is enumerated in two cases, not drawn.
+law EveryRowOfAGivenLedgerIsJudgedOrNamedOnAFixedTree(unknownFirst bool) {
+	givenLedgerRowsAreReported(uint8(0), if unknownFirst { []uint8{uint8(136), uint8(0)} } else { []uint8{uint8(0), uint8(136)} }, false)
 }
 
 // givenLedgerRowsAreReported builds the tree of one drawn case, runs the
