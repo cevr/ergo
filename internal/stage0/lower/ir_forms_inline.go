@@ -844,7 +844,10 @@ func (in *irInliner) irRenames(body []*irStmt, x, dest int) ([]*irStmt, bool) {
 // declaration declares (or for a set, assigns) a instead, so a record of
 // five words or more is not copied in Go (the text path yields a call's
 // value to its destination), and a is unread from b's declaration to the
-// copy.
+// copy. A set stays when a jump between b's declaration and the copy leaves
+// the list (irLeaves): a is declared before both, so on that path it keeps
+// the value it had, which its readers after the jump see (the unset error
+// of a copy that returned its result early and ends in its failure).
 func (in *irInliner) coalesce(list []*irStmt) []*irStmt {
 	for _, s := range list {
 		s.Then, s.Else, s.Body = in.coalesce(s.Then), in.coalesce(s.Else), in.coalesce(s.Body)
@@ -871,6 +874,9 @@ func (in *irInliner) coalesce(list []*irStmt) []*irStmt {
 		if j < 0 || irNames(list[i+1:], b, true) || irNamesInLiteral(list, b) || irDeclares(list[j+1:i], b) || irNames(list[j:i], a, true) {
 			continue
 		}
+		if s.K == "set" && irLeaves(list[j:i]) {
+			continue
+		}
 		d := list[j]
 		switch {
 		case s.K == "def":
@@ -885,6 +891,47 @@ func (in *irInliner) coalesce(list []*irStmt) []*irStmt {
 		i--
 	}
 	return list
+}
+
+// irLeaves reports a goto, break or continue in list, outside a literal,
+// that jumps out of it: to a label list does not hold, or unlabeled with no
+// loop of list (for a break, or switch) around it. A return, a failure or a
+// panic ends the function, whose locals no one reads after.
+func irLeaves(list []*irStmt) bool {
+	held := map[string]bool{}
+	irWalk(list, false, func(s *irStmt, lit bool) {
+		if !lit && s.K != "goto" && s.K != "break" && s.K != "continue" {
+			held[s.Label] = true
+		}
+	}, func(*irExpr, bool) {})
+	var leaves func(list []*irStmt, loop, brk bool) bool
+	leaves = func(list []*irStmt, loop, brk bool) bool {
+		for _, s := range list {
+			switch s.K {
+			case "goto", "break", "continue":
+				if s.Label != "" && !held[s.Label] || s.Label == "" && (s.K == "break" && !brk || s.K == "continue" && !loop) {
+					return true
+				}
+			}
+			loop, brk := loop, brk
+			switch s.K {
+			case "while", "range", "count":
+				loop, brk = true, true
+			case "switch", "tswitch", "match":
+				brk = true
+			}
+			if leaves(s.Then, loop, brk) || leaves(s.Else, loop, brk) || leaves(s.Body, loop, brk) {
+				return true
+			}
+			for _, c := range s.Cases {
+				if leaves(c.Body, loop, brk) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return leaves(list, false, false)
 }
 
 // irNames reports a reference to local x in list: an expression, or a

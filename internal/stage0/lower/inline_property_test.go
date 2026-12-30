@@ -3,6 +3,8 @@ package lower
 import (
 	"flag"
 	"fmt"
+	"go/token"
+	"go/types"
 	"maps"
 	"math/rand/v2"
 	"strings"
@@ -21,7 +23,9 @@ import (
 // inlined operand writes (diff, swapIn), a let mut read by value and written through
 // a borrow in one call (keep), a by-value argument read after a later
 // write (sumOf), dot calls on a place (b.clampAt) and on a borrow, and a
-// call the rule refuses (a loop, total). The non-generic leaves (clampAt,
+// call the rule refuses (a loop, total), and a body that returns its
+// result early under a run-time condition and ends in an expression that
+// is its failure, caught in place (tailFail: lastOf, lastMiss). The non-generic leaves (clampAt,
 // sign) are left to Go's inliner (goLeaf); the helpers whose inlining a
 // path checks (raw, swapIn, diff) are generic, so they stay inlined. The program ends in one of seven
 // ways: with a division by zero in a named pure callback (apply, crash), normally, with a typed failure of main (try at), with a defect
@@ -37,8 +41,9 @@ import (
 // size test (inlineCostLowering "budget"), with every inlined failure at
 // its call's join (failLowering "join"), with each growth guard copied
 // at its inlined site (coldLowering "copy": pushOn, whose guard the rule
-// writes as a call out of line, coldhead.go) and under the reference
-// (inlineLowering "call"); stdout must equal the model's, a Go fold of the
+// writes as a call out of line, coldhead.go), under the IR lowering, whose
+// inliner is a pass of its own (ir_forms_inline.go; its bodies printed as
+// Go, IRGoText), and under the reference (inlineLowering "call"); stdout must equal the model's, a Go fold of the
 // same statements, and the exit code and standard error (the typed
 // failure, or the defect with its Ergo frames) must be the same under
 // both. A failing seed prints the Ergo source, both outputs and its replay
@@ -54,7 +59,16 @@ var inlinePaths = []string{
 	"twice", "sign", "sumOf", "dot-place", "dot-borrow", "total", "strs", "print", "spill", "keep",
 	"own-rebind", "own-kept", "update-named-rebind", "update-named-kept", "named-cb", "impure-cb",
 	"end-normal", "end-fail", "end-unreachable", "end-index", "end-literal", "end-exit", "end-named", "loop",
-	"cold-grow", "cold-room",
+	"cold-grow", "cold-room", "tail-fail-early-ok",
+}
+
+// irKnownWrong names the paths the "ir" mode's programs leave out: the IR
+// lowering gives each a wrong value or a wrong defect report, by the cause written beside it. The
+// change that fixes a cause removes its entry.
+var irKnownWrong = map[string]string{
+	"keep":          "splice (ir_forms_inline.go) puts a caller's local in place of a parameter the body only reads, though the body writes that local through another argument, a borrow of it",
+	"spill":         "ordered (ir_order.go) gives an operand a temporary only when a later one writes statements, so Go may read a place after a later operand's call wrote it",
+	"literal-frame": "a defect inside a function literal (the poke and guarded endings): the literal's Go frame is not at the position of its call, so the report's rule for such a frame (runtime/v1/exit.go, add) does not drop it and the report holds one frame too many",
 }
 
 const inlinePrelude = `import maps
@@ -84,6 +98,86 @@ func sdigest(s mut Stack) int {
 }
 
 type Box[T] { items []T, n int }
+
+// lastOf and lastMiss give v early and end in their failure: a parameter
+// of the callee's own type parameter (which a call may make v's type too),
+// and one of a declared variant. The site's error is still unset where
+// they return v.
+type Early { N int }
+
+type Late { N int }
+
+type Fate = Early | Late
+
+func fateOf(n int) Fate {
+	if n%2 == 0 { Early{N: n} } else { Late{N: n} }
+}
+
+func fateNum(f Fate) int {
+	match f {
+	case Early as e:
+		e.N
+	case Late as l:
+		100 + l.N
+	}
+}
+
+func lastOf[T, E](v T, e E, bad bool) T fails E {
+	if !bad {
+		return v
+	}
+	e
+}
+
+func lastMiss(v int, e Missing, bad bool) int fails Missing {
+	if !bad {
+		return v
+	}
+	e
+}
+
+// tailSame, tailTwo and tailMiss catch them in place, their arguments
+// run-time values (a call of constants is folded). The loop keeps each a
+// call, and puts the call inside it on a loop path.
+func tailSame(v int, e int, bad bool) int {
+	let mut d = 0
+	for k in 0..2 {
+		let r = lastOf[Fate, Fate](fateOf(v + k), fateOf(e + k), bad) catch {
+		case Early as x:
+			fateOf(x.N + 21)
+		case Late as x:
+			fateOf(x.N + 41)
+		}
+		d = d * 5000 + fateNum(r)
+	}
+	d
+}
+
+func tailTwo(v int, e int, bad bool) int {
+	let mut d = 0
+	for k in 0..2 {
+		let r = lastOf[int, Fate](v + k, fateOf(e + k), bad) catch {
+		case Early as x:
+			x.N + 1000
+		case Late as x:
+			x.N + 2000
+		}
+		d = d * 5000 + r
+	}
+	d
+}
+
+func tailMiss(v int, e int, bad bool) int {
+	let mut d = 0
+	for k in 0..2 {
+		let r = lastMiss(v + k, Missing{At: e + k}, bad) catch {
+		case Missing as x:
+			x.At + 3000
+		}
+		d = d * 5000 + r
+	}
+	d
+}
 
 type Missing { At int }
 
@@ -329,6 +423,8 @@ type inlineGen struct {
 	mm      map[int]int
 	reached map[string]bool
 	names   int
+	// without names the paths the program leaves out (irKnownWrong).
+	without map[string]string
 	// words and room model the program's Stack st: its pushed words and
 	// the length of its column.
 	words []int
@@ -354,6 +450,38 @@ func (g *inlineGen) coldPush(r *rand.Rand) {
 		g.reached["cold-room"] = true
 	}
 	g.words = append(g.words, k)
+}
+
+// tailFail writes a call of a function that catches in place a body
+// which returns its result early and ends in its failure (tailSame,
+// tailTwo, tailMiss), from its own stream, and runs it on the model.
+func (g *inlineGen) tailFail(r *rand.Rand) {
+	v, e, rem := r.IntN(20), r.IntN(20), r.IntN(3)
+	bad := g.items[0]%3 == rem
+	fate := func(n int) int { return n + n%2*100 }
+	form := r.IntN(3)
+	d := 0
+	for k := range 2 {
+		n := e + k // the failure's number
+		switch {
+		case !bad && form == 0:
+			d = d*5000 + fate(v+k)
+		case !bad:
+			d = d*5000 + v + k
+		case form == 0:
+			d = d*5000 + fate(n+21+n%2*20)
+		case form == 1:
+			d = d*5000 + n + 1000 + n%2*1000
+		default:
+			d = d*5000 + n + 3000
+		}
+	}
+	name := []string{"tailSame", "tailTwo", "tailMiss"}[form]
+	g.line(fmt.Sprintf("Console.Println(\"\\(%s(%d, %d, b.items[0] %% 3 == %d))\")", name, v, e, rem))
+	g.out("%d", d)
+	if !bad {
+		g.reached["tail-fail-early-ok"] = true
+	}
 }
 
 // sdigest is the model of the program's sdigest.
@@ -430,6 +558,19 @@ func (g *inlineGen) mapStmt(which int) {
 		}
 		g.reached[path] = true
 	}
+}
+
+// leftOut reports that the program leaves path out, and writes its lines
+// blank: every other statement keeps its line, which a defect's report
+// names.
+func (g *inlineGen) leftOut(path string, lines int) bool {
+	if _, out := g.without[path]; !out {
+		return false
+	}
+	for range lines {
+		g.line("")
+	}
+	return true
 }
 
 func (g *inlineGen) line(s string) { g.b.WriteString("\t" + s + "\n") }
@@ -596,6 +737,9 @@ func (g *inlineGen) stmt() {
 		// The first operand reads a place the second one, an inlined
 		// call, writes: the operand is evaluated first, as the call's is.
 		v := g.r.IntN(20)
+		if g.leftOut("spill", 1) {
+			return
+		}
 		g.line(fmt.Sprintf("Console.Println(\"\\(diff(b.items[0], swapIn(&b, 0, %d)))\")", v))
 		g.out("0")
 		g.items[0] = v
@@ -604,11 +748,13 @@ func (g *inlineGen) stmt() {
 		// A let mut read by value and written through a borrow in one
 		// call: the parameter keeps the value it had at the call.
 		c, k, w := g.name("c"), g.r.IntN(20), g.r.IntN(20)+20
-		g.line(fmt.Sprintf("let mut %s = %d", c, k))
-		g.line(fmt.Sprintf("let k%s = keep(%s, &%s, %d)", c, c, c, w))
-		g.line(fmt.Sprintf("Console.Println(\"\\(k%s) \\(%s)\")", c, c))
-		g.out("%d %d", k, w)
-		g.reached["keep"] = true
+		if !g.leftOut("keep", 3) {
+			g.line(fmt.Sprintf("let mut %s = %d", c, k))
+			g.line(fmt.Sprintf("let k%s = keep(%s, &%s, %d)", c, c, c, w))
+			g.line(fmt.Sprintf("Console.Println(\"\\(k%s) \\(%s)\")", c, c))
+			g.out("%d %d", k, w)
+			g.reached["keep"] = true
+		}
 		// A variant operand of a union parameter: its Go type is not the
 		// parameter's, so it is converted, not substituted.
 		h := g.name("h")
@@ -650,7 +796,12 @@ func (g *inlineGen) clamp(i int) int {
 
 // inlineProgram is the program, the model's stdout and how it ends.
 func inlineProgram(seed uint64, reached map[string]bool) (src, want string) {
-	g := &inlineGen{r: rand.New(rand.NewPCG(seed, 0x494e4c4e)), reached: reached}
+	return inlineProgramWithout(seed, reached, nil)
+}
+
+// inlineProgramWithout is inlineProgram without the given paths.
+func inlineProgramWithout(seed uint64, reached map[string]bool, without map[string]string) (src, want string) {
+	g := &inlineGen{r: rand.New(rand.NewPCG(seed, 0x494e4c4e)), reached: reached, without: without}
 	g.items = []int{4, 7, 1}
 	g.strs = []string{"a", "bc"}
 	g.line("let mut b = Box[int]{items: []int{4, 7, 1}, n: 0}")
@@ -667,8 +818,18 @@ func inlineProgram(seed uint64, reached map[string]bool) (src, want string) {
 	// A third stream writes the pushes on st, so the other statements
 	// stay those each fixed seed wrote before them.
 	cold := rand.New(rand.NewPCG(seed, 0x434f4c44))
+	// A fourth writes the bodies that end in their failure (tailFail).
+	tails := rand.New(rand.NewPCG(seed, 0x5441494c))
 	g.line("let mut st = Stack{words: []int{}, top: 0}")
 	for range 24 {
+		if tails.IntN(4) == 0 {
+			tail := func() { g.tailFail(tails) }
+			if tails.IntN(2) == 0 {
+				g.onLoop(tail)
+			} else {
+				tail()
+			}
+		}
 		if cold.IntN(2) == 0 {
 			push := func() { g.coldPush(cold) }
 			if cold.IntN(2) == 0 {
@@ -721,11 +882,17 @@ func (g *inlineGen) ending(seed uint64) {
 		// An index defect in an inlined body inside an exit action: the
 		// Go closure around the action calls it at the position of the
 		// inlined call, which the report writes once.
+		if g.leftOut("literal-frame", 1) {
+			return
+		}
 		g.line("guarded(&b)")
 		g.reached["end-exit"] = true
 	case 4:
 		// A division by zero in a literal substituted into an inlined
 		// body, itself inlined.
+		if g.leftOut("literal-frame", 1) {
+			return
+		}
 		g.line("poke(&b, 0, 0)")
 		g.reached["end-literal"] = true
 	case 1:
@@ -757,6 +924,24 @@ func lowerInlineMode(t *testing.T, name, src string, ref bool) (*lowered, knownS
 	return mustLower(t, name, src), stats
 }
 
+// lowerInlineIR lowers src to IR bodies, printed as Go, and fails when the
+// IR inliner copied no call.
+func lowerInlineIR(t *testing.T, name, src string, imp types.Importer) *lowered {
+	t.Helper()
+	files, report, err := LowerIR(factsUnit(t, src))
+	if err != nil {
+		t.Fatalf("%s: LowerIR: %v\n%s", name, err, src)
+	}
+	if report.Inlined == 0 {
+		t.Errorf("%s: the IR lowering inlined nothing: %+v", name, report)
+	}
+	printed, err := IRGoText(files, imp)
+	if err != nil {
+		t.Fatalf("%s: IRGoText: %v\n%s", name, err, src)
+	}
+	return &lowered{name: name, src: src, files: printed}
+}
+
 // TestInlineAgrees is the seeded property (see above).
 //
 // It builds Go because the question is the run of each program, its
@@ -772,24 +957,41 @@ func TestInlineAgrees(t *testing.T) {
 	type run struct {
 		seed      uint64
 		src, want string
+		// The program and the model's stdout of the mode "ir".
+		irSrc, irWant string
 	}
 	var runs []run
 	var programs []*lowered
-	// Four lowerings of each program: the rule (""), the rule before
+	// Six lowerings of each program: the rule (""), the rule before
 	// OPT8's size test ("budget", inlineCostLowering), every inlined
 	// failure at its call's join ("join", failLowering; OPT9) and no
 	// inlining ("ref", inlineLowering "call").
 	// A fifth, "cold", inlines growth guards as written (coldLowering
 	// "copy", BUN5-cold).
-	modes := []string{"", "budget", "join", "cold", "ref"}
+	// A sixth, "ir", is the route `ergo build` takes: the IR bodies, which
+	// the IR's own inliner writes (inlineBodies), of the same program
+	// without the paths of irKnownWrong; its runs are compared with those
+	// of that program under the rule ("").
+	modes := []string{"", "budget", "join", "cold", "ir", "ref"}
+	imp, err := goExportImporter(t, token.NewFileSet(), []string{runtimeImport, taskImport})
+	if err != nil {
+		t.Fatal(err)
+	}
 	stats := map[string]*knownStats{}
 	for _, m := range modes {
 		stats[m] = &knownStats{}
 	}
 	for _, seed := range seeds {
 		src, want := inlineProgram(seed, reached)
-		runs = append(runs, run{seed, src, want})
+		irSrc, irWant := inlineProgramWithout(seed, map[string]bool{}, irKnownWrong)
+		runs = append(runs, run{seed, src, want, irSrc, irWant})
 		for _, m := range modes {
+			if m == "ir" {
+				programs = append(programs, lowerInlineIR(t, fmt.Sprintf("in%d%s", seed, m), irSrc, imp))
+				text, _ := lowerInlineMode(t, fmt.Sprintf("in%dirtext", seed), irSrc, false)
+				programs = append(programs, text)
+				continue
+			}
 			saved, savedFail, savedCold := inlineCostLowering, failLowering, coldLowering
 			if m == "budget" {
 				inlineCostLowering = "budget"
@@ -821,8 +1023,14 @@ func TestInlineAgrees(t *testing.T) {
 		out, stderr, code := runExe(t, exes[name])
 		for _, m := range modes[1:] {
 			refOut, refErr, refCode := runExe(t, exes[name+m])
-			if out != r.want || refOut != r.want || stderr != refErr || code != refCode {
-				t.Errorf("seed %d: the lowering and the %s lowering or the model differ\nReplay: go test -run '^TestInlineAgrees$' ./internal/stage0/lower -args -inline.seed=%d\n%s\n--- inlined (exit %d)\n%s%s\n--- %s (exit %d)\n%s%s\n--- model\n%s", r.seed, m, r.seed, r.src, code, out, stderr, m, refCode, refOut, refErr, r.want)
+			src, want := r.src, r.want
+			out, stderr, code := out, stderr, code
+			if m == "ir" {
+				src, want = r.irSrc, r.irWant
+				out, stderr, code = runExe(t, exes[name+"irtext"])
+			}
+			if out != want || refOut != want || stderr != refErr || code != refCode {
+				t.Errorf("seed %d: the lowering and the %s lowering or the model differ\nReplay: go test -run '^TestInlineAgrees$' ./internal/stage0/lower -args -inline.seed=%d\n%s\n--- inlined (exit %d)\n%s%s\n--- %s (exit %d)\n%s%s\n--- model\n%s", r.seed, m, r.seed, src, code, out, stderr, m, refCode, refOut, refErr, want)
 			}
 		}
 	}
