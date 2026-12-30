@@ -1982,6 +1982,15 @@ func withValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], t
 	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "with takes a context or a context value, and \(txt) is neither: \(txt) is not a named type (runtime.md, G1: a context value's type has the functions contextKey(v) string and contextText(v) string, with no needs and no failures)"})
 }
 
+// callBuildRaised adds e, a failure of a tried context's build, to the
+// innermost body's: it escapes at the try, past a catch of the with.
+func callBuildRaised(t mut Typer, e dense.ID[store.TKey]) {
+	let top = t.tries.Len() - 1
+	if top >= 0 && !slices.Contains(t.tries[top].errs, e) {
+		t.tries[top].errs = t.tries[top].errs.Append(e)
+	}
+}
+
 // buildRow records, for the with operand try C (tried) of the package's
 // named context C, C's header's fails row resolved in C's file (Builds):
 // the build's failures escape at the try (rows.md, With 6).
@@ -2010,6 +2019,7 @@ func buildRow(s mut store.Store, k Pkg, t mut Typer, tried dense.ID[syntax.Node]
 				for e in types.RowElems(s, env, rowItems(p, row)) {
 					if !isInvalidT(*s, e) {
 						errs = errs.Append(e)
+						callBuildRaised(t, e)
 					}
 				}
 				if errs.Len() > 0 {
@@ -3518,7 +3528,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 					callNotErrorDiag(s, k, t, f, frame, a, params[i+m], renamed[i+m], at.Value, ne)
 					ok = false
 				case option.None:
-					ok = infer.Argument(s, &t.frame, callClaims(s, k, argForInfer), frame, renamed[i+m], argForInfer, all)
+					ok = (all || !callNoValueClash(s, k, t, frame, base, f.Params.Len(), renamed[i+m], argForInfer)) && infer.Argument(s, &t.frame, callClaims(s, k, argForInfer), frame, renamed[i+m], argForInfer, all)
 					if !ok && !t.deferLitDiag && i+m < params.Len() {
 						argMismatch(s, k, t, f, frame, a, params[i+m], renamed[i+m], at.Value)
 						if named && !callRefusedAt(*t, tr, a, argMark) {
@@ -4388,7 +4398,10 @@ test ImportedGenericCallNamedBySelector {
 // S108 at the argument a, naming the parameter instantiated with what the
 // arguments before it bound.
 func argMismatch(s mut store.Store, k Pkg, t mut Typer, f Fn, frame infer.Call, a dense.ID[syntax.Node], pt dense.ID[store.TKey], renamed dense.ID[store.TKey], gt dense.ID[store.TKey]) {
-	if hasInvalidT(*s, gt, 0) || hasInvalidT(*s, pt, 0) || anyGoForeign(*s, k, gt, 0) || anyGoForeign(*s, k, pt, 0) || anyRoleInType(*s, k, gt, 0) || anyRoleInType(*s, k, pt, 0) || hasParamCheck(*s, f.Rows, pt, true, 0) || machineView(s, k, gt, pt) {
+	// No value matches no other type, so its refusal asks nothing of an
+	// operation type or a row.
+	let none = callHoldsNoValue(s, gt, 0)
+	if hasInvalidT(*s, gt, 0) || hasInvalidT(*s, pt, 0) || anyGoForeign(*s, k, gt, 0) || anyGoForeign(*s, k, pt, 0) || !none && (anyRoleInType(*s, k, gt, 0) || anyRoleInType(*s, k, pt, 0) || hasParamCheck(*s, f.Rows, pt, true, 0)) || machineView(s, k, gt, pt) {
 		return
 	}
 	let mut substArgs = []dense.ID[store.TKey]{}
@@ -4401,7 +4414,7 @@ func argMismatch(s mut store.Store, k Pkg, t mut Typer, f Fn, frame infer.Call, 
 		}
 	}
 	let wantT = store.TSubst(s, pt, substArgs)
-	if hasParamCheck(*s, []bool{}, wantT, false, 0) || assignRefusal(s, k, t, a, wantT, gt) != "" {
+	if hasParamCheck(*s, []bool{}, wantT, false, 0) || none || assignRefusal(s, k, t, a, wantT, gt) != "" {
 		let argStr = typePrint(*s, k, *t, gt)
 		let pNames = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 		let ptStr = types.Text(*s, pNames, pt)
@@ -4415,6 +4428,231 @@ func argMismatch(s mut store.Store, k Pkg, t mut Typer, f Fn, frame infer.Call, 
 		}
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: a, Code: "S108", Message: msg})
 	}
+}
+
+// callHoldsNoValue is whether t is no value, or an instance or a tuple with
+// a part that is. A signature with no result holds none: its empty tuple is
+// the absent result, not a type argument.
+func callHoldsNoValue(s mut store.Store, t dense.ID[store.TKey], depth int) bool {
+	let u = infer.Unmarked(*s, t)
+	if u == infer.NoValue(s) {
+		return true
+	}
+	let kind = store.KindOfType(*s, u)
+	if depth > 32 || kind != store.KInstance && kind != store.KTuple {
+		return false
+	}
+	for op in store.OperandsOf(*s, u) {
+		if callHoldsNoValue(s, op, depth+1) {
+			return true
+		}
+	}
+	false
+}
+
+// callNoValueSlots is what callNoValueClash knows of the call's type
+// parameters, by slot: whether one is bound where the walk stands, and the
+// argument that meets it. Slot 0 is the type parameter of index Base.
+type callNoValueSlots { Base int, Bound []bool, Met []option.Option[dense.ID[store.TKey]] }
+
+// callNoValueSlot is the slot of the type parameter t, or -1.
+func callNoValueSlot(s store.Store, sl callNoValueSlots, t dense.ID[store.TKey]) int {
+	if store.KindOfType(s, t) != store.KParam {
+		return -1
+	}
+	let i = store.ArgOf(s, t) - sl.Base
+	if i >= 0 && i < sl.Bound.Len() { i } else { -1 }
+}
+
+// callNoValueClash is whether stage 0 refuses the argument type a, which
+// holds a type argument of no value, at the parameter type p. It reproduces
+// the order in which stage 0 unifies an operation type (unify.go nify and
+// nifySig: operation by operation, the included ones first, then as
+// declared) and is NOT the spec's rule, which goes by position
+// (docs/spec/stdlib.md, "A block with no value", item 6). In stage 0 an
+// operation's result T meets an absent result only while T is free, so the
+// drain() []T a Task includes binds T and its Wait() T is refused. On a clash the slots met before it are bound, as stage 0 leaves
+// them, for argMismatch to name.
+func callNoValueClash(s mut store.Store, k Pkg, t mut Typer, frame infer.Call, base int, n int, p dense.ID[store.TKey], a dense.ID[store.TKey]) bool {
+	if !callHoldsNoValue(s, a, 0) {
+		return false
+	}
+	let mut sl = callNoValueSlots{Base: base, Bound: []bool{}, Met: []option.Option[dense.ID[store.TKey]]{}}
+	for i in 0..n {
+		let b = infer.Binding(t.frame, frame, i)
+		sl.Bound = sl.Bound.Append(isSome(b))
+		sl.Met = sl.Met.Append(b)
+	}
+	if !callNoValueMeets(s, k, &sl, p, a, 0) {
+		return false
+	}
+	for i in 0..n {
+		if sl.Bound[i] && !isSome(infer.Binding(t.frame, frame, i)) {
+			match sl.Met[i] {
+			case option.Some{Value: b}:
+				infer.Bind(&t.frame, frame, i, b)
+			case option.None:
+			}
+		}
+	}
+	true
+}
+
+// callNoValueMeets walks p beside a for callNoValueClash: an operation
+// type's instance by its operations, any other instance and a tuple by
+// their parts.
+func callNoValueMeets(s mut store.Store, k Pkg, sl mut callNoValueSlots, p0 dense.ID[store.TKey], a0 dense.ID[store.TKey], depth int) bool {
+	let p = infer.Unmarked(*s, p0)
+	let a = infer.Unmarked(*s, a0)
+	let at = callNoValueSlot(*s, *sl, p)
+	if at >= 0 {
+		if !sl.Bound[at] {
+			sl.Bound[at] = true
+			sl.Met[at] = option.Some{Value: a}
+		}
+		return false
+	}
+	let kind = store.KindOfType(*s, p)
+	if depth > 32 || kind != store.KindOfType(*s, a) || kind != store.KInstance && kind != store.KTuple || kind == store.KInstance && store.OriginOfType(*s, p) != store.OriginOfType(*s, a) {
+		return false
+	}
+	let ps = store.OperandsOf(*s, p)
+	let vs = store.OperandsOf(*s, a)
+	let role = if kind == store.KInstance { callRoleOf(s, k, p) } else { option.None }
+	match role {
+	case option.Some{Value: r}:
+		let mut none = []bool{}
+		for _ in sl.Bound {
+			none = none.Append(false)
+		}
+		for i, q in ps {
+			let slot = callNoValueSlot(*s, *sl, infer.Unmarked(*s, q))
+			if slot >= 0 && i < vs.Len() {
+				if !sl.Bound[slot] {
+					sl.Met[slot] = option.Some{Value: vs[i]}
+				}
+				none[slot] = vs[i] == infer.NoValue(s)
+			}
+		}
+		for name in callNoValueOperations(s, k, r, 0) {
+			match callRoleSearch(s, k, r, name, 64) {
+			case option.Some{Value: m}:
+				// An operation's own type parameters are no slot of the call.
+				let mut args = ps
+				for j in 0..m.Own.Len() {
+					args = args.Append(store.TParam(s, sl.Base+sl.Bound.Len()+j))
+				}
+				let sig = store.TSubst(s, m.Sig, args)
+				if callNoValueRefuses(*s, sl, none, sig, 0) {
+					return true
+				}
+			case option.None:
+			}
+		}
+		false
+	case option.None:
+		for i, q in ps {
+			if i < vs.Len() && callNoValueMeets(s, k, sl, q, vs[i], depth+1) {
+				return true
+			}
+		}
+		false
+	}
+}
+
+// callNoValueOperations is the names of role's operations, each once, in
+// stage 0's order (decl.go interfaceType): those of the operation types it
+// includes, then its own as declared. An import's summary holds its own by
+// name, so the includes are read here and not taken from role.Members.
+func callNoValueOperations(s mut store.Store, k Pkg, role types.Role, depth int) []string {
+	let mut names = []string{}
+	if depth <= 32 {
+		for inc in role.Includes {
+			match callRoleOf(s, k, inc) {
+			case option.Some{Value: sub}:
+				for name in callNoValueOperations(s, k, sub, depth+1) {
+					if !slices.Contains(names, name) {
+						names = names.Append(name)
+					}
+				}
+			case option.None:
+			}
+		}
+	}
+	for m in role.Members {
+		if !slices.Contains(names, m.Name) {
+			names = names.Append(m.Name)
+		}
+	}
+	names
+}
+
+// callNoValueRefuses walks the type t of an operation, binding each slot it
+// meets, and is whether a function type in it has a result that is a slot
+// of no value bound before (unify.go nifySig: such a result must be free).
+func callNoValueRefuses(s store.Store, sl mut callNoValueSlots, none []bool, t dense.ID[store.TKey], depth int) bool {
+	let u = infer.Unmarked(s, t)
+	let at = callNoValueSlot(s, *sl, u)
+	if at >= 0 {
+		sl.Bound[at] = true
+		return false
+	}
+	if depth > 32 {
+		return false
+	}
+	let ops = store.OperandsOf(s, u)
+	for i, op in ops {
+		if store.KindOfType(s, u) == store.KSig && i == ops.Len()-3 {
+			let r = callNoValueSlot(s, *sl, infer.Unmarked(s, op))
+			if r >= 0 && none[r] && sl.Bound[r] {
+				return true
+			}
+		}
+		if callNoValueRefuses(s, sl, none, op, depth+1) {
+			return true
+		}
+	}
+	false
+}
+
+// callNoValueShape is an operation type or record X of the law below, the
+// parameters and arguments of the call that takes it, and what stage 0
+// says when T is no value ("" where it admits the call).
+type callNoValueShape { decl string, params string, args string, refused string }
+
+func callNoValueShapes() []callNoValueShape {
+	let bound = "X[no value], which does not match X[no value], inferred for X[T]"
+	[]callNoValueShape{
+		callNoValueShape{decl: "type X[T] { v int }", params: "x X[T]", args: "x", refused: ""},
+		callNoValueShape{decl: "type X[T] {\n\tWait() T,\n}", params: "x X[T]", args: "x", refused: ""},
+		callNoValueShape{decl: "type X[T] {\n\tWait() T,\n}", params: "x X[T], y X[T]", args: "x, x", refused: bound},
+		callNoValueShape{decl: "type X[T] {\n\tAsk() T,\n\tWait() T,\n}", params: "x X[T]", args: "x", refused: bound},
+		callNoValueShape{decl: "type X[T] {\n\tPut(v T) int,\n\tAsk() T,\n}", params: "x X[T]", args: "x", refused: bound},
+		callNoValueShape{decl: "type X[T] {\n\tWait() T,\n\tList() []T,\n}", params: "x X[T]", args: "x", refused: ""},
+		callNoValueShape{decl: "type Y[T] {\n\tList() []T,\n}\ntype X[T] {\n\tAsk() T,\n\t..Y[T],\n}", params: "x X[T]", args: "x", refused: bound},
+		callNoValueShape{decl: "type X[T, E] {\n\tDrain() []T,\n\tWait() T fails E,\n}", params: "x X[T, E]", args: "x", refused: "X[no value], which does not match X[T, E]"},
+	}
+}
+
+// NoValueArgumentsMeetOperationsInOrder: a value whose type argument T is
+// no value, passed where a generic function takes its type, is refused
+// where stage 0 refuses it, S108 at the argument: when an operation gives
+// T after an operation before it (an included one first, then as declared),
+// or an argument before it, has bound T. A record, one operation, and any
+// shape at a T of int are admitted.
+law NoValueArgumentsMeetOperationsInOrder(shape uint8, value bool) {
+	let shapes = callNoValueShapes()
+	let sh = shapes[int(shape)%shapes.Len()]
+	sometimes value
+	sometimes !value && sh.refused != ""
+	sometimes !value && sh.refused == ""
+	let withRow = strings.Contains(sh.decl, "E]")
+	let (ps, make, body) = if withRow { ("T, E", "func() T fails E", "make[T, E](f)") } else { ("T", "func() T", "make[T](f)") }
+	let of = if withRow { "X[T, E]" } else { "X[T]" }
+	let tail = if value { "3" } else { "work()" }
+	let src = "\(sh.decl)\nfunc work() {}\nfunc make[\(ps)](f \(make)) \(of) { \(body) }\nfunc take[\(ps)](\(sh.params)) int { 1 }\nfunc g() int {\n\tlet x = make() { \(tail) }\n\ttake(\(sh.args))\n}\n"
+	let (msgs, _) = callCheckOf(src)
+	msgs == if value || sh.refused == "" { "" } else { "S108 the argument has type \(sh.refused) (D6; type inference)\n" }
 }
 
 // callNotError is the type that meets a free error row parameter of f

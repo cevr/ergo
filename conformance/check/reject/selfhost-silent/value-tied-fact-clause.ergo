@@ -1,0 +1,40 @@
+// A fact clause of a signature (given, gives, keeps) and the where of a
+// record are read, and nothing holds a caller or a value to one yet: each is
+// refused where it stands, unread, in every place a signature stands, and the body's
+// uses of the parameters are typed as if it were not there.
+
+func before(x int) int given x > 0 { x } // want S109 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
+
+func after(x int) int gives it == x { x } // want S109 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
+
+func kept(x int) int keeps x != 0 when x > 1 { x } // want S109 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
+
+func two(x int) int given x > 0 && nosuch(x) gives it >= 0 { x } // want S109 S109 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
+
+func box[T](x T, n int) T given n > 0 { x } // want S109 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
+
+extern go strings.ToUpper func Upper(s string) string given len(s) >= 0 // want S109 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
+
+type Queue {
+	Pop() int given true, // want S109 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
+}
+
+type Filter func(x int) bool given x >= 0 // want S109 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
+
+func apply(f func(x int) int given x > 0) int { f(1) } // want S109 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
+
+type Pos { X int } where it.X > 0 // want S109 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
+
+type Ascending[T ordered] { xs []T } where len(it.xs) >= 0 // want S109 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
+
+type Sized { Size() int }
+
+type Box { V int } where it.V >= 0 implements Sized // want S109 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
+
+func Size(b Box) int { b.V }
+
+func main() {
+	let f = func(x int) int gives it == x { x } // want S109 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
+	_ = f(1)
+	_ = Upper("a")
+}
