@@ -37,8 +37,8 @@ type Pair { Base float64, Head float64 }
 
 // Kind is the kind of a counter (docs/specs/bench.md, Counters). An Exact
 // counter holds one value on each side and is compared exactly; a Counted
-// one (instructions, branches) and a Timed one (CPU, wall, peak memory)
-// are judged over pairs.
+// one (instructions, page faults, peak memory) and a Timed one (CPU, wall,
+// start time) are judged over pairs.
 type Kind = Exact | Counted | Timed
 
 // Exact is the kind of a counter that holds one value per side.
@@ -156,10 +156,11 @@ law ExactIsExact() {
 	true
 }
 
-// Counted is the kind of a hardware count, tight but not exact.
+// Counted is the kind of a count the host makes (instructions, page faults,
+// the pages of a memory peak): tight but not exact.
 type Counted {}
 
-// Timed is the kind of a time or a memory peak.
+// Timed is the kind of a time.
 type Timed {}
 
 // IntervalHoldsEstimate: the interval holds its estimate.
