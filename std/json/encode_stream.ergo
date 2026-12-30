@@ -1,0 +1,610 @@
+// Streamed JSON encoding over io.Sink (docs/spec/stdlib.md, json).
+// EncodeStream writes the exact bytes Encode writes in chunks from one
+// reusable bounded byte buffer (16 KiB default), keeping peak memory O(1)
+// in output size and stopping writing and quoting on the first failed
+// Write without writing again.
+
+import stdcodec codec
+import io
+import option
+import strings
+import sync
+import utf8
+
+// encodeStreamDefaultBuffer is the default flush bound (16 KiB), chosen
+// from native Pinata stream measurements (bite-STREAM-1341.md).
+let encodeStreamDefaultBuffer = 16384
+
+let encodeStreamHex = "0123456789abcdef"
+
+// StreamText is JSON text streamed to a Sink: the prelude's Writer events
+// over one bounded byte buffer, flushed whenever an append would pass the
+// bound, and stopped on the first failed write. Its one provider is
+// streamText.
+// law-exempt: StreamText has no read operation, so no law over its own operations can observe a write; EncodeStream carries the laws (EncodeStreamWritesEncodeBytes, StreamBufferNeverPassesItsBound, FailedWriteStopsAtFirstError).
+type StreamText {
+	..stdcodec.Writer,
+	mut finishStream(),
+	streamPeak() int,
+}
+
+// streamText is StreamText's single value cell provider: one reusable byte
+// slice flushed to put before any append would pass bound.
+type streamText {
+	comma bool,
+	html  bool,
+	bound int,
+	dead  bool,
+	peak  int,
+	out   []byte,
+	put   func(string) bool,
+} implements StreamText
+
+func encodeStreamPlainByte(c byte, html bool) bool {
+	if c < byte(0x20) || c == '"' || c == '\\' {
+		return false
+	}
+	!(html && (c == '<' || c == '>' || c == '&'))
+}
+
+func encodeStreamNotePeak(s mut streamText) {
+	if s.out.Len() > s.peak {
+		s.peak = s.out.Len()
+	}
+}
+
+func encodeStreamFlush(s mut streamText) {
+	if s.dead || s.out.Len() == 0 {
+		return
+	}
+	s.encodeStreamNotePeak()
+	let chunk = s.out.Text()
+	s.out = s.out[:0]
+	if !s.put(chunk) {
+		s.dead = true
+		s.out = []byte{}
+	}
+}
+
+func encodeStreamNeed(s mut streamText, n int) {
+	if s.dead {
+		return
+	}
+	if s.out.Len() > 0 && s.out.Len()+n > s.bound {
+		s.encodeStreamFlush()
+	}
+}
+
+func encodeStreamRaw(s mut streamText, text string) {
+	if s.dead || text.Len() == 0 {
+		return
+	}
+	if s.out.Len()+text.Len() <= s.bound {
+		s.out = appendString(s.out, text)
+		s.encodeStreamNotePeak()
+		return
+	}
+	let mut pos = 0
+	for pos < text.Len() && !s.dead {
+		let room = s.bound - s.out.Len()
+		if room <= 0 {
+			s.encodeStreamFlush()
+			continue
+		}
+		let mut take = text.Len() - pos
+		if take > room {
+			take = room
+		}
+		s.out = appendString(s.out, text.Slice(pos, pos+take))
+		s.encodeStreamNotePeak()
+		pos = pos + take
+		if s.out.Len() >= s.bound {
+			s.encodeStreamFlush()
+		}
+	}
+}
+
+func encodeStreamSep(s mut streamText) {
+	if s.comma {
+		s.encodeStreamRaw(",")
+	}
+}
+
+func encodeStreamQuote(s mut streamText, str string) {
+	if s.dead {
+		return
+	}
+	if str.Len() <= (s.bound-2)/6 {
+		let worst = str.Len()*6 + 2
+		if s.out.Len() > 0 && s.out.Len()+worst > s.bound {
+			s.encodeStreamFlush()
+			if s.dead {
+				return
+			}
+		}
+		s.out = appendQuoted(s.out, str, s.html)
+		s.encodeStreamNotePeak()
+		return
+	}
+	s.encodeStreamQuoteChunked(str)
+}
+
+func encodeStreamQuoteChunked(s mut streamText, str string) {
+	if s.dead {
+		return
+	}
+	s.encodeStreamNeed(1)
+	if s.dead {
+		return
+	}
+	s.out = s.out.Append('"')
+	s.encodeStreamNotePeak()
+	let mut start = 0
+	let mut i = 0
+	let n = str.Len()
+	for i < n && !s.dead {
+		let c = str[i]
+		if c < byte(0x80) {
+			if encodeStreamPlainByte(c, s.html) {
+				if s.out.Len()+(i-start)+1 > s.bound {
+					if i > start {
+						s.out = appendString(s.out, str.Slice(start, i))
+						s.encodeStreamNotePeak()
+						start = i
+					}
+					s.encodeStreamFlush()
+					if s.dead {
+						return
+					}
+				}
+				i = i + 1
+				continue
+			}
+			if i > start {
+				s.out = appendString(s.out, str.Slice(start, i))
+				s.encodeStreamNotePeak()
+			}
+			if c == '"' || c == '\\' {
+				s.encodeStreamNeed(2)
+				if s.dead {
+					return
+				}
+				s.out = s.out.Append('\\').Append(c)
+			} else if c == '\n' {
+				s.encodeStreamNeed(2)
+				if s.dead {
+					return
+				}
+				s.out = appendString(s.out, "\\n")
+			} else if c == '\r' {
+				s.encodeStreamNeed(2)
+				if s.dead {
+					return
+				}
+				s.out = appendString(s.out, "\\r")
+			} else if c == '\t' {
+				s.encodeStreamNeed(2)
+				if s.dead {
+					return
+				}
+				s.out = appendString(s.out, "\\t")
+			} else {
+				s.encodeStreamNeed(6)
+				if s.dead {
+					return
+				}
+				s.out = appendString(s.out, "\\u00").Append(encodeStreamHex[int(c>>byte(4))]).Append(encodeStreamHex[int(c&byte(15))])
+			}
+			s.encodeStreamNotePeak()
+			i = i + 1
+			start = i
+			continue
+		}
+		let end = if i+4 < n { i + 4 } else { n }
+		let d = utf8.DecodeRuneInString(str.Slice(i, end))
+		if d.Rune == rune(0xFFFD) && d.Size == 1 {
+			if i > start {
+				s.out = appendString(s.out, str.Slice(start, i))
+				s.encodeStreamNotePeak()
+			}
+			s.encodeStreamNeed(6)
+			if s.dead {
+				return
+			}
+			s.out = appendString(s.out, "\\udc").Append(encodeStreamHex[int(c>>byte(4))]).Append(encodeStreamHex[int(c&byte(15))])
+			s.encodeStreamNotePeak()
+			i = i + 1
+			start = i
+			continue
+		}
+		if d.Rune == rune(0x2028) || d.Rune == rune(0x2029) {
+			if i > start {
+				s.out = appendString(s.out, str.Slice(start, i))
+				s.encodeStreamNotePeak()
+			}
+			s.encodeStreamNeed(6)
+			if s.dead {
+				return
+			}
+			s.out = appendString(s.out, "\\u202").Append(encodeStreamHex[int(d.Rune&rune(15))])
+			s.encodeStreamNotePeak()
+			i = i + d.Size
+			start = i
+			continue
+		}
+		if s.out.Len()+(i-start)+d.Size > s.bound {
+			if i > start {
+				s.out = appendString(s.out, str.Slice(start, i))
+				s.encodeStreamNotePeak()
+				start = i
+			}
+			s.encodeStreamFlush()
+			if s.dead {
+				return
+			}
+		}
+		i = i + d.Size
+	}
+	if s.dead {
+		return
+	}
+	if i > start {
+		s.out = appendString(s.out, str.Slice(start, i))
+		s.encodeStreamNotePeak()
+	}
+	s.encodeStreamNeed(1)
+	if s.dead {
+		return
+	}
+	s.out = s.out.Append('"')
+	s.encodeStreamNotePeak()
+}
+
+func Null(s mut streamText) {
+	if s.dead {
+		return
+	}
+	s.encodeStreamSep()
+	s.encodeStreamRaw("null")
+	s.comma = true
+}
+
+func Number(s mut streamText, text string) {
+	if s.dead {
+		return
+	}
+	s.encodeStreamSep()
+	s.encodeStreamRaw(text)
+	s.comma = true
+}
+
+func Bool(s mut streamText, b bool) {
+	if s.dead {
+		return
+	}
+	s.encodeStreamSep()
+	s.encodeStreamNeed(5)
+	if s.dead {
+		return
+	}
+	s.out = appendBool(s.out, b)
+	s.encodeStreamNotePeak()
+	s.comma = true
+}
+
+func Int(s mut streamText, n int64) {
+	if s.dead {
+		return
+	}
+	s.encodeStreamSep()
+	s.encodeStreamNeed(20)
+	if s.dead {
+		return
+	}
+	s.out = appendInt(s.out, n)
+	s.encodeStreamNotePeak()
+	s.comma = true
+}
+
+func Uint(s mut streamText, n uint64) {
+	if s.dead {
+		return
+	}
+	s.encodeStreamSep()
+	s.encodeStreamNeed(20)
+	if s.dead {
+		return
+	}
+	s.out = appendUint(s.out, n)
+	s.encodeStreamNotePeak()
+	s.comma = true
+}
+
+func Float(s mut streamText, f float64) {
+	if s.dead {
+		return
+	}
+	s.encodeStreamSep()
+	s.encodeStreamNeed(32)
+	if s.dead {
+		return
+	}
+	s.out = appendFloat(s.out, f)
+	s.encodeStreamNotePeak()
+	s.comma = true
+}
+
+func String(s mut streamText, str string) {
+	if s.dead {
+		return
+	}
+	s.encodeStreamSep()
+	s.encodeStreamQuote(str)
+	s.comma = true
+}
+
+func StringBytes(s mut streamText, b []byte) {
+	if s.dead {
+		return
+	}
+	s.encodeStreamSep()
+	if s.dead {
+		return
+	}
+	if b.Len() <= (s.bound-2)/6 {
+		let worst = b.Len()*6 + 2
+		if s.out.Len() > 0 && s.out.Len()+worst > s.bound {
+			s.encodeStreamFlush()
+			if s.dead {
+				return
+			}
+		}
+		s.out = appendQuotedBytes(s.out, b, s.html)
+		s.encodeStreamNotePeak()
+		s.comma = true
+		return
+	}
+	s.encodeStreamQuoteChunked(b.Text())
+	s.comma = true
+}
+
+func BeginList(s mut streamText, n int) {
+	if s.dead {
+		return
+	}
+	s.encodeStreamSep()
+	s.encodeStreamRaw("[")
+	s.comma = false
+}
+
+func EndList(s mut streamText) {
+	if s.dead {
+		return
+	}
+	s.encodeStreamRaw("]")
+	s.comma = true
+}
+
+func BeginObject(s mut streamText, n int) {
+	if s.dead {
+		return
+	}
+	s.encodeStreamSep()
+	s.encodeStreamRaw("{")
+	s.comma = false
+}
+
+func EndObject(s mut streamText) {
+	if s.dead {
+		return
+	}
+	s.encodeStreamRaw("}")
+	s.comma = true
+}
+
+func Tag(s mut streamText, name string) {
+	if s.dead {
+		return
+	}
+	s.encodeStreamSep()
+	s.encodeStreamRaw("\"_tag\":")
+	s.encodeStreamQuote(name)
+	s.comma = true
+}
+
+func Key(s mut streamText, k string) {
+	if s.dead {
+		return
+	}
+	s.encodeStreamSep()
+	s.encodeStreamQuote(k)
+	s.encodeStreamRaw(":")
+	s.comma = false
+}
+
+func finishStream(s mut streamText) { s.encodeStreamFlush() }
+
+func streamPeak(s streamText) int { s.peak }
+
+// EncodeStream writes v's JSON text to dst in chunks from one bounded
+// 16 KiB buffer, matching Encode's bytes and stopping at the first failed
+// Write without writing again.
+func EncodeStream[T wire](c Codec[T], v T, dst io.Sink) fails io.WriteFailed needs wired[T] {
+	let _ = try encodeStreamBounded(v, false, encodeStreamDefaultBuffer, dst)
+}
+
+func encodeStreamBounded[T wire](v T, html bool, bound int, dst io.Sink) int fails io.WriteFailed needs wired[T] {
+	let cap = if bound < 64 { 64 } else { bound }
+	let errRef = sync.NewRef[option.Option[io.WriteFailed]](option.None)
+	let put = func(chunk string) bool {
+		dst.Write(chunk) catch {
+		case io.WriteFailed as e:
+			errRef.Set(option.Some[io.WriteFailed]{e})
+			return false
+		}
+		true
+	}
+	let w StreamText = streamText{
+		comma: false,
+		html:  html,
+		bound: cap,
+		dead:  false,
+		peak:  0,
+		out:   []byte{},
+		put:   put,
+	}
+	stdcodec.Encode(v, w)
+	w.finishStream()
+	let peak = w.streamPeak()
+	match errRef.Get() {
+	case option.Some[io.WriteFailed] as e:
+		fail e.Value
+	case option.None:
+		peak
+	}
+}
+
+type encodeStreamSample {
+	Fleet fleet,
+	Long  string,
+	Extra string,
+}
+
+func encodeStreamCapture[T wire](v T, html bool, bound int) (string, int, int, int, bool) needs wired[T] {
+	let pieces = sync.NewRef[[]string]([]string{})
+	let dst = io.SinkOf(func(chunk string) fails io.WriteFailed {
+		pieces.Update(func(prev []string) []string { prev.Append(chunk) })
+	})
+	let peak = encodeStreamBounded(v, html, bound, dst) catch {
+	case io.WriteFailed:
+		return ("", -1, -1, 0, true)
+	}
+	let got = pieces.Get()
+	let mut maxChunk = 0
+	let mut empty = false
+	for p in got {
+		if p.Len() == 0 {
+			empty = true
+		}
+		if p.Len() > maxChunk {
+			maxChunk = p.Len()
+		}
+	}
+	(strings.Join(got, ""), peak, maxChunk, got.Len(), empty)
+}
+
+// EncodeStreamWritesEncodeBytes: EncodeStream writes the exact bytes
+// Encode writes for arbitrary fleets, untyped Values, tricky strings
+// (control bytes, HTML characters, U+2028/U+2029, multi-byte UTF-8 and
+// invalid UTF-8 bytes) and StringBytes, at both the default 16 KiB bound
+// and a small chunking bound.
+law EncodeStreamWritesEncodeBytes(v fleet, d doc, extra string) {
+	let recFleet = io.NewRecorder()
+	EncodeStream(codec(), v, recFleet) catch { case io.WriteFailed: return false }
+	if recFleet.Text() != Encode(codec(), v) {
+		return false
+	}
+	let val = Literal(spell(d, ""))
+	let recVal = io.NewRecorder()
+	EncodeStream(c[Value](), val, recVal) catch { case io.WriteFailed: return false }
+	if recVal.Text() != Encode(c[Value](), val) {
+		return false
+	}
+	let tricky = strings.Repeat(extra+"\"\\\n\r\t\x00\x1f<>&\u2028\u2029\xff\x80é€😀", 4)
+	let (plainOut, _, _, _, plainEmpty) = encodeStreamCapture(tricky, false, 64)
+	if plainEmpty || plainOut != Encode(c[string](), tricky) {
+		return false
+	}
+	let htmlText = NewHTMLText()
+	stdcodec.Encode(tricky, htmlText)
+	let (htmlOut, _, _, _, htmlEmpty) = encodeStreamCapture(tricky, true, 64)
+	if htmlEmpty || htmlOut != htmlText.Written() {
+		return false
+	}
+	let bs = tricky.Bytes()
+	let refText = NewText()
+	refText.Int(1)
+	refText.StringBytes(bs)
+	refText.Int(2)
+	let sbChunks = sync.NewRef[[]string]([]string{})
+	let sw StreamText = streamText{
+		comma: false,
+		html:  false,
+		bound: 64,
+		dead:  false,
+		peak:  0,
+		out:   []byte{},
+		put:   func(chunk string) bool {
+			sbChunks.Update(func(prev []string) []string { prev.Append(chunk) })
+			true
+		},
+	}
+	sw.Int(1)
+	sw.StringBytes(bs)
+	sw.Int(2)
+	sw.finishStream()
+	strings.Join(sbChunks.Get(), "") == refText.Written() && sw.streamPeak() <= 64
+}
+
+// StreamBufferNeverPassesItsBound: for a value holding a string far longer
+// than the buffer bound, neither streamText's live buffer length nor any
+// chunk delivered to dst.Write ever exceeds bound (with bounds below 64
+// clamped to 64), and the concatenated chunks equal Encode's bytes.
+law StreamBufferNeverPassesItsBound(v fleet, text string, rawBound int) {
+	let bound = 64 + nat(rawBound)%193
+	let longText = strings.Repeat(text+"pinata-\"\n\x00\u2028\xffé€😀", 16)
+	let sample = encodeStreamSample{Fleet: v, Long: longText, Extra: text}
+	let want = Encode(c[encodeStreamSample](), sample)
+	let (out, peak, maxChunk, count, empty) = encodeStreamCapture(sample, false, bound)
+	if empty || out != want || peak <= 0 || peak > bound || maxChunk > bound || count <= 1 {
+		return false
+	}
+	let (clampedOut, clampedPeak, clampedMax, _, clampedEmpty) = encodeStreamCapture(longText, true, 1)
+	let h = NewHTMLText()
+	stdcodec.Encode(longText, h)
+	!clampedEmpty && clampedOut == h.Written() && clampedPeak <= 64 && clampedMax <= 64
+}
+
+// FailedWriteStopsAtFirstError: once dst.Write fails on chunk k,
+// EncodeStream stops writing and quoting immediately, makes no further
+// dst.Write call (exact count k), and fails with that first WriteFailed.
+law FailedWriteStopsAtFirstError(items []string, failAt int, reason string) {
+	let mut list = items
+	for _ in 0..8 {
+		list = list.Append(strings.Repeat("ab\"é\n", 16))
+	}
+	let stop = 1 + nat(failAt)%5
+	let calls = sync.NewRef[int](0)
+	let dst = io.SinkOf(func(_ string) fails io.WriteFailed {
+		let k = sync.Modify(calls, func(n int) (int, int) { (n + 1, n + 1) })
+		if k >= stop {
+			fail io.WriteFailed{"boom:" + reason + ":\(k)"}
+		}
+	})
+	let mut sawErr = false
+	let mut gotReason = ""
+	let _ = encodeStreamBounded(list, false, 64, dst) catch {
+	case io.WriteFailed as e:
+		sawErr = true
+		gotReason = e.Reason
+		0
+	}
+	let wantReason = "boom:" + reason + ":\(stop)"
+	if !sawErr || gotReason != wantReason || calls.Get() != stop {
+		return false
+	}
+	let singleCalls = sync.NewRef[int](0)
+	let singleDst = io.SinkOf(func(_ string) fails io.WriteFailed {
+		let k = sync.Modify(singleCalls, func(n int) (int, int) { (n + 1, n + 1) })
+		fail io.WriteFailed{"one:" + reason + ":\(k)"}
+	})
+	let mut singleErr = false
+	let mut singleReason = ""
+	let _ = encodeStreamBounded(strings.Repeat("x", 512), false, 64, singleDst) catch {
+	case io.WriteFailed as e:
+		singleErr = true
+		singleReason = e.Reason
+		0
+	}
+	singleErr && singleReason == "one:"+reason+":1" && singleCalls.Get() == 1
+}

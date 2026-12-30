@@ -63,6 +63,7 @@ docs/receipts/native-test-silent.md	-	the twelve packages cut at 600 s under bin
 docs/receipts/native-test-memory.md	-	the law, peak memory and live-heap allocation holder for the four packages that end by memory under bin/ergo-self test, to split each holder into its own fix unit
 docs/receipts/native-test-slowdown.md	-	the bisect between 2460afedb6 and caea483b66 that names the commit which slowed the native test of std/tz/host, with its times
 docs/receipts/native-checked-add.md	-	what stopping on integer overflow would cost native programs: instructions wrapped and checked for the accounting sum, stackvm, jsonparse and checkdump
+docs/receipts/ownership-pass-blind-spots.md	-	the sites of std and compiler where the self-hosted ownership pass is silent, by form, each with an ownership error tried behind it on stage 0 and ergo-self
 docs/receipts/pace-go-route.md	-	the Go route's receipts for std pace: the heap reading's cost, per-frame instructions and holds, against the controls
 docs/receipts/projections.md	-	every operation of every module's Api against its command line, MCP and RPC surfaces, and which program hosts each
 docs/receipts/rc-and-link-growth.md	-	stage instructions at 1k to 40k functions for native ergo-nb2, rc and link self-time scaling (both linear: loop none), and residual linear growth without controlCloseRecv, DefOf and InitCycles
@@ -166,6 +167,7 @@ docs/specs/atlas/ui.md	-	the operator UI pi-autoresearch has that atlas keeps fo
 docs/specs/atlas/units.md	-	ordered atlas build units starting with KERNEL-ENGINE-PROBE
 docs/specs/bench.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/board-pilot.md	-	the board pilot's readiness: what runs today, the gaps, the deployment on this box, the units
+docs/specs/compile-floor/mir-rows.md	-	the row form of a MIR instruction and its spill pool: columns, record, invariants, prior art, and the implementors
 docs/specs/crypto-tls.md	-	native crypto primitives and constant-time rules, TLS 1.3, Linux and macOS root stores, native DNS, and their implementation units
 docs/specs/custom-lint.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/formatting.md	-	delete: SPECS-CITED (merged into docs/spec)

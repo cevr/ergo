@@ -1,0 +1,72 @@
+// Sink is an output written chunk by chunk (docs/spec/stdlib.md, io). A
+// writer that must not hold its whole output in memory, such as std
+// json's EncodeStream, writes chunks to a Sink as its buffer fills and
+// stops on the first WriteFailed.
+//
+// Providers: Host (standard output) and Recorder (tests) implement Sink;
+// SinkOf adapts any write function (such as http.BodyWriter, fs.File or
+// net.Conn) to a Sink without touching those packages.
+
+import strings
+import sync
+
+// WriteFailed is the failure of a write to a Sink. Reason is the
+// provider's text for it.
+type WriteFailed { Reason string }
+
+// Sink receives an output in chunks, in order.
+// law-exempt: Sink has no read operation, so no law over Sink alone can observe a write; SinkOf and Recorder carry the law (SinkWritesJoinInOrder).
+type Sink {
+	// Write sends text as the next chunk of the output.
+	Write(text string) fails WriteFailed,
+}
+
+// sinkFn is a Sink backed by a write function.
+type sinkFn { put func(text string) fails WriteFailed } implements Sink
+
+// SinkOf is a Sink whose Write calls put.
+func SinkOf(put own func(text string) fails WriteFailed) Sink { sinkFn{put} }
+
+// Write sends text to s's write function and returns any WriteFailed as is.
+func Write(s sinkFn, text string) fails WriteFailed { try s.sinkWrite(text) }
+
+func sinkWrite(s sinkFn, text string) fails WriteFailed { try s.put(text) }
+
+// Write writes text to standard output: Host is the host's Sink as well
+// as its Stdout.
+func Write(_ Host, text string) fails WriteFailed { hostPrint(text) }
+
+// Write keeps text in r, as Print does: Recorder is a Sink for tests.
+func Write(r Recorder, text string) fails WriteFailed { r.Print(text) }
+
+// SinkWritesJoinInOrder: chunks written through Recorder and SinkOf
+// arrive intact and join in write order, and a WriteFailed from SinkOf's
+// function reaches the caller with its exact Reason.
+law SinkWritesJoinInOrder(chunks []string, reason string) {
+	let all = chunks.Append("tail")
+	let want = strings.Join(all, "")
+	let rec = NewRecorder()
+	let recSink Sink = rec
+	let mut recFailed = false
+	for chunk in all {
+		recSink.Write(chunk) catch { case WriteFailed: recFailed = true }
+	}
+	let kept = sync.NewRef[[]string]([]string{})
+	let fnSink = SinkOf(func(text string) fails WriteFailed {
+		kept.Update(func(prev []string) []string { prev.Append(text) })
+	})
+	let mut fnFailed = false
+	for chunk in all {
+		fnSink.Write(chunk) catch { case WriteFailed: fnFailed = true }
+	}
+	let wantReason = "write:" + reason
+	let failing = SinkOf(func(_ string) fails WriteFailed { fail WriteFailed{wantReason} })
+	let mut sawFail = false
+	let mut gotReason = ""
+	failing.Write("x") catch {
+	case WriteFailed as e:
+		sawFail = true
+		gotReason = e.Reason
+	}
+	!recFailed && !fnFailed && rec.Text() == want && strings.Join(kept.Get(), "") == want && kept.Get().Len() == all.Len() && sawFail && gotReason == wantReason
+}
