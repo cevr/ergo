@@ -988,7 +988,8 @@ func ledgerRulesDirErgoInfo(dir string, ergoFiles []string, files Map[string, st
 }
 
 // ledgerRulesScanErgoFile scans text in a single pass by byte index to record
-// declared test names, law names (including indented member laws), and import
+// declared test names, law names (including indented member laws and those
+// of a type written on one line), and import
 // paths grouped by their path base.
 func ledgerRulesScanErgoFile(text string, laws mut Map[string, bool], tests mut Map[string, bool], importsByPkg mut Map[string, []string]) {
 	let n = text.Len()
@@ -1044,12 +1045,41 @@ func ledgerRulesScanErgoFile(text string, laws mut Map[string, bool], tests mut 
 				if end > start {
 					(*laws)[text[start:end]] = true
 				}
+			} else if ledgerHasPrefixAt(text, ls, "type ") {
+				ledgerScanMemberLaws(text, ls, le, laws)
 			}
 		}
 		if le >= n {
 			break
 		}
 		ls = le + 1
+	}
+}
+
+// ledgerHasPrefixAt reports whether word stands in text at at.
+func ledgerHasPrefixAt(text string, at int, word string) bool {
+	at+word.Len() <= text.Len() && text[at:at+word.Len()] == word
+}
+
+// ledgerScanMemberLaws records the laws of a type written on one line,
+// text[ls:le]: each law keyword that follows the type's { or a member's
+// comma.
+func ledgerScanMemberLaws(text string, ls int, le int, laws mut Map[string, bool]) {
+	let mut last = byte(0)
+	for p in ls..le {
+		if (last == '{' || last == ',') && ledgerHasPrefixAt(text, p, "law ") {
+			let start = p + 4
+			let mut end = start
+			for end < le && ledgerIsWordByte(text[end]) {
+				end = end + 1
+			}
+			if end > start {
+				(*laws)[text[start:end]] = true
+			}
+		}
+		if !ledgerIsSpaceByte(text[p]) {
+			last = text[p]
+		}
 	}
 }
 
@@ -1853,10 +1883,11 @@ law LedgerEditsApplyOnceLaw(seed uint64) {
 		"\t\(fnName)(k) == (k + 1) + (k + 2)\n" +
 		"}\n"
 
-	let opText = "type Store {\n" +
-		"\tGet() int,\n" +
-		"\tlaw \(opLawName)() { true },\n" +
-		"}\n"
+	let opText = if r.IntN(2) == 0 {
+		"type Store {\n\tGet() int,\n\tlaw \(opLawName)() { true },\n}\n"
+	} else {
+		"type Store { Get() int, law \(opLawName)() { true } } // no law Unwritten\n"
+	}
 
 	let mut files = Map[string, string]{}
 	files[srcPath] = srcText
@@ -1962,6 +1993,11 @@ law LedgerEditsApplyOnceLaw(seed uint64) {
 		"}\n"
 	let missingLawFindings = LedgerFindings(ledgerPath, missingLawJSON, files, shared)
 	if missingLawFindings.Len() != 1 || !strings.Contains(missingLawFindings[0], "no Ergo law") {
+		return false
+	}
+
+	let unwrittenLaw = LedgerFindings(ledgerPath, strings.ReplaceAll(missingLawJSON, "law:NoSuchLaw", "law:\(opPkg).Store.Unwritten"), files, shared)
+	if unwrittenLaw.Len() != 1 || !strings.Contains(unwrittenLaw[0], "no Ergo law \(opPkg).Store.Unwritten") {
 		return false
 	}
 

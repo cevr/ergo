@@ -46,7 +46,6 @@ internal/stage0/lower/checked_lowered_test.go	a needs row, both
 
 # a comma that ends a list element after a one-name row (grammar.md, Declarations rule 9:
 # parameters and type arguments keep their commas)
-internal/hostsyntax/rows_test.go	needs ROW, Put()
 # FUSION's one-loop helpers: two function parameters, each with a one-name row
 # std ui's view, block and fetch parameters carry the view's row (H8b, stdlib.md UI 19),
 # and the lower mutant ledger quotes them
