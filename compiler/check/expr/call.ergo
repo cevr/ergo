@@ -2665,7 +2665,8 @@ type RoleSelection { Member types.RoleMember, NeedsReceiver bool }
 func roleMember(s mut store.Store, k Pkg, op dense.ID[store.TKey], name string, bare bool) option.Option[RoleSelection] {
 	match callRoleOf(s, k, op) {
 	case option.Some{Value: role}:
-		match callRoleSearch(s, k, role, name, 64) {
+		let mut seen = []store.XRef{}
+		match callRoleSearch(s, k, role, name, &seen) {
 		case option.Some{Value: m}:
 			return option.Some{Value: RoleSelection{Member: m, NeedsReceiver: bare && types.ConstraintOnlyRole(role)}}
 		case option.None:
@@ -2766,20 +2767,26 @@ func callDepRole(s mut store.Store, k Pkg, t dense.ID[store.TKey], f int) option
 
 // callRoleSearch is the member named name of role, or of an operation
 // type role includes whose role the loaded role left unread, projected
-// into role's parameters as flattenRole projects a read include.
-func callRoleSearch(s mut store.Store, k Pkg, role types.Role, name string, depth int) option.Option[types.RoleMember] {
+// into role's parameters as flattenRole projects a read include. seen is
+// each declaration whose operations the search has read. The names a
+// declaration holds do not depend on its arguments, so it is read once:
+// types that include each other (S108, refused elsewhere) end the search
+// instead of branching at every level of it.
+func callRoleSearch(s mut store.Store, k Pkg, role types.Role, name string, seen mut []store.XRef) option.Option[types.RoleMember] {
 	for m in role.Members {
 		if m.Name == name {
 			return option.Some{Value: m}
 		}
 	}
-	if depth <= 0 {
-		return option.None
-	}
 	for inc in role.Includes {
+		let ref = callRoleRef(*s, inc)
+		if slices.Contains(*seen, ref) {
+			continue
+		}
+		*seen = (*seen).Append(ref)
 		match callRoleOf(s, k, inc) {
 		case option.Some{Value: sub}:
-			match callRoleSearch(s, k, sub, name, depth-1) {
+			match callRoleSearch(s, k, sub, name, seen) {
 			case option.Some{Value: m}:
 				let args = store.OperandsOf(*s, inc)
 				let mut bindings = args
@@ -2801,6 +2808,55 @@ func callRoleSearch(s mut store.Store, k Pkg, role types.Role, name string, dept
 		}
 	}
 	option.None
+}
+
+// callRoleRef is the declaration of an included type: its reference, or
+// its row of the foreign table marked by store.ForeignBit.
+func callRoleRef(s store.Store, t dense.ID[store.TKey]) store.XRef {
+	match types.Nominal(s, t) {
+	case option.Some{Value: o}:
+		o
+	case option.None:
+		if store.KindOfType(s, t) == store.KInstance { store.OriginOfType(s, t) } else { store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(store.ArgOf(s, t))} }
+	}
+}
+
+// IncludeRingIsSearchedOnce: in a ring of operation types, each of which
+// includes the next, an operation is found from every type of the ring
+// exactly when one of them declares it, and no declaration is read twice.
+law IncludeRingIsSearchedOnce(size uint8, from uint8, at uint8) {
+	let n = int(size)%4 + 1
+	let first = int(from) % n
+	let op = int(at) % (n + 1)
+	let mut src = ""
+	for i in 0..n {
+		src = src + "type N\(i) {\n\t..N\((i + 1) % n),\n\tOp\(i)(v int) int,\n}\n\n"
+	}
+	let (found, reads) = callRoleReads(src, "N\(first)", "Op\(op)")
+	found == (op < n) && reads <= n
+}
+
+// callRoleReads is whether the operation type named typ of package p of
+// src has the operation name, and how many declarations the search read.
+func callRoleReads(src string, typ string, name string) (bool, int) {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{}), []types.Foreign{}, []types.Iface{}, false)
+	let mut seen = []store.XRef{}
+	match store.Lookup(s, typ) {
+	case option.Some{Value: d}:
+		let t = store.TNamed(&s, d)
+		match callRoleOf(&s, k, t) {
+		case option.Some{Value: role}:
+			let found = isSome(callRoleSearch(&s, k, role, name, &seen))
+			return (found, seen.Len())
+		case option.None:
+		}
+	case option.None:
+	}
+	(false, -1)
 }
 
 // shadowsMember is whether a local is nearer than the owner's operation
@@ -4577,7 +4633,8 @@ func callNoValueMeets(s mut store.Store, k Pkg, sl mut callNoValueSlots, p0 dens
 			}
 		}
 		for name in callNoValueOperations(s, k, r, 0) {
-			match callRoleSearch(s, k, r, name, 64) {
+			let mut seen = []store.XRef{}
+			match callRoleSearch(s, k, r, name, &seen) {
 			case option.Some{Value: m}:
 				// An operation's own type parameters are no slot of the call.
 				let mut args = ps
