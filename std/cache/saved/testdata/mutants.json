@@ -6,8 +6,8 @@
       "origin": "wf10 STD-CACHE-SAVED",
       "file": "std/cache/saved/saved.ergo",
       "decl": "savedOld",
-      "from": " || key != strconv.Quote(place.Key)",
-      "to": "",
+      "from": "key != strconv.Quote(place.Key)",
+      "to": "key == \"\"",
       "rule": "stdlib.md Saved answers 1: an answer saved under another key is no answer.",
       "killers": [
         "std/cache/saved:law:AnotherKeyFetches"
@@ -30,8 +30,8 @@
       "origin": "wf10 STD-CACHE-SAVED",
       "file": "std/cache/saved/saved.ergo",
       "decl": "savedOld",
-      "from": " || size != strconv.Itoa(text.Len())",
-      "to": "",
+      "from": "size != strconv.Itoa(text.Len())",
+      "to": "size == \"\"",
       "rule": "stdlib.md Saved answers 3: a file whose text is not as long as its head says is no answer.",
       "killers": [
         "std/cache/saved:law:CutFileFetches"
