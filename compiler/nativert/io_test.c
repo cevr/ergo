@@ -476,14 +476,19 @@ static void poll_body(void *arg) {
     p->r = ergo_io_poll(p->fd, p->events);
 }
 
-/* Each side of an empty pipe by its own events; a poll that waits is
-   woken by a write and ended by a stop, and takes no byte. */
+/* The write end of a pipe with no reader answers a poll for output with
+   both its states (a poll for other events gets the error alone, and
+   waits for nothing); a poll that waits is woken by a write and ended by
+   a stop, and takes no byte. */
 static void poll_main(void *arg) {
     (void)arg;
     int p[2];
     CHECK(cloexec_pipe(p) == 0);
+    ergo_io_close(p[0]);
     ErgoIoResult w = ergo_io_poll(p[1], POLLOUT);
-    CHECK(w.status == ERGO_IO_OK && w.res == POLLOUT);
+    CHECK(w.status == ERGO_IO_OK && w.res == (POLLOUT | POLLERR));
+    ergo_io_close(p[1]);
+    CHECK(cloexec_pipe(p) == 0);
     Polled a = { p[0], POLLIN, { 0, 0, 0 } }, b = a;
     ErgoFiber *fa = ergo_spawn(poll_body, &a);
     ErgoFiber *fb = ergo_spawn(poll_body, &b);
