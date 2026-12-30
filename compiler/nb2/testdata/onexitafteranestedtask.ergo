@@ -1,0 +1,133 @@
+// onexitafteranestedtask: a Task of a nested block that also registers an
+// exit action ends at that block's end; a return, a failure or a defect in
+// the block leaves the function, which then runs its exit actions and ends
+// its Tasks and Closers as one list, last in first out.
+import queue
+import scope
+import sync
+import task
+
+type Odd { N int }
+
+type Res { Id int, Log sync.Ref[int] } implements Closer
+
+func Close(r Res) { say(r.Log, r.Id) }
+
+func say(log sync.Ref[int], d int) { log.Update(func(v int) int { v*10 + d }) }
+
+func pop(q queue.Queue[int]) int {
+	q.Pop() catch {
+	case queue.Closed:
+		-1
+	}
+}
+
+// start is a Task that waits on q, and logs d as it is stopped: it has begun
+// when start returns.
+func start(q queue.Queue[int], log sync.Ref[int], d int) Task[int] {
+	let ready = queue.New[int](1)
+	let t = task.Go(func() int {
+		scope.OnExit() { say(log, d) }
+		ready.Push(1) catch {
+		case queue.Closed:
+		}
+		pop(q)
+	})
+	let _ = pop(ready)
+	return t
+}
+
+func falls(q queue.Queue[int], log sync.Ref[int], n int) int fails Odd {
+	if n > 0 {
+		let _t = start(q, log, 1)
+		scope.OnExit() { say(log, 9) }
+		let _r = Res{Id: 2, Log: log}
+		say(log, 3)
+	}
+	say(log, 5)
+	0
+}
+
+func returns(q queue.Queue[int], log sync.Ref[int], n int) int fails Odd {
+	if n > 0 {
+		let _t = start(q, log, 1)
+		scope.OnExit() { say(log, 9) }
+		say(log, 3)
+		return n
+	}
+	say(log, 5)
+	0
+}
+
+func mixed(q queue.Queue[int], log sync.Ref[int], n int) int fails Odd {
+	if n > 0 {
+		let _t = start(q, log, 1)
+		let _r = Res{Id: 2, Log: log}
+		scope.OnExit() { say(log, 9) }
+		let _u = start(q, log, 4)
+		if n > 0 {
+			let _s = Res{Id: 6, Log: log}
+			return n
+		}
+	}
+	say(log, 5)
+	0
+}
+
+func fails1(q queue.Queue[int], log sync.Ref[int], n int) int fails Odd {
+	if n > 0 {
+		let _t = start(q, log, 1)
+		scope.OnExit() { say(log, 9) }
+		let _r = Res{Id: 2, Log: log}
+		fail Odd{N: n}
+	}
+	say(log, 5)
+	0
+}
+
+func breaks(q queue.Queue[int], log sync.Ref[int], n int) int fails Odd {
+	for i in 0..n+2 {
+		let _r = Res{Id: 2, Log: log}
+		let _t = start(q, log, 1)
+		scope.OnExit() { say(log, 9) }
+		if i == 1 {
+			break
+		}
+		say(log, 3)
+	}
+	say(log, 5)
+	0
+}
+
+func defects(q queue.Queue[int], log sync.Ref[int], n int) int fails Odd {
+	let xs = []int{1}
+	if n > 0 {
+		let _t = start(q, log, 1)
+		scope.OnExit() { say(log, 9) }
+		let _r = Res{Id: 2, Log: log}
+		say(log, xs[n+3])
+	}
+	0
+}
+
+func Main(argc int) string {
+	let shapes = []func(q queue.Queue[int], log sync.Ref[int], n int) int fails Odd{falls, returns, mixed, fails1, breaks, defects}
+	let mut out = ""
+	for i, f in shapes {
+		let log = sync.NewRef(0)
+		let q = queue.New[int](1)
+		let t = task.Go() { try f(q, log, argc) }
+		let how = match task.ExitOf(t) {
+		case task.Done:
+			1
+		case task.Failed:
+			2
+		case task.Defected:
+			3
+		case task.Stopped:
+			4
+		}
+		out = out + "\(i):\(log.Get())/\(how) "
+	}
+	out
+}

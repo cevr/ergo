@@ -1029,8 +1029,8 @@
       "name": "gx8-segments-name-literal",
       "origin": "wf10 GX8",
       "file": "std/http/router.ergo",
-      "from": "\t\tif strings.HasPrefix(w, \":\") && w.Len() > 1 {",
-      "to": "\t\tif strings.HasPrefix(w, \":\") && w.Len() > 2 {",
+      "from": "\t\tif i+1 < pn && pattern[i] == ':' && pattern[i+1] != '/' {",
+      "to": "\t\tif i+2 < pn && pattern[i] == ':' && pattern[i+1] != '/' && pattern[i+2] != '/' {",
       "rule": "stdlib.md std http Match (GX8): the segment check before the split takes a :name segment as a capture, as the split does.",
       "killers": [
         "std/http:law:OneCharParamIsACapture"
@@ -1045,8 +1045,8 @@
       "name": "gx8-segments-skip",
       "origin": "wf10 GX8",
       "file": "std/http/router.ergo",
-      "from": "\t\twant = strings.Slice(want, wi+1, want.Len())",
-      "to": "\t\twant = strings.Slice(want, if wi+2 < want.Len() { wi + 2 } else { want.Len() }, want.Len())",
+      "from": "\t\tif i == pn || j == sn { return i == pn && j == sn }\n\t\ti = i + 1",
+      "to": "\t\tif i == pn || j == sn { return i == pn && j == sn }\n\t\ti = if i+2 < pn { i + 2 } else { pn }",
       "rule": "stdlib.md std http Match (GX8): the segment check walks each segment of the route's path once.",
       "killers": [
         "std/http:law:OneCharParamIsACapture"
@@ -1174,6 +1174,8 @@
 {"name":"http-serve-a-slow-head-outlives-its-limit","origin":"STD-HTTP-NATIVE-SERVE-ENDS-A-CONNECTION-AT-ITS-LIMITS-WHERE-THE-THREE-TIMES-ARE-CHECKED-AND-NEVER-USED r1","file":"std/http/servenative.ergo","decl":"serveNativeHead","from":"task.StopAfter(pump, bound)","to":"task.StopAfter(pump, bound+1ns)","rule":"A head that is not whole ReadHeaderTimeout after the accept ends its connection at that limit.","killers":["std/http:law:ASlowHeadEndsAtItsLimit"],"anchor":{"tests":["std/http:law:ASlowHeadEndsAtItsLimit"]}},
 {"name":"http-serve-a-slow-body-outlives-its-limit","origin":"STD-HTTP-NATIVE-SERVE-ENDS-A-CONNECTION-AT-ITS-LIMITS-WHERE-THE-THREE-TIMES-ARE-CHECKED-AND-NEVER-USED r1","file":"std/http/servenative.ergo","decl":"serveNativeBody","from":"task.StopAfter(pump, bound)","to":"task.StopAfter(pump, bound+1ns)","rule":"A body that is not whole ReadBodyTimeout after its head reaches the handler as a failed read at that limit.","killers":["std/http:law:ASlowBodyIsAnsweredAtItsLimit"],"anchor":{"tests":["std/http:law:ASlowBodyIsAnsweredAtItsLimit"]}},
 {"name":"http-serve-a-whole-body-arms-a-timer","origin":"STD-HTTP-NATIVE-SERVE-ENDS-A-CONNECTION-AT-ITS-LIMITS-WHERE-THE-THREE-TIMES-ARE-CHECKED-AND-NEVER-USED r1","file":"std/http/servenative.ergo","decl":"serveNativeBody","from":"!chunked && (length <= r.pending.Len() || length > max)","to":"!chunked && length > max","rule":"A body that came whole with its head arms no timer: a request arms one for its head and one for a body still to come.","killers":["std/http:law:AConnectionArmsOneTimer"],"anchor":{"tests":["std/http:law:AConnectionArmsOneTimer"]}},
-{"name":"http-head-makes-each-name-again","origin":"STD-HTTP-A-RESPONSE-HEAD-IS-WRITTEN-INTO-ONE-BUFFER-WHERE-EACH-FIELD-MAKES-ITS-NAME-AND-LINE-AGAIN r1","file":"std/http/wire_head.ergo","decl":"canonicalHeadName","from":"\tif wireHeadIsCanonical(name) {\n\t\treturn name\n\t}\n","to":"\tif false && wireHeadIsCanonical(name) {\n\t\treturn name\n\t}\n","rule":"A response or request head is written into one byte buffer and a canonical field name is written as it is without going through canonicalHeadName's builder.","killers":["std/http:law:wireHeadAllocs.AHeadIsWrittenInOneBuffer"],"anchor":{"tests":["std/http:law:wireHeadAllocs.AHeadIsWrittenInOneBuffer"]}}
+{"name":"http-head-makes-each-name-again","origin":"STD-HTTP-A-RESPONSE-HEAD-IS-WRITTEN-INTO-ONE-BUFFER-WHERE-EACH-FIELD-MAKES-ITS-NAME-AND-LINE-AGAIN r1","file":"std/http/wire_head.ergo","decl":"canonicalHeadName","from":"\tif wireHeadIsCanonical(name) {\n\t\treturn name\n\t}\n","to":"\tif false && wireHeadIsCanonical(name) {\n\t\treturn name\n\t}\n","rule":"A response or request head is written into one byte buffer and a canonical field name is written as it is without going through canonicalHeadName's builder.","killers":["std/http:law:wireHeadAllocs.AHeadIsWrittenInOneBuffer"],"anchor":{"tests":["std/http:law:wireHeadAllocs.AHeadIsWrittenInOneBuffer"]}},
+{"name":"http-segments-match-cuts-a-segment","origin":"STD-HTTP-A-ROUTE-IS-COMPARED-BYTE-BY-BYTE-WHERE-EACH-SEGMENT-IS-SEARCHED-FOR-AND-CUT-FOUR-TIMES r1","file":"std/http/router.ergo","decl":"segmentsMatch","from":"\t\t} else {\n\t\t\tfor i < pn && pattern[i] != '/' {\n\t\t\t\tif j == sn || path[j] != pattern[i] { return false }\n\t\t\t\ti = i + 1\n\t\t\t\tj = j + 1\n\t\t\t}\n\t\t\tif j < sn && path[j] != '/' { return false }\n\t\t}","to":"\t\t} else {\n\t\t\tlet i0 = i\n\t\t\tlet j0 = j\n\t\t\tfor i < pn && pattern[i] != '/' { i = i + 1 }\n\t\t\tfor j < sn && path[j] != '/' { j = j + 1 }\n\t\t\tif strings.Slice(pattern, i0, i) != strings.Slice(path, j0, j) { return false }\n\t\t}","rule":"segmentsMatch walks pattern and path once by index and cuts no segment on the hot path: slicing a segment allocates a heap copy natively on every mismatching route.","killers":["std/http:law:routerAllocs.ARouteThatDoesNotMatchAllocatesNothing"],"anchor":{"tests":["std/http:law:routerAllocs.ARouteThatDoesNotMatchAllocatesNothing"]}},
+{"name":"http-head-writes-a-value-as-given","origin":"STD-HTTP-A-RESPONSE-HEADER-NEVER-ADDS-A-FIELD-OR-ENDS-THE-HEAD-WHERE-THE-NATIVE-SERVER-WRITES-ITS-VALUE-RAW r1","file":"std/http/wire_head.ergo","decl":"wireHeadAppend","from":"if request { f.Value } else { wireHeadOneLine(f.Value) }","to":"f.Value","rule":"A response head writes each CR and LF of a field's value as a space, so no value adds a field or ends the head.","killers":["std/http:law:AResponseHeaderNeverAddsAFieldOrEndsTheHead"],"anchor":{"tests":["std/http:law:AResponseHeaderNeverAddsAFieldOrEndsTheHead"]}}
 ]
 }
