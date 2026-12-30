@@ -43,8 +43,8 @@
       "origin": "wf10 SPEC-A-LAW-IS-WRITTEN-ONE-WAY",
       "file": "models/lawforms/forms.ergo",
       "decl": "Sometimes",
-      "from": "\t\tif Has(cases, s) && body(s) {\n",
-      "to": "\t\tif body(s) {\n",
+      "from": "\tlet cases = Reached(m)\n",
+      "to": "\tlet cases = Set{One: true, Two: true, Three: true}\n",
       "rule": "sometimes over a machine needs a reachable witness; a generated state no run enters is none.",
       "killers": [
         "models/lawforms:law:ReachesIsSometimesAtThatState"
