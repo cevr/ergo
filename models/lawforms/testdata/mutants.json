@@ -123,6 +123,18 @@
       "killers": [
         "models/lawforms:law:NeverLeadstoIsTheOtherAnswer"
       ]
+    },
+    {
+      "name": "lawforms-is-reads-a-field",
+      "origin": "wf10 SPEC-A-LAW-IS-WRITTEN-ONE-WAY",
+      "file": "models/lawforms/variant.ergo",
+      "decl": "tagOf",
+      "from": "\tcase Full:\n\t\t2\n",
+      "to": "\tcase Full{N: n}:\n\t\tif n { 2 } else { 1 }\n",
+      "rule": "x is V asks which variant x is; the value of a field changes nothing.",
+      "killers": [
+        "models/lawforms:law:IsAnswersAsItsMatch"
+      ]
     }
   ]
 }

@@ -749,6 +749,20 @@ Read for [one law syntax](docs/specs/laws/one-law-syntax.md); its Prior art sect
 | [PropCheck](https://github.com/alfert/propcheck/tree/270e00c6) `270e00c6`, `lib/targeted.ex:72-87`; [StreamData](https://github.com/whatyouhide/stream_data/tree/d4df9f20) `d4df9f20` | `forall`, `exists`, `not_exists`; `check all` | taken: two readings of one binder |
 | Gleam's [qcheck](https://github.com/mooreryan/gleam_qcheck/tree/cf683fc3) `cf683fc3`; ReScript | `given`, a function; no construct | nothing to take |
 
+For the test of a variant, `x is V` (the same document, The word `is`):
+
+| language | what one writes | what it becomes |
+|---|---|---|
+| Gleam | no test. A `case` with `True` and `False`: `result.is_ok` is written so (`stdlib` `38bd7a18`, `src/gleam/result.gleam:18-23`). For a variant without fields also `w == Wibble` | on JavaScript a variant is a class, and both forms are `w instanceof Wibble` (`ef7d751d`, `compiler-core/src/javascript/decision.rs:1255`, `expression.rs:2248-2254`) |
+| ReScript | no test. A `switch`: `Option.isSome` is written so (`6877e4e5`, `packages/@rescript/runtime/Stdlib_Option.res:72`) | a comparison of the tag, `t1.TAG === "Leaf"` (`tests/runtime_tests/belt/src/rec_module_opt.mjs:7`); for an option `x !== undefined` (`Stdlib_Option.mjs:60`) |
+| Elixir | `match?(pattern, expr)`, any pattern | a macro: a `case` with `true` and `_ -> false` (`ae54390a`, `lib/elixir/lib/kernel.ex:3637-3649`) |
+| Rust | `matches!(expr, pattern if guard)` | a macro: a `match` with `true` and `_ => false` (`1ed841bf`, `library/core/src/macros/mod.rs:433-441`) |
+| Kotlin | `x is T`, `x !is T` | the checker narrows `x` after it, and after an early return ([Type checks and casts](https://kotlinlang.org/docs/typecasts.html)) |
+| C# | `x is T`, `x is T t`, and any pattern | narrows by binding a name ([the `is` operator](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/is)) |
+| Swift | `x is T` for class types; for an enum's case, `if case .stale = x`, which is a condition and no expression | ([Patterns](https://github.com/swiftlang/swift-book/blob/16a2a4ca/TSPL.docc/ReferenceManual/Patterns.md)) |
+
+Taken: the word and its place from Kotlin and C#; the meaning from Elixir and Rust, where the test is its match and nothing more; the lowering from Gleam and ReScript, a tag test with no value built. Refused: patterns on the right (a second place to write `match`), `!is` (a second way to write `!(x is V)`), and narrowing.
+
 ## To survey
 
 - Make the [Effect language/library partition](docs/research/effect-language-boundary.md) executable through common typed functions, rows and ownership rather than library-specific compiler branches. Preserve automatic Go standard-protocol interoperability through the [finite four-unit contract](docs/spec/interop.md): method-set assignability, native values, partial results and explicit lifetime/cancellation contracts. Installed Go1.27.0 `src/io`, `src/io/fs`, `src/os`, `src/net`, `src/context` and `src/go/types` ground the acceptance cases. Current primitive imports establish none of the wider host-object guarantees.

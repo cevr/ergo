@@ -59,8 +59,8 @@ The counts above show the form of the line; they are not a run's output. The one
 | `law L sometimes(p) { e }` | top level, operation type | also in a machine | 6 |
 | `always e`, `sometimes e` in a body | every law over values, also in a machine | also in a law over a machine's states | 279 + 257 |
 | `law L always p`, `law L sometimes p` | machine | also at top level and in an operation type | 218 + 236 |
-| `law L reaches V` | machine | `law L sometimes(s M) { s == V }` | 6 |
-| `law L never reaches V` | machine | `law L always(s M) { s != V }` | 1 |
+| `law L reaches V` | machine | `law L sometimes(s M) { s is V }` | 6 |
+| `law L never reaches V` | machine | `law L always(s M) { !(s is V) }` | 1 |
 | `law L path [A, B, C]` | machine | unchanged | 12 |
 | `law L leadsto p q`, `never leadsto` | machine | unchanged | 7 + 2 |
 | `fair weak V`, `fair strong V` | machine | unchanged | 18 |
@@ -86,119 +86,225 @@ law Small always(n int) { small(n) }         // the same law, legal today
 
 ## The fold
 
-`reaches V` is `sometimes` with "the state is V" as its body, and `never reaches V` is `always` with "the state is not V" (`ReachesIsSometimesAtThatState`, `NeverReachesIsAlwaysNotAtThatState`). The seven sites, whole:
+`reaches V` is `sometimes` with "the state is V" as its body, and `never reaches V` is `always` with "the state is not V" (`ReachesIsSometimesAtThatState`, `NeverReachesIsAlwaysNotAtThatState`). The body says it with `is`, the test of a variant ([below](#the-word-is)). The seven sites, whole:
 
 ```ergo
 // examples/keypad/keypad/shift.ergo:58
 law LocksCaps reaches Caps,
 // after
-law LocksCaps sometimes(s Shifter) { s == Caps },
+law LocksCaps sometimes(s Shifter) { s is Caps },
 
 // examples/router-model/route/server.ergo:198
 law CanStop reaches Stopped,
 // after
-law CanStop sometimes(s Router) { s == Stopped },
+law CanStop sometimes(s Router) { s is Stopped },
 
 // examples/dash-gui/panel/feed.ergo:172
 law GoesStale reaches Stale,
 // after
-law GoesStale sometimes(s Feed) {
-	match s {
-	case Stale:
-		true
-	case _:
-		false
-	}
-},
+law GoesStale sometimes(s Feed) { s is Stale },
 
 // examples/permit-wizard/permit/permit.ergo:275
 law Confirms reaches Confirmed,
 // after
-law Confirms sometimes(s Wizard) {
-	match s {
-	case Confirmed:
-		true
-	case _:
-		false
-	}
-},
+law Confirms sometimes(s Wizard) { s is Confirmed },
 
 // examples/lzpack/lz/frame.ergo:65
 law CanEnd reaches Ended,
 // after
-law CanEnd sometimes(s Framing) {
-	match s {
-	case Ended:
-		true
-	case _:
-		false
-	}
-},
+law CanEnd sometimes(s Framing) { s is Ended },
 
 // examples/stars-gui/catalog/table.ergo:287
 law ReachesEditing reaches Editing,
 // after
-law ReachesEditing sometimes(s Table) {
-	match s {
-	case Editing:
-		true
-	case _:
-		false
-	}
-},
+law ReachesEditing sometimes(s Table) { s is Editing },
 
 // examples/quiz/quiz/picker.ergo:107
 law Settles never reaches Calculating,
 // after
-law Settles always(s Picker) {
-	match s {
-	case Calculating:
-		false
-	case _:
-		true
-	}
-},
+law Settles always(s Picker) { !(s is Calculating) },
 ```
 
-**A variant with fields: two designs.**
+**A variant with fields: three designs.**
 
 ```ergo
 law GoesStale sometimes Stale                                          // A: a variant is a predicate
-law GoesStale sometimes(s Feed) { match s { case Stale: true … } }     // B: chosen, laid out as above
+law GoesStale sometimes(s Feed) { match s { case Stale: true … } }     // B: the match, seven lines when formatted
+law GoesStale sometimes(s Feed) { s is Stale }                         // C: chosen by the owner, 2026-12-30
 ```
 
-B is chosen. A reads best but makes a type's name stand where a function's stands, a third operand beside the body and the predicate; B is a pattern test as Ergo writes it everywhere, and it is the text `ergo conform` already generates for `never reaches` (`compiler/cmd/ergo/conform_cmd.ergo:475`). A one-line pattern test (`s is Stale`) would shorten five sites here and every `match` of this shape elsewhere; it is a new word for the whole language, so it is the owner's question and not part of this fold.
+A makes a type's name stand where a function's stands, a third operand beside the body and the predicate. C says what B says in one line, and it is a test for every boolean in the language, not only for laws.
 
 **The rule of `ergo fix`.** For `law L reaches V` and `law L never reaches V` in `type M machine[S, E]`:
 
 1. The parameter is `s M`. If `V` is named `s`, it is `state M`.
-2. If `V` is declared in the package with no fields and `S` is comparable, the body is `s == V`, or `s != V` for never.
-3. Otherwise the body is the `match` above. This form is always right, so the rule needs no type from another package.
-4. The law's comment and name stay. The rule runs again to no change.
+2. The body is `s is V`, or `!(s is V)` for never. If `S` is written `feed.State`, `V` is written `feed.V`.
+3. The law's comment and name stay. The rule runs again to no change.
+
+There is one text for every site. `s == Stopped` stays legal where the variant has no fields, but the rule never writes it: whether `==` is allowed depends on the variant's fields and the state's type, and `is` needs neither.
 
 The whole tree has 144 sites (120 `reaches`, 24 `never reaches`); the rule covers the 137 beside these seven too, most of them in `models/`.
 
 **The old words stay accepted for one landing.** That landing teaches both routes the new form, and the seven sites and `models/` move by `ergo fix`. The next landing refuses the old words, on both routes, with the new text for that site:
 
 ```text
-S108 "reaches Caps" is written law LocksCaps sometimes(s Shifter) { s == Caps }; ergo fix rewrites it (types.md, Laws 13)
-S108 "never reaches Calculating" is written law Settles always(s Picker) { match s { case Calculating: false case _: true } }; ergo fix rewrites it (types.md, Laws 13)
+S108 "reaches Caps" is written law LocksCaps sometimes(s Shifter) { s is Caps }; ergo fix rewrites it (types.md, Laws 13)
+S108 "never reaches Calculating" is written law Settles always(s Picker) { !(s is Calculating) }; ergo fix rewrites it (types.md, Laws 13)
 ```
 
 The parsers go on reading the two words, so that the checker can refuse them by name; they are never read as something else.
 
+## The word `is`
+
+`x is V` is a bool: true when the union value `x` holds the variant `V`. It is an expression of the whole language. The examples use:
+
+```ergo
+type State = Live{} | Paused{} | Stale{Since int}
+type Quiet = Paused | Stale
+```
+
+**Its meaning** is the match an author writes today:
+
+```ergo
+s is Stale
+
+// answers as
+match s {
+case Stale:
+	true
+case _:
+	false
+}
+```
+
+The model holds it as `IsAnswersAsItsMatch` (`models/lawforms/variant.ergo`): the tag test the compiler will emit and the match agree for every value and every variant of a union with and without fields. The model cannot write the word itself, since no parser reads it yet.
+
+**Grammar.** One alternative of `Binary` (`docs/spec/grammar.md:249`):
+
+```ebnf
+Binary = Unary { binary_op Unary | "is" TypeName [ TypeArgs ] } .   // today: Unary { binary_op Unary }
+```
+
+It binds as a comparison does: tighter than `&&` and `||`, looser than `+`, and looser than `!`.
+
+```ergo
+a is Live && b is Paused        // (a is Live) && (b is Paused)
+!(s is Stale)                   // not stale
+!s is Stale                     // (!s) is Stale: refused, a State is no bool
+next(s) is Stale                // the call, then the test
+try load() is Stale             // (try load()) is Stale
+if s is Stale { … }             // the brace opens the if's block
+```
+
+It does not chain with another comparison, and nothing on its right is an expression:
+
+```text
+s is Stale == b      S001 "is" does not chain: write (s is Stale) == b
+s is Paused | Stale  S001 "is" tests one variant: write s is Paused || s is Stale
+```
+
+**What stands on the right** is a type's name: a variant, qualified or not, with type arguments if the author writes them, or a union of some of the variants. All of these are what `case` takes today.
+
+```ergo
+s is Stale
+s is feed.Stale
+found is option.Some            // also option.Some[int]
+s is Quiet                      // Paused or Stale
+```
+
+No fields, no binding, no literal, no `_`. `match` keeps those:
+
+```text
+s is Stale{Since: 0}  S001 "is" takes a variant's name; to test its fields write match s { case Stale{Since: 0}: true case _: false }
+s is Stale as t       S001 "is" binds nothing; write match s { case Stale as t: … }
+n is 3                S001 expected a variant's name, found "3"
+```
+
+**Types.** The left side is a value of a union, and the right side is in that union. The result is `bool`.
+
+```text
+s is Alpha   S108 Alpha is not a variant of State: its variants are Live, Paused and Stale
+s is Stael   S104 unknown type Stael; the variants of State are Live, Paused and Stale
+n is Stale   S108 int has no variants: "is" tests which variant of a union a value holds
+```
+
+The second is better than today's match, where `case Stael:` binds a new name.
+
+**A test with one answer is an error**, not a warning. `match` already refuses both: a name outside the union is S108 `Alpha is not a variant of State`, and when `V` is every variant, `case _` is S108 `this case is already covered by the earlier case`. A law that could only pass or only fail would say nothing.
+
+```text
+type One = Lone{N int}
+x is Lone    S108 every One is a Lone: the test is always true
+```
+
+A machine whose state type has one variant therefore has no such law; `ergo fix` leaves it and says so.
+
+**No narrowing.** The test tells the reader, not the checker. This is refused after the change with the text of today:
+
+```ergo
+if s is Stale { s.Since } else { 0 }     // S104 State has no field or method Since
+
+match s {                                // the form that reads the field
+case Stale as t:
+	t.Since
+case _:
+	0
+}
+```
+
+Kotlin and C# narrow after `is`. That is prior art, not a promise.
+
+**Cost.** The left side is evaluated once and nothing is copied. It lowers to the test an arm of `match` has: the tag of a flat union, or the Go type where the union is a Go interface.
+
+**The word is reserved**, as `as` is, and becomes the 27th. The tree's own parser (`internal/stage0/syntax`) read the 4,650 .ergo files of std, modules, examples, compiler and models at `345192ef3c`, all but one (`examples/toktree/testdata/sample.ergo`, which does not parse). It found 378 identifiers named `is`, in 58 files:
+
+| declared by | count | example |
+|---|---|---|
+| `let`, `let mut` | 40 | `let is = syntax.ImportSpecOf(p.Tree, spec)` |
+| a parameter | 21 | `func matcherText(is Matcher) string` (`std/ui/locate.ergo`) |
+| `as` in a case | 18 | `case syntax.IfStmt as is:` |
+| `func` | 2 | `func is(t Token, w string) bool` (`examples/twig/syntax/parse.ergo`; the other is in `modules/sqlmap/sqlmap/lex.ergo`) |
+| a field | 0 | |
+
+The other 297 are uses. 46 of the files are in `compiler`, 6 in `modules`, 5 in `std` and 1 in `examples`; `models` has none.
+
+`ergo fix` renames them. In a package that has one, every `is` in name position becomes `is1`, or the first of `is2`, `is3` … that the package does not use:
+
+```ergo
+let is = p.i            // before
+let is1 = p.i           // after
+```
+
+A lower-case name is not seen outside its package, so no other package changes. Position tells the two apart: the operator follows an operand on the same line, and no name does. None of the 378 breaks that. A hand-written name is better than `is1`; the two functions get one in the landing.
+
+A word with meaning only in that position, like `replace` or `skip`, would need no renaming. It is not chosen: `is is is` would be legal, and the language's other operators in words are not names.
+
+**The matches it could replace.** The same parser counted 903 matches of one subject with two arms, one `true` and one `false`, and nothing else in them:
+
+| arms | count | with `is` |
+|---|---|---|
+| one type, then `_` | 129 | `x is V` or `!(x is V)` |
+| one type against all the others by name | 491 | the same, but a new variant no longer stops the check |
+| several types in one or both arms | 277 | `x is A \|\| x is B`, or a named union |
+| a pattern with fields | 6 | no |
+
+The second row is the reason this design does not say that `ergo fix` rewrites them: a list of every variant is how an author asks to be told of a new one. Whether the first row is rewritten is unit 9 below.
+
+**Prior art for `is`.** Sources and lowerings are in [PRIOR_ART.md](../../../PRIOR_ART.md#law-syntax-and-temporal-forms-2026-12-29). Gleam and ReScript have no such test; one writes a `case` or `switch` with `True` and `False` arms, and it compiles to `instanceof` or a comparison of the tag. Elixir's `match?/2` and Rust's `matches!` are macros for that match. Kotlin and C# have `is`, and narrow after it. Swift's `if case` is a condition and no expression.
+
+Taken: the word and its place from Kotlin and C#; the meaning from Elixir and Rust, where the test is its match and nothing more; the lowering from Gleam and ReScript, a tag test with no value built. Refused: patterns on the right (a second place to write `match`), `!is` (a second way to write `!(x is V)`), and narrowing.
+
 ## Machine forms in top-level and member laws
 
-Nothing in this section is built before the owner has read it.
+Decided by the owner, 2026-12-30: "Machine parameter only". A machine as a parameter's type will be built. `leadsto[n]` will not. `path`, `fair` and unbounded `leadsto` stay entries of a machine.
 
 | form | outside a machine | why |
 |---|---|---|
-| a machine as a parameter's type | MEANS SOMETHING | its cases are the machine's reachable states, whichever law asks |
-| `path [A, B, C]` | DOES NOT | a list parameter already is the sequence, and a `sometimes` law prints it |
-| `leadsto p q` | DOES NOT without a bound | a finite sequence that has not met q yet refutes nothing |
-| `leadsto[n] p q` | MEANS SOMETHING | "within n operations" ends, so a sequence can refute it |
-| `never leadsto[n] p q` | MEANS SOMETHING | the other answer to the same question |
-| `fair` | DOES NOT | it excludes endless runs, and no law outside a machine has one |
+| a machine as a parameter's type | TO BUILD | its cases are the machine's reachable states, whichever law asks |
+| `path [A, B, C]` | stays in the machine | a list parameter already is the sequence, and a `sometimes` law prints it |
+| `leadsto p q` | stays in the machine | a finite sequence that has not met q yet refutes nothing |
+| `leadsto[n] p q`, `never leadsto[n] p q` | NOT BUILT | "within n operations" has a meaning, and no provider needs it |
+| `fair` | stays in the machine | it excludes endless runs, and no law outside a machine has one |
 
 **A machine as a parameter's type.** Two machines of one package, or a function and a machine, in a law that belongs to neither:
 
@@ -219,7 +325,7 @@ law SomeRunFillsIt sometimes(calls []Calls[Store]) { … }
 
 A `path` of operations would say no more than this law, so it gets no form.
 
-**`leadsto` in a member law.** A provider is a machine whose signals are its operations. Without a bound, "q comes later" is still open when a drawn sequence ends: at 31 operations, where rewrite laws stop, the answer would be a guess. With a bound it is a claim:
+**`leadsto` in a member law: what was considered and not built.** A provider is a machine whose signals are its operations. Without a bound, "q comes later" is still open when a drawn sequence ends: at 31 operations, where rewrite laws stop, the answer would be a guess. With a bound it is a claim:
 
 ```ergo
 type Line {
@@ -239,7 +345,7 @@ func noneWait(l Line) bool { l.Waiting() == 0 }
 - A bound one less than the number of states loses nothing (`ABoundOfTheStatesIsEveryRun`): there the bounded form equals the unbounded one without fairness.
 - `never leadsto[n]` holds when some sequence of n operations misses q (`NeverLeadstoIsTheOtherAnswer`).
 
-**The law above is refuted**, and that is the case against building it now. A caller may call `Waiting` eight times and never `Admit`. A caller owes a provider no operation, so `leadsto[n]` holds only where every operation makes progress, and none was found among the contracts read for this design (`std/queue`, `std/pace`, `examples/landqueue`, `examples/kvstore`). The nearest law, `AdmitsFewAtATime` (`modules/atlas/refusal/admit.ergo`), counts one operation, `AdmitEnded`, and says it in an ordinary body:
+**The law above is refuted**, and that is the case against building it. A caller may call `Waiting` eight times and never `Admit`. A caller owes a provider no operation, so `leadsto[n]` holds only where every operation makes progress, and none was found among the contracts read for this design (`std/queue`, `std/pace`, `examples/landqueue`, `examples/kvstore`). The nearest law, `AdmitsFewAtATime` (`modules/atlas/refusal/admit.ergo`), counts one operation, `AdmitEnded`, and says it in an ordinary body:
 
 ```ergo
 for HeldIDs(d).Len() > 0 && events <= n {
@@ -249,7 +355,7 @@ for HeldIDs(d).Len() > 0 && events <= n {
 few && none && gone == order && events == (n+k-1)/k && early
 ```
 
-Recommendation: keep the meaning, build nothing until a provider needs it. It takes no new word, only `[n]` after `leadsto`.
+So `leadsto[n]` is not built, and outside a machine the word `leadsto` stays the error it is today.
 
 **`fair`.** `fair weak V` says: do not count an endless run in which V could always happen and never does. A drawn sequence ends. A law over tasks run by `verify explore` has finite runs too: each ends when its tasks end, or is reported as stuck. There is nothing for `fair` to exclude, so it stays an entry of a machine. A design that needs it writes the machine, as `AdmissionLine` does beside `AdmitsFewAtATime`.
 
@@ -325,9 +431,17 @@ In this order. Each unit keeps both routes equal and lands alone.
 1. **The two parsers.** `compiler/syntax/parse_decl.ergo:1101` (`parseMachineLaw` takes the word after the name as a graph form, so `always(` never reaches `parseLawDecl`) and `:1527` (`parseLawDecl` takes no predicate name). Tree readers: `compiler/syntax/{view.ergo:85,readers.ergo:576,span.ergo:115,tree.ergo:20,parse.ergo:392}`. Go route: `internal/stage0/syntax/{ast_decided.go:211,decode.go:449}` decode the same tree. The `law L p` tree at top level is the machine's `LawReach` with a predicate, so no new node. Law: a header parses the same in the three places. Red today: `law Q sometimes(s Shifter) { … }` in a machine is S001 `expected a name, found "("`, and `law Q always small` at top level is S001 `expected "(", found "always"`.
 2. **The checker.** A machine's name as a law parameter's type is the machine's state type, marked reachable: `internal/stage0/check/laws.go:193` (`checkReachLaw`), `:233` (`planMachineLaw`), `internal/stage0/check/machinelaw.go:41` (`lawPredicate`: at top level it checks the law's own parameters); self route `compiler/check/types/resolve.ergo:281`, `compiler/check/summary/extract.ergo:1532`, `compiler/check/rows/clause.ergo:423`, and `compiler/semhash/walk.ergo:423`. Law: `(s M)` has `M`'s state type and the graph law's refusals. Red today: `law P(s M) { true }` is S108 `law P cannot run: its parameter s has no generator: M is a machine (types.md, Laws 10)`.
 3. **The two law runners.** Graph search: `compiler/testexec/machinelaws.ergo:179` (read), `:789` (decide), `:1095` (invariant), `:1244` (the words of the verdict); Go route `internal/stage0/lower/machinelaws.go:246`, `:597`, `:634` and `internal/stage0/eval/machine.go`. Value cases: `compiler/eval/law_runner.ergo:643` (`RunPropertyTarget`), `internal/stage0/lower/tests.go:1483`. The search visits a state and runs the body there once per value beside it. `ergo conform` takes `always` laws with a body as invariants too: `compiler/cmd/ergo/conform_cmd.ergo:462`, `cmd/ergo/conform.go:306`. Law: on generated machines, the predicate form and its body form give one verdict and one shortest run. Red today: no body law has reachable cases.
-4. **`ergo fix`.** A rule beside `compiler/fix/retired.ergo:98`, called from `compiler/cmd/ergo/fix_cmd.ergo:340`; it goes to `ergo check` with the rest of `ergo fix` when that moves. Law: the verdict of a law is the same before and after the rule, and a second run changes nothing. Red today: the rule does not exist.
-5. **The formatter.** `compiler/format/pretty.ergo:1112` and `compiler/format/nodes.ergo:1053`: the header in a machine is printed as at top level, and the predicate form at top level as in a machine. Law: format, parse, format is one text for each form in each place. Red today: neither text parses.
-6. **The spec pages.** `docs/spec/grammar.md:53` (words), `:125-135` (productions), `:183` (rule 6); `docs/spec/types.md` Laws 1, 4, 9 and 13. Each sentence gets the fixture that holds it. Red today: Laws 13 lists `reaches` as the form.
-7. **The seven sites**, and `models/`, by `ergo fix`; then the refusal in the checker. Law: the seven laws keep their verdicts, and a fixture holds each refusal's text. Red today: seven old texts. The refusal lands after the sites.
+4. **The word `is`.** Four commits in one landing, in this order.
+   - *The names.* `ergo fix` renames an `is` in name position (81 declarations and 297 uses, in 58 files), and the tree moves, while the word is still a name. The rule stands beside `compiler/fix/retired.ergo:98`.
+   - *The parsers.* The token: `compiler/syntax/token.ergo:97` (beside `As`), `compiler/syntax/diag.ergo:54-68` (the two-letter words) and `:213` (`isKeyword`), `compiler/syntax/scan.ergo:869` (`kwTable`), `internal/stage0/syntax/token.go:188`. The production: `compiler/syntax/parse_expr.ergo:54` (`parseBinary`). A new node `KIsExpr`, the value and the type's name, since the right side is no expression: `compiler/syntax/{tree.ergo:43,view.ergo:122,view.ergo:240,view.ergo:515,readers.ergo:38,span.ergo:32,span.ergo:153,parse.ergo:246,shape.ergo:70}`. Go route, which decodes the same tree: `internal/stage0/syntax/{ast.go:654,decode.go:553,decode.go:784,walk.go:160}` and the generated `codec_gen.go`. Printers: `compiler/format/pretty.ergo:1543` (`rsExpr`) and `compiler/format/nodes.ergo:1691` (`expr1`). The hash of a declaration: `compiler/semhash/walk.ergo:522`.
+   - *The checker.* `compiler/check/expr/typer.ergo:4028` (`exprType`) asks `compiler/check/expr/match_checks.ergo:2615` (`resolveHeadType`), which resolves a case's type today; Go route `internal/stage0/check/expr.go:324` (`expr0`) and `internal/stage0/check/switchunion.go:184` (`caseVariant`). A `try` in the left side: `compiler/check/rows/rows.ergo:1318` (`tryWithReach`).
+   - *The three back ends.* Each emits the test a match arm has. Go route: `internal/stage0/lower/expr.go:407` (`exprOf`) and `internal/stage0/lower/ir_expr.go:274`, with `internal/stage0/lower/match.go:295` (`typeTest`). Native: `compiler/nb2/fromcheck/expr.ergo:573` (`exprAsWritten`), with `compiler/nb2/fromcheck/match.ergo:154` (`patTest`). Evaluators: `compiler/eval/compile_expr.ergo:341` (type) and `:590` (code), with `compiler/eval/compile_stmt.ergo:1516` (`CompilePatternNode`) and `compiler/eval/vm.ergo:778` (`OpTestType`); `internal/stage0/eval/expr.go:168`, with `internal/stage0/eval/stmt.go:1026` (`match`).
 
-Units 1 to 3 must land before a site moves: both routes read `examples/`. Units 1 and 5 may be one landing, since a form that parses must also format.
+   Law: on generated unions and values, `x is V` and its match give one answer on both routes and in both evaluators. Fixtures: each refusal text of [The word `is`](#the-word-is). Red today, all S001: in a body `expected end of statement, found "is"`, in parentheses `expected ")", found "is"`, after `if` `expected "{" after the if condition, found "is"`.
+5. **`ergo fix`.** A rule beside `compiler/fix/retired.ergo:98`, called from `compiler/cmd/ergo/fix_cmd.ergo:340`; it goes to `ergo check` with the rest of `ergo fix` when that moves. Law: the verdict of a law is the same before and after the rule, and a second run changes nothing. Red today: the rule does not exist.
+6. **The formatter.** `compiler/format/pretty.ergo:1112` and `compiler/format/nodes.ergo:1053`: the header in a machine is printed as at top level, and the predicate form at top level as in a machine. (`is` is printed by unit 4.) Law: format, parse, format is one text for each form in each place. Red today: neither text parses.
+7. **The spec pages.** `docs/spec/grammar.md:53` (words), `:125-135` (productions), `:183` (rule 6); `docs/spec/types.md` Laws 1, 4, 9 and 13. For `is`: `docs/spec/grammar.md:41` and `:52` (the keyword), `:110` (binding strength), `:249` (`Binary`) and a rule under Expressions; `docs/spec/types.md:81` (Unions, the type rule and that nothing narrows); `docs/spec/rows.md`, Totality 1 (the meaning). Each sentence gets the fixture that holds it. Red today: Laws 13 lists `reaches` as the form, and no page has `is`.
+8. **The seven sites**, and `models/`, by `ergo fix`; then the refusal in the checker. Law: the seven laws keep their verdicts, and a fixture holds each refusal's text. Red today: seven old texts, none in the `is` form. The refusal lands after the sites.
+9. **The matches `is` could replace** (a proposal, not a rule of this design). `ergo fix` rewrites the 129 matches of one type against `_` as `x is V` or `!(x is V)`. It does not touch the 491 that name every variant. Law: both texts give one answer, and a second run changes nothing. Red today: the rule does not exist.
+
+Units 1 to 4 must land before unit 5 writes a site and before unit 8 moves one: both routes read `examples/`. Units 1 and 6 may be one landing, since a form that parses must also format.
