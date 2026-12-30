@@ -1,0 +1,6 @@
+exit 0 |taken 1
+task 1 ended
+given 1
+task 2 ended
+failed 2
+main returns

@@ -1234,17 +1234,233 @@ func controlTaskMoves(pb mut Pb, fb mut Fb, scope dense.ID[syntax.Node], l int) 
 // every with's (contextWithVar).
 func controlTaskFlag(l int) int { -4611686018427387904 + l }
 
-// controlTaskHands clears the drop flag of the Task the name n reads, where
-// n is evaluated, when this use hands it on (stage 0's v1.Hand). A Task no
-// use hands on has no flag, and no other name has one.
+// controlTaskHands hands on the Task the name n reads, when this use of it
+// does (controlTaskGive). A Task no use hands on has no flag, and no other
+// name has one.
 func controlTaskHands(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], l int) fails Refused {
 	match fb.vars.Get(controlTaskFlag(l)) {
 	case option.Some as f:
 		if try controlTaskUse(pb, fb, n) {
-			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{f.Value, constInt(fb, mir.TInt, 0)}, S: "ergo_ref_set"})
+			try controlTaskGive(pb, fb, n, f.Value)
 		}
 	case option.None:
 	}
+}
+
+// taskGiven is a hand-off that waits for an operand (Fb.given): flag is the
+// drop flag of the Task, at the operand of file it waits for
+// (controlTaskAwaits). The file is part of it: a package let or a named
+// context lowered inside an operand has its nodes in a file of its own.
+type taskGiven { flag int, file int, at dense.ID[syntax.Node] }
+
+// controlTaskGive clears the drop flag flag of a Task the operand x hands
+// on, at the call that takes it and not where x is read: an operand after x
+// may still fail, raise a defect or be stopped, the call then never
+// happens, and the frame releases the Task (stage 0's PartHands). The clear
+// follows the last such operand (controlTaskOperand), so it runs before the
+// call, and the frame never releases a Task the call took.
+func controlTaskGive(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], flag int) fails Refused {
+	match try controlTaskAwaits(pb, fb, x) {
+	case option.Some as at:
+		fb.given = fb.given.Append(taskGiven{flag: flag, file: fb.file, at: at.Value})
+	case option.None:
+		controlTaskClear(fb, flag)
+	}
+}
+
+func controlTaskClear(fb mut Fb, flag int) {
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{flag, constInt(fb, mir.TInt, 0)}, S: "ergo_ref_set"})
+}
+
+// controlTaskOperand clears the drop flags that waited for the operand n,
+// whose value is now lowered. Every operand of a call is lowered, whether
+// or not one before it fails when it runs, so no hand-off outlives its call
+// in fb.given.
+func controlTaskOperand(fb mut Fb, n dense.ID[syntax.Node]) {
+	let mut rest = []taskGiven{}
+	for g in fb.given {
+		if g.at == n && g.file == fb.file {
+			controlTaskClear(fb, g.flag)
+		} else {
+			rest = rest.Append(g)
+		}
+	}
+	fb.given = rest
+}
+
+// controlTaskAwaits is the operand the hand-off of the operand x waits for:
+// of the call or literal x is a part of, the last operand lowered after x
+// that can end the frame; none when no such operand is left.
+func controlTaskAwaits(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut part = x
+	let mut up = x
+	let mut ops = []dense.ID[syntax.Node]{}
+	for ops.Len() == 0 {
+		up = match try parentOf(pb, fb, up) {
+		case option.Some as p:
+			p.Value
+		case option.None:
+			return option.None
+		}
+		match syntax.ViewOf(tr, up) {
+		case syntax.ParenExpr:
+			part = up
+		case syntax.KeyValueExpr:
+		case syntax.CallExpr as ce:
+			ops = try controlCallOperands(pb, fb, up, ce)
+		case syntax.CompositeLit as cl:
+			ops = controlLitOperands(tr, cl)
+		case syntax.TupleExpr as te:
+			for i in 0..syntax.Len(te.Elts) {
+				ops = ops.Append(syntax.Item(tr, te.Elts, i))
+			}
+		case _:
+			return option.None
+		}
+	}
+	let mut i = ops.Len() - 1
+	for i >= 0 && ops[i] != part {
+		if try controlCanEnd(pb, fb, ops[i]) {
+			return option.Some{Value: ops[i]}
+		}
+		i = i - 1
+	}
+	option.None
+}
+
+// controlCallOperands is the operands of the call n in the order they are
+// lowered: its receiver and its arguments, each mut argument as the place
+// mutPlace reads. A call of a declared function reads its mut arguments
+// after the others (callArgs), a call of a function value in their order
+// (callSig). A trailing block is not among them: it is made last and
+// cannot fail.
+func controlCallOperands(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) []dense.ID[syntax.Node] fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let s = (try typedOf(pb, fb)).S
+	let ix = dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, n))
+	let mut parts = []dense.ID[syntax.Node]{}
+	let mut ops = []dense.ID[store.TKey]{}
+	if ix > 0 {
+		let to = (try typedOf(pb, fb)).T.Calls[ix-1]
+		ops = store.OperandsOf(s, to.Callee.Sig)
+		if to.Recv {
+			match syntax.ViewOf(tr, ce.Fun) {
+			case syntax.SelectorExpr as se:
+				parts = parts.Append(se.X)
+			case _:
+				parts = parts.Append(ce.Fun)
+			}
+		}
+	} else {
+		match try checkedType(pb, fb, ce.Fun) {
+		case option.Some as t:
+			if store.KindOfType(s, t.Value) == store.KSig {
+				ops = store.OperandsOf(s, t.Value)
+			}
+		case option.None:
+		}
+	}
+	for i in 0..syntax.Len(ce.Args) {
+		parts = parts.Append(syntax.Item(tr, ce.Args, i))
+	}
+	let mut out = []dense.ID[syntax.Node]{}
+	let mut last = []dense.ID[syntax.Node]{}
+	for i, a in parts {
+		if i >= ops.Len()-3 || store.KindOfType(s, ops[i]) != store.KPointer {
+			out = out.Append(a)
+		} else if ix > 0 {
+			last = last.Append(controlLentPlace(tr, a))
+		} else {
+			out = out.Append(controlLentPlace(tr, a))
+		}
+	}
+	out.Concat(last)
+}
+
+// controlLentPlace is the place the mut argument x (&p, or p) lends.
+func controlLentPlace(tr syntax.Tree, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	match syntax.ViewOf(tr, x) {
+	case syntax.ParenExpr as pe:
+		controlLentPlace(tr, pe.X)
+	case syntax.UnaryExpr as u:
+		controlLentPlace(tr, u.X)
+	case _:
+		x
+	}
+}
+
+// controlLitOperands is the operands of the literal cl in the order they
+// are lowered: its elements, a Map's keys before their values, then the
+// value it copies.
+func controlLitOperands(tr syntax.Tree, cl syntax.CompositeLit) []dense.ID[syntax.Node] {
+	let mut out = []dense.ID[syntax.Node]{}
+	for i in 0..syntax.Len(cl.Elts) {
+		let e = syntax.Item(tr, cl.Elts, i)
+		match syntax.ViewOf(tr, e) {
+		case syntax.KeyValueExpr as kv:
+			if syntax.KindOf(tr, kv.Key) != syntax.KIdent {
+				out = out.Append(kv.Key)
+			}
+			out = out.Append(kv.Value)
+		case _:
+			out = out.Append(e)
+		}
+	}
+	match dense.Unpack(cl.Base) {
+	case option.Some as b:
+		out.Append(b.Value)
+	case option.None:
+		out
+	}
+}
+
+// controlCanEnd is whether the operand x can end the frame as it runs: by a
+// failure, a defect or a stop. A local, a constant, a function literal and
+// a field of one cannot; a let-bound place is read where it is named.
+func controlCanEnd(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, x) {
+	case syntax.BasicLit | syntax.FuncLit:
+		false
+	case syntax.Name:
+		(try placeBinding(pb, fb, x)) < 0
+	case syntax.ParenExpr as pe:
+		try controlCanEnd(pb, fb, pe.X)
+	case syntax.SelectorExpr as se:
+		try controlCanEnd(pb, fb, se.X)
+	case _:
+		true
+	}
+}
+
+let controlTaskGivenSrc = "import queue\nimport scope\nimport sync\nimport task\n\ntype Odd { N int }\n\ntype Pair { T Task[int, Odd], N int }\n\nfunc say(log sync.Ref[int], d int) { log.Update(func(v int) int { v*10 + d }) }\n\nfunc wait(q queue.Queue[int]) int {\n\tq.Pop() catch {\n\tcase queue.Closed:\n\t\t-1\n\t}\n}\n\nfunc start(q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] {\n\treturn task.Go(func() int fails Odd {\n\t\tscope.OnExit() { say(log, 1) }\n\t\twait(q)\n\t})\n}\n\nfunc risky(end int, log sync.Ref[int]) int fails Odd {\n\tlet xs = []int{1}\n\tsay(log, 4)\n\tif end == 1 {\n\t\tfail Odd{N: 3}\n\t}\n\txs[end] - 1\n}\n\nfunc first(t own Task[int, Odd], n int) Task[int, Odd] { t }\n\nfunc last(n int, t own Task[int, Odd]) Task[int, Odd] { t }\n\nfunc middle(a int, t own Task[int, Odd], b int) Task[int, Odd] { t }\n\nfunc slot(n mut int, t own Task[int, Odd]) Task[int, Odd] {\n\t*n = 5\n\tt\n}\n\nfunc before(end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet t = start(q, log)\n\tfirst(t, try risky(end, log))\n}\n\nfunc after(end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet t = start(q, log)\n\tlast(try risky(end, log), t)\n}\n\nfunc between(end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet t = start(q, log)\n\tmiddle(1+end, t, 1+(try risky(end, log)))\n}\n\ntype Box { v int }\n\nfunc keep(b mut Box, t own Task[int, Odd]) Task[int, Odd] {\n\tb.v = 5\n\tt\n}\n\nfunc receiver(end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet mut bs = []Box{Box{v: 1}}\n\tlet t = start(q, log)\n\tbs[try risky(end, log)].keep(t)\n}\n\nfunc value(f func(t own Task[int, Odd], n int) Task[int, Odd], end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet t = start(q, log)\n\tf(t, try risky(end, log))\n}\n\nfunc valueSlot(f func(n mut int, t own Task[int, Odd]) Task[int, Odd], end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet mut xs = []int{1}\n\tlet t = start(q, log)\n\tf(&xs[try risky(end, log)], t)\n}\n\nfunc place(end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet mut xs = []int{1}\n\tlet t = start(q, log)\n\tslot(&xs[try risky(end, log)], t)\n}\n\nfunc literal(end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet t = start(q, log)\n\tlet _p = Pair{T: t, N: try risky(end, log)}\n\tstart(q, log)\n}\n\nfunc tuple(end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet t = start(q, log)\n\tlet _p = (t, try risky(end, log))\n\tstart(q, log)\n}\n\nfunc form(how int, end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tif how == 0 { try before(end, q, log) } else if how == 1 { try after(end, q, log) } else if how == 2 { try between(end, q, log) } else if how == 3 { try receiver(end, q, log) } else if how == 4 { try value(func(t own Task[int, Odd], n int) Task[int, Odd] { first(t, n) }, end, q, log) } else if how == 5 { try place(end, q, log) } else if how == 6 { try valueSlot(func(n mut int, t own Task[int, Odd]) Task[int, Odd] {\n\t\t*n = 5\n\t\tt\n\t}, end, q, log) } else if how == 7 { try literal(end, q, log) } else { try tuple(end, q, log) }\n}\n\nfunc owner(how int, end int, q queue.Queue[int], log sync.Ref[int]) int {\n\tlet _t = form(how, end, q, log) catch {\n\tcase Odd:\n\t\tsay(log, 5)\n\t\treturn 0\n\t}\n\tsay(log, 2)\n\t0\n}\n\nfunc Main(n int) int {\n\tfor i in 0..27 {\n\t\tlet end = i % 3\n\t\t// A record that keeps a Task is not its block's to release yet.\n\t\tif i/3 >= 7 && end == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tlet log = sync.NewRef[int](0)\n\t\tlet q = queue.New[int](1)\n\t\tlet o = task.Go() { owner(i/3, end, q, log) }\n\t\tlet s = task.Exit(o)\n\t\tlet got = log.Get()*10 + s\n\t\tlet want = if end == 0 { 4210 } else if end == 1 { 4150 } else { 412 }\n\t\tif got != want {\n\t\t\treturn (i+1)*1000000 + got\n\t\t}\n\t}\n\tn\n}\n"
+
+// TaskIsGivenWhenTheCallIsMade: a Task named before an operand that fails
+// or raises a defect stays with its frame, which stops and joins it before
+// it returns, and a Task whose call happens leaves the frame alone. For each
+// place of the name (before the operand, after it, between two, an argument
+// of a function value, beside a mut argument and a mut receiver, each read
+// after it, and beside a function value's mut argument, read in its order, a
+// record's field, a tuple's part) and each end of the operand (a
+// value, a failure, a defect), the frame returns the Task its call gives
+// back, and one program logs the operand (4), the Task's end (1) and how
+// its caller went on (2 returned, 5 failed). Kills
+// 'fromcheck-task-given-where-its-name-is-read',
+// 'fromcheck-task-given-never-leaves-its-frame',
+// 'fromcheck-task-given-waits-for-an-operand-before-its-name',
+// 'fromcheck-task-given-beside-a-mut-place-read-later',
+// 'fromcheck-task-given-beside-a-mut-place-read-in-its-order',
+// 'fromcheck-task-given-to-a-field-where-its-name-is-read' and
+// 'fromcheck-task-given-to-a-tuple-where-its-name-is-read'.
+law TaskIsGivenWhenTheCallIsMade() {
+	let mut files = tasksStopStd[0 : tasksStopStd.Len()-1].Append(controlTaskGivenSrc)
+	for i, f in files {
+		if f == "/std/task/task.ergo" {
+			files[i+1] = files[i+1] + "\nextern go github.com/cevr/ergo/runtime/v1.TaskExit func Exit[T own, E](t Task[T, E]) int fails E\n"
+		}
+	}
+	assert tasksStdRun(files, 1) == "1"
+	true
 }
 
 // controlTaskLet is the Task local the let statement n binds and its block
@@ -4934,10 +5150,15 @@ func mutPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 		return try mutPlace(pb, fb, u.X)
 	case _:
 	}
-	if try addressable(pb, fb, n, false) {
-		return try placeRef(pb, fb, n)
+	let r = if try addressable(pb, fb, n, false) {
+		try placeRef(pb, fb, n)
+	} else {
+		lendSlot(pb, fb, try placeRead(pb, fb, n))
 	}
-	lendSlot(pb, fb, try placeRead(pb, fb, n))
+	if fb.given.Len() > 0 {
+		controlTaskOperand(fb, n)
+	}
+	r
 }
 
 // lendSlot is the ref of a pinned slot that holds the local l's value

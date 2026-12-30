@@ -1,0 +1,61 @@
+// taskargfails: a call that takes a task and never happens, because a
+// earlier operand fails, leaves the task with the caller's frame, which
+// stops it (runtime.md, Tasks 8).
+import io
+import scope
+import sync
+import task
+import time
+
+type Bad { N int }
+
+// none is the failure the tasks here declare; none of them fails.
+type none { N int }
+
+func start(name string, l sync.Latch) task.Task[int, none] needs time.Scheduler | io.Stdout {
+	let ready = sync.NewLatch()
+	let t = task.Go(func() int fails none needs time.Scheduler | io.Stdout {
+		scope.OnExit() {
+			io.Stdout.Print(name + " ended\n")
+		}
+		sync.Open(ready)
+		sync.Await(l)
+		name.Len()
+	})
+	sync.Await(ready)
+	t
+}
+
+func odd(n int) int fails Bad {
+	if n%2 == 0 {
+		fail Bad{N: n}
+	}
+	n
+}
+
+func take(n int, t own task.Task[int, none]) needs time.Scheduler | io.Stdout {
+	io.Stdout.Print("taken \(n)\n")
+}
+
+func takeFirst(t own task.Task[int, none], n int) needs time.Scheduler | io.Stdout {
+	io.Stdout.Print("taken \(n)\n")
+}
+
+func gives(n int, l sync.Latch) fails Bad needs time.Scheduler | io.Stdout {
+	let t = start("task \(n)", l)
+	take(try odd(n), t)
+	io.Stdout.Print("given \(n)\n")
+}
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost() } {
+		let l = sync.NewLatch()
+		for i in 1..3 {
+			gives(i, l) catch {
+			case Bad as b:
+				io.Stdout.Print("failed \(b.N)\n")
+			}
+		}
+		io.Stdout.Print("main returns\n")
+	}
+}
