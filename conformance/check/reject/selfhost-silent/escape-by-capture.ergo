@@ -1,0 +1,29 @@
+// A function literal or a trailing block passed to a parameter marked own
+// may be kept by the callee, and it keeps what it captures: a non-escaping
+// function parameter among its captures is refused at its use (types.md,
+// Function values 2). A literal passed to a non-escaping parameter may
+// capture it.
+
+func keep(g own func()) func() { g }
+
+func run(g func()) { g() }
+
+func byLiteral(f func()) func() {
+	keep(func() { f() }) // want S108
+}
+
+func byBlock(f func()) func() {
+	keep() {
+		f() // want S108
+	}
+}
+
+func inPlace(f func()) {
+	run(func() { f() })
+}
+
+func owned(f own func()) func() {
+	keep(func() { f() })
+}
+
+func main() {}
