@@ -1,0 +1,79 @@
+import exec
+import fs
+import testing
+
+// execWithin is the test's folder and what runs programs in it. The laws
+// count allocations first, so ergo-self test hands each on to its compiled
+// program, which stands in a folder's sandbox already: its Host asks
+// ergo_exec.c for a second one.
+type execWithin {
+	runsIn(dir string, script string) string,
+	startsIn(dir string, script string) string,
+	makesFolder(name string) bool,
+	allocs() int,
+
+	// ATestsProgramRunsInTheFolderSandboxItStandsIn: a program of the
+	// test's Host runs and gives its status, output and error text, whether
+	// Run or Start starts it and in the test's folder or one Confine
+	// narrows it to. It writes in that folder and to /dev/null, and cannot
+	// write in the folder around it or make a user namespace.
+	law ATestsProgramRunsInTheFolderSandboxItStandsIn(k int) {
+		assert allocs() == 0
+		let n = ((k % 100) + 100) % 100
+		let sub = "sub\(n)"
+		assert makesFolder(sub)
+		for dir in []string{"", sub} {
+			assert runsIn(dir, "printf \(n) > in && cat in && echo e >&2 && echo no > /dev/null && exit \(n)") == "\(n) \(n) e\n"
+			assert runsIn(dir, "mkdir d && mv in d/in && rm d/in && rmdir d && test ! -e in") == "0  "
+			assert startsIn(dir, "exit \(n)") == "\(n)"
+			assert runsIn(dir, "{ printf x > ../out; } 2>/dev/null || echo refused") == "0 refused\n "
+			assert runsIn(dir, "unshare -U true 2>/dev/null || echo refused") == "0 refused\n "
+			assert startsIn(dir, "printf x > ../out") != "0"
+		}
+		runsIn("", "test ! -e out") == "0  "
+	},
+}
+
+type execWithinHost { runner exec.Host, files fs.Host, folder string, counter testing.AllocCounter } implements execWithin
+
+// execWithinAt is the Host of the folder dir of the test's.
+func execWithinAt(h execWithinHost, dir string) exec.Host fails exec.Denied {
+	if dir == "" { h.runner } else { try exec.Confine(h.runner, h.folder+"/"+dir) }
+}
+
+func execWithinShell(h execWithinHost, dir string, script string) exec.Command {
+	exec.New("sh", []string{"-c", script}).WithDir(if dir == "" { "" } else { h.folder + "/" + dir }).WithEnv("PATH", "/usr/bin:/bin")
+}
+
+func runsIn(h execWithinHost, dir string, script string) string {
+	let at = execWithinAt(h, dir) catch { case exec.Denied: return "denied" }
+	let r = at.Run(execWithinShell(h, dir, script)) catch {
+	case exec.NotFound | exec.Denied:
+		return "refused"
+	case exec.Failed as f:
+		return f.Reason
+	}
+	"\(r.Status) \(r.Stdout) \(r.Stderr)"
+}
+
+func startsIn(h execWithinHost, dir string, script string) string {
+	let at = execWithinAt(h, dir) catch { case exec.Denied: return "denied" }
+	let p = at.Start(execWithinShell(h, dir, script), exec.Streams{Stdout: exec.Discard, Stderr: exec.Discard}) catch {
+	case exec.NotFound | exec.Denied:
+		return "refused"
+	case exec.Failed as f:
+		return f.Reason
+	}
+	"\(p.Wait())"
+}
+
+func makesFolder(h execWithinHost, name string) bool {
+	h.files.MkdirAll(h.folder + "/" + name) catch { case fs.Denied | fs.Failed: return false }
+	true
+}
+
+func allocs(h execWithinHost) int { h.counter.PerRun(1, func() {}) }
+
+let onExecWithin = context needs TestAmbient {
+	execWithin: execWithinHost{runner: exec.NewTestHost(), files: fs.NewTestHost(), folder: TestFolder(), counter: testing.NewAllocCounter()},
+}

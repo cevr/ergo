@@ -49,7 +49,7 @@ enum {
     X_EXIT_GROUP = 231, X_OPENAT = 257, X_FACCESSAT = 269, X_PPOLL = 271,
     X_DUP3 = 292, X_PIPE2 = 293, X_PRLIMIT64 = 302, X_PIDFD_OPEN = 434,
     X_GETCWD = 79, X_GETUID = 102, X_GETGID = 104, X_SETSID = 112, X_CAPSET = 126,
-    X_PRCTL = 157, X_MOUNT = 165, X_MOUNT_SETATTR = 442,
+    X_PRCTL = 157, X_MOUNT = 165, X_MOUNT_SETATTR = 442, X_LANDLOCK = 444,
     X_EPOLL_CTL = 233, X_TIMERFD_CREATE = 283, X_TIMERFD_SETTIME = 286, X_EPOLL_CREATE1 = 291
 };
 #elif defined(__linux__) && defined(__aarch64__)
@@ -60,7 +60,7 @@ enum {
     X_EXIT_GROUP = 94, X_OPENAT = 56, X_FACCESSAT = 48, X_PPOLL = 73,
     X_DUP3 = 24, X_PIPE2 = 59, X_PRLIMIT64 = 261, X_PIDFD_OPEN = 434,
     X_GETCWD = 17, X_GETUID = 174, X_GETGID = 176, X_SETSID = 157, X_CAPSET = 91,
-    X_PRCTL = 167, X_MOUNT = 40, X_MOUNT_SETATTR = 442,
+    X_PRCTL = 167, X_MOUNT = 40, X_MOUNT_SETATTR = 442, X_LANDLOCK = 444,
     X_EPOLL_CTL = 21, X_TIMERFD_CREATE = 85, X_TIMERFD_SETTIME = 86, X_EPOLL_CREATE1 = 20
 };
 #else
@@ -69,7 +69,7 @@ enum {
 
 enum {
     XE_EINTR = 4, XE_EBADF = 9, XE_EAGAIN = 11, XE_EINVAL = 22, XE_ENOENT = 2, XE_ENOTDIR = 20,
-    XE_ERANGE = 34, XE_ENAMETOOLONG = 36,
+    XE_ERANGE = 34, XE_ENAMETOOLONG = 36, XE_ENOSPC = 28,
     XE_SIGCHLD = 17, XE_SIGKILL = 9, XE_SIGPIPE = 13,
     XE_O_CLOEXEC = 02000000, XE_O_PATH = 010000000, XE_O_RDONLY = 0, XE_O_RDWR = 2, XE_O_NOCTTY = 0400, XE_O_NONBLOCK = 04000,
     XE_F_GETFL = 3, XE_F_SETFL = 4, XE_F_DUPFD_CLOEXEC = 1030, XE_AT_FDCWD = -100, XE_X_OK = 1,
@@ -82,7 +82,7 @@ enum {
     XE_CLONE_NEWNS = 0x00020000, XE_CLONE_NEWUSER = 0x10000000,
     XE_MS_BIND = 4096, XE_MS_REC = 16384, XE_MS_PRIVATE = 1 << 18,
     XE_AT_RECURSIVE = 0x8000, XE_MOUNT_ATTR_RDONLY = 1,
-    XE_PR_SET_PDEATHSIG = 1, XE_PR_CAPBSET_DROP = 24, XE_PR_SET_NO_NEW_PRIVS = 38,
+    XE_PR_SET_PDEATHSIG = 1, XE_PR_CAPBSET_DROP = 24, XE_PR_SET_NO_NEW_PRIVS = 38, XE_PR_GET_NO_NEW_PRIVS = 39,
     XE_PR_CAP_AMBIENT = 47, XE_PR_CAP_AMBIENT_CLEAR_ALL = 4
 };
 
@@ -277,6 +277,7 @@ enum {
 typedef struct {
     const char *root; /* NUL-terminated, absolute */
     int64_t uid, gid;
+    bool within; /* this process stands in a folder's sandbox (clone_child) */
 } XSandbox;
 
 /* A command decoded from a request: the program found, its argv and envp
@@ -527,9 +528,76 @@ static void child_wrapper_hook(const XCmd *c) {
 /* struct mount_attr (linux/mount.h). */
 typedef struct { uint64_t set, clr, propagation, userns_fd; } XMountAttr;
 
+/* Whether this process stands in a folder's sandbox: no new privileges,
+   and one mount alone (the folder) that is not read-only. mountinfo's
+   sixth field is a mount's own options, "ro" or "rw" first. */
+static bool in_folder_sandbox(void) {
+    int64_t fd = sys(X_OPENAT, XE_AT_FDCWD, (int64_t)(uintptr_t)"/proc/self/mountinfo", XE_O_RDONLY | XE_O_CLOEXEC, 0, 0);
+    if (fd < 0) {
+        return false;
+    }
+    char buf[4096];
+    int64_t field = 0, at = 0, writable = 0, n;
+    while ((n = sys(X_READ, fd, (int64_t)(uintptr_t)buf, (int64_t)sizeof buf, 0, 0)) > 0 || n == -XE_EINTR) {
+        for (int64_t i = 0; i < n; i++) {
+            if (buf[i] == ' ' || buf[i] == '\n') {
+                field = buf[i] == ' ' ? field + 1 : 0;
+                at = 0;
+            } else {
+                writable += field == 5 && at == 1 && buf[i] == 'w';
+                at++;
+            }
+        }
+    }
+    xclose((int32_t)fd);
+    return n == 0 && writable == 1 && sys(X_PRCTL, XE_PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) == 1;
+}
+
+/* The clone of a program's child, in new namespaces for the sandbox sb. A
+   folder's sandbox forbids the second one (ENOSPC), so a process that
+   stands in one clones without, and its child narrows that sandbox to the
+   folder of sb (narrow). A host that gives no namespace stays refused. */
+static int64_t clone_child(XSandbox *sb) {
+    int64_t pid = sys(X_CLONE, XE_SIGCHLD | (sb != NULL ? XE_CLONE_NEWUSER | XE_CLONE_NEWNS : 0), 0, 0, 0, 0);
+    if (pid == -XE_ENOSPC && sb != NULL && in_folder_sandbox()) {
+        sb->within = true;
+        pid = sys(X_CLONE, XE_SIGCHLD, 0, 0, 0, 0);
+    }
+    return pid;
+}
+
+/* The sandbox the process stands in, narrowed to the folder root, in the
+   child: Landlock (linux/landlock.h; it needs no namespace and only takes
+   rights away) refuses each write, make, remove, rename and truncate out
+   of the folder, but a write to a device. A kernel without it (before
+   6.2, for the truncate) runs nothing. */
+static int64_t narrow(const char *root) {
+    enum { WRITE = 1 << 1, ALL = WRITE | 0x7ff0 /* remove_dir .. truncate */ };
+    uint64_t handled = ALL;
+    int64_t rules = sys(X_LANDLOCK, (int64_t)(uintptr_t)&handled, (int64_t)sizeof handled, 0, 0, 0);
+    int64_t e = rules < 0 ? rules : 0;
+    for (int32_t i = 0; e == 0 && i < 2; i++) {
+        struct __attribute__((packed)) { uint64_t allowed; int32_t fd; } rule = {i == 0 ? ALL : WRITE, -1};
+        int64_t fd = sys(X_OPENAT, XE_AT_FDCWD, (int64_t)(uintptr_t)(i == 0 ? root : "/dev"), XE_O_PATH | XE_O_CLOEXEC, 0, 0);
+        rule.fd = (int32_t)fd;
+        e = fd < 0 ? fd : sys(X_LANDLOCK + 1, rules, 1 /* PATH_BENEATH */, (int64_t)(uintptr_t)&rule, 0, 0);
+        xclose((int32_t)fd);
+    }
+    e = e < 0 ? e : sys(X_LANDLOCK + 2, rules, 0, 0, 0, 0);
+    xclose((int32_t)rules);
+    return e;
+}
+
 /* The sandbox, in the child: a failed step goes to the parent on rep. */
 static void sandbox(const XSandbox *sb, int32_t rep) {
     bool at_write = false;
+    if (sb->within) {
+        int64_t ne = narrow(sb->root);
+        if (ne != 0) {
+            report(rep, ne, SB_START, 0);
+        }
+        return;
+    }
     char line[64];
     int64_t e = write_file("/proc/self/setgroups", "deny", 4, &at_write);
     for (int64_t i = 0; e == 0 && i < 2; i++) {
@@ -1025,7 +1093,7 @@ static int64_t write_no_sigpipe(int32_t fd, const uint8_t *p, int64_t n) {
    NULL; drops c's block. On a fiber the wait parks; a stop of its task
    there kills the program's group at once and ends the task (Go's Run
    with no grace). */
-static ErgoExecRun run_cmd(XCmd *c, const XSandbox *sb) {
+static ErgoExecRun run_cmd(XCmd *c, XSandbox *sb) {
     int32_t outp[2] = {-1, -1}, errp[2] = {-1, -1}, inp[2] = {-1, -1}, rep[2] = {-1, -1};
     int64_t e = sys(X_PIPE2, (int64_t)(uintptr_t)outp, XE_O_CLOEXEC, 0, 0, 0);
     e = e < 0 ? e : sys(X_PIPE2, (int64_t)(uintptr_t)errp, XE_O_CLOEXEC, 0, 0, 0);
@@ -1039,7 +1107,7 @@ static ErgoExecRun run_cmd(XCmd *c, const XSandbox *sb) {
             inp[0] = (int32_t)fd;
         }
     }
-    int64_t pid = e < 0 ? e : sys(X_CLONE, XE_SIGCHLD | (sb != NULL ? XE_CLONE_NEWUSER | XE_CLONE_NEWNS : 0), 0, 0, 0, 0);
+    int64_t pid = e < 0 ? e : clone_child(sb);
     if (pid == 0) {
         xclose(rep[0]);
         child(inp[0], outp[1], errp[1], rep[1], c, sb);
@@ -1223,7 +1291,7 @@ ErgoExecRun ergo_exec_run_in(const uint8_t *root, int64_t rn, const uint8_t *p, 
     if (c.dir[0] == 0) {
         __builtin_memcpy(c.dir, croot, (size_t)rn + 1);
     }
-    XSandbox sb = {croot, sys(X_GETUID, 0, 0, 0, 0, 0), sys(X_GETGID, 0, 0, 0, 0, 0)};
+    XSandbox sb = {croot, sys(X_GETUID, 0, 0, 0, 0, 0), sys(X_GETGID, 0, 0, 0, 0, 0), false};
     return run_cmd(&c, &sb);
 }
 
@@ -2247,7 +2315,7 @@ ErgoExecStart ergo_exec_start(const uint8_t *root, int64_t rn, bool interactive,
         return res;
     }
     char croot[XE_PATH_MAX];
-    XSandbox sb = {NULL, 0, 0};
+    XSandbox sb = {NULL, 0, 0, false};
     if (rn > 0) {
         if (rn >= XE_PATH_MAX || has_nul(root, rn)) {
             ergo_rc_drop(c.block, NULL);
@@ -2343,7 +2411,7 @@ ErgoExecStart ergo_exec_start(const uint8_t *root, int64_t rn, bool interactive,
     }
     if (!failed) {
         ergo_stdout_flush(); /* the program starts after what was printed */
-        int64_t pid = sys(X_CLONE, XE_SIGCHLD | (rn > 0 ? XE_CLONE_NEWUSER | XE_CLONE_NEWNS : 0), 0, 0, 0, 0);
+        int64_t pid = clone_child(rn > 0 ? &sb : NULL);
         if (pid == 0) {
             xclose(rep[0]);
             child(inp[0], fds[0], fds[1], rep[1], &c, rn > 0 ? &sb : NULL);
