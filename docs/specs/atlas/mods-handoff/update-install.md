@@ -95,3 +95,10 @@ Atlas documents: `docs/specs/atlas/spec.md` §3 (cutover and restart) and `docs/
 - **What held:** the merge with 1,150 upstream commits went in as one change, and four runs of the built pair found three faults before the install.
 - **Still open** (since Dec 23): watch a living background command again after a restart, tell a lost one at the session's next turn, and start a turn only where the session's unit is still open.
 - **For Atlas:** a restart is not an event for an idle session. What it lost is a fact to read later, unless open work waits on it.
+
+## Dec 29: idle roots stay idle, waiting workers still wake
+
+- **What we measured:** with the new rule installed, a restart woke 4 sessions on one host and 7 on another. On the third, two installs woke 69 and 57 workers with open work, nearly all idle for 3 to 12 hours: 614 requests, 132.6M prompt tokens and 1.95M of expired cache written again. 110 of the 147 background shells lost there were loops that slept until a queued run's exit file appeared.
+- **What failed:** the first two built pairs of the change. One lost cause gave a session two turns, because the host's notice and the plugin's letter each started one.
+- **Still open:** those waits should be durable monitors, which a restart does not cut.
+- **For Atlas:** a wait is a record the server keeps, never a process. Then a restart loses no wait, and nobody is woken to start it again.

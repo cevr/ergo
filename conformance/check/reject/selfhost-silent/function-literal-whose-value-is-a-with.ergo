@@ -1,0 +1,14 @@
+type Er {}
+type D {}
+type St { Get() int }
+type Mem {} implements St
+func Get(_ Mem) int { 1 }
+let L = context { St: Mem }
+func f(n int) int fails Er { if n > 0 { fail Er }; n }
+func d(n int) int fails D { if n > 0 { fail D }; n }
+func ok(n int) int { n }
+func g() int {
+	let k = func() { try with L { d(1) } }
+	k() // want S101 "{D} escapes function g, whose error row {} does not list it; write: fu"
+} // want S107 "function g can reach the end of its body without returning a value (ro"
+func main() {}

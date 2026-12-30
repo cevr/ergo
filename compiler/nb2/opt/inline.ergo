@@ -1,0 +1,1037 @@
+// Package opt holds mid-level optimization passes over mir.Program,
+// between lowering (compiler/nb2/fromcheck) and reference-count insertion
+// (compiler/nb2/rc) and native emission (compiler/nb2/emit).
+//
+// Prior art: Go's AST inliner (budget of 80 nodes, mid-stack inlining),
+// ReScript's small-function inlining across compilation units, Gleam's
+// std-only inlining, and Elixir's opt-in @compile {:inline, ...}.
+
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/nb2/rc
+import slices
+
+// inlineMaxIns is the most MIR instructions a qualifying leaf callee may
+// hold to be inlined into a caller. Chosen so small predicates (such as
+// count-bytes' four-compare plain(c byte) bool, 24 MIR instructions)
+// inline while keeping ergo-nb2's .text size at or below its base.
+let inlineMaxIns = 32
+
+// inlineMaxParams bounds a qualifying callee's parameter count so the
+// per-call OMove setup stays O(1) and within register-argument limits.
+let inlineMaxParams = 8
+
+// inlineLeafLimit matches compiler/nb2/emit's leafLimit (1024 bytes):
+// a leaf whose frame plus return address exceeds it is not exempt from
+// the native prologue's stack check and reduction count.
+let inlineLeafLimit = 1024
+
+// inlineState holds the flat per-type flags, per-function qualification
+// bits and linear work counter for one InlineWork pass over a program.
+type inlineState {
+	scalar   []bool,
+	moveLeaf []bool,
+	regRet   []bool,
+	size     []int,
+	align    []int,
+	eligible []bool,
+	work     int,
+}
+
+func inlineRoundTo(n int, a int) int {
+	if a <= 1 {
+		n
+	} else {
+		(n + a - 1) / a * a
+	}
+}
+
+func inlineMakeIns(op uint8, d int, a int, b int, c int, k int, f float64) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: f, Xs: []int{}, S: ""}
+}
+
+func inlineRemapLeafOp(p mut mir.Program, callee int, k int, localBase int, labelBase int) mir.Ins {
+	let op = p.Funcs[callee].Code[k].Op
+	let ciA = p.Funcs[callee].Code[k].A
+	let ciB = p.Funcs[callee].Code[k].B
+	let ciC = p.Funcs[callee].Code[k].C
+	let ciD = p.Funcs[callee].Code[k].D
+	if op == mir.OLabel || op == mir.OJump {
+		return inlineMakeIns(op, -1, labelBase+ciA, -1, -1, 0, 0.0)
+	}
+	if op == mir.OBranch {
+		return inlineMakeIns(mir.OBranch, -1, localBase+ciA, labelBase+ciB, labelBase+ciC, 0, 0.0)
+	}
+	if op == mir.OConst {
+		return inlineMakeIns(mir.OConst, localBase+ciD, -1, -1, -1, p.Funcs[callee].Code[k].K, p.Funcs[callee].Code[k].F)
+	}
+	if op == mir.OMove {
+		return inlineMakeIns(mir.OMove, localBase+ciD, localBase+ciA, -1, -1, 0, 0.0)
+	}
+	if op == mir.OUn {
+		return inlineMakeIns(mir.OUn, localBase+ciD, localBase+ciA, -1, ciC, 0, 0.0)
+	}
+	inlineMakeIns(mir.OBin, localBase+ciD, localBase+ciA, localBase+ciB, ciC, 0, 0.0)
+}
+
+// inlineNewState scans p's type table once into flat per-type flag arrays
+// so qualification never passes mir.Table by value per instruction.
+func inlineNewState(p mut mir.Program) inlineState {
+	let nTypes = p.Types.Types.Len()
+	let mut scalar = []bool{}
+	let mut moveLeaf = []bool{}
+	let mut regRet = []bool{}
+	let mut size = []int{}
+	let mut align = []int{}
+	for i in 0..nTypes {
+		let k = p.Types.Types[i].Kind
+		let sz = p.Types.Types[i].Size
+		let al = p.Types.Types[i].Align
+		let drop = p.Types.Types[i].Desc.Drop
+		let share = p.Types.Types[i].Desc.Share
+		let isScalar = k == mir.KInt || k == mir.KUint || k == mir.KBool
+		let plain = !drop && !share && k != mir.KRef && k != mir.KFunc && k != mir.KCap && k != mir.KHandle
+		let isReg = plain && (sz == 0 || sz == 1 || sz == 2 || sz == 4 || sz == 8 || sz == 16)
+		scalar = scalar.Append(isScalar)
+		moveLeaf = moveLeaf.Append(plain && sz <= 16)
+		regRet = regRet.Append(isReg)
+		size = size.Append(sz)
+		align = align.Append(al)
+	}
+	inlineState{
+		scalar:   scalar,
+		moveLeaf: moveLeaf,
+		regRet:   regRet,
+		size:     size,
+		align:    align,
+		eligible: slices.Repeat([]bool{false}, p.Funcs.Len()),
+		work:     0,
+	}
+}
+
+// inlineLeafOp reports whether instruction ki of function fi is in
+// fiberLeaf's op set narrowed by emit/frame.ergo's leafOp scalar tests:
+// jumps, branches, labels, non-counted <=16B moves, scalar constants,
+// scalar unary ops, scalar binary ops without divide, remainder or shift,
+// and returns without mut write-backs.
+func inlineLeafOp(st mut inlineState, p mut mir.Program, fi int, ki int) bool {
+	let op = p.Funcs[fi].Code[ki].Op
+	let insA = p.Funcs[fi].Code[ki].A
+	let insB = p.Funcs[fi].Code[ki].B
+	let insC = p.Funcs[fi].Code[ki].C
+	let insD = p.Funcs[fi].Code[ki].D
+	let nLoc = p.Funcs[fi].Locals.Len()
+	let nLab = p.Funcs[fi].Labels
+	if op == mir.OLabel || op == mir.OJump {
+		return insA >= 0 && insA < nLab
+	}
+	if op == mir.OBranch {
+		return insA >= 0 && insA < nLoc && insB >= 0 && insB < nLab && insC >= 0 && insC < nLab
+	}
+	if op == mir.ORet {
+		if p.Funcs[fi].Code[ki].Xs.Len() > 0 {
+			return false
+		}
+		if insA < 0 {
+			return p.Funcs[fi].Result == mir.TUnit
+		}
+		return insA < nLoc && p.Funcs[fi].Locals[insA] == p.Funcs[fi].Result
+	}
+	if op == mir.OMove {
+		if insA < 0 || insA >= nLoc || insD < 0 || insD >= nLoc {
+			return false
+		}
+		let dt = p.Funcs[fi].Locals[insD]
+		let at = p.Funcs[fi].Locals[insA]
+		return dt == at && dt >= 0 && dt < st.moveLeaf.Len() && st.moveLeaf[dt]
+	}
+	if op == mir.OConst || op == mir.OUn || op == mir.OBin {
+		if insD < 0 || insD >= nLoc {
+			return false
+		}
+		let dt = p.Funcs[fi].Locals[insD]
+		if dt < 0 || dt >= st.scalar.Len() || !st.scalar[dt] {
+			return false
+		}
+		if op == mir.OConst {
+			return true
+		}
+		if insA < 0 || insA >= nLoc {
+			return false
+		}
+		let at = p.Funcs[fi].Locals[insA]
+		if at < 0 || at >= st.scalar.Len() || !st.scalar[at] {
+			return false
+		}
+		if op == mir.OUn {
+			return true
+		}
+		if insB < 0 || insB >= nLoc {
+			return false
+		}
+		let bt = p.Funcs[fi].Locals[insB]
+		return bt >= 0 && bt < st.scalar.Len() && st.scalar[bt] && insC != mir.BDiv && insC != mir.BRem && insC != mir.BShl && insC != mir.BShr
+	}
+	false
+}
+
+// inlineQualifies reports whether function fi qualifies to be inlined:
+// pre-SSA, 1..inlineMaxIns instructions, at most inlineMaxParams params,
+// no failure row, no mut parameter, non-counted register-sized result and
+// parameters, frame within inlineLeafLimit, and every instruction accepted
+// by inlineLeafOp (so neither interp's fiberLeaf nor emit's exempt counts
+// a reduction for calling it).
+func inlineQualifies(st mut inlineState, p mut mir.Program, fi int) bool {
+	if p.Funcs[fi].SSA {
+		return false
+	}
+	let n = p.Funcs[fi].Code.Len()
+	if n == 0 || n > inlineMaxIns {
+		return false
+	}
+	if p.Funcs[fi].Fails.Len() > 0 {
+		return false
+	}
+	let np = p.Funcs[fi].Params
+	let nLoc = p.Funcs[fi].Locals.Len()
+	if np < 0 || np > inlineMaxParams || np > nLoc {
+		return false
+	}
+	for j in 0..p.Funcs[fi].MutArgs.Len() {
+		if p.Funcs[fi].MutArgs[j] {
+			return false
+		}
+	}
+	let res = p.Funcs[fi].Result
+	if res < 0 || res >= st.regRet.Len() || !st.regRet[res] {
+		return false
+	}
+	for j in 0..np {
+		let pt = p.Funcs[fi].Locals[j]
+		if pt < 0 || pt >= st.moveLeaf.Len() || !st.moveLeaf[pt] {
+			return false
+		}
+	}
+	let mut off = 0
+	for k in 0..nLoc {
+		let ty = p.Funcs[fi].Locals[k]
+		if ty < 0 || ty >= st.size.Len() {
+			return false
+		}
+		off = inlineRoundTo(off+st.size[ty], st.align[ty])
+	}
+	if 16+inlineRoundTo(off, 16) > inlineLeafLimit {
+		return false
+	}
+	for ki in 0..n {
+		st.work = st.work + 1
+		if !st.inlineLeafOp(p, fi, ki) {
+			return false
+		}
+	}
+	true
+}
+
+// inlineCallMatches reports whether instruction i of caller fi is a direct
+// non-fallible OCall of a qualifying callee whose argument and result
+// local types match the callee's signature exactly (so ByLayout callees
+// only inline at identically typed call sites and mir.Verify holds).
+func inlineCallMatches(st mut inlineState, p mut mir.Program, fi int, i int) bool {
+	if p.Funcs[fi].Code[i].Op != mir.OCall || p.Funcs[fi].Code[i].B >= 0 {
+		return false
+	}
+	let callee = p.Funcs[fi].Code[i].A
+	if callee < 0 || callee >= st.eligible.Len() || callee == fi || !st.eligible[callee] {
+		return false
+	}
+	let np = p.Funcs[callee].Params
+	if p.Funcs[fi].Code[i].Xs.Len() != np {
+		return false
+	}
+	let nLoc = p.Funcs[fi].Locals.Len()
+	for j in 0..np {
+		let ax = p.Funcs[fi].Code[i].Xs[j]
+		if ax < 0 || ax >= nLoc || p.Funcs[fi].Locals[ax] != p.Funcs[callee].Locals[j] {
+			return false
+		}
+	}
+	let insD = p.Funcs[fi].Code[i].D
+	if insD >= 0 {
+		if insD >= nLoc || p.Funcs[fi].Locals[insD] != p.Funcs[callee].Result {
+			return false
+		}
+	}
+	true
+}
+
+// inlineSpliceFunc replaces every qualifying OCall in function fi with its
+// callee's body in one pass. Because every qualifying callee contains no
+// OCall instructions, updating p.Funcs[fi] in place reads only original
+// callees and performs strictly one round of inlining.
+func inlineSpliceFunc(st mut inlineState, p mut mir.Program, fi int) {
+	if p.Funcs[fi].SSA || p.Funcs[fi].UnwindSites.Len() > 0 {
+		return
+	}
+	let nCode = p.Funcs[fi].Code.Len()
+	let mut any = false
+	for i in 0..nCode {
+		st.work = st.work + 1
+		if st.inlineCallMatches(p, fi, i) {
+			any = true
+		}
+	}
+	if !any {
+		return
+	}
+	let mut locals = []int{}
+	for k in 0..p.Funcs[fi].Locals.Len() {
+		locals = locals.Append(p.Funcs[fi].Locals[k])
+	}
+	let mut labels = p.Funcs[fi].Labels
+	let hasPos = p.Funcs[fi].CodePos.Len() > 0
+	let mut code = []mir.Ins{}
+	let mut codePos = []mir.Pos{}
+	for i in 0..nCode {
+		let pos = if hasPos && i < p.Funcs[fi].CodePos.Len() {
+			p.Funcs[fi].CodePos[i]
+		} else {
+			p.Funcs[fi].Pos
+		}
+		if !st.inlineCallMatches(p, fi, i) {
+			code = code.Append(p.Funcs[fi].Code[i])
+			if hasPos {
+				codePos = codePos.Append(pos)
+			}
+			continue
+		}
+		let callee = p.Funcs[fi].Code[i].A
+		let insD = p.Funcs[fi].Code[i].D
+		let localBase = locals.Len()
+		let gLocals = p.Funcs[callee].Locals.Len()
+		for k in 0..gLocals {
+			locals = locals.Append(p.Funcs[callee].Locals[k])
+		}
+		let labelBase = labels
+		let gLabels = p.Funcs[callee].Labels
+		let doneLabel = labelBase + gLabels
+		let mut needDone = false
+		let gParams = p.Funcs[callee].Params
+		for j in 0..gParams {
+			code = code.Append(inlineMakeIns(mir.OMove, localBase+j, p.Funcs[fi].Code[i].Xs[j], -1, -1, 0, 0.0))
+			if hasPos {
+				codePos = codePos.Append(pos)
+			}
+			st.work = st.work + 1
+		}
+		let gLen = p.Funcs[callee].Code.Len()
+		for k in 0..gLen {
+			let op = p.Funcs[callee].Code[k].Op
+			st.work = st.work + 1
+			if op == mir.ORet {
+				let ciA = p.Funcs[callee].Code[k].A
+				if insD >= 0 {
+					if ciA >= 0 {
+						code = code.Append(inlineMakeIns(mir.OMove, insD, localBase+ciA, -1, -1, 0, 0.0))
+					} else {
+						code = code.Append(inlineMakeIns(mir.OZero, insD, -1, -1, -1, 0, 0.0))
+					}
+					if hasPos {
+						codePos = codePos.Append(pos)
+					}
+				}
+				if k+1 < gLen {
+					code = code.Append(inlineMakeIns(mir.OJump, -1, doneLabel, -1, -1, 0, 0.0))
+					if hasPos {
+						codePos = codePos.Append(pos)
+					}
+					needDone = true
+				}
+			} else {
+				code = code.Append(inlineRemapLeafOp(p, callee, k, localBase, labelBase))
+				if hasPos {
+					codePos = codePos.Append(pos)
+				}
+			}
+		}
+		let lastOp = p.Funcs[callee].Code[gLen-1].Op
+		if needDone || lastOp == mir.OJump || lastOp == mir.OBranch {
+			code = code.Append(inlineMakeIns(mir.OLabel, -1, doneLabel, -1, -1, 0, 0.0))
+			if hasPos {
+				codePos = codePos.Append(pos)
+			}
+			labels = doneLabel + 1
+		} else {
+			labels = labelBase + gLabels
+		}
+	}
+	p.Funcs[fi] = mir.Func{..p.Funcs[fi], Locals: locals, Code: code, Labels: labels, CodePos: codePos}
+}
+
+// InlineWork runs one round of small-leaf inlining over p and returns
+// the rewritten program together with the pass's linear work count.
+// No function is dropped from p.Funcs (a function value, law or debugger
+// may still name it).
+func InlineWork(p mir.Program) (mir.Program, int) {
+	let mut prog = p
+	let mut st = inlineNewState(&prog)
+	let nf = prog.Funcs.Len()
+	for fi in 0..nf {
+		st.eligible[fi] = st.inlineQualifies(&prog, fi)
+	}
+	for fi in 0..nf {
+		st.inlineSpliceFunc(&prog, fi)
+	}
+	(prog, st.work)
+}
+
+// Inline replaces every OCall of a qualifying small leaf function in p
+// with its body, before RC insertion and emission.
+func Inline(p mir.Program) mir.Program {
+	let (out, _) = InlineWork(p)
+	out
+}
+
+func inlineDrawNext(s int) int {
+	(s*6364136223846793005 + 1442695040888963407) & 0x7fffffffffffffff
+}
+
+func inlineInsXs(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""}
+}
+
+func inlineExt(name string, d int, xs []int) mir.Ins {
+	mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: name}
+}
+
+func inlineCountCallsTo(p mir.Program, target int) int {
+	let mut n = 0
+	for f in p.Funcs {
+		for ins in f.Code {
+			if ins.Op == mir.OCall && ins.A == target {
+				n = n + 1
+			}
+		}
+	}
+	n
+}
+
+func inlineTotalIns(p mir.Program) int {
+	let mut n = 0
+	for f in p.Funcs {
+		n = n + f.Code.Len()
+	}
+	n
+}
+
+func inlineVerifyAll(p mir.Program) bool {
+	let ssa = p.ProgramToSSA()
+	for fi in 0..ssa.Funcs.Len() {
+		if ssa.Verify(fi).Len() > 0 {
+			return false
+		}
+	}
+	true
+}
+
+func inlineSameResult(a interp.Result, b interp.Result) bool {
+	a.Kind == b.Kind && a.V.N == b.V.N && a.V.S == b.V.S && a.Fail == b.Fail && a.Msg == b.Msg
+}
+
+// inlineDrawMeaningProg builds a seeded MIR program with:
+//   0: Main (branches and loops with its own labels 0..3, CodePos entries,
+//      a string local for RC balance, calls into every leaf and non-leaf)
+//   1: clampLeaf (branching leaf with labels 0..3, early returns, param
+//      mutation, unary and binary ops — collides with Main's labels 0..3
+//      if labels are not renumbered)
+//   2: loopLeaf (leaf with an internal backward loop edge)
+//   3: unitLeaf (unit-returning leaf)
+//   4: divNonLeaf (divides or shifts — may defect on zero/negative; must
+//      not be inlined)
+//   5: failNonLeaf (fallible callee; must not be inlined)
+//   6: mutNonLeaf (mut-parameter callee; must not be inlined)
+//   7: strNonLeaf (counted string callee; must not be inlined)
+func inlineDrawMeaningProg(seed int) (mir.Program, int) {
+	let mut st = ((seed % 2147483647) + 2147483647) % 2147483647
+	let mut tab = mir.NewTable()
+	let errRec = (&tab).Intern(mir.Type{
+		Kind:       mir.KRecord,
+		Name:       "Bad",
+		Size:       0,
+		Align:      1,
+		Width:      0,
+		Fields:     []mir.Field{mir.Field{Name: "code", T: mir.TInt, Off: 0}},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "opt.Bad",
+	})
+	let failU = (&tab).Intern(mir.Type{
+		Kind:       mir.KUnion,
+		Name:       "FailBad",
+		Size:       0,
+		Align:      1,
+		Width:      0,
+		Fields:     []mir.Field{},
+		Variants:   []int{errRec},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "opt.FailBad",
+	})
+
+	st = inlineDrawNext(st)
+	let lo = (st / 65536) % 7
+	st = inlineDrawNext(st)
+	let hi = lo + 4 + ((st / 65536) % 9)
+	st = inlineDrawNext(st)
+	let binOps = []int{mir.BAdd, mir.BSub, mir.BMul, mir.BXor, mir.BAnd, mir.BOr, mir.BAndNot}
+	let chosenBin = binOps[(st/65536)%binOps.Len()]
+	st = inlineDrawNext(st)
+	let divOps = []int{mir.BDiv, mir.BRem, mir.BShl, mir.BShr}
+	let chosenDiv = divOps[(st/65536)%divOps.Len()]
+	st = inlineDrawNext(st)
+	let triggerDefect = (st/65536)%7 == 0
+	st = inlineDrawNext(st)
+	let argN = 1 + ((st / 65536) % 10)
+
+	// 1: clampLeaf(a, b): mutates parameter a, uses labels 0, 1, 2, early
+	// ORet, unary UNeg/UCompl, and chosenBin.
+	let clampLocals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TBool, mir.TInt}
+	let clampCode = []mir.Ins{
+		inlineInsXs(mir.OConst, 2, -1, -1, -1, lo, []int{}),
+		inlineInsXs(mir.OBin, 3, 0, 2, mir.BLt, 0, []int{}),
+		inlineInsXs(mir.OBranch, -1, 3, 0, 1, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OUn, 4, 0, -1, mir.UNeg, 0, []int{}),
+		inlineInsXs(mir.OBin, 0, 4, 1, mir.BAdd, 0, []int{}),
+		inlineInsXs(mir.ORet, -1, 0, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OConst, 4, -1, -1, -1, hi, []int{}),
+		inlineInsXs(mir.OBin, 5, 0, 4, mir.BGt, 0, []int{}),
+		inlineInsXs(mir.OBranch, -1, 5, 2, 3, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OUn, 6, 1, -1, mir.UCompl, 0, []int{}),
+		inlineInsXs(mir.OBin, 6, 6, 4, chosenBin, 0, []int{}),
+		inlineInsXs(mir.ORet, -1, 6, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 3, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OBin, 6, 0, 1, chosenBin, 0, []int{}),
+		inlineInsXs(mir.ORet, -1, 6, -1, -1, 0, []int{}),
+	}
+	let clampLeaf = mir.Func{..mir.NewFunc("clampLeaf", 2, clampLocals, mir.TInt, []int{}, clampCode, 4), MutArgs: []bool{false, false}}
+
+	// 2: loopLeaf(k): loops k times with labels 0, 1, 2.
+	let loopLocals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TInt}
+	let loopCode = []mir.Ins{
+		inlineInsXs(mir.OConst, 1, -1, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OConst, 2, -1, -1, -1, 1, []int{}),
+		inlineInsXs(mir.OConst, 4, -1, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OBin, 3, 1, 0, mir.BLt, 0, []int{}),
+		inlineInsXs(mir.OBranch, -1, 3, 1, 2, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OBin, 4, 4, 1, mir.BAdd, 0, []int{}),
+		inlineInsXs(mir.OBin, 1, 1, 2, mir.BAdd, 0, []int{}),
+		inlineInsXs(mir.OJump, -1, 0, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+		inlineInsXs(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+	}
+	let loopLeaf = mir.Func{..mir.NewFunc("loopLeaf", 1, loopLocals, mir.TInt, []int{}, loopCode, 3), MutArgs: []bool{false}}
+
+	// 3: unitLeaf(x): returns unit.
+	let unitCode = []mir.Ins{
+		inlineInsXs(mir.OConst, 1, -1, -1, -1, 1, []int{}),
+		inlineInsXs(mir.OBin, 1, 0, 1, mir.BAdd, 0, []int{}),
+		inlineInsXs(mir.ORet, -1, -1, -1, -1, 0, []int{}),
+	}
+	let unitLeaf = mir.Func{..mir.NewFunc("unitLeaf", 1, []int{mir.TInt, mir.TInt}, mir.TUnit, []int{}, unitCode, 0), MutArgs: []bool{false}}
+
+	// 4: divNonLeaf(a, b): chosenDiv (BDiv/BRem/BShl/BShr); defects when
+	// divisor is 0 or shift is negative.
+	let divCode = []mir.Ins{
+		inlineInsXs(mir.OBin, 2, 0, 1, chosenDiv, 0, []int{}),
+		inlineInsXs(mir.ORet, -1, 2, -1, -1, 0, []int{}),
+	}
+	let divNonLeaf = mir.Func{..mir.NewFunc("divNonLeaf", 2, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, divCode, 0), MutArgs: []bool{false, false}}
+
+	// 5: failNonLeaf(x): fails with errRec when x%3 == 0, else returns x+5.
+	let failLocals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool, errRec}
+	let failCode = []mir.Ins{
+		inlineInsXs(mir.OConst, 1, -1, -1, -1, 3, []int{}),
+		inlineInsXs(mir.OBin, 2, 0, 1, mir.BRem, 0, []int{}),
+		inlineInsXs(mir.OConst, 1, -1, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OBin, 3, 2, 1, mir.BEq, 0, []int{}),
+		inlineInsXs(mir.OBranch, -1, 3, 0, 1, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		inlineInsXs(mir.ORec, 4, -1, -1, -1, 0, []int{0}),
+		inlineInsXs(mir.OFail, -1, 4, 0, -1, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OConst, 1, -1, -1, -1, 5, []int{}),
+		inlineInsXs(mir.OBin, 2, 0, 1, mir.BAdd, 0, []int{}),
+		inlineInsXs(mir.ORet, -1, 2, -1, -1, 0, []int{}),
+	}
+	let failNonLeaf = mir.Func{..mir.NewFunc("failNonLeaf", 1, failLocals, mir.TInt, []int{errRec}, failCode, 2), MutArgs: []bool{false}}
+
+	// 6: mutNonLeaf(mut x): increments x by 3.
+	let mutCode = []mir.Ins{
+		inlineInsXs(mir.OConst, 1, -1, -1, -1, 3, []int{}),
+		inlineInsXs(mir.OBin, 0, 0, 1, mir.BAdd, 0, []int{}),
+		inlineInsXs(mir.ORet, -1, -1, -1, -1, 0, []int{}),
+	}
+	let mutNonLeaf = mir.Func{..mir.NewFunc("mutNonLeaf", 1, []int{mir.TInt, mir.TInt}, mir.TUnit, []int{}, mutCode, 0), MutArgs: []bool{true}}
+
+	// 7: strNonLeaf(s): returns s.Len().
+	let strCode = []mir.Ins{
+		inlineInsXs(mir.OLen, 1, 0, -1, -1, 0, []int{}),
+		inlineInsXs(mir.ORet, -1, 1, -1, -1, 0, []int{}),
+	}
+	let strNonLeaf = mir.Func{..mir.NewFunc("strNonLeaf", 1, []int{mir.TString, mir.TInt}, mir.TInt, []int{}, strCode, 0), MutArgs: []bool{false}}
+
+	// 0: Main(n): owns labels 0, 1, 2, 3, 4, 5 and CodePos entries; loops
+	// calling clampLeaf (aliasing args and writing result into an arg),
+	// loopLeaf, unitLeaf, mutNonLeaf, strNonLeaf, failNonLeaf, divNonLeaf.
+	let divisor = if triggerDefect {
+		if chosenDiv == mir.BDiv || chosenDiv == mir.BRem { 0 } else { -1 }
+	} else {
+		2
+	}
+	let mainLocals = []int{
+		mir.TInt,    // 0: param n
+		mir.TInt,    // 1: i
+		mir.TInt,    // 2: acc
+		mir.TInt,    // 3: one / temp
+		mir.TBool,   // 4: cond
+		mir.TInt,    // 5: x
+		mir.TInt,    // 6: tmp
+		mir.TString, // 7: s
+		failU,       // 8: fail union
+		errRec,      // 9: err payload
+		mir.TUnit,   // 10: unit
+	}
+	let mainCode = []mir.Ins{
+		inlineInsXs(mir.OConst, 1, -1, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OConst, 3, -1, -1, -1, 1, []int{}),
+		inlineInsXs(mir.OStr, 7, 0, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OBin, 4, 1, 0, mir.BLt, 0, []int{}),
+		inlineInsXs(mir.OBranch, -1, 4, 1, 2, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		// Call clampLeaf(i, i) writing into local 5, then clampLeaf(5, 1) writing back into 5.
+		inlineInsXs(mir.OCall, 5, 1, -1, -1, 0, []int{1, 1}),
+		inlineInsXs(mir.OCall, 5, 1, -1, -1, 0, []int{5, 1}),
+		// Discard a clampLeaf call result (D == -1).
+		inlineInsXs(mir.OCall, -1, 1, -1, -1, 0, []int{5, 3}),
+		// Call loopLeaf(i) and unitLeaf(i).
+		inlineInsXs(mir.OCall, 6, 2, -1, -1, 0, []int{1}),
+		inlineInsXs(mir.OCall, 10, 3, -1, -1, 0, []int{1}),
+		inlineInsXs(mir.OBin, 2, 2, 5, mir.BAdd, 0, []int{}),
+		inlineInsXs(mir.OBin, 2, 2, 6, mir.BAdd, 0, []int{}),
+		inlineInsXs(mir.OBin, 1, 1, 3, mir.BAdd, 0, []int{}),
+		inlineInsXs(mir.OJump, -1, 0, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+		// Non-leaf calls: mutNonLeaf, strNonLeaf, failNonLeaf, divNonLeaf.
+		inlineInsXs(mir.OCall, -1, 6, -1, -1, 0, []int{2}),
+		inlineInsXs(mir.OCall, 6, 7, -1, -1, 0, []int{7}),
+		inlineInsXs(mir.OBin, 2, 2, 6, mir.BAdd, 0, []int{}),
+		inlineInsXs(mir.OCall, 6, 5, 3, 8, 0, []int{0}),
+		inlineInsXs(mir.OBin, 2, 2, 6, mir.BAdd, 0, []int{}),
+		inlineInsXs(mir.OJump, -1, 4, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 3, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OPayload, 9, 8, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OField, 6, 9, 0, -1, 0, []int{}),
+		inlineInsXs(mir.OBin, 2, 2, 6, mir.BAdd, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 4, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OConst, 5, -1, -1, -1, divisor, []int{}),
+		inlineInsXs(mir.OCall, 6, 4, -1, -1, 0, []int{2, 5}),
+		inlineInsXs(mir.OBin, 2, 2, 6, mir.BAdd, 0, []int{}),
+		inlineInsXs(mir.ORet, -1, 2, -1, -1, 0, []int{}),
+	}
+	let mut mainPos = []mir.Pos{}
+	for k in 0..mainCode.Len() {
+		mainPos = mainPos.Append(mir.Pos{Def: "Main", File: "main.ergo", Line: 10 + k, Col: 1})
+	}
+	let mainFn = mir.Func{
+		..mir.NewFunc("Main", 1, mainLocals, mir.TInt, []int{}, mainCode, 5),
+		MutArgs: []bool{false},
+		Pos:     mir.Pos{Def: "Main", File: "main.ergo", Line: 1, Col: 1},
+		CodePos: mainPos,
+	}
+
+	let p = mir.Program{
+		Types:   tab,
+		Funcs:   []mir.Func{mainFn, clampLeaf, loopLeaf, unitLeaf, divNonLeaf, failNonLeaf, mutNonLeaf, strNonLeaf},
+		Strs:    []string{"hello"},
+		Entry:   0,
+		Globals: []int{},
+		Inits:   []int{},
+	}
+	(p, argN)
+}
+
+// inlineStepBudgetProg builds Main(budget, depth, k): a task sets
+// LimitSteps(budget), calls recursive non-leaf g(depth, k) which invokes
+// small leaf stepLeaf on every recursion step and looping leaf loopLeaf(k)
+// at depth 0, and returns the task's exit status (0 value, 4 OverSteps).
+// Inlining stepLeaf and loopLeaf must leave the exact reduction count
+// unchanged (depth + 1 + k reductions).
+func inlineStepBudgetProg() mir.Program {
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let main = mir.NewFunc("Main", 3, ints, mir.TInt, []int{}, []mir.Ins{
+		inlineInsXs(mir.OClosure, 3, 1, -1, -1, 0, []int{0, 1, 2}),
+		inlineInsXs(mir.OConst, 4, -1, -1, -1, 0, []int{}),
+		inlineExt("ergo_task_spawn", 5, []int{3, 4, 4}),
+		inlineExt("ergo_task_join", -1, []int{5}),
+		inlineExt("ergo_task_exit", 6, []int{5}),
+		inlineInsXs(mir.OField, 7, 6, 0, -1, 0, []int{}),
+		inlineInsXs(mir.ORet, -1, 7, -1, -1, 0, []int{}),
+	}, 0)
+	let body = mir.NewFunc("body", 3, ints, mir.TInt, []int{}, []mir.Ins{
+		inlineExt("ergo_task_limit_steps", -1, []int{0}),
+		inlineInsXs(mir.OCall, 3, 2, -1, -1, 0, []int{1, 2}),
+		inlineInsXs(mir.ORet, -1, 3, -1, -1, 0, []int{}),
+	}, 0)
+	let gLocs = []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TInt}
+	let g = mir.NewFunc("g", 2, gLocs, mir.TInt, []int{}, []mir.Ins{
+		inlineInsXs(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OBin, 3, 0, 2, mir.BEq, 0, []int{}),
+		inlineInsXs(mir.OBranch, -1, 3, 0, 1, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OCall, 6, 3, -1, -1, 0, []int{1}),
+		inlineInsXs(mir.ORet, -1, 6, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OCall, 5, 4, -1, -1, 0, []int{0}),
+		inlineInsXs(mir.OCall, 6, 2, -1, -1, 0, []int{5, 1}),
+		inlineInsXs(mir.ORet, -1, 6, -1, -1, 0, []int{}),
+	}, 2)
+	let loopLocs = []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TInt}
+	let loop = mir.NewFunc("loop", 1, loopLocs, mir.TInt, []int{}, []mir.Ins{
+		inlineInsXs(mir.OConst, 1, -1, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OConst, 2, -1, -1, -1, 1, []int{}),
+		inlineInsXs(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OBin, 3, 1, 0, mir.BLt, 0, []int{}),
+		inlineInsXs(mir.OBranch, -1, 3, 1, 2, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OBin, 1, 1, 2, mir.BAdd, 0, []int{}),
+		inlineInsXs(mir.OJump, -1, 0, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OConst, 4, -1, -1, -1, 7, []int{}),
+		inlineInsXs(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+	}, 3)
+	let stepLeaf = mir.NewFunc("stepLeaf", 1, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		inlineInsXs(mir.OConst, 1, -1, -1, -1, 1, []int{}),
+		inlineInsXs(mir.OBin, 2, 0, 1, mir.BSub, 0, []int{}),
+		inlineInsXs(mir.ORet, -1, 2, -1, -1, 0, []int{}),
+	}, 0)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main, body, g, loop, stepLeaf}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// InlinedProgramsMeanWhatTheyMeant: for drawn MIR programs combining
+// branching leaves (with labels overlapping the caller's), looping leaves,
+// unit leaves, aliased call arguments, defecting div/rem/shift callees,
+// fallible callees, mut-parameter callees, counted string callees, and a
+// step-budgeted task, Inline preserves SSA validity, CodePos alignment,
+// function count, plain-interpreter value/output/defect, counted RC
+// value/output/zero-leaks, and exact LimitSteps reduction counts.
+//
+// Kills mutant 'nb2-opt-inline-keeps-the-callees-labels' (spliced labels
+// keep the callee's numbers and collide with the caller's labels).
+law InlinedProgramsMeanWhatTheyMeant(seed int) {
+	let (p, argN) = inlineDrawMeaningProg(seed)
+	let (optP, work) = InlineWork(p)
+	if optP.Funcs.Len() != p.Funcs.Len() {
+		return false
+	}
+	for f in optP.Funcs {
+		if f.CodePos.Len() > 0 && f.CodePos.Len() != f.Code.Len() {
+			return false
+		}
+	}
+	if !inlineVerifyAll(optP) {
+		return false
+	}
+	let args = []interp.V{interp.IntV(argN)}
+	let mut m0 = interp.New(p, 200000)
+	let r0 = (&m0).Run(args)
+	let mut m1 = interp.New(optP, 200000)
+	let r1 = (&m1).Run(args)
+	if !inlineSameResult(r0, r1) || m0.Out.String() != m1.Out.String() {
+		return false
+	}
+	let (rc0, out0, st0) = interp.CallChecked(rc.Insert(p), p.Entry, args, 200000)
+	let (rc1, out1, st1) = interp.CallChecked(rc.Insert(optP), optP.Entry, args, 200000)
+	if !inlineSameResult(rc0, rc1) || out0 != out1 {
+		return false
+	}
+	if st0.LiveCells != 0 || st1.LiveCells != 0 || st0.Errors.Len() > 0 || st1.Errors.Len() > 0 {
+		return false
+	}
+	// Step-budget check: exact reduction count is unchanged across Inline.
+	let s = ((seed % 1000003) + 1000003) % 1000003
+	let depth = 1 + (s % 5)
+	let k = 1 + ((s / 7) % 6)
+	let budget = depth + k + ((s / 49) % 3)
+	let sp = inlineStepBudgetProg()
+	let optSp = Inline(sp)
+	let spArgs = []interp.V{interp.IntV(budget), interp.IntV(depth), interp.IntV(k)}
+	let mut ms0 = interp.New(sp, 200000)
+	let rs0 = (&ms0).Run(spArgs)
+	let mut ms1 = interp.New(optSp, 200000)
+	let rs1 = (&ms1).Run(spArgs)
+	if !inlineSameResult(rs0, rs1) {
+		return false
+	}
+	let tot = inlineTotalIns(p)
+	let perIns = 2 + inlineMaxParams + 2*inlineMaxIns
+	let bound = perIns*tot + inlineMaxIns
+	work > 0 && work <= bound
+}
+
+// inlineDrawLeafShapeProg builds a seeded program with:
+//   0: Main calling leaf (1), tooBig (2), hasDiv (3), hasFail (4),
+//      hasMut (5), wrapper (6, calls leaf -> one round only), and
+//      byLayoutLeaf (7, called with a different newtype index).
+func inlineDrawLeafShapeProg(seed int, repeatCalls int) mir.Program {
+	let s = ((seed % 2147483647) + 2147483647) % 2147483647
+	let mut tab = mir.NewTable()
+	let u8 = (&tab).Int(1, false)
+	let aliasInt = (&tab).Intern(mir.Type{
+		Kind:       mir.KInt,
+		Name:       "AliasInt",
+		Size:       8,
+		Align:      8,
+		Width:      8,
+		Fields:     []mir.Field{},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "opt.AliasInt",
+	})
+	let errRec = (&tab).Intern(mir.Type{
+		Kind:       mir.KRecord,
+		Name:       "E",
+		Size:       0,
+		Align:      1,
+		Width:      0,
+		Fields:     []mir.Field{},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "opt.E",
+	})
+	let failU = (&tab).Intern(mir.Type{
+		Kind:       mir.KUnion,
+		Name:       "FE",
+		Size:       0,
+		Align:      1,
+		Width:      0,
+		Fields:     []mir.Field{},
+		Variants:   []int{errRec},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "opt.FE",
+	})
+
+	// 1: qualifying leaf — either plain(c byte)-shaped 4-compare predicate
+	// (24 instructions, 6 labels) or k-instruction arithmetic chain up to
+	// inlineMaxIns.
+	let mode = s % 3
+	let leaf = if mode == 0 {
+		// 24-instruction short-circuit predicate on byte:
+		// c >= 32 && c < 128 && c != 34 && c != 92
+		let locs = []int{u8, u8, mir.TBool, mir.TBool, u8, mir.TBool, mir.TBool, u8, mir.TBool, mir.TBool, u8, mir.TBool}
+		let code = []mir.Ins{
+			inlineInsXs(mir.OConst, 1, -1, -1, -1, 32, []int{}),
+			inlineInsXs(mir.OBin, 2, 0, 1, mir.BGe, 0, []int{}),
+			inlineInsXs(mir.OMove, 3, 2, -1, -1, 0, []int{}),
+			inlineInsXs(mir.OBranch, -1, 3, 0, 1, 0, []int{}),
+			inlineInsXs(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+			inlineInsXs(mir.OConst, 4, -1, -1, -1, 128, []int{}),
+			inlineInsXs(mir.OBin, 5, 0, 4, mir.BLt, 0, []int{}),
+			inlineInsXs(mir.OMove, 3, 5, -1, -1, 0, []int{}),
+			inlineInsXs(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+			inlineInsXs(mir.OMove, 6, 3, -1, -1, 0, []int{}),
+			inlineInsXs(mir.OBranch, -1, 6, 2, 3, 0, []int{}),
+			inlineInsXs(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+			inlineInsXs(mir.OConst, 7, -1, -1, -1, 34, []int{}),
+			inlineInsXs(mir.OBin, 8, 0, 7, mir.BNe, 0, []int{}),
+			inlineInsXs(mir.OMove, 6, 8, -1, -1, 0, []int{}),
+			inlineInsXs(mir.OLabel, -1, 3, -1, -1, 0, []int{}),
+			inlineInsXs(mir.OMove, 9, 6, -1, -1, 0, []int{}),
+			inlineInsXs(mir.OBranch, -1, 9, 4, 5, 0, []int{}),
+			inlineInsXs(mir.OLabel, -1, 4, -1, -1, 0, []int{}),
+			inlineInsXs(mir.OConst, 10, -1, -1, -1, 92, []int{}),
+			inlineInsXs(mir.OBin, 11, 0, 10, mir.BNe, 0, []int{}),
+			inlineInsXs(mir.OMove, 9, 11, -1, -1, 0, []int{}),
+			inlineInsXs(mir.OLabel, -1, 5, -1, -1, 0, []int{}),
+			inlineInsXs(mir.ORet, -1, 9, -1, -1, 0, []int{}),
+		}
+		mir.Func{..mir.NewFunc("plainLeaf", 1, locs, mir.TBool, []int{}, code, 6), MutArgs: []bool{false}}
+	} else {
+		let maxSteps = inlineMaxIns - 2
+		let steps = if mode == 1 { 1 + (s/7)%maxSteps } else { maxSteps }
+		let mut code = []mir.Ins{inlineInsXs(mir.OConst, 1, -1, -1, -1, 1, []int{})}
+		for _ in 0..steps {
+			code = code.Append(inlineInsXs(mir.OBin, 0, 0, 1, mir.BAdd, 0, []int{}))
+		}
+		code = code.Append(inlineInsXs(mir.ORet, -1, 0, -1, -1, 0, []int{}))
+		mir.Func{..mir.NewFunc("arithLeaf", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
+	}
+
+	// 2: tooBig — inlineMaxIns + 1 leaf instructions (must NOT be inlined).
+	let mut bigCode = []mir.Ins{inlineInsXs(mir.OConst, 1, -1, -1, -1, 1, []int{})}
+	for _ in 0..(inlineMaxIns - 1) {
+		bigCode = bigCode.Append(inlineInsXs(mir.OBin, 0, 0, 1, mir.BAdd, 0, []int{}))
+	}
+	bigCode = bigCode.Append(inlineInsXs(mir.ORet, -1, 0, -1, -1, 0, []int{}))
+	let tooBig = mir.Func{..mir.NewFunc("tooBig", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, bigCode, 0), MutArgs: []bool{false}}
+
+	// 3: hasDiv — uses BDiv/BRem/BShl/BShr (must NOT be inlined).
+	let dops = []int{mir.BDiv, mir.BRem, mir.BShl, mir.BShr}
+	let dop = dops[(s/13)%dops.Len()]
+	let hasDiv = mir.Func{
+		..mir.NewFunc("hasDiv", 1, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			inlineInsXs(mir.OConst, 1, -1, -1, -1, 1, []int{}),
+			inlineInsXs(mir.OBin, 2, 0, 1, dop, 0, []int{}),
+			inlineInsXs(mir.ORet, -1, 2, -1, -1, 0, []int{}),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+
+	// 4: hasFail — non-empty Fails row (must NOT be inlined).
+	let hasFail = mir.Func{
+		..mir.NewFunc("hasFail", 1, []int{mir.TInt}, mir.TInt, []int{errRec}, []mir.Ins{
+			inlineInsXs(mir.ORet, -1, 0, -1, -1, 0, []int{}),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+
+	// 5: hasMut — mut parameter (must NOT be inlined).
+	let hasMut = mir.Func{
+		..mir.NewFunc("hasMut", 1, []int{mir.TInt, mir.TInt}, mir.TUnit, []int{}, []mir.Ins{
+			inlineInsXs(mir.OConst, 1, -1, -1, -1, 1, []int{}),
+			inlineInsXs(mir.OBin, 0, 0, 1, mir.BAdd, 0, []int{}),
+			inlineInsXs(mir.ORet, -1, -1, -1, -1, 0, []int{}),
+		}, 0),
+		MutArgs: []bool{true},
+	}
+
+	// 6: wrapper — calls leaf (1): leaf is inlined into wrapper, but
+	// wrapper itself is NOT a leaf in the original program (one round).
+	let wrapArgTy = if mode == 0 { u8 } else { mir.TInt }
+	let wrapResTy = if mode == 0 { mir.TBool } else { mir.TInt }
+	let wrapper = mir.Func{
+		..mir.NewFunc("wrapper", 1, []int{wrapArgTy, wrapResTy}, wrapResTy, []int{}, []mir.Ins{
+			inlineInsXs(mir.OCall, 1, 1, -1, -1, 0, []int{0}),
+			inlineInsXs(mir.ORet, -1, 1, -1, -1, 0, []int{}),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+
+	// 7: byLayoutLeaf — ByLayout leaf taking TInt, called with AliasInt.
+	let byLayoutLeaf = mir.Func{
+		..mir.NewFunc("byLayoutLeaf", 1, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			inlineInsXs(mir.ORet, -1, 0, -1, -1, 0, []int{}),
+		}, 0),
+		MutArgs:  []bool{false},
+		ByLayout: true,
+	}
+
+	// 0: Main(x): calls leaf repeatCalls times, then calls every non-qualifying callee.
+	let mainLocals = []int{mir.TInt, u8, mir.TBool, mir.TInt, failU, aliasInt}
+	let ch = 65 + s%26
+	let mut mainCode = []mir.Ins{
+		inlineInsXs(mir.OConst, 1, -1, -1, -1, ch, []int{}),
+		inlineInsXs(mir.OMove, 3, 0, -1, -1, 0, []int{}),
+		inlineInsXs(mir.OConst, 5, -1, -1, -1, 7, []int{}),
+	}
+	for _ in 0..repeatCalls {
+		if mode == 0 {
+			mainCode = mainCode.Append(inlineInsXs(mir.OCall, 2, 1, -1, -1, 0, []int{1}))
+		} else {
+			mainCode = mainCode.Append(inlineInsXs(mir.OCall, 3, 1, -1, -1, 0, []int{3}))
+		}
+	}
+	mainCode = mainCode.Append(inlineInsXs(mir.OCall, 3, 2, -1, -1, 0, []int{3}))
+	mainCode = mainCode.Append(inlineInsXs(mir.OCall, 3, 3, -1, -1, 0, []int{3}))
+	mainCode = mainCode.Append(inlineInsXs(mir.OCall, 3, 4, 0, 4, 0, []int{3}))
+	mainCode = mainCode.Append(inlineInsXs(mir.OJump, -1, 1, -1, -1, 0, []int{}))
+	mainCode = mainCode.Append(inlineInsXs(mir.OLabel, -1, 0, -1, -1, 0, []int{}))
+	mainCode = mainCode.Append(inlineInsXs(mir.OLabel, -1, 1, -1, -1, 0, []int{}))
+	mainCode = mainCode.Append(inlineInsXs(mir.OCall, -1, 5, -1, -1, 0, []int{3}))
+	if mode == 0 {
+		mainCode = mainCode.Append(inlineInsXs(mir.OCall, 2, 6, -1, -1, 0, []int{1}))
+	} else {
+		mainCode = mainCode.Append(inlineInsXs(mir.OCall, 3, 6, -1, -1, 0, []int{3}))
+	}
+	mainCode = mainCode.Append(inlineInsXs(mir.OCall, 5, 7, -1, -1, 0, []int{5}))
+	mainCode = mainCode.Append(inlineInsXs(mir.ORet, -1, 3, -1, -1, 0, []int{}))
+
+	let mainFn = mir.Func{..mir.NewFunc("Main", 1, mainLocals, mir.TInt, []int{}, mainCode, 2), MutArgs: []bool{false}}
+	mir.Program{
+		Types:   tab,
+		Funcs:   []mir.Func{mainFn, leaf, tooBig, hasDiv, hasFail, hasMut, wrapper, byLayoutLeaf},
+		Strs:    []string{},
+		Entry:   0,
+		Globals: []int{},
+		Inits:   []int{},
+	}
+}
+
+// ACallOfASmallLeafIsGone: after Inline, every OCall of a qualifying small
+// leaf (including a 24-instruction four-compare predicate and an inlineMaxIns
+// arithmetic leaf) is gone from both Main and wrapper; the leaf function
+// itself stays in p.Funcs; calls to over-limit, dividing/shifting, fallible,
+// mut-parameter, non-leaf wrapper (one round) and ByLayout type-mismatched
+// callees stay as OCalls; the result verifies and runs identically; and
+// InlineWork's work count grows linearly with the program's instructions.
+//
+// Kills mutant 'nb2-opt-inline-takes-nothing' (the size test is turned round
+// so no small leaf qualifies; InlinedProgramsMeanWhatTheyMeant stays green)
+// and 'nb2-opt-inline-takes-div' (BDiv is accepted as a leaf op).
+law ACallOfASmallLeafIsGone(seed int) {
+	let p1 = inlineDrawLeafShapeProg(seed, 4)
+	let (opt1, w1) = InlineWork(p1)
+	if opt1.Funcs.Len() != p1.Funcs.Len() {
+		return false
+	}
+	// Every call of leaf (1) is gone (from Main and wrapper alike).
+	if inlineCountCallsTo(opt1, 1) != 0 {
+		return false
+	}
+	// Non-qualifying callees and second-round wrapper stay called.
+	if inlineCountCallsTo(opt1, 2) == 0 || inlineCountCallsTo(opt1, 3) == 0 || inlineCountCallsTo(opt1, 4) == 0 || inlineCountCallsTo(opt1, 5) == 0 || inlineCountCallsTo(opt1, 6) == 0 || inlineCountCallsTo(opt1, 7) == 0 {
+		return false
+	}
+	if !inlineVerifyAll(opt1) {
+		return false
+	}
+	let args = []interp.V{interp.IntV(11)}
+	let mut m0 = interp.New(p1, 200000)
+	let r0 = (&m0).Run(args)
+	let mut m1 = interp.New(opt1, 200000)
+	let r1 = (&m1).Run(args)
+	if !inlineSameResult(r0, r1) {
+		return false
+	}
+	// Work grows linearly when caller calls double.
+	let p2 = inlineDrawLeafShapeProg(seed, 16)
+	let (_, w2) = InlineWork(p2)
+	let p3 = inlineDrawLeafShapeProg(seed, 32)
+	let (_, w3) = InlineWork(p3)
+	let w3Lim = 2*w2 + inlineMaxIns
+	w1 > 0 && w2 <= 4*w1 && w3 <= w3Lim
+}
