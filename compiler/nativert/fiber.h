@@ -170,6 +170,7 @@ typedef enum ErgoOpKind {
     ERGO_OP_SENDMSG,
     ERGO_OP_RECVMSG,
     ERGO_OP_TIMEOUT,
+    ERGO_OP_POLL,
     ERGO_OP_SLEEP,
     /* A timer that holds no fiber (ergo_timer_arm): fire runs on the
        worker's thread. */

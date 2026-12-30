@@ -1,0 +1,27 @@
+import exec
+import io
+import task
+import time
+
+// Each wait on a program leaves the other tasks running: the tick's sleep
+// is 100 ms, the program's 2 s, so the tick is printed first.
+func main() needs Ambient {
+	let out = io.NewHost()
+	let s = time.NewLiveScheduler()
+	let runner = exec.NewHost()
+	let p = runner.StartInteractive(exec.New("/bin/sleep", []string{"2"}), exec.Streams{Stdout: exec.ToCaller, Stderr: exec.ToCaller}) catch { case exec.NotFound | exec.Denied | exec.Failed: return }
+	let a = task.Go() {
+		s.Sleep(100ms)
+		out.Println("tick beside Chunks")
+	}
+	for _ in p.Chunks() {}
+	out.Println("Chunks ended")
+	a.Wait()
+	let b = task.Go() {
+		s.Sleep(100ms)
+		out.Println("tick beside Run")
+	}
+	let _ = runner.Run(exec.New("/bin/sleep", []string{"2"})) catch { case exec.NotFound | exec.Denied | exec.Failed: return }
+	out.Println("Run ended")
+	b.Wait()
+}
