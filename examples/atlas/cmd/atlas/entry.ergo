@@ -215,7 +215,7 @@ law NoSubcommandOpensTheTui(picks []int, end int) {
 	let mut first = -1
 	let mut bad = ""
 	let mut seen = []int{}
-	let known = [][]int{[]int{}, []int{5, 6}, []int{0}, []int{1, 6}}[(end%4 + 4) % 4]
+	let known = [][]int{[]int{}, []int{5, 6}, []int{0}, []int{1, 6}}[(end%4+4)%4]
 	let free = if known.Len() > 0 && picks.Len() > 1 { picks[0:1] } else { picks }
 	for _, p in free.Concat(known) {
 		let n = (p%13 + 13) % 13
