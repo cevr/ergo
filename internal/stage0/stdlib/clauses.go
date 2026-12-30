@@ -97,6 +97,7 @@ var ArgClauses = []ArgClause{
 	// fs: SameAs reads only the identity m kept when it was mapped.
 	{"fs.rawMappedID", "m", "lent", "FSHostMappedID reads m's kept device and inode (m.known, m.dev, m.ino) on the caller's goroutine and keeps nothing; it never unmaps m"},
 	{"fs.hostSameAs", "m", "lent", "FSSameAs reads m's kept device and inode (m.known, m.dev, m.ino) on the caller's goroutine to compare them with os.Stat's, and keeps nothing; it never unmaps m"},
+	{"fs.Folder.Move", "other", "lent", "an operation: MemoryFolder.Move calls other.Key() once on the caller's task and reads the number it gives before the step that moves the entry; it keeps neither other nor its key and never closes other"},
 	{"filepath.nativeAllocs.nativePerRun", "f", "non-escaping", "its one provider, nativeAllocCounter, hands f to allocs.Counter.PerRun (allocs.Allocs.PerRun's row) and does nothing else with it: AllocsPerRun calls f runs+1 times on the caller's task, one call at a time, before it returns; it keeps nothing"},
 	{"json.counted.perRun", "f", "non-escaping", "its one provider, counter, hands f to allocs.PerRun (allocs.Allocs.PerRun's row): AllocsPerRun calls f runs+1 times on the caller's task, one call at a time, before it returns; it keeps nothing"},
 	{"json.nativeWordAllocs.nativeWordPerRun", "f", "non-escaping", "its one provider, nativeWordAllocCounter, hands f to allocs.PerRun (allocs.Allocs.PerRun's row) and does nothing else with it: AllocsPerRun calls f runs+1 times on the caller's task, one call at a time, before it returns; it keeps nothing"},
