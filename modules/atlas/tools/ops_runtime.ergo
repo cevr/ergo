@@ -336,13 +336,31 @@ func RestoreSession(p HostedKernelPort, sessionID handle.SessionID, blob kernel.
 	p.Engine.Restore(sessionID, own)
 }
 
-// AKernelResetGivesTheHostedWorkerAnEmptySession: reset starts a cell on an empty session on the worker Atlas hosts too.
+// AKernelResetGivesTheHostedWorkerAnEmptySession: on the worker Atlas hosts too, a cell reads what the cell before it bound, a cell called with reset does not, and the session goes on after it.
 law AKernelResetGivesTheHostedWorkerAnEmptySession() {
 	let clk = time.NewManual(0)
 	let engine = with context { time.Scheduler: clk } {
 		host.NewWiredEngine(host.NewScriptedWorkers(), host.NewWire(), func() int64 { time.Milliseconds(clk.Now()) })
 	}
-	kernelLawResetForgets(HostedKernelPort{Engine: engine})
+	with context { KernelPort: HostedKernelPort{Engine: engine} } {
+		let (s1, _) = kernelLawCall("{\"code\":\"set a\"}", kernelLawState()) catch {
+		case ToolError:
+			return false
+		}
+		let (s2, kept) = kernelLawCall("{\"code\":\"get a\"}", s1) catch {
+		case ToolError:
+			return false
+		}
+		let (s3, gone) = kernelLawCall("{\"code\":\"get a\",\"reset\":true}", s2) catch {
+		case ToolError:
+			return false
+		}
+		let (_, after) = kernelLawCall("{\"code\":\"set c\"}", s3) catch {
+		case ToolError:
+			return false
+		}
+		!kept.Failed && gone.Failed && !after.Failed
+	}
 }
 
 // CutCell cuts a cell on the hosted engine.
