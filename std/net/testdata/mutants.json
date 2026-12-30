@@ -298,6 +298,18 @@
       "killers": [
         "std/net:law:shmfdCase.AShmHandedOnIsClosedOnce"
       ]
+    },
+    {
+      "name": "net-stopped-dial-keeps-its-socket",
+      "origin": "wf10 NATIVERT-A-TASK-STOPPED-IN-A-NET-ACCEPT-DIAL-READ-OR-WRITE-ENDS-AT-THE-WAIT-WHERE-THE-PROGRAM-GETS-A-FAILURE-AND-RUNS-ON r1",
+      "file": "std/net/native.ergo",
+      "decl": "dialOn",
+      "from": "\t\tif !connected {\n\t\t\tlet _ = o.close(fd)\n\t\t}\n",
+      "to": "\t\tif !connected {\n\t\t\tlet _ = fd\n\t\t}\n",
+      "rule": "A dial a stop ends in connect closes its socket as it unwinds: a close in the error branch alone leaves it open.",
+      "killers": [
+        "std/net:law:AStoppedDialClosesItsSocket"
+      ]
     }
   ]
 }

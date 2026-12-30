@@ -6,13 +6,15 @@ import strings
 type Refusal { Func string, Stage string, Node string, Lane string, Why string }
 
 // LaneOfLower is the owning lane for a fromcheck refusal message:
-// CHECKER (untyped expressions, basic 0, or no-instance on untyped args),
+// CHECKER (untyped expressions, no-instance on untyped args, or a type the
+// checker left out: fromcheck's typesLeftOut and typesLeftOutOf open each
+// such refusal "type: the checker left", whatever it names after),
 // STD (selector on a Go package member), MIR (driver/std package),
 // POLY (calls, generics, failures, caps, closures, externs), SEQ
 // (slices, strings, maps), or CORE (everything else in fromcheck).
 func LaneOfLower(why string) string {
 	let fam = NodeOfLower(why)
-	if fam == "untyped" || why == "type: basic 0" {
+	if fam == "untyped" || strings.HasPrefix(why, "type: the checker left") {
 		return "CHECKER"
 	}
 	if fam == "generic" && strings.Contains(why, "untyped argument") {
@@ -128,7 +130,7 @@ law EveryRefusalNamesALane(why string, op string) {
 // LowerLaneMatchesPrefix: each fromcheck refusal family routes to its
 // owning lane.
 law LowerLaneMatchesPrefix(detail string) {
-	LaneOfLower("untyped: "+detail) == "CHECKER" && LaneOfLower("signature: capability row (needs)"+detail) == "POLY" && LaneOfLower("call: "+detail) == "POLY" && LaneOfLower("map: "+detail) == "SEQ" && LaneOfLower("index: "+detail) == "SEQ" && LaneOfLower("match: "+detail) == "CORE"
+	LaneOfLower("untyped: "+detail) == "CHECKER" && LaneOfLower("type: the checker left a type out"+detail) == "CHECKER" && LaneOfLower("type: the checker left the type of "+detail) == "CHECKER" && LaneOfLower("signature: capability row (needs)"+detail) == "POLY" && LaneOfLower("call: "+detail) == "POLY" && LaneOfLower("map: "+detail) == "SEQ" && LaneOfLower("index: "+detail) == "SEQ" && LaneOfLower("match: "+detail) == "CORE"
 }
 
 // EmitLaneMatchesOpAndWhy: emit refusals route to E1, E2, or E3 by lane

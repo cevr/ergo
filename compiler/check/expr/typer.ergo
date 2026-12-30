@@ -3390,7 +3390,7 @@ func letSpec(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) 
 		case option.Some[dense.ID[store.TKey]] as ty:
 			match dense.Unpack(v.Pattern) {
 			case option.Some[dense.ID[syntax.Node]] as pat:
-				bindTuple(*s, k, t, pat.Value, ty.Value)
+				bindTuple(s, k, t, pat.Value, ty.Value)
 			case option.None:
 				let n = syntax.Len(v.Names)
 				if n == 1 {
@@ -3493,9 +3493,9 @@ law EveryPatternBinderNamedErrorIsRefused(n int) {
 
 // bindTuple gives the names of the let pattern x their types from ty: a
 // name takes ty, and a tuple pattern (a, b) of a tuple of its length gives
-// each element its part (the Go checker's tuple destructuring). Another
-// pattern (a variant's) binds nothing here.
-func bindTuple(s store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
+// each element its part (the Go checker's tuple destructuring). A record
+// pattern gives each name its field's type (recordPattern).
+func bindTuple(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
 	let tr = tree(k, t.file)
 	let kd = syntax.KindOf(tr, x)
 	if kd == syntax.KIdent {
@@ -3505,14 +3505,44 @@ func bindTuple(s store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty de
 	} else if kd == syntax.KTupleExpr {
 		let te = syntax.TupleExprOf(tr, x)
 		let n = syntax.Len(te.Elts)
-		let u = infer.Unmarked(s, ty)
-		if store.KindOfType(s, u) == store.KTuple && store.OperandsOf(s, u).Len() == n {
-			let parts = store.OperandsOf(s, u)
+		let u = infer.Unmarked(*s, ty)
+		if store.KindOfType(*s, u) == store.KTuple && store.OperandsOf(*s, u).Len() == n {
+			let parts = store.OperandsOf(*s, u)
 			for i in 0..n {
 				bindTuple(s, k, t, syntax.Item(tr, te.Elts, i), parts[i])
 			}
 		}
+	} else if kd == syntax.KCompositeLit {
+		recordPattern(s, k, t, x, some(ty))
 	}
+}
+
+// LetRecordPatternsBindTyped: a let's record pattern, flat, nested in a
+// record's or an element of a tuple pattern, gives the name it binds its
+// field's type, so the flow owns a resource part the let binds.
+// Mutant: let-record-pattern-binds-untyped.
+law LetRecordPatternsBindTyped(form uint8) {
+	let lets = []string{"let Inner{S: _, V: v} = Inner{S: \"\", V: 1}", "let Outer{In: Inner{S: _, V: v}, S: _} = Outer{In: Inner{S: \"\", V: 1}, S: \"\"}", "let (_, Inner{S: _, V: v}) = (\"\", Inner{S: \"\", V: 1})"}
+	let src = "type Inner { S string, V int }\n\ntype Outer { In Inner, S string }\n\nfunc f() int {\n\t" + lets[int(form)%lets.Len()] + "\n\tv\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut typed = false
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KIdent && syntax.NodeText(files[0].Parsed, x) == "v" {
+			match DefType(t, bind.PNodeOf(ps, 0, x)) {
+			case option.Some{Value: dt}:
+				typed = store.KindOfType(s, dt) == store.KBasic && store.BasicOrdinal(&s, dt) == bInt
+			case option.None:
+			}
+		}
+	}
+	typed && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
 }
 
 // rangeStmt types `for k, v in x`: a range a..b gives its bound's type, a
