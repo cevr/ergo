@@ -1,0 +1,184 @@
+import bench
+import strconv
+import strings
+
+// Names is every counter the meter gives, in the order it prints them
+// (docs/specs/bench.md, Counters).
+let Names = []string{"Instructions", "Branches", "Faults", "PeakRSS", "StartInstructions", "StartFaults", "StartTime", "CPU", "Wall", "FileBytes", "TextBytes", "RodataBytes", "DataBytes", "BssBytes"}
+
+// Line is one counter of a run: its name and its reading.
+type Line { Name string, Of Reading }
+
+// Text is the line the meter prints for l: "counter NAME VALUE", or "lost
+// NAME REFUSAL".
+func Text(l Line) string {
+	match l.Of {
+	case Count as c:
+		"counter \(l.Name) \(c.Value)\n"
+	case Missing as m:
+		"lost \(l.Name) \(lineRefusal(m.Why))\n"
+	}
+}
+
+// lineRefusal is a refusal's name in bench.md's table. A run gives four of
+// them; the others are the referee's own words over many runs, so a line
+// says NoMetric for them.
+func lineRefusal(r bench.Refusal) string {
+	match r {
+	case bench.NoCounter:
+		"NoCounter"
+	case bench.Multiplexed:
+		"Multiplexed"
+	case bench.RunIncomplete:
+		"RunIncomplete"
+	case bench.NoMetric | bench.NotEquivalent | bench.CounterUnstable | bench.FewPairs | bench.TooManyPairs | bench.NotFinite | bench.SharedRunner:
+		"NoMetric"
+	}
+}
+
+// Lost is the lines of a run that gave no counter, for the reason why.
+func Lost(why bench.Refusal) []Line {
+	let mut out = []Line{}
+	for n in Names {
+		out = out.Append(Line{Name: n, Of: Missing{why}})
+	}
+	out
+}
+
+// Parse is the lines the meter printed in text. A line that is none of the
+// meter's, or whose value is no count, gives nothing: its counter is then
+// one the run did not give.
+func Parse(text string) []Line {
+	let mut out = []Line{}
+	for l in strings.Split(text, "\n") {
+		let f = strings.Split(l, " ")
+		if f.Len() != 3 {
+			continue
+		}
+		if f[0] == "counter" {
+			match lineCount(f[2]) {
+			case Some[uint64] as v:
+				out = out.Append(Line{Name: f[1], Of: Count{v.Value}})
+			case None:
+			}
+		} else if f[0] == "lost" {
+			let why bench.Refusal = match f[2] {
+			case "NoCounter":
+				bench.NoCounter
+			case "Multiplexed":
+				bench.Multiplexed
+			case "RunIncomplete":
+				bench.RunIncomplete
+			case _:
+				bench.NoMetric
+			}
+			out = out.Append(Line{Name: f[1], Of: Missing{why}})
+		}
+	}
+	out
+}
+
+func lineCount(s string) Option[uint64] {
+	let v = strconv.ParseInt(s, 10, 64) catch { case strconv.Malformed | strconv.OutOfRange: return None }
+	if v < int64(0) { None } else { Some[uint64]{uint64(v)} }
+}
+
+// Samples is one sample per series, in order, from the lines of a run: a
+// series no line names is lost for want of a metric, never 0.
+func Samples(lines []Line, series []bench.Series) []bench.Sample {
+	let mut out = []bench.Sample{}
+	for s in series {
+		let mut got bench.Sample = bench.Lost{bench.NoMetric}
+		for l in lines {
+			if l.Name == s.Name {
+				got = match l.Of {
+				case Count as c:
+					bench.Got{float64(c.Value)}
+				case Missing as m:
+					bench.Lost{m.Why}
+				}
+				break
+			}
+		}
+		out = out.Append(got)
+	}
+	out
+}
+
+// Start is the three start counters of a child whose start mark is text and
+// which was spawned when the monotonic clock read spawned ns. A mark is
+// what the child wrote at main's first statement: "Instructions VALUE
+// ENABLED RUNNING" and "Faults VALUE ENABLED RUNNING", as it read them from
+// its two descriptors, and "Clock SECONDS NANOSECONDS", CLOCK_MONOTONIC. A
+// child that wrote no mark has no start counter.
+func Start(text string, spawned uint64) []Line {
+	let mut at Reading = Missing{bench.NoMetric}
+	let mut faults Reading = Missing{bench.NoMetric}
+	let mut clock Reading = Missing{bench.NoMetric}
+	for l in strings.Split(text, "\n") {
+		let f = strings.Split(l, " ")
+		let mut v = []uint64{}
+		for w in f[1:f.Len()] {
+			match lineCount(w) {
+			case Some[uint64] as n:
+				v = v.Append(n.Value)
+			case None:
+			}
+		}
+		if f[0] == Instructions.Name && v.Len() == 3 {
+			at = Tally(v[0], v[1], v[2])
+		} else if f[0] == Faults.Name && v.Len() == 3 {
+			faults = Tally(v[0], v[1], v[2])
+		} else if f[0] == "Clock" && v.Len() == 2 {
+			let now = v[0]*uint64(1000000000) + v[1]
+			if now >= spawned {
+				clock = Count{now - spawned}
+			}
+		}
+	}
+	[]Line{Line{Name: "StartInstructions", Of: at}, Line{Name: "StartFaults", Of: faults}, Line{Name: "StartTime", Of: clock}}
+}
+
+// ACounterTheChildDidNotGiveIsLostAndNeverZero: from the text of a run that
+// gave some counters, refused some and said nothing of the rest, each
+// series reads the value given, the refusal given, or NoMetric; and a
+// start mark with some of its lines gives only their counters.
+law ACounterTheChildDidNotGiveIsLostAndNeverZero(fate uint32, value uint32, mark uint8) {
+	let losses = []bench.Refusal{bench.NoCounter, bench.Multiplexed, bench.RunIncomplete}
+	let mut text = "the child's own words\n"
+	let mut series = []bench.Series{}
+	let mut want = []bench.Sample{}
+	for i, n in Names {
+		series = series.Append(bench.Series{Name: n, Kind: bench.Counted, Claim: bench.Change{0.02}})
+		let v = uint64(value) + uint64(i)
+		let k = int((fate >> uint32(2*i)) & uint32(3))
+		if k == 0 {
+			text = text + Text(Line{Name: n, Of: Count{v}})
+			want = want.Append(bench.Got{float64(v)})
+		} else if k == 1 {
+			let why = losses[i%3]
+			text = text + Text(Line{Name: n, Of: Missing{why}})
+			want = want.Append(bench.Lost{why})
+		} else {
+			text = text + (if k == 2 { "counter " + n + "\ncounter " + n + " -1\n" } else { "" })
+			want = want.Append(bench.Lost{bench.NoMetric})
+		}
+	}
+	assert Samples(Parse(text), series) == want
+	let lines = []string{"Instructions 7 9 9\n", "Faults 3 9 9\n", "Clock 2 5\n"}
+	let gives = []uint64{uint64(7), uint64(3), uint64(1000000005)}
+	let mut wrote = ""
+	let mut starts = []Reading{}
+	for i, l in lines {
+		if (mark>>uint8(i))&uint8(1) == uint8(1) {
+			wrote = wrote + l
+			starts = starts.Append(Count{gives[i]})
+		} else {
+			starts = starts.Append(Missing{bench.NoMetric})
+		}
+	}
+	for i, l in Start(wrote, uint64(1000000000)) {
+		assert l.Of == starts[i]
+	}
+	true
+}

@@ -382,6 +382,17 @@ func refuse(w whereOf, message string) (option.Option[Refinement], option.Option
 
 // refinementOf decides the where of the refined type declaration td.
 func refinementOf(s mut store.Store, w whereOf, td syntax.TypeDecl) (option.Option[Refinement], option.Option[Pattern], []diag.Diag) {
+	// A record's where is a fact of its value, generic or not: no pass holds
+	// a value to it yet (the Go checker's checkRefinements).
+	match dense.Unpack(td.Spec) {
+	case option.Some{Value: sp}:
+		if syntax.KindOf(w.k.Parsed[w.f].Tree, sp) == syntax.KStructType {
+			let mut d = at(w, w.where, diag.FactClauseWaits)
+			d.Code = diag.CodeOutside
+			return (option.None, option.None, []diag.Diag{d})
+		}
+	case option.None:
+	}
 	match dense.Unpack(td.TypeParams) {
 	case option.Some:
 		return refuse(w, "a refined type has no type parameters: refine an instance, type N Box[int] where … (types.md, Refinements 3)")
@@ -395,7 +406,7 @@ func refinementOf(s mut store.Store, w whereOf, td syntax.TypeDecl) (option.Opti
 	}
 	let p = w.k.Parsed[w.f]
 	let kd = syntax.KindOf(p.Tree, base)
-	if kd == syntax.KStructType || kd == syntax.KInterfaceType || kd == syntax.KMachineType {
+	if kd == syntax.KInterfaceType || kd == syntax.KMachineType {
 		return refuse(w, "a where refines a defined type, type N T where … (types.md, Refinements 1)")
 	}
 	let env = types.NewEnv(*s, w.k.Parsed, p, []string{}, w.k.Kinds, w.k.Ext, w.k.Foreign, w.k.Ifaces)

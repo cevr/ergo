@@ -1,0 +1,121 @@
+// taskhandoff: a frame stops only the tasks it still owns when it is left.
+// One it returned, gave to an own parameter or waited for is not its to
+// stop, on the paths where it did so; on the others it is. A parameter
+// taken and not consumed is the taker's. A break, a fail and a stop leave
+// a block as its end does (runtime.md, Tasks 8, R2 and R10).
+import io
+import scope
+import sync
+import task
+import time
+
+type Bad { N int }
+
+// none is the failure the tasks here declare; none of them fails.
+type none { N int }
+
+func start(name string, l sync.Latch) task.Task[int, none] needs time.Scheduler | io.Stdout {
+	let ready = sync.NewLatch()
+	let t = task.Go(func() int fails none needs time.Scheduler | io.Stdout {
+		scope.OnExit() {
+			io.Stdout.Print(name + " ended\n")
+		}
+		sync.Open(ready)
+		sync.Await(l)
+		name.Len()
+	})
+	sync.Await(ready)
+	t
+}
+
+func take(name string, t own task.Task[int, none]) needs time.Scheduler | io.Stdout {
+	io.Stdout.Print(name + " taken\n")
+}
+
+// look is lent the task: its caller still owns it.
+func look(t task.Task[int, none]) needs time.Scheduler | io.Stdout {
+	io.Stdout.Print("looked at\n")
+}
+
+// carry moves t into the task it returns: that task owns t.
+func carry(t own task.Task[int, none]) task.Task[int, none] needs time.Scheduler | io.Stdout {
+	task.Go(func() int fails none needs time.Scheduler | io.Stdout {
+		look(t)
+		io.Stdout.Print("carrier ends\n")
+		3
+	})
+}
+
+func either(name string, l sync.Latch, gives bool) needs time.Scheduler | io.Stdout {
+	let t = start(name, l)
+	if gives {
+		take(name, t)
+		io.Stdout.Print(name + " given\n")
+	}
+	io.Stdout.Print(name + " leaves\n")
+}
+
+func waits(name string, l sync.Latch, wait bool) int needs time.Scheduler | io.Stdout {
+	let t = start(name, l)
+	if wait {
+		let _ = sync.Open(l)
+		return t.Wait() catch {
+		case none:
+			-1
+		}
+	}
+	io.Stdout.Print(name + " leaves\n")
+	0
+}
+
+func loops(l sync.Latch) needs time.Scheduler | io.Stdout {
+	for i in 0..3 {
+		let t = start("loop \(i)", l)
+		if i == 1 {
+			io.Stdout.Print("break\n")
+			break
+		}
+		io.Stdout.Print("next\n")
+	}
+	io.Stdout.Print("after the loop\n")
+}
+
+func failing(l sync.Latch) int fails Bad needs time.Scheduler | io.Stdout {
+	let t = start("failing", l)
+	io.Stdout.Print("fails\n")
+	fail Bad{N: 4}
+}
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost() } {
+		let l = sync.NewLatch()
+		either("kept", l, false)
+		either("gift", l, true)
+		let u = waits("unwaited", l, false)
+		io.Stdout.Print("unwaited \(u)\n")
+		let open = sync.NewLatch()
+		let w = waits("waited", open, true)
+		io.Stdout.Print("waited \(w)\n")
+		loops(l)
+		let n = failing(l) catch {
+		case Bad as b:
+			b.N
+		}
+		io.Stdout.Print("failed \(n)\n")
+		let mine = start("returned", l)
+		io.Stdout.Print("main has it\n")
+		let lent = task.Go(func() int needs time.Scheduler | io.Stdout {
+			look(mine)
+			io.Stdout.Print("borrower ends\n")
+			2
+		})
+		let b = lent.Wait()
+		io.Stdout.Print("lent \(b)\n")
+		let c = carry(mine)
+		let o = c.Wait() catch {
+		case none:
+			-1
+		}
+		io.Stdout.Print("moved \(o)\n")
+	}
+}

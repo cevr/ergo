@@ -1,0 +1,572 @@
+import math
+
+// FlatFunc is a function whose instructions are rows
+// (docs/specs/compile-floor/mir-rows.md): instruction i is entry i of each
+// column, and what a row's columns do not hold is its record in Pool. An
+// instruction owns no block: a copy of a FlatFunc copies its columns,
+// whatever the length of its lists.
+//
+// Facts is the function without its instructions: the Func whose Code,
+// CodePos, LabelParams, EdgeA, EdgeB, Outs and UnwindSites are empty.
+// Op, D, A, B and C are Ins's fields. Form says what the row's record holds,
+// one bit for each part; 0 is a row with no record. A row with a record has
+// the record's first word in C, and Ins's C is that word. Pos is the row's
+// position, an index into Poses plus one, 0 for a row with none (InsPos).
+// Syms is the texts the rows name (Ins.S).
+//
+// A word of an int is the uint32 with its int32's bits, so Ins's -1 (none) is
+// 4294967295; an int past int32 is a defect, never a cut value.
+//
+// LabelAt, LabelPool are LabelParams: label l's are the words from
+// LabelAt[l] to LabelAt[l+1]. SiteBlock, SiteIns, SiteAt and SitePool are
+// UnwindSites in the same form.
+type FlatFunc {
+	Facts     Func,
+	Op        []uint8,
+	Form      []uint8,
+	D         []uint32,
+	A         []uint32,
+	B         []uint32,
+	C         []uint32,
+	Pos       []uint32,
+	Pool      []uint32,
+	Poses     []Pos,
+	Syms      []string,
+	LabelAt   []uint32,
+	LabelPool []uint32,
+	SiteBlock []uint32,
+	SiteIns   []uint32,
+	SiteAt    []uint32,
+	SitePool  []uint32,
+}
+
+// The parts of a row's record, one bit of Form each, in the order they lie in
+// it. The record's first word is Ins's C, always there.
+let flatHasK = uint8(1)
+let flatHasWideK = uint8(2)
+let flatHasF = uint8(4)
+let flatHasS = uint8(8)
+let flatHasXs = uint8(16)
+let flatHasEdges = uint8(32)
+
+// flatKInC is the Form of a row with no record whose C column is its K, a
+// constant of one word; its Ins's C is -1.
+let flatKInC = uint8(64)
+
+// flatWord is x as a word: the bits of its int32. An x past int32 is a
+// defect.
+func flatWord(x int) uint32 { flatLow(int(int32(x))) }
+
+// flatLow is the low 32 bits of x.
+func flatLow(x int) uint32 { uint32(x & 0xffffffff) }
+
+// flatInt is the int whose word is w.
+func flatInt(w uint32) int { (int(w) ^ 0x80000000) - 0x80000000 }
+
+// flatFits is whether k is an int32.
+func flatFits(k int) bool { k >= -0x80000000 && k <= 0x7fffffff }
+
+// flatForm is what the row of x holds beside its columns; edges is whether
+// the row has an edge argument or a mut result.
+func flatForm(x Ins, edges bool) uint8 {
+	let mut form = uint8(0)
+	if !flatFits(x.K) {
+		form = form | flatHasWideK
+	} else if x.K != 0 {
+		form = form | flatHasK
+	}
+	if math.Float64bits(x.F) != 0 {
+		form = form | flatHasF
+	}
+	if x.S != "" {
+		form = form | flatHasS
+	}
+	if x.Xs.Len() > 0 {
+		form = form | flatHasXs
+	}
+	if edges {
+		form = form | flatHasEdges
+	}
+	if form == flatHasK && x.C == -1 { flatKInC } else { form }
+}
+
+// flatPut appends w to the pool.
+func flatPut(r mut FlatFunc, w uint32) { r.Pool = r.Pool.Append(w) }
+
+// flatPutList appends xs to the pool: its length, then its words.
+func flatPutList(r mut FlatFunc, xs []int) {
+	r.flatPut(flatWord(xs.Len()))
+	for x in xs {
+		r.flatPut(flatWord(x))
+	}
+}
+
+// flatPutRecord appends the record of instruction at of f, whose Form is
+// form and whose text is entry sym of Syms.
+func flatPutRecord(r mut FlatFunc, f Func, at int, form uint8, sym int) {
+	let x = f.Code[at]
+	r.flatPut(flatWord(x.C))
+	if form&(flatHasK|flatHasWideK) != 0 {
+		r.flatPut(flatLow(x.K))
+	}
+	if form&flatHasWideK != 0 {
+		r.flatPut(flatLow(x.K >> 32))
+	}
+	if form&flatHasF != 0 {
+		let bits = math.Float64bits(x.F)
+		r.flatPut(uint32(bits & 0xffffffff))
+		r.flatPut(uint32(bits >> 32))
+	}
+	if form&flatHasS != 0 {
+		r.flatPut(flatWord(sym))
+	}
+	if form&flatHasXs != 0 {
+		r.flatPutList(x.Xs)
+	}
+	if form&flatHasEdges != 0 {
+		r.flatPutList(flatListAt(f.EdgeA, at))
+		r.flatPutList(flatListAt(f.EdgeB, at))
+		r.flatPutList(flatListAt(f.Outs, at))
+	}
+}
+
+// flatPutPos appends the Pos column's entry of instruction at of f: 0 when
+// it has no place of its own (InsPos), and the entry of the row before it
+// when their positions are equal.
+func flatPutPos(r mut FlatFunc, f Func, at int) {
+	let mut entry = 0
+	if at < f.CodePos.Len() {
+		let p = f.CodePos[at]
+		if p.File != "" && p.Line > 0 {
+			if r.Poses.Len() == 0 || r.Poses[r.Poses.Len()-1] != p {
+				r.Poses = r.Poses.Append(p)
+			}
+			entry = r.Poses.Len()
+		}
+	}
+	r.Pos = r.Pos.Append(flatWord(entry))
+}
+
+// Flat is f as rows, in one sweep: records lie in row order, and a text is
+// found in Syms through a map.
+func Flat(f Func) FlatFunc {
+	let facts = Func{..f, Code: []Ins{}, CodePos: []Pos{}, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}, UnwindSites: []UnwindSite{}}
+	let mut r = FlatFunc{Facts: facts, Op: []uint8{}, Form: []uint8{}, D: []uint32{}, A: []uint32{}, B: []uint32{}, C: []uint32{}, Pos: []uint32{}, Pool: []uint32{}, Poses: []Pos{}, Syms: []string{}, LabelAt: []uint32{0}, LabelPool: []uint32{}, SiteBlock: []uint32{}, SiteIns: []uint32{}, SiteAt: []uint32{0}, SitePool: []uint32{}}
+	let mut syms = Map[string, int]{}
+	for i, x in f.Code {
+		let edges = flatListAt(f.EdgeA, i).Len() > 0 || flatListAt(f.EdgeB, i).Len() > 0 || flatListAt(f.Outs, i).Len() > 0
+		let form = x.flatForm(edges)
+		let mut c = x.C
+		if form == flatKInC {
+			c = x.K
+		} else if form != 0 {
+			c = r.Pool.Len()
+			let mut sym = 0
+			if x.S != "" {
+				sym = syms.Get(x.S).GetOr(r.Syms.Len())
+				if sym == r.Syms.Len() {
+					syms = syms.Put(x.S, sym)
+					r.Syms = r.Syms.Append(x.S)
+				}
+			}
+			r.flatPutRecord(f, i, form, sym)
+		}
+		r.Op = r.Op.Append(x.Op)
+		r.Form = r.Form.Append(form)
+		r.D = r.D.Append(flatWord(x.D))
+		r.A = r.A.Append(flatWord(x.A))
+		r.B = r.B.Append(flatWord(x.B))
+		r.C = r.C.Append(flatWord(c))
+		r.flatPutPos(f, i)
+	}
+	for ps in f.LabelParams {
+		for p in ps {
+			r.LabelPool = r.LabelPool.Append(flatWord(p))
+		}
+		r.LabelAt = r.LabelAt.Append(flatWord(r.LabelPool.Len()))
+	}
+	for s in f.UnwindSites {
+		r.SiteBlock = r.SiteBlock.Append(flatWord(s.Block))
+		r.SiteIns = r.SiteIns.Append(flatWord(s.Ins))
+		for q in s.LiveLocals {
+			r.SitePool = r.SitePool.Append(flatWord(q))
+		}
+		r.SiteAt = r.SiteAt.Append(flatWord(r.SitePool.Len()))
+	}
+	r
+}
+
+// flatWords is the ints of pool from entry from up to entry to.
+func flatWords(pool []uint32, from int, to int) []int {
+	let mut xs = []int{}
+	for i in from..to {
+		xs = xs.Append(flatInt(pool[i]))
+	}
+	xs
+}
+
+// flatPartAt is where in Pool the part lies that row i's record holds, or
+// would hold: past every part before it.
+func flatPartAt(r FlatFunc, i int, part uint8) int {
+	let before = r.Form[i] & (part - 1)
+	let mut at = int(r.C[i]) + 1
+	if before&flatHasK != 0 {
+		at = at + 1
+	}
+	if before&flatHasWideK != 0 {
+		at = at + 2
+	}
+	if before&flatHasF != 0 {
+		at = at + 2
+	}
+	if before&flatHasS != 0 {
+		at = at + 1
+	}
+	if before&flatHasXs != 0 {
+		at = at + 1 + int(r.Pool[at])
+	}
+	at
+}
+
+// flatC is row i's Ins.C.
+func flatC(r FlatFunc, i int) int {
+	let form = r.Form[i]
+	if form == 0 {
+		return flatInt(r.C[i])
+	}
+	if form == flatKInC { -1 } else { flatInt(r.Pool[int(r.C[i])]) }
+}
+
+// flatK is row i's Ins.K.
+func flatK(r FlatFunc, i int) int {
+	let form = r.Form[i]
+	if form == flatKInC {
+		return flatInt(r.C[i])
+	}
+	if form&flatHasK != 0 {
+		return flatInt(r.Pool[r.flatPartAt(i, flatHasK)])
+	}
+	if form&flatHasWideK != 0 {
+		let at = r.flatPartAt(i, flatHasWideK)
+		return flatInt(r.Pool[at+1])<<32 | int(r.Pool[at])
+	}
+	0
+}
+
+// flatF is row i's Ins.F.
+func flatF(r FlatFunc, i int) float64 {
+	if r.Form[i]&flatHasF == 0 {
+		return 0.0
+	}
+	let at = r.flatPartAt(i, flatHasF)
+	math.Float64frombits(uint64(r.Pool[at+1])<<32 | uint64(r.Pool[at]))
+}
+
+// flatS is row i's Ins.S.
+func flatS(r FlatFunc, i int) string {
+	if r.Form[i]&flatHasS == 0 { "" } else { r.Syms[int(r.Pool[r.flatPartAt(i, flatHasS)])] }
+}
+
+// flatXs is row i's Ins.Xs.
+func flatXs(r FlatFunc, i int) []int {
+	if r.Form[i]&flatHasXs == 0 {
+		return []int{}
+	}
+	let at = r.flatPartAt(i, flatHasXs)
+	flatWords(r.Pool, at+1, at+1+int(r.Pool[at]))
+}
+
+// flatEdge is one of row i's three edge lists: 0 its EdgeA, 1 its EdgeB, 2
+// its Outs.
+func flatEdge(r FlatFunc, i int, which int) []int {
+	if r.Form[i]&flatHasEdges == 0 {
+		return []int{}
+	}
+	let mut at = r.flatPartAt(i, flatHasEdges)
+	for _ in 0..which {
+		at = at + 1 + int(r.Pool[at])
+	}
+	flatWords(r.Pool, at+1, at+1+int(r.Pool[at]))
+}
+
+// flatPos is row i's own position, one with no place when it has none.
+func flatPos(r FlatFunc, i int) Pos {
+	let entry = int(r.Pos[i])
+	if entry == 0 { Pos{Def: "", File: "", Line: 0, Col: 0} } else { r.Poses[entry-1] }
+}
+
+// Thick is the function f's rows stand for. It lives until no pass reads a
+// Func's Code. The edge lists are empty when f is not in SSA form and no
+// row has one, and CodePos is empty when no row has a position.
+func Thick(f FlatFunc) Func {
+	let mut edged = f.Facts.SSA
+	for form in f.Form {
+		edged = edged || form&flatHasEdges != 0
+	}
+	let mut code = []Ins{}
+	let mut poses = []Pos{}
+	let mut ea = [][]int{}
+	let mut eb = [][]int{}
+	let mut outs = [][]int{}
+	for i, op in f.Op {
+		code = code.Append(Ins{Op: op, D: flatInt(f.D[i]), A: flatInt(f.A[i]), B: flatInt(f.B[i]), C: f.flatC(i), K: f.flatK(i), F: f.flatF(i), Xs: f.flatXs(i), S: f.flatS(i)})
+		if f.Poses.Len() > 0 {
+			poses = poses.Append(f.flatPos(i))
+		}
+		if edged {
+			ea = ea.Append(f.flatEdge(i, 0))
+			eb = eb.Append(f.flatEdge(i, 1))
+			outs = outs.Append(f.flatEdge(i, 2))
+		}
+	}
+	let mut params = [][]int{}
+	for l in 0..f.LabelAt.Len()-1 {
+		params = params.Append(flatWords(f.LabelPool, int(f.LabelAt[l]), int(f.LabelAt[l+1])))
+	}
+	let mut sites = []UnwindSite{}
+	for j, block in f.SiteBlock {
+		sites = sites.Append(UnwindSite{Block: flatInt(block), Ins: flatInt(f.SiteIns[j]), LiveLocals: flatWords(f.SitePool, int(f.SiteAt[j]), int(f.SiteAt[j+1]))})
+	}
+	Func{..f.Facts, Code: code, CodePos: poses, LabelParams: params, EdgeA: ea, EdgeB: eb, Outs: outs, UnwindSites: sites}
+}
+
+// FlatInsertBefore puts ins ahead of row at of f (at the end when at is the
+// row count), with the position of that row and no edge arguments; every
+// row behind it moves up by one, its record where it is, and so does the
+// index of each unwind site behind it. An at past the row count is a defect,
+// as an index past a slice's end.
+//
+// One insertion costs the length of the function, so no pass may call this in
+// a loop: a pass with many insertions writes new columns in one sweep and
+// keeps the pool.
+func FlatInsertBefore(f mut FlatFunc, at int, ins Ins) {
+	let form = ins.flatForm(false)
+	let mut c = ins.C
+	if form == flatKInC {
+		c = ins.K
+	} else if form != 0 {
+		c = f.Pool.Len()
+		let sym = if ins.S == "" { 0 } else { f.flatSymOf(ins.S) }
+		f.flatPutRecord(Func{..f.Facts, Code: []Ins{ins}}, 0, form, sym)
+	}
+	let pos = if at == f.Pos.Len() { uint32(0) } else { f.Pos[at] }
+	flatOpen(&f.Op, at, ins.Op)
+	flatOpen(&f.Form, at, form)
+	flatOpen(&f.D, at, flatWord(ins.D))
+	flatOpen(&f.A, at, flatWord(ins.A))
+	flatOpen(&f.B, at, flatWord(ins.B))
+	flatOpen(&f.C, at, flatWord(c))
+	flatOpen(&f.Pos, at, pos)
+	for j in 0..f.SiteIns.Len() {
+		let site = flatInt(f.SiteIns[j])
+		if site >= at {
+			f.SiteIns[j] = flatWord(site + 1)
+		}
+	}
+}
+
+// flatOpen puts x at entry at of xs, each entry from there on one further.
+func flatOpen[T](xs mut []T, at int, x T) {
+	*xs = (*xs).Append(x)
+	let mut i = (*xs).Len() - 1
+	for i > at {
+		(*xs)[i] = (*xs)[i-1]
+		i = i - 1
+	}
+	(*xs)[at] = x
+}
+
+// flatSymOf is the entry of s in Syms, a new one at its end when no row has
+// named s: a scan, which an insertion's cost allows.
+func flatSymOf(r mut FlatFunc, s string) int {
+	for i, t in r.Syms {
+		if t == s {
+			return i
+		}
+	}
+	r.Syms = r.Syms.Append(s)
+	r.Syms.Len() - 1
+}
+
+// flatListAt is list i of xss, empty when it has none (a function before its
+// SSA form has no edge arguments).
+func flatListAt(xss [][]int, i int) []int { if i < xss.Len() { xss[i] } else { []int{} } }
+
+// flatInsSame is whether two instructions are one: each field, F by its bits.
+func flatInsSame(x Ins, y Ins) bool {
+	x.Op == y.Op && x.D == y.D && x.A == y.A && x.B == y.B && x.C == y.C && x.K == y.K && math.Float64bits(x.F) == math.Float64bits(y.F) && x.Xs == y.Xs && x.S == y.S
+}
+
+// flatSame is whether g is f: every instruction with its position, its edge
+// arguments and its mut results, and every fact.
+func flatSame(f Func, g Func) bool {
+	if f.Code.Len() != g.Code.Len() {
+		return false
+	}
+	for i, x in f.Code {
+		if !x.flatInsSame(g.Code[i]) || f.InsPos(i) != g.InsPos(i) {
+			return false
+		}
+		if flatListAt(f.EdgeA, i) != flatListAt(g.EdgeA, i) || flatListAt(f.EdgeB, i) != flatListAt(g.EdgeB, i) || flatListAt(f.Outs, i) != flatListAt(g.Outs, i) {
+			return false
+		}
+	}
+	let signature = f.Name == g.Name && f.Params == g.Params && f.Locals == g.Locals && f.Result == g.Result && f.Fails == g.Fails && f.MutArgs == g.MutArgs && f.ByLayout == g.ByLayout && f.Pos == g.Pos
+	let labels = f.SSA == g.SSA && f.Labels == g.Labels && f.LabelParams == g.LabelParams
+	let counts = f.BorrowedArgs == g.BorrowedArgs && f.BorrowedLocals == g.BorrowedLocals && f.UnwindSlots == g.UnwindSlots && f.UnwindSites == g.UnwindSites
+	signature && labels && counts
+}
+
+// flatIsRows is whether r holds f's instructions as rows and nowhere else:
+// one entry a column for each, and none of them in Facts.
+func flatIsRows(r FlatFunc, f Func) bool {
+	let n = f.Code.Len()
+	let whole = r.Op.Len() == n && r.Form.Len() == n && r.D.Len() == n && r.A.Len() == n && r.B.Len() == n && r.C.Len() == n && r.Pos.Len() == n
+	whole && r.Facts.Code.Len() == 0 && r.Facts.CodePos.Len() == 0 && r.Facts.LabelParams.Len() == 0 && r.Facts.EdgeA.Len() == 0 && r.Facts.EdgeB.Len() == 0 && r.Facts.Outs.Len() == 0 && r.Facts.UnwindSites.Len() == 0
+}
+
+// flatDraw is the next draw below n.
+func flatDraw(s mut int, n int) int {
+	*s = lcg(*s)
+	(*s >> 20) % n
+}
+
+// flatDrawList is a list of up to three words, -1 and the largest among them.
+func flatDrawList(s mut int) []int {
+	let mut xs = []int{}
+	for _ in 0..flatDraw(s, 4) {
+		xs = xs.Append(flatDrawWord(s))
+	}
+	xs
+}
+
+func flatDrawWord(s mut int) int {
+	let edge = flatDraw(s, 8)
+	if edge == 0 { 2147483647 } else if edge < 3 { -1 } else { flatDraw(s, 40) }
+}
+
+// flatConsts are K's edges: each side of one word, and of two.
+let flatConsts = []int{0, 0, 1, -1, 41, 2147483647, 2147483648, -2147483648, -2147483649, 4294967295, 4294967296, 9223372036854775807, -9223372036854775807 - 1}
+
+// flatFloats are F's bits: 0, a negative zero, 1.5, an infinity and a NaN.
+let flatFloats = []uint64{0, 0, 0, 0x8000000000000000, 0x3ff8000000000000, 0x7ff0000000000000, 0x7ff8000000000001}
+
+let flatTexts = []string{"", "", "itoa", "concat", "ergo_ref_get"}
+
+// flatDrawIns is an instruction of any op with any of its fields set: the
+// rows hold what an Ins holds, not only what today's lowering writes.
+func flatDrawIns(s mut int) Ins {
+	let op = uint8(flatDraw(s, 256))
+	let d = flatDrawWord(s)
+	let a = flatDrawWord(s)
+	let b = flatDrawWord(s)
+	let c = flatDrawWord(s)
+	let k = flatConsts[flatDraw(s, flatConsts.Len())]
+	let f = math.Float64frombits(flatFloats[flatDraw(s, flatFloats.Len())])
+	let xs = flatDrawList(s)
+	Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: f, Xs: xs, S: flatTexts[flatDraw(s, flatTexts.Len())]}
+}
+
+// flatDrawPos is a position; one in four names no place (InsPos).
+func flatDrawPos(s mut int) Pos {
+	if flatDraw(s, 4) == 0 {
+		return Pos{Def: "", File: "", Line: 0, Col: 0}
+	}
+	Pos{Def: "p.f", File: if flatDraw(s, 2) == 0 { "a.ergo" } else { "b.ergo" }, Line: 1 + flatDraw(s, 3), Col: 1 + flatDraw(s, 3)}
+}
+
+// flatDrawFunc is a function of up to eight instructions, in SSA form for
+// half the seeds, with every fact set; its code is any code, not one Verify
+// accepts.
+func flatDrawFunc(s mut int) Func {
+	let ssa = flatDraw(s, 2) == 0
+	let placed = flatDraw(s, 4) != 0
+	let mut code = []Ins{}
+	let mut cps = []Pos{}
+	let mut ea = [][]int{}
+	let mut eb = [][]int{}
+	let mut outs = [][]int{}
+	let mut sites = []UnwindSite{}
+	for i in 0..flatDraw(s, 9) {
+		code = code.Append(flatDrawIns(s))
+		if placed {
+			cps = cps.Append(flatDrawPos(s))
+		}
+		if ssa {
+			ea = ea.Append(flatDrawList(s))
+			eb = eb.Append(flatDrawList(s))
+			outs = outs.Append(flatDrawList(s))
+		}
+		if flatDraw(s, 3) == 0 {
+			sites = sites.Append(UnwindSite{Block: flatDraw(s, 5), Ins: i, LiveLocals: flatDrawList(s)})
+		}
+	}
+	let labels = flatDraw(s, 4)
+	let mut params = [][]int{}
+	if ssa {
+		for _ in 0..labels {
+			params = params.Append(flatDrawList(s))
+		}
+	}
+	let f = NewFunc("p.f", flatDraw(s, 3), flatDrawList(s), flatDraw(s, 4), flatDrawList(s), code, labels)
+	Func{..f, MutArgs: []bool{ssa, placed}, SSA: ssa, LabelParams: params, EdgeA: ea, EdgeB: eb, Outs: outs, ByLayout: flatDraw(s, 2) == 0, BorrowedArgs: []bool{placed}, BorrowedLocals: []bool{ssa}, Pos: Pos{Def: "p.f", File: "f.ergo", Line: 9, Col: 2}, CodePos: cps, UnwindSlots: flatDrawList(s), UnwindSites: sites}
+}
+
+// flatListInsert is f with ins ahead of instruction at, made on the plain
+// list: what FlatInsertBefore must equal.
+func flatListInsert(f Func, at int, ins Ins) Func {
+	let mut code = []Ins{}
+	let mut cps = []Pos{}
+	let mut ea = [][]int{}
+	let mut eb = [][]int{}
+	let mut outs = [][]int{}
+	for i in 0..f.Code.Len()+1 {
+		if i == at {
+			code = code.Append(ins)
+			cps = cps.Append(f.InsPos(i))
+			ea = ea.Append([]int{})
+			eb = eb.Append([]int{})
+			outs = outs.Append([]int{})
+		}
+		if i < f.Code.Len() {
+			code = code.Append(f.Code[i])
+			cps = cps.Append(f.InsPos(i))
+			ea = ea.Append(flatListAt(f.EdgeA, i))
+			eb = eb.Append(flatListAt(f.EdgeB, i))
+			outs = outs.Append(flatListAt(f.Outs, i))
+		}
+	}
+	let mut sites = []UnwindSite{}
+	for s in f.UnwindSites {
+		sites = sites.Append(UnwindSite{..s, Ins: if s.Ins >= at { s.Ins + 1 } else { s.Ins }})
+	}
+	Func{..f, Code: code, CodePos: cps, EdgeA: ea, EdgeB: eb, Outs: outs, UnwindSites: sites}
+}
+
+// AFunctionReadsBackFromItsRows: the rows of a function read back as the
+// function, every operand, constant, text, list, position and fact, for any
+// op and any value a field can hold; and the rows alone hold its
+// instructions.
+law AFunctionReadsBackFromItsRows(seed int) {
+	let mut s = seed
+	let f = flatDrawFunc(&s)
+	let r = f.Flat()
+	r.flatIsRows(f) && f.flatSame(r.Thick())
+}
+
+// AnInsertIntoRowsEqualsAnInsertIntoTheList: up to three insertions into the
+// rows, each anywhere from the first row to the end, give the function the
+// same insertions into the list give: each inserted row has the position of
+// the row behind it, and every other row keeps its own record.
+law AnInsertIntoRowsEqualsAnInsertIntoTheList(seed int) {
+	let mut s = seed
+	let mut f = flatDrawFunc(&s)
+	let mut r = f.Flat()
+	for _ in 0..1+flatDraw(&s, 3) {
+		let ins = flatDrawIns(&s)
+		let at = flatDraw(&s, f.Code.Len()+1)
+		r.FlatInsertBefore(at, ins)
+		f = f.flatListInsert(at, ins)
+	}
+	r.flatIsRows(f) && f.flatSame(r.Thick())
+}

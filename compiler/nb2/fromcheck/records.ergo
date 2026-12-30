@@ -172,6 +172,8 @@ func recordsRefFieldWant(a int, b int, someOpt bool) int {
 	d1 + d2 + fb + pl + w + bx
 }
 
+// recordsRcConsumes mirrors compiler/nb2/rc's insConsumes: OClosure, OCallClo
+// and OIfaceMake move what they take.
 func recordsRcConsumes(insx mir.Ins) []int {
 	let op = insx.Op
 	if op == mir.OMove || op == mir.OVariant {
@@ -180,7 +182,10 @@ func recordsRcConsumes(insx mir.Ins) []int {
 	if op == mir.ORefStore || op == mir.OSetField {
 		return []int{insx.B}
 	}
-	if op == mir.ORec || op == mir.OSlice || op == mir.OCall {
+	if op == mir.OIfaceMake {
+		return []int{insx.A}.Concat(insx.Xs)
+	}
+	if op == mir.ORec || op == mir.OSlice || op == mir.OCall || op == mir.OClosure || op == mir.OCallClo {
 		return insx.Xs
 	}
 	[]int{}
