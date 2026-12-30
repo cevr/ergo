@@ -10,9 +10,11 @@ import compiler/check/store
 import compiler/syntax
 import dense
 import option
+import os
 import slices
 import strconv
 import strings
+import testing
 
 // maxArrayLen is the Go checker's bound on an array's length (arrays.go).
 let maxArrayLen = 1 << 20
@@ -2417,7 +2419,7 @@ func callsInstanceType(s mut store.Store, e Env, head dense.ID[syntax.Node], ind
 		return option.None
 	}
 	let name = nameText(e.p, head)
-	let t = CallsDeriveName(e.files)
+	let t = e.kinds.kindsCallDerive(e.files)
 	if t == "" || (name != t && name != CallsCompanion(t, "Returns")) {
 		return option.None
 	}
@@ -3224,29 +3226,93 @@ func IsKnownTypeName(s store.Store, e Env, x dense.ID[syntax.Node]) bool {
 			}
 			// Returns of the package's call derive is declared by it
 			// (patterns.md, Call derives 2): Returns[X] names an instance.
-			let ct = CallsDeriveName(e.files)
+			let ct = e.kinds.kindsCallDerive(e.files)
 			if ct != "" && nm == CallsCompanion(ct, "Returns") {
 				return true
 			}
-			for fp in e.files {
-				if fp.Failed {
-					continue
-				}
-				for dn in topDecls(fp) {
-					if syntax.KindOf(fp.Tree, dn) == syntax.KTypeDecl {
-						let td = syntax.TypeDeclOf(fp.Tree, dn)
-						if nameText(fp, td.Name) == nm && bind.Aliased(fp, dn) {
-							return true
-						}
-					}
-				}
-			}
+			return e.kinds.kindsAliases(e.files, nm)
 		}
 		false
 	case _:
 		true
 	}
 }
+
+// resolveQuestion is one name question of a package: its store, the
+// environment of its first file, and there an unknown name and an unknown
+// head applied to a type.
+type resolveQuestion { s store.Store, e Env, name dense.ID[syntax.Node], head dense.ID[syntax.Node], args syntax.List }
+
+// resolveQuestionIn is the question of the unknown name in a package of
+// others more type declarations in count files.
+func resolveQuestionIn(name string, others int, count int) resolveQuestion {
+	let mut srcs = []string{"type Asks \(name)\ntype Applies \(name)[int]\n"}
+	for _ in 1..count {
+		srcs = srcs.Append("")
+	}
+	for i in 0..others {
+		srcs[i%count] = srcs[i%count] + "type Other\(i) { V int }\n"
+	}
+	let files = slices.Transform(srcs, func(src string) syntax.Parsed { syntax.Parse(src) })
+	let s = bind.Collect("main", slices.Transform(files, func(p syntax.Parsed) bind.File { bind.File{Name: "a.ergo", Parsed: p} }))
+	let e = NewEnv(s, files, files[0], []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let defs = Defined(files[0])
+	let ix = syntax.IndexExprOf(files[0].Tree, defs[1].Base)
+	resolveQuestion{s: s, e: e, name: defs[0].Base, head: ix.X, args: ix.Indices}
+}
+
+// resolveAllocs is the heap allocation counter the name questions' law
+// reads, provided under os.TestAmbient.
+type resolveAllocs {
+	// resolvePerRun is the mean heap allocations of f over runs calls
+	// after one warm-up call.
+	resolvePerRun(runs int, f func()) int,
+
+	// ANameQuestionReadsNoOtherDeclaration: whether an unknown name is a
+	// type's, and whether an unknown head applied to a type is the call
+	// derive's instance, allocate the same in a package of 4 and of 64
+	// other declarations, in one file and in eight. The least of several
+	// names is counted: a name whose slot in the store's table is taken
+	// reads the text there, which is the table's cost and no walk.
+	law ANameQuestionReadsNoOtherDeclaration() {
+		let mut known = []int{}
+		let mut instance = []int{}
+		for count in []int{1, 8} {
+			for others in []int{4, 64} {
+				let mut names = []int{}
+				let mut heads = []int{}
+				for name in []string{"Unknown", "Absent", "Nowhere", "Unheard", "Unseen", "Untold"} {
+					let q = resolveQuestionIn(name, others, count)
+					let e = q.e
+					let mut s = q.s
+					let mut found = false
+					names = names.Append(resolvePerRun(8, func() { found = found || IsKnownTypeName(q.s, e, q.name) }))
+					heads = heads.Append(resolvePerRun(8, func() {
+						match callsInstanceType(&s, e, q.head, q.args) {
+						case option.Some:
+							found = true
+						case option.None:
+						}
+					}))
+					assert !found
+				}
+				known = known.Append(slices.Min(names).GetOr(0))
+				instance = instance.Append(slices.Min(heads).GetOr(0))
+			}
+		}
+		assert known == slices.Repeat([]int{known[0]}, 4)
+		assert instance == slices.Repeat([]int{instance[0]}, 4)
+		true
+	},
+}
+
+type resolveAllocHost { allocs testing.Allocs } implements resolveAllocs
+
+func resolvePerRun(h resolveAllocHost, runs int, f func()) int { h.allocs.PerRun(runs, f) }
+
+func resolveNewAllocHost() resolveAllocHost needs os.TestAmbient { resolveAllocHost{testing.NewAllocCounter()} }
+
+let resolveOnAllocs = context needs os.TestAmbient { resolveAllocs: resolveNewAllocHost() }
 
 // IndexSlotKinds returns the solved parameter kinds for the generic type head x.
 func IndexSlotKinds(s store.Store, e Env, x dense.ID[syntax.Node]) []int {

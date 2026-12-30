@@ -1,0 +1,70 @@
+import compiler/objfmt
+import compiler/objfmt/debug
+
+// Sizes is how the bytes of an ELF64 executable divide: Text is what the
+// kernel maps to run, Rodata what it maps to read only, Data what it maps
+// to write, and Rest the bytes of the file that no program section holds
+// (headers, padding, symbols, debug tables). Bss is the zeroed memory the
+// file only names: none of its bytes are in the file.
+type Sizes { Text uint64, Rodata uint64, Data uint64, Bss uint64, Rest uint64 }
+
+// SizesOf is the Sizes of a file of size bytes whose section headers are
+// secs, by what each section's flags say it is, never by its name; None
+// when the sections hold more than the file does.
+func SizesOf(secs []debug.Section, size uint64) Option[Sizes] {
+	let mut s = Sizes{Text: uint64(0), Rodata: uint64(0), Data: uint64(0), Bss: uint64(0), Rest: size}
+	for x in secs {
+		if x.Flags&objfmt.ShfAlloc == uint64(0) {
+			continue
+		}
+		if x.Kind == objfmt.ShtNobits {
+			s.Bss = s.Bss + x.Size
+			continue
+		}
+		if x.Size > s.Rest {
+			return None
+		}
+		s.Rest = s.Rest - x.Size
+		if x.Flags&objfmt.ShfExecInstr != uint64(0) {
+			s.Text = s.Text + x.Size
+		} else if x.Flags&objfmt.ShfWrite != uint64(0) {
+			s.Data = s.Data + x.Size
+		} else {
+			s.Rodata = s.Rodata + x.Size
+		}
+	}
+	Some[Sizes]{s}
+}
+
+// Zeroed is n zero bytes: a buffer a system call writes.
+func Zeroed(n int) []byte {
+	let mut w = objfmt.NewBufCap(n)
+	w.Zeros(n)
+	w.Bytes()
+}
+
+// SectionBytesAndTheRestTileTheFile: of a file with drawn text, constants
+// and data, each count is the bytes drawn, the zeroed memory takes none of
+// the file, and the counts with the rest are the file's size. Only the
+// header and the section table are read.
+law SectionBytesAndTheRestTileTheFile(text []byte, ro []byte, data []byte, bss uint16) {
+	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
+	o.Text = text
+	o.Rodata = ro
+	o.Data = data
+	o.BssSize = uint64(bss)
+	let raw = objfmt.WriteELF64(o) catch { case objfmt.ObjError: return false }
+	let size = uint64(raw.Len())
+	let t = debug.ReadSectionTable(raw[0:debug.HeaderBytes]) catch { case debug.BadTable: return false }
+	let secs = debug.ReadSections(raw[t.At:t.At+t.Entries*debug.HeaderBytes], t, size) catch { case debug.BadTable: return false }
+	match SizesOf(secs, size) {
+	case Some[Sizes] as s:
+		assert s.Value.Text == uint64(text.Len())
+		assert s.Value.Rodata == uint64(ro.Len())
+		assert s.Value.Data == uint64(data.Len())
+		assert s.Value.Bss == uint64(bss)
+		s.Value.Text+s.Value.Rodata+s.Value.Data+s.Value.Rest == size
+	case None:
+		false
+	}
+}

@@ -13,30 +13,38 @@ import slices
 // call counts as a consume until its callee lends that slot). Every
 // candidate starts lent; a function's taken parameters stop being lent,
 // which may make its callers' parameters taken in turn, until nothing
-// changes. Only a function every caller calls directly lends: one named
-// by OFuncRef or OClosure (called through a value, owned), the entry and
-// the initialisers (called by the runtime) lend nothing, nor does one
-// without a body (its callers cannot see what it reads).
+// changes. The entry, the initialisers (called by the runtime) and
+// functions without a body (callers cannot see what they read) lend
+// nothing. A function named by OFuncRef or OClosure keeps its own
+// lending: each named function that lends a slot gets one owned entry
+// (owned_entry.ergo) taking every counted argument owned, calling the
+// function and dropping what it lent, and each reference points at it.
 func Borrows(p mir.Program) []mir.Func {
 	let n = p.Funcs.Len()
 	let mut direct = newBoolVec(n)
 	for i, f in p.Funcs {
 		direct[i] = f.Code.Len() > 0 && i != p.Entry && !slices.Contains(p.Inits, i)
+		if direct[i] && f.Fails.Len() > 0 && ownedEntryFailUnion(p.Types, f.Fails) < 0 {
+			direct[i] = false
+		}
 	}
+	let mut named = newBoolVec(n)
 	for f in p.Funcs {
 		for ins in f.Code {
 			if (ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 && ins.A < n {
-				direct[ins.A] = false
+				named[ins.A] = true
 			}
 		}
 	}
-	let mut fs = []mir.Func{}
+	// heads is what a call reads of its callee (mir.LentAt, calleeMuts):
+	// the fixpoint writes it, and reads each body in p, where it lies.
+	let mut heads = []mir.Func{}
 	for i, f in p.Funcs {
 		let mut lent = []bool{}
 		for q in 0..f.Params {
 			lent = lent.Append(direct[i] && !isMutParam(f, q) && isCounted(p.Types, f, q))
 		}
-		fs = fs.Append(mir.Func{..f, BorrowedArgs: lent})
+		heads = heads.Append(mir.Func{..mir.NewFunc(f.Name, f.Params, []int{}, f.Result, []int{}, []mir.Ins{}, 0), MutArgs: f.MutArgs, BorrowedArgs: lent})
 	}
 	// callers[g] is the functions that call g directly: when g stops
 	// lending a slot, only they can take more.
@@ -54,7 +62,7 @@ func Borrows(p mir.Program) []mir.Func {
 	let mut queued = newBoolVec(n)
 	let mut work = []int{}
 	for i in 0..n {
-		if slices.Contains(fs[i].BorrowedArgs, true) {
+		if slices.Contains(heads[i].BorrowedArgs, true) {
 			queued[i] = true
 			work = work.Append(i)
 		}
@@ -64,23 +72,30 @@ func Borrows(p mir.Program) []mir.Func {
 		let i = work[at]
 		at = at + 1
 		queued[i] = false
-		let (kept, dropped) = keptBorrows(fs, fs[i])
+		let (kept, dropped) = keptBorrows(heads, p.Funcs[i], heads[i].BorrowedArgs)
 		if !dropped {
 			continue
 		}
-		fs[i] = mir.Func{..fs[i], BorrowedArgs: kept}
+		heads[i].BorrowedArgs = kept
 		for c in callers[i] {
-			if !queued[c] && slices.Contains(fs[c].BorrowedArgs, true) {
+			if !queued[c] && slices.Contains(heads[c].BorrowedArgs, true) {
 				queued[c] = true
 				work = work.Append(c)
 			}
 		}
 	}
-	let mut out = []mir.Func{}
-	for f in fs {
-		out = out.Append(unalias(fs, f))
+	// Each result shares its body with p's: no let mut holds a function,
+	// so none is copied.
+	let lentTo = heads
+	let mut order = []int{}
+	for i in 0..n {
+		order = order.Append(i)
 	}
-	borrowInferProgram(p.Types, out)
+	let out = slices.Transform(order, func(i int) mir.Func {
+		unalias(lentTo, mir.Func{..p.Funcs[i], BorrowedArgs: lentTo[i].BorrowedArgs})
+	})
+	let withEntries = ownedEntryWrap(p.Types, out, named)
+	borrowInferProgram(p.Types, withEntries)
 }
 
 // unalias is f with each local a call passes both at a mut slot and at a
@@ -201,14 +216,15 @@ func borrowBytesTextParamRoots(f mir.Func) []int {
 	out
 }
 
-// keptBorrows is f's lent parameters less those some instruction of f
-// takes (takenAt), in the program funcs, and whether any was dropped.
-func keptBorrows(funcs []mir.Func, f mir.Func) ([]bool, bool) {
-	let mut kept = slices.Clone(f.BorrowedArgs)
+// keptBorrows is f's parameters lent now (lent, one per parameter) less
+// those some instruction of f takes (takenAt), in the program whose heads
+// are funcs, and whether any was dropped.
+func keptBorrows(funcs []mir.Func, f mir.Func, lent []bool) ([]bool, bool) {
+	let mut kept = slices.Clone(lent)
 	let mut dropped = false
 	for ps in f.LabelParams {
 		for q in ps {
-			if mir.LentParam(f, q) && kept[q] {
+			if q >= 0 && q < kept.Len() && kept[q] {
 				kept[q] = false
 				dropped = true
 			}
@@ -216,14 +232,14 @@ func keptBorrows(funcs []mir.Func, f mir.Func) ([]bool, bool) {
 	}
 	for idx, ins in f.Code {
 		for q in takenAt(funcs, f, idx, ins) {
-			if mir.LentParam(f, q) && kept[q] {
+			if q >= 0 && q < kept.Len() && kept[q] {
 				kept[q] = false
 				dropped = true
 			}
 		}
 	}
 	for q in borrowBytesTextParamRoots(f) {
-		if mir.LentParam(f, q) && kept[q] {
+		if q >= 0 && q < kept.Len() && kept[q] {
 			kept[q] = false
 			dropped = true
 		}
@@ -597,12 +613,9 @@ func borrowWrittenAt(funcs []mir.Func, f mir.Func, idx int, ins mir.Ins, candMas
 
 func borrowInferProgram(t mir.Table, funcs []mir.Func) []mir.Func {
 	let (mayPark, mayRefStore) = borrowCallSummaries(funcs)
-	let mut out = []mir.Func{}
-	for f in funcs {
-		let bl = borrowInferFunc(t, funcs, mayPark, mayRefStore, f)
-		out = out.Append(mir.Func{..f, BorrowedLocals: bl})
-	}
-	out
+	slices.Transform(funcs, func(f mir.Func) mir.Func {
+		mir.Func{..f, BorrowedLocals: borrowInferFunc(t, funcs, mayPark, mayRefStore, f)}
+	})
 }
 
 func borrowInferFunc(t mir.Table, funcs []mir.Func, mayPark []bool, mayRefStore []bool, f mir.Func) []bool {
@@ -1201,14 +1214,21 @@ func takers() mir.Program {
 }
 
 // OnlyReadParametersAreLent: a parameter its function returns, updates in
-// place, or passes to a callee that takes it, and every parameter of a
-// function called through a value or by the runtime, stays owned: the
-// program keeps its value and balances in both forms, and of takers'
-// functions none lends.
+// place, or passes to a callee that takes it, and every parameter of the
+// runtime entry or an owned entry called through a function value, stays
+// owned: the program keeps its value and balances in both forms, and of
+// takers' functions none but viaVal (whose references target its owned
+// entry) lends.
 law OnlyReadParametersAreLent() {
 	let p = takers()
 	assert lentReport(p, []interp.V{interp.V{..interp.IntV(0), S: "arg"}}) == ""
-	!slices.Any(Borrows(p), func(f mir.Func) bool { slices.Contains(f.BorrowedArgs, true) })
+	let lent = Borrows(p)
+	for i, f in lent {
+		if i != 3 && slices.Contains(f.BorrowedArgs, true) {
+			return false
+		}
+	}
+	true
 }
 
 // --- Borrowed projection laws (AProjectionReadAndNotKeptIsBorrowed) ---

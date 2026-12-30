@@ -106,25 +106,41 @@ type row {
 	size    int,
 }
 
-// Archive is a list of entries in order, with their content in one buffer.
-// Its fields are unexported: only New, Add, Select and Read make one, so
-// every Archive keeps the rules Add states.
-type Archive {
-	rows    []row,
-	data    []byte,
-	links   Map[string, bool],
-	through Map[string, string],
+// archiveStep is a path as its last name below the path parent, an index into
+// the nodes that hold it, so a path of n parts costs n names, not n prefixes.
+type archiveStep {
+	parent int,
+	name   string,
 }
 
+// Archive is a list of entries in order, with their content in one buffer.
+// The paths its entries walk through, and those of its links, are nodes: node
+// 0 is the root, steps finds a node from its parent and name, link[n] says
+// that a link entry is at n, and by[n] is the first row that walks through n,
+// -1 when none does. Its fields are unexported: only New, Add, Select and Read make one, so
+// every Archive keeps the rules Add states.
+type Archive {
+	rows  []row,
+	data  []byte,
+	steps Map[archiveStep, int],
+	link  []bool,
+	by    []int,
+}
+
+// walk is a cleaned path: its parts, the nodes it stepped on (steps[0] is the
+// root, a parent comes before its children), the nodes it walked through in
+// order, and the node it ends at.
 type walk {
 	comps   []string,
-	through []string,
+	steps   []archiveStep,
+	through []int,
+	at      int,
 	reason  string,
 }
 
 // New is the archive of no entries.
 func New() Archive {
-	Archive{rows: []row{}, data: []byte{}, links: Map[string, bool]{}, through: Map[string, string]{}}
+	Archive{rows: []row{}, data: []byte{}, steps: Map[archiveStep, int]{}, link: []bool{false}, by: []int{-1}}
 }
 
 func badText(raw string) string {
@@ -146,15 +162,24 @@ func badText(raw string) string {
 	""
 }
 
+func archiveRefused(reason string) walk {
+	walk{comps: []string{}, steps: []archiveStep{}, through: []int{}, at: 0, reason: reason}
+}
+
 func walkPath(raw string, base []string) walk {
 	let bad = badText(raw)
 	if bad != "" {
-		return walk{comps: []string{}, through: []string{}, reason: bad}
+		return archiveRefused(bad)
 	}
 	let bs = raw.Bytes()
 	let n = bs.Len()
 	let mut comps = base.Clone()
-	let mut through = []string{}
+	let mut steps = []archiveStep{archiveStep{parent: 0, name: ""}}
+	for i, name in base {
+		steps = steps.Append(archiveStep{parent: i, name: name})
+	}
+	let mut at = base.Len()
+	let mut through = []int{}
 	let mut i = 0
 	for i <= n {
 		let mut j = i
@@ -167,18 +192,177 @@ func walkPath(raw string, base []string) walk {
 			continue
 		}
 		if comps.Len() > 0 {
-			through = through.Append(strings.Join(comps, "/"))
+			through = through.Append(at)
 		}
 		if part == ".." {
 			if comps.Len() == 0 {
-				return walk{comps: []string{}, through: []string{}, reason: "climbs above the root"}
+				return archiveRefused("climbs above the root")
 			}
 			comps = comps[:comps.Len()-1]
+			at = steps[at].parent
 		} else {
 			comps = comps.Append(part)
+			steps = steps.Append(archiveStep{parent: at, name: part})
+			at = steps.Len() - 1
 		}
 	}
-	walk{comps: comps, through: through, reason: ""}
+	walk{comps: comps, steps: steps, through: through, at: at, reason: ""}
+}
+
+// archiveText is the path of node n of w.
+func archiveText(w walk, n int) string {
+	let mut names = []string{}
+	let mut at = n
+	for at != 0 {
+		names = names.Append(w.steps[at].name)
+		at = w.steps[at].parent
+	}
+	strings.Join(slices.Reverse(names), "/")
+}
+
+// archiveMatched is, for each node of w, how many parts of comps its path is
+// the start of, -1 when its path is not a start of comps.
+func archiveMatched(w walk, comps []string) []int {
+	let mut out = slices.WithCapacity[int](w.steps.Len()).Append(0)
+	for i in 1..w.steps.Len() {
+		let k = out[w.steps[i].parent]
+		out = out.Append(if k >= 0 && k < comps.Len() && comps[k] == w.steps[i].name { k + 1 } else { -1 })
+	}
+	out
+}
+
+// archiveKey is node n of w as a step below node parent of an archive.
+func archiveKey(w walk, n int, parent int) archiveStep {
+	archiveStep{parent: parent, name: w.steps[n].name}
+}
+
+// archiveFind is, for each node of w, the node of a at its path, -1 when a
+// has none.
+func archiveFind(a Archive, w walk) []int {
+	let mut out = slices.WithCapacity[int](w.steps.Len()).Append(0)
+	for i in 1..w.steps.Len() {
+		let parent = out[w.steps[i].parent]
+		let known = if parent < 0 { option.None } else { a.steps.Get(w.archiveKey(i, parent)) }
+		out = out.Append(match known {
+		case option.Some[int] as at:
+			at.Value
+		case option.None:
+			-1
+		})
+	}
+	out
+}
+
+// archiveKeep gives a the nodes that w walks through, marks them walked by
+// the row that comes next, and is the nodes of w in a.
+func archiveKeep(a mut Archive, w walk) []int {
+	let mut nodes = a.archiveFind(w)
+	for t in w.through {
+		if nodes[t] < 0 {
+			nodes[t] = a.archiveGrow(w.archiveKey(t, nodes[w.steps[t].parent]))
+		}
+		if a.by[nodes[t]] < 0 {
+			a.by[nodes[t]] = a.rows.Len()
+		}
+	}
+	nodes
+}
+
+// archiveGrow is the node of a at step, a new one when a has none. A path that
+// steps out of a folder and back in has two nodes in its walk and one here: a
+// second one would hide the first and all that is below it.
+func archiveGrow(a mut Archive, step archiveStep) int {
+	match a.steps.Get(step) {
+	case option.Some[int] as at:
+		return at.Value
+	case option.None:
+	}
+	let n = a.by.Len()
+	a.steps[step] = n
+	a.link = a.link.Append(false)
+	a.by = a.by.Append(-1)
+	n
+}
+
+// ALinkIsRefusedWhereAPathWalked: after a file whose path steps in and out of
+// folders, a link at any folder the path walked through is refused, also at
+// one it left and at one below a folder it left and came back to.
+law ALinkIsRefusedWhereAPathWalked(steps []int) {
+	let mut raw = ""
+	let mut names = []string{}
+	let mut walked = []string{}
+	let mut back = false
+	for v in steps {
+		if v%3 == 0 && names.Len() > 0 {
+			names = names[:names.Len()-1]
+			raw = raw + "../"
+		} else {
+			let name = if v%2 == 0 { "a" } else { "b" }
+			names = names.Append(name)
+			raw = raw + name + "/"
+		}
+		let path = strings.Join(names, "/")
+		back = back || slices.Contains(walked, path)
+		if path != "" {
+			walked = walked.Append(path)
+		}
+	}
+	let mut a = New()
+	AddFile(&a, raw+"f", []byte{}) catch {
+	case Unsafe, ThroughLink:
+		return false
+	}
+	let mut refused = 0
+	for path in walked {
+		Add(&a, Header{Path: path, Kind: Symlink, Mode: 511, ModTime: 0, Link: "z"}, []byte{}) catch {
+		case ThroughLink:
+			refused = refused + 1
+		case Unsafe, UnsafeLink:
+		}
+	}
+	sometimes back
+	refused == walked.Len() && Len(a) == 1
+}
+
+// AWalkKeepsBytesLinearInItsDepth: twice the depth keeps at most twice the
+// bytes of names (and a constant), in a walk and in the archive it is
+// recorded in, for an entry's path and for a link's target that steps in and
+// out of folders far below the root.
+law AWalkKeepsBytesLinearInItsDepth(n int) {
+	let d = 8 + (n%17+17)%17
+	let once = archiveKeptAt(d)
+	sometimes d > 16
+	once >= d && archiveKeptAt(2*d) <= 2*once+8
+}
+
+// archiveKept is the bytes of the names a keeps for the prefixes walked.
+func archiveKept(a Archive) int {
+	let mut sum = 0
+	for step, _ in a.steps {
+		sum = sum + step.name.Len()
+	}
+	sum
+}
+
+// archiveWalkKept is the bytes of the names w keeps for its prefixes.
+func archiveWalkKept(w walk) int {
+	let mut sum = 0
+	for step in w.steps {
+		sum = sum + step.name.Len()
+	}
+	sum
+}
+
+func archiveKeptAt(depth int) int {
+	let path = strings.Repeat("b/", depth) + "l"
+	let target = strings.Repeat("x/../", depth) + "f"
+	let mut a = New()
+	Add(&a, Header{Path: path, Kind: Symlink, Mode: 511, ModTime: 0, Link: target}, []byte{}) catch {
+	case Unsafe, UnsafeLink, ThroughLink:
+		return 0
+	}
+	let w = walkPath(path, []string{})
+	a.archiveKept() + w.archiveWalkKept() + walkPath(target, linkBase(Symlink, w.comps)).archiveWalkKept()
 }
 
 func isLink(k Kind) bool {
@@ -217,14 +401,15 @@ func linkBase(k Kind, comps []string) []string {
 	}
 }
 
-func record(a mut Archive, path string, h Header, link string, walked []string, content []byte) {
-	for t in walked {
-		if a.through.Get(t) == option.None {
-			a.through[t] = path
+// record appends a row at path whose walks are walks: the walk of path first,
+// then, for a link, the walk of its target from there.
+func record(a mut Archive, path string, h Header, link string, walks []walk, content []byte) {
+	for i, w in walks {
+		let nodes = a.archiveKeep(w)
+		if i == 0 && isLink(h.Kind) {
+			let n = if nodes[w.at] < 0 { a.archiveGrow(w.archiveKey(w.at, nodes[w.steps[w.at].parent])) } else { nodes[w.at] }
+			a.link[n] = true
 		}
-	}
-	if isLink(h.Kind) {
-		a.links[path] = true
 	}
 	let size = if isFile(h.Kind) { content.Len() } else { 0 }
 	a.rows = a.rows.Append(row{path: path, kind: h.Kind, mode: h.Mode & 511, modTime: h.ModTime, link: link, start: a.data.Len(), size: size})
@@ -249,12 +434,13 @@ func Add(a mut Archive, h Header, content []byte) fails Unsafe | UnsafeLink | Th
 		}
 		return Unsafe{Path: h.Path, Reason: "empty path"}
 	}
+	let known = a.archiveFind(w)
 	for t in w.through {
-		if a.links.Get(t) != option.None {
-			return ThroughLink{Path: path, Link: t}
+		if known[t] >= 0 && a.link[known[t]] {
+			return ThroughLink{Path: path, Link: w.archiveText(t)}
 		}
 	}
-	let mut walked = w.through
+	let mut walks = []walk{w}
 	let mut link = ""
 	if isLink(h.Kind) {
 		if h.Link == "" {
@@ -264,17 +450,18 @@ func Add(a mut Archive, h Header, content []byte) fails Unsafe | UnsafeLink | Th
 		if tw.reason != "" {
 			return UnsafeLink{Path: path, Target: h.Link, Reason: tw.reason}
 		}
+		let matched = tw.archiveMatched(w.comps)
+		let there = a.archiveFind(tw)
 		for t in tw.through {
-			if t == path || a.links.Get(t) != option.None {
-				return ThroughLink{Path: path, Link: t}
+			if matched[t] == w.comps.Len() || (there[t] >= 0 && a.link[there[t]]) {
+				return ThroughLink{Path: path, Link: tw.archiveText(t)}
 			}
 		}
-		match a.through.Get(path) {
-		case option.Some[string] as by:
-			return ThroughLink{Path: by.Value, Link: path}
-		case option.None:
+		let own = known[w.at]
+		if own >= 0 && a.by[own] >= 0 {
+			return ThroughLink{Path: a.rows[a.by[own]].path, Link: path}
 		}
-		walked = walked.Concat(tw.through)
+		walks = walks.Append(tw)
 		link = match h.Kind {
 		case HardLink:
 			strings.Join(tw.comps, "/")
@@ -282,7 +469,7 @@ func Add(a mut Archive, h Header, content []byte) fails Unsafe | UnsafeLink | Th
 			h.Link
 		}
 	}
-	record(a, path, h, link, walked, content)
+	record(a, path, h, link, walks, content)
 }
 
 // AddFile appends a regular file at path with content, mode 0o644 and
@@ -338,11 +525,11 @@ func Select(a Archive, p glob.Pattern) Archive {
 			continue
 		}
 		let w = walkPath(r.path, []string{})
-		let mut walked = w.through
+		let mut walks = []walk{w}
 		if isLink(r.kind) {
-			walked = walked.Concat(walkPath(r.link, linkBase(r.kind, w.comps)).through)
+			walks = walks.Append(walkPath(r.link, linkBase(r.kind, w.comps)))
 		}
-		record(&out, r.path, Header{Path: r.path, Kind: r.kind, Mode: r.mode, ModTime: r.modTime, Link: r.link}, r.link, walked, Content(a, i))
+		record(&out, r.path, Header{Path: r.path, Kind: r.kind, Mode: r.mode, ModTime: r.modTime, Link: r.link}, r.link, walks, Content(a, i))
 	}
 	out
 }

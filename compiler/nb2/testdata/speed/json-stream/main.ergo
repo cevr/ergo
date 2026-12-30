@@ -1,0 +1,36 @@
+import io
+import json
+import os
+import strconv
+import strings
+import sync
+
+// json-stream encodes n batches of 1,000 shared records into an io.Sink that counts bytes.
+type Row {
+	Id   int,
+	Text string,
+}
+
+type Counter {
+	bytes sync.Ref[int],
+} implements io.Sink
+
+func Write(c Counter, text string) fails io.WriteFailed {
+	c.bytes.Update(func(k int) int { k + text.Len() })
+}
+
+func main() fails os.Exit needs Console | Ambient {
+	with context { os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if args.Len() != 1 {
+			return os.Exit{Code: 2, Message: "usage: json-stream N"}
+		}
+		let n = strconv.Atoi(args[0]) catch { case _: return os.Exit{Code: 2, Message: "a number"} }
+		let row = Row{Id: 1, Text: strings.Repeat("pinata-", 32)}
+		let batch = []Row{row}.Repeat(1000)
+		let all = [][]Row{batch}.Repeat(n)
+		let cnt = Counter{sync.NewRef[int](0)}
+		json.EncodeStream(json.Codec[[][]Row]{MaxBytes: 0, MaxDepth: 0}, all, cnt) catch { case io.WriteFailed as e: return os.Exit{Code: 1, Message: e.Reason} }
+		Console.Println("\(cnt.bytes.Get())")
+	}
+}

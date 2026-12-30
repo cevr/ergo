@@ -29,9 +29,9 @@ func Close(x own exchangeBody) {}
 
 // responseHeadText is a response head for status and fields as wire text.
 func responseHeadText(status int, fields []Field) string {
-	let mut out = ""
-	writeResponseHead(func(text string) { out = out + text }, Head{Method: "", Target: "", Status: status, Fields: fields})
-	out
+	let mut b = Head{Method: "", Target: "", Status: status, Fields: fields}.wireHeadAppend(false, false, false, 0)
+	b = b.AppendString("\r\n")
+	b.Text()
 }
 
 // Begin starts a chunked response: it writes status and header once and
@@ -42,19 +42,20 @@ func Begin(x exchangeBody, status int, header []Field) fails Started {
 		fail Started
 	}
 	x.state.Set(1)
-	let mut fields = header
 	let mut hasTransfer = false
-	for f in fields {
+	for f in header {
 		if strings.EqualFold(f.Name, "Transfer-Encoding") {
 			hasTransfer = true
+			break
 		}
 	}
+	let extra = if hasTransfer { 0 } else { 28 }
+	let mut b = Head{Method: "", Target: "", Status: status, Fields: header}.wireHeadAppend(false, false, false, extra)
 	if !hasTransfer {
-		fields = fields.Append(Field{Name: "Transfer-Encoding", Value: "chunked"})
+		b = b.AppendString("Transfer-Encoding: chunked\r\n")
 	}
-	x.wire(responseHeadText(status, fields)) catch {
-	case WriteFailed:
-	}
+	b = b.AppendString("\r\n")
+	x.wire(b.Text()) catch { case WriteFailed: }
 }
 
 // SecondBeginFailsStarted: on one exchange, calls drawn from ops (0
@@ -155,24 +156,13 @@ func Send(x exchangeBody, status int, header []Field, body []byte) fails Started
 		fail Started
 	}
 	x.state.Set(2)
-	let mut fields = []Field{}
-	for f in header {
-		if strings.EqualFold(f.Name, "Content-Length") {
-			continue
-		}
-		if body.Len() == 0 && strings.EqualFold(f.Name, "Content-Type") {
-			continue
-		}
-		fields = fields.Append(f)
-	}
-	fields = fields.Append(Field{Name: "Content-Length", Value: strconv.Itoa(body.Len())})
-	x.wire(responseHeadText(status, fields)) catch {
-	case WriteFailed:
-	}
+	let mut b = Head{Method: "", Target: "", Status: status, Fields: header}.wireHeadAppend(false, true, body.Len() == 0, 38)
+	b = b.AppendString("Content-Length: ")
+	b = strconv.AppendInt(b, int64(body.Len()), 10)
+	b = b.AppendString("\r\n\r\n")
+	x.wire(b.Text()) catch { case WriteFailed: }
 	if body.Len() > 0 {
-		x.wire(utf8.String(body)) catch {
-		case WriteFailed:
-		}
+		x.wire(utf8.String(body)) catch { case WriteFailed: }
 	}
 }
 

@@ -406,7 +406,8 @@ func ResolveExprType(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 	if kd == syntax.KSelectorExpr {
 		let se = syntax.SelectorExprOf(tr, id)
 		let selName = textOfNameNode(p, se.Sel)
-		let xt = borrowedRecord(prog.Types, ResolveExprType(prog, ctx, fb, se.X, TypeVoid))
+		let st = ResolveExprType(prog, ctx, fb, se.X, TypeVoid)
+		let xt = borrowedRecord(prog.Types, st)
 		if xt != TypeVoid {
 			let fi = FieldIndexByName(prog.Types, xt, selName)
 			if fi >= 0 {
