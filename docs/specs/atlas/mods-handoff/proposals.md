@@ -79,10 +79,13 @@ Sources: the riffs' proposals file (folded in whole), the daily and weekly riffs
 | Dec 27 daily #3 | A background shell with no new output for 30 minutes sends one notice | not built | filed Dec 27 (a loop of 2 h 49 min beside an idle verifier) |
 | Dec 28 daily #1 | An install does not start turns in idle sessions | built, one part open | mods `82e2a6fa`, `c518cdf9`, `52a1e843`, installed Dec 29 with the fork's half: an idle root or a finished worker gets no turn. A worker whose wait was a background shell still wakes to start the wait again (Dec 29 #1) |
 | Dec 28 daily #2 | A land starts its check at once, whatever the host's load | built | `82c7b40e`: the kernel's tests hold the clock; the load wait is gone from the land |
-| Dec 28 daily #3 | A verifier's pass is recorded where the land reads it | not built | filed Dec 28 (six attempts to land one verified change) |
-| Dec 29 daily #1 | A wait for a file is a monitor, not a background shell | not built | filed Dec 29 (110 of the 147 shells lost in two installs on one host were loops waiting for a file) |
-| Dec 29 daily #2 | A child's progress line does not wake its root | not built | filed Dec 29 (125 root wakes with nothing to do, 27.4M prompt tokens in a day) |
-| Dec 29 daily #3 | The pool renews an old Antigravity reading before it holds a start | not built | filed Dec 29 (a reading 138 minutes old held the planner with 3% of the week used) |
+| Dec 28 daily #3 | A verifier's pass is recorded where the land reads it | built | `90735f44`, `bc309347`: a verifier's exact verdict is what the land reads, and a refused land names the missing record |
+| Dec 29 daily #1 | A wait for a file is a monitor, not a background shell | built | `b149bf1b`, installed Dec 29: shells cut by two installs on the busiest host fell from 147 to 3 |
+| Dec 29 daily #2 | A child's progress line does not wake its root | built | `c2b8c5d0`, `fe1f44f2`, installed Dec 29: empty root wakes 125 to 99; most of the rest are monitors |
+| Dec 29 daily #3 | The pool renews an old Antigravity reading before it holds a start | partly | `2ee6ae45`, installed Dec 29: renews a hold for want of width; a hold for unread usage still begins no read (Dec 30 #2) |
+| Dec 30 daily #1 | A restart does not wake a finished worker whose waits all survived it | not built | filed Dec 30 (71 workers idle over an hour woken by two installs, 1.22M written, 76.2M prompt tokens; 3 shells were cut) |
+| Dec 30 daily #2 | Every hold for an old Antigravity reading starts the read | not built | filed Dec 30 (four fresh quotes in three minutes, each held one minute on, none beginning a read) |
+| Dec 30 daily #3 | A root's compaction does not freeze its server | not built | filed Dec 30 (stalls of 26.8 s and 20.1 s, 54 s and 31 s after the longest session's compaction) |
 
 ## For Atlas
 
