@@ -270,7 +270,7 @@ is is Stale             // the value named is, tested
 
 B is chosen for three reasons.
 
-1. *It is how Ergo treats its newer words.* `law` and `as` are reserved, and `as` was the last word to be. `own`, `always`, `sometimes`, `reaches`, `pure`, `given`, `skip` and `fail` have their meaning only in their place (`docs/spec/grammar.md:53`; the owner decided it on 2026-11-15).
+1. *It is how Ergo treats its newer words.* `law` and `as` are reserved, and `as` was the last word to be. `own`, `always`, `sometimes`, `reaches`, `pure`, `given`, `skip` and `fail` have their meaning only in their place (the list is `docs/spec/README.md:41`; the rule is `docs/spec/grammar.md:53`, decided by the owner on 2026-11-15).
 2. *It is unambiguous.* The name `is` after an expression on the same line is S001 today (`expected end of statement, found "is"`). So no program that compiles today can hold the test, and none changes its meaning. The parser needs no lookahead: after an operand `is` is the test, and where an operand may start it is a name.
 3. *It changes no code.* The tree's own parser (`internal/stage0/syntax`) read the 4,650 .ergo files of std, modules, examples, compiler and models at `345192ef3c`, all but one (`examples/toktree/testdata/sample.ergo`, which does not parse). It found 378 identifiers named `is`, in 58 files: 81 declare the name (40 with `let`, 21 parameters, 18 after `as`, 2 functions) and 297 use it. None follows an operand. All of them stay, and `ergo fix` has nothing to do.
 
