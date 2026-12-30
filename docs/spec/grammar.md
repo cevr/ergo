@@ -91,6 +91,7 @@ interpreted_string = `"` { unicode_value | byte_value | interpolation } `"` .
 interpolation = `\(` Expression ")" .
 import_path   = path_element { ( "/" | "." ) path_element } .
 path_element  = letter { letter | digit | "-" } .
+c_ident       = ( "_" | <an ASCII letter> ) { "_" | <an ASCII letter> | digit } .
 ```
 
 1. **Integers.** An integer literal is decimal, binary (`0b1010`), octal (`0o600`) or hexadecimal (`0x80`, `0xFF`), as in Go; the prefix and the hexadecimal digits may be either case. A `_` may stand between two digits and after a base prefix (`1_000_000`, `0xFF_FF`, `0x_1F`), and in a float or duration literal between two decimal digits (`1_000.5`, `1_500ms`); it does not change the value. A misplaced `_`, a digit outside the base, a prefix with no digits, a hexadecimal float (`0x1p4`) and a duration with a base prefix are S001. A decimal literal with a leading zero and more than one digit (`07`, `0_7`) is an error (S108), because Go would read it as octal: write `0o7`. A literal of any base is typed by its context like any integer literal (196u) and its value must fit the type it takes (S108): `let m uint8 = 0xFF` holds 255 and `let m uint8 = 0x100` is S108. `ergo fmt` keeps the spelling (base, case and separators); the lowering writes the value. *Prior art:* Go 1.13 number literals, which Ergo copies; Gleam (`0x`, `0o`, `0b`, `_`), Rust and Swift have the same forms.
@@ -105,7 +106,7 @@ path_element  = letter { letter | digit | "-" } .
 Go's operators and punctuation, plus `..`, without the removed ones.
 
 1. **`..`** (range) is non-associative and binds looser than `||`: `1..len(xs)-1` is `1..(len(xs)-1)`, and `a..b..c` is S001. *Prior art:* Rust's `..`, with the same precedence.
-2. **Removed operators still lex.** `:=`, `<-`, `++`, `--` and `...` stay tokens, so `x <-y` is never read as `x < -y` and `x--` never as `x - -`. Each is S001 wherever it appears, with its habit message. `~` is S001.
+2. **Removed operators still lex.** `:=`, `<-`, `++`, `--` and `...` stay tokens, so `x <-y` is never read as `x < -y` and `x--` never as `x - -`. Each is S001 wherever it appears, with its habit message. `~` is not one: it starts a type-set term (Declarations 4); outside a type-set member a `~` is an S001.
 3. Binary precedence, from loosest to tightest: `..`; `||`; `&&`; `==`, `!=`, `<`, `<=`, `>`, `>=`; `+`, `-`, `|`, `^`; `*`, `/`, `%`, `<<`, `>>`, `&`, `&^`. Below `..`, this is Go's order. [types.md](types.md#operators) states which operators type-check.
 
 ## Declarations
@@ -114,12 +115,12 @@ Go's operators and punctuation, plus `..`, without the removed ones.
 SourceFile     = { ImportDecl ";" } { TopLevelDecl ";" } .
 ImportDecl     = "import" [ "go" ] [ identifier ] import_path .
 TopLevelDecl   = TypeDecl | FuncDecl | ExternDecl | TestDecl | LawDecl | LetDecl .
-TypeDecl       = "type" identifier [ TypeParams ] ( Members [ "where" Expression ] | MachineType | "=" UnionType | Type [ "where" Expression ] ) [ Implements ] .
+TypeDecl       = "type" identifier [ TypeParams ] ( "derive" Expression | ( Members [ "where" Expression ] | MachineType | "=" UnionType | Type [ "where" Expression ] ) [ Implements ] ) .
 Implements     = "implements" TypeName [ TypeArgs ] { "," TypeName [ TypeArgs ] } .
 TypeParams     = "[" TypeParam { "," TypeParam } "]" .
 TypeParam      = identifier { "," identifier } [ "own" ] [ TypeName ] .
 Members        = "{" [ Member { "," Member } [ "," ] ] "}" .
-Member         = FieldDecl | ".." TypeName [ TypeArgs ] | [ "mut" ] identifier [ TypeParams ] Signature | MemberLaw .
+Member         = FieldDecl | ".." TypeName [ TypeArgs ] | [ "~" ] Type { "|" [ "~" ] Type } | [ "mut" ] identifier [ TypeParams ] Signature | MemberLaw .
 FieldDecl      = identifier { "," identifier } Type [ string_lit ] .
 LawDecl        = "law" identifier [ "always" | "sometimes" ] [ TypeParams ] Params [ NeedsClause ] [ Over ] ( Block [ Pins ] | [ "when" Expression ] Block "==" Block ) .
 MemberLaw      = "law" identifier [ "always" | "sometimes" ] [ TypeParams ] Params [ Over ] ( Block [ Pins ] | [ "when" Expression ] Block "==" Block ) .
@@ -142,14 +143,17 @@ GoPointerType  = "*" Type .                  (a Go binding's Type only: Declarat
 FuncType       = [ "entry" | "isolated" ] "func" Signature .
 FunctionClaim  = "implements" TypeName [ TypeArgs ] .
 FuncDecl       = [ "pure" ] "func" identifier [ TypeParams ] Signature [ FunctionClaim ] Block .
-ExternDecl     = "extern" "go" import_path "." identifier ( "func" [ "(" identifier Type ")" ] identifier [ TypeParams ] Signature [ FunctionClaim ] | TypeDecl | LetDecl ) .
+ExternDecl     = "extern" "go" import_path "." identifier ( "func" [ "(" identifier Type ")" ] identifier [ TypeParams ] Signature [ FunctionClaim ] | TypeDecl | LetDecl )
+               | "extern" "c" identifier "." c_ident "func" identifier Signature [ FunctionClaim ]
+               | "extern" "c" identifier "type" identifier .
 TestDecl       = "test" identifier [ Params ] Block .
-Signature      = Params [ Type ] [ FailsClause ] [ NeedsClause ] { FactClause } .
+Signature      = Params [ Type ] [ FailsClause ] [ NeedsClause ] [ DefectsClause ] { FactClause } .
 FactClause     = ( "given" | "gives" ) Expression | "keeps" Expression [ "when" Expression ] .
 Params         = "(" [ Param { "," Param } [ "," ] ] ")" .
 Param          = [ identifier { "," identifier } [ "pure" ] ] [ "own" ] Type [ "where" Expression ] .
 FailsClause    = "fails" TypeName [ TypeArgs ] { "|" TypeName [ TypeArgs ] } .
 NeedsClause    = "needs" CapName { "|" CapName } .
+DefectsClause  = "defects" .
 LetDecl        = "let" [ "mut" ] Pattern { "," Pattern } [ Type ] [ "=" Expression ] .
 ContextBody    = "{" [ ContextEntry { "," ContextEntry } [ "," ] ] "}" .
 ContextEntry   = [ "replace" ] CapName { "," CapName } ":" Expression | CapName .
@@ -224,7 +228,7 @@ Status: **implemented** for rules 2 and 3 on fields, operations and construction
 
 ```ebnf
 Block          = "{" { Statement ";" } "}" .
-Statement      = LetDecl | Expression | Assignment | ReturnStmt | "break" | "continue" | ForStmt | "assert" Expression | "always" Expression | "sometimes" Expression .
+Statement      = LetDecl | Expression | Assignment | ReturnStmt | "break" | "continue" | ForStmt | "assert" Expression | "always" Expression | "sometimes" Expression | "die" Expression .
 Assignment     = Expression assign_op Expression .
 ReturnStmt     = "return" [ Expression ] .
 ForStmt        = "for" [ Expression | Pattern { "," Pattern } "in" Expression ] Block .

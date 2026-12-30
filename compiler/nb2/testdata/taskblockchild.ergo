@@ -1,0 +1,45 @@
+// taskblockchild: a task.Go block and an exit action's block each own the
+// child they start: the child is stopped and has ended before the task
+// ends, and before the function whose exit action it is returns
+// (runtime.md, Tasks 8 and R10). The task's block is written as a function
+// literal: the Go route builds no trailing block that owns a task.
+import io
+import scope
+import sync
+import task
+import time
+
+func held(name string, l sync.Latch, ready sync.Latch) needs time.Scheduler | io.Stdout {
+	scope.OnExit() {
+		io.Stdout.Print(name + " released\n")
+	}
+	sync.Open(ready)
+	sync.Await(l)
+}
+
+func acting(l sync.Latch) needs time.Scheduler | io.Stdout {
+	scope.OnExit() {
+		let ready = sync.NewLatch()
+		let c = task.Go() { held("action's child", l, ready) }
+		sync.Await(ready)
+		io.Stdout.Print("action ends\n")
+	}
+	io.Stdout.Print("acting returns\n")
+}
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost() } {
+		let l = sync.NewLatch()
+		let t = task.Go(func() int needs time.Scheduler | io.Stdout {
+			let ready = sync.NewLatch()
+			let c = task.Go() { held("task's child", l, ready) }
+			sync.Await(ready)
+			io.Stdout.Print("task ends\n")
+			7
+		})
+		let v = t.Wait()
+		io.Stdout.Print("task gave \(v)\n")
+		acting(l)
+		io.Stdout.Print("main returns\n")
+	}
+}

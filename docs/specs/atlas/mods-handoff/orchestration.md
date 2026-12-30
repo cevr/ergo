@@ -88,3 +88,14 @@ The opener for held starts was rebuilt to stay on time under stalls: one queue e
 - **What held:** the verifier's findings on the riskier unit were real each time (a person's words could be lost), so the gate itself paid.
 - **What failed:** "after two failed rounds, split or drop" is prose in a prompt. Nothing showed the count or the cost when round 3 began.
 - **For Atlas:** the start of a third round takes a ruling (narrowed, split, or the person's word) and shows what the unit has used. A long round tells its orchestrator once and runs on.
+
+## Added Dec 28: a verified change that could not land
+
+- **What we measured:** a change with a verifier's pass took six land attempts over 26 minutes. The pass was not in the form the land reads, so the root wrote ledger rows by hand and spoiled one batch. Separately, two lands waited 70 and 82 minutes for the host's load to fall before a check of 8 minutes, and a third was still waiting after 111.
+- **What failed:** a root restated from memory that two units were stuck, 11 hours or more after both had landed.
+- **For Atlas:** the verdict is one record, written by the hand-back and read by the land. A refusal names the missing record. A load-sensitive test is fixed at its cause; the land does not wait for a quiet host.
+
+## Added Dec 29: roots woken for nothing
+
+- **What we measured:** 125 wakes of four root sessions in a day ended with no tool call and an answer that nothing was to be done: 27.4M prompt tokens, a floor. Most were a child's progress line, or its final report after the root had already read the request file.
+- **For Atlas:** a hand-back is one fact with one delivery. Reading it settles its notice, and a progress line waits for the root's next turn.
