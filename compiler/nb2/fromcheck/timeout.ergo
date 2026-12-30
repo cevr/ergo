@@ -433,6 +433,35 @@ law TaskAlarmCancelsAndFiresAfterSettled(long bool) {
 	parkedFired.Kind == interp.RDefect
 }
 
+// timeoutKeptMain is Main(k, d) over a time.Manual that never moves: an
+// alarm of d ns on a task that gives 7, canceled when k is 1 and else
+// left armed; its Cancel answer (0 with none) as tens of thousands, then
+// the task's value.
+let timeoutKeptMain = "import task\nimport time\n\nfunc Main(k int, d int) int {\n\tlet m = time.NewManual(0)\n\twith context { time.Scheduler: m } {\n\t\tlet t = task.Go() { 7 }\n\t\tlet a = task.StopAfter(t, duration(int64(d)))\n\t\tlet n = if k == 1 && a.Cancel() { 10000 } else { 0 }\n\t\tn + t.Wait()\n\t}\n}\n"
+
+// AStopAfterThatNeverFiresKeepsNoBlock: an alarm whose deadline never
+// comes, canceled or left armed, gives back the task and the AlarmClock
+// it holds: a counted run ends with no live cell (interp.CheckRC).
+// Kills 'fromcheck-stopafter-cancel-keeps-the-alarm-cell' (Cancel forgets
+// what the alarm holds and drops none of it).
+law AStopAfterThatNeverFiresKeepsNoBlock(cancel bool) {
+	let (mp, err) = timeoutAlarmProg(timeoutKeptMain)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let k = if cancel { 1 } else { 0 }
+	let args = []interp.V{interp.IntV(k), interp.IntV(3000000000)}
+	let mut m = interp.New(prog, 1000000)
+	let res = interp.Run(&m, args)
+	assert res.Kind == interp.RValue
+	assert res.V.N == k*10000+7
+	interp.CheckRC(recordsRcProgram(prog), args, res, "") == ""
+}
+
 // timeoutEagerMain is Main(d, adv, order) over a time.Manual: a task
 // parks on a queue Pop (its body then pushes an ack and gives what it
 // popped) and two StopAfter(t, d ns) alarms are armed on it, due at one

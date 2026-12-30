@@ -1,0 +1,85 @@
+// strsubonebyte: one-byte substrings returned from the static table are
+// read-only and immortal across all four ownership boundaries: (a) kept in
+// a slice and a map past their dynamic source string's life, (b) concatenated
+// and compared, (c) converted to []byte, mutated and appended to without
+// affecting the substring, and (d) sent across a task boundary, leaving
+// zero live blocks at exit.
+import option
+import task
+
+func sliceOneBytes(prefix string) ([]string, Map[string, int], Map[int, string]) {
+	let src = prefix + "xyz0129"
+	let mut xs = []string{}
+	let mut byStr = Map[string, int]{}
+	let mut byIdx = Map[int, string]{}
+	for i in 0..src.Len() {
+		let ch = src[i : i+1]
+		xs = xs.Append(ch)
+		byStr = byStr.Put(ch, i+1)
+		byIdx = byIdx.Put(i, ch)
+	}
+	(xs, byStr, byIdx)
+}
+
+func Main(argc int) string {
+	let seed = if argc >= 0 { "ab" } else { "cd" }
+	// (a) Keep one-byte substrings in a slice and two maps past src's life.
+	let (xs, byStr, byIdx) = sliceOneBytes(seed)
+	// (b) Concatenate and compare.
+	let mut joined = ""
+	for ch in xs {
+		joined = joined + ch
+	}
+	let mut cmpOk = joined == "abxyz0129" && xs[0] == "a" && xs[0] < xs[1] && xs[0] != xs[2]
+	let mA = match byStr.Get("a") {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		-1
+	}
+	let m9 = match byStr.Get("9") {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		-1
+	}
+	let mMiss = match byStr.Get("?") {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		0
+	}
+	let mIdx = match byIdx.Get(8) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		""
+	}
+	cmpOk = cmpOk && mA == 1 && m9 == 9 && mMiss == 0 && mIdx == "9"
+
+	// (c) Convert a one-byte substring to []byte, mutate and append: must copy.
+	let ch = xs[0]
+	let mut bs = ch.Bytes()
+	bs[0] = byte(65)
+	bs = bs.Append(byte(33))
+	let bytesOk = bs.Text() == "A!" && ch == "a" && xs[0] == "a"
+
+	// (d) Send one-byte substrings across a task boundary (triggers share/drop).
+	let t = task.Go() {
+		let local = "Q" + "W"
+		let q = local[0:1]
+		let fromMap = match byStr.Get(ch) {
+		case option.Some as v:
+			v.Value
+		case option.None:
+			-1
+		}
+		if q == "Q" && ch == "a" && xs[xs.Len()-1] == "9" && fromMap == 1 {
+			q + ch + xs[xs.Len()-1]
+		} else {
+			"bad"
+		}
+	}
+	let taskRes = t.Wait()
+	"\(joined)|\(cmpOk)|\(bytesOk)|\(bs.Text())|\(ch)|\(taskRes)\n"
+}
