@@ -1,0 +1,218 @@
+// The package ispattern is the design model of `is` with a pattern on its
+// right (docs/specs/is-pattern.md), checked by `ergo test
+// models/ispattern`. No parser reads the word yet, so each law sets what a
+// compiler would emit beside the match an author writes today, and that
+// match is written here as Ergo source.
+
+// Shown is the subject: a union with a variant that has no field, one that
+// has one and one that has two.
+type Shown = Bare{} | Half{N bool} | Full{N bool, M bool}
+
+// Pattern is a pattern right of `is`; ByMatch writes each as source.
+type Pattern = ABare{} | AHalf{} | HalfOf{N bool} | HalfNamed{} | HalfAs{} | AFull{} | FullOf{N bool} | FullNamed{} | EitherNamed{}
+
+// Field is what a pattern says of one field: nothing, a literal, or a
+// name.
+type Field = Free{} | Literal{To bool} | Named{}
+
+// Test is one alternative as a compiler emits it: the tag to compare, then
+// what to do with each field.
+type Test { Tag int, N Field, M Field }
+
+// Right is the condition right of `&&`: its answer for each value of the
+// two names, so every condition over them is one of the sixteen.
+type Right { TT bool, TF bool, FT bool, FF bool }
+
+// Answer is where `if x is P && c { A } else { B }` ends: in A, with what
+// the block reads from the names, or in B. A name P does not bind reads as
+// false, since no source can read it.
+type Answer = InBlock{N bool, M bool} | InElse{}
+
+// tests are p's alternatives in the order written.
+func tests(p Pattern) []Test {
+	match p {
+	case ABare:
+		[]Test{Test{Tag: 0, N: Free, M: Free}}
+	case AHalf:
+		[]Test{Test{Tag: 1, N: Free, M: Free}}
+	case HalfOf{N: n}:
+		[]Test{Test{Tag: 1, N: Literal{To: n}, M: Free}}
+	case HalfNamed:
+		[]Test{Test{Tag: 1, N: Named, M: Free}}
+	case HalfAs:
+		[]Test{Test{Tag: 1, N: Named, M: Free}}
+	case AFull:
+		[]Test{Test{Tag: 2, N: Free, M: Free}}
+	case FullOf{N: n}:
+		[]Test{Test{Tag: 2, N: Literal{To: n}, M: Named}}
+	case FullNamed:
+		[]Test{Test{Tag: 2, N: Named, M: Named}}
+	case EitherNamed:
+		[]Test{Test{Tag: 1, N: Named, M: Free}, Test{Tag: 2, N: Named, M: Free}}
+	}
+}
+
+// tagOf is which variant x is.
+func tagOf(x Shown) int {
+	match x {
+	case Bare:
+		0
+	case Half:
+		1
+	case Full:
+		2
+	}
+}
+
+// fieldN is x's field N; Bare has none, and its tag is tested first.
+func fieldN(x Shown) bool {
+	match x {
+	case Bare:
+		false
+	case Half{N: n}:
+		n
+	case Full{N: n}:
+		n
+	}
+}
+
+// fieldM is x's field M, which only Full has.
+func fieldM(x Shown) bool {
+	match x {
+	case Bare | Half:
+		false
+	case Full{M: m}:
+		m
+	}
+}
+
+// fits reports whether a field whose value is v passes f.
+func fits(f Field, v bool) bool {
+	match f {
+	case Free | Named:
+		true
+	case Literal{To: to}:
+		v == to
+	}
+}
+
+// read is what the name f binds holds when the field's value is v.
+func read(f Field, v bool) bool {
+	match f {
+	case Free | Literal:
+		false
+	case Named:
+		v
+	}
+}
+
+// passes is one alternative's test: the tag, then the fields.
+func passes(x Shown, t Test) bool { tagOf(x) == t.Tag && fits(t.N, fieldN(x)) && fits(t.M, fieldM(x)) }
+
+func holds(c Right, n bool, m bool) bool { if n { if m { c.TT } else { c.TF } } else { if m { c.FT } else { c.FF } } }
+
+// ByTests is `if x is P && c { A } else { B }` as a compiler emits it: the
+// first alternative that passes binds its names, then c is asked.
+func ByTests(x Shown, p Pattern, c Right) Answer {
+	for t in tests(p) {
+		if passes(x, t) {
+			let n = read(t.N, fieldN(x))
+			let m = read(t.M, fieldM(x))
+			if holds(c, n, m) {
+				return InBlock{N: n, M: m}
+			}
+			return InElse
+		}
+	}
+	InElse
+}
+
+// ByMatch is the match it stands for,
+// `match x { case P: if c { A } else { B } case _: B }`, written for each P.
+func ByMatch(x Shown, p Pattern, c Right) Answer {
+	let arm = func(n bool, m bool) Answer { if holds(c, n, m) { InBlock{N: n, M: m} } else { InElse } }
+	match p {
+	case ABare:
+		match x {
+		case Bare:
+			arm(false, false)
+		case _:
+			InElse
+		}
+	case AHalf:
+		match x {
+		case Half:
+			arm(false, false)
+		case _:
+			InElse
+		}
+	case HalfOf{N: true}:
+		match x {
+		case Half{N: true}:
+			arm(false, false)
+		case _:
+			InElse
+		}
+	case HalfOf{N: false}:
+		match x {
+		case Half{N: false}:
+			arm(false, false)
+		case _:
+			InElse
+		}
+	case HalfNamed:
+		match x {
+		case Half{N: n}:
+			arm(n, false)
+		case _:
+			InElse
+		}
+	case HalfAs:
+		match x {
+		case Half as t:
+			arm(t.N, false)
+		case _:
+			InElse
+		}
+	case AFull:
+		match x {
+		case Full:
+			arm(false, false)
+		case _:
+			InElse
+		}
+	case FullOf{N: true}:
+		match x {
+		case Full{N: true, M: m}:
+			arm(false, m)
+		case _:
+			InElse
+		}
+	case FullOf{N: false}:
+		match x {
+		case Full{N: false, M: m}:
+			arm(false, m)
+		case _:
+			InElse
+		}
+	case FullNamed:
+		match x {
+		case Full{N: n, M: m}:
+			arm(n, m)
+		case _:
+			InElse
+		}
+	case EitherNamed:
+		match x {
+		case Half{N: n} | Full{N: n}:
+			arm(n, false)
+		case _:
+			InElse
+		}
+	}
+}
+
+// IsWithAPatternAnswersAsItsMatch: `if x is P && c { A } else { B }` ends
+// where its match ends and its block reads the same values, for every
+// value, every pattern and every condition over the names.
+law IsWithAPatternAnswersAsItsMatch(x Shown, p Pattern, c Right) { ByTests(x, p, c) == ByMatch(x, p, c) }

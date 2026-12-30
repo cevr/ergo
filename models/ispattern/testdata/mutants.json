@@ -1,0 +1,138 @@
+{
+  "about": "The meaning of `is` with a pattern (docs/specs/is-pattern.md): each mutant is a plausible wrong meaning or a wrong scope, and one law refutes it.",
+  "mutants": [
+    {
+      "name": "ispattern-literal-not-tested",
+      "origin": "wf10 SPEC-IS-TAKES-A-PATTERN",
+      "file": "models/ispattern/pattern.ergo",
+      "decl": "fits",
+      "from": "\t\tv == to\n",
+      "to": "\t\tv == to || !to\n",
+      "rule": "A literal in a field is tested: Half{N: false} does not match Half{N: true}.",
+      "killers": [
+        "models/ispattern:law:IsWithAPatternAnswersAsItsMatch",
+        "models/ispattern:law:AlternativesAnswerAsTheOrOfTheirTests"
+      ]
+    },
+    {
+      "name": "ispattern-name-reads-another-field",
+      "origin": "wf10 SPEC-IS-TAKES-A-PATTERN",
+      "file": "models/ispattern/pattern.ergo",
+      "decl": "ByTests",
+      "from": "\t\t\tlet m = read(t.M, fieldM(x))\n",
+      "to": "\t\t\tlet m = read(t.M, fieldN(x))\n",
+      "rule": "A name holds the value of the field it is written in.",
+      "killers": [
+        "models/ispattern:law:IsWithAPatternAnswersAsItsMatch"
+      ]
+    },
+    {
+      "name": "ispattern-false-right-side-enters-the-block",
+      "origin": "wf10 SPEC-IS-TAKES-A-PATTERN",
+      "file": "models/ispattern/pattern.ergo",
+      "decl": "ByTests",
+      "from": "\t\t\treturn InElse\n",
+      "to": "\t\t\treturn InBlock{N: n, M: m}\n",
+      "rule": "When the pattern matches and the right of && is false, the else runs.",
+      "killers": [
+        "models/ispattern:law:IsWithAPatternAnswersAsItsMatch"
+      ]
+    },
+    {
+      "name": "ispattern-first-alternative-only",
+      "origin": "wf10 SPEC-IS-TAKES-A-PATTERN",
+      "file": "models/ispattern/alternatives.ergo",
+      "decl": "PassesOneOf",
+      "from": "\tfor t in tests(q) {\n\t\tif passes(x, t) {\n\t\t\treturn true\n\t\t}\n\t}\n\tfalse\n",
+      "to": "\tfalse\n",
+      "rule": "x is P | Q asks Q when P does not match.",
+      "killers": [
+        "models/ispattern:law:AlternativesAnswerAsTheOrOfTheirTests"
+      ]
+    },
+    {
+      "name": "ispattern-every-alternative",
+      "origin": "wf10 SPEC-IS-TAKES-A-PATTERN",
+      "file": "models/ispattern/alternatives.ergo",
+      "decl": "PassesOneOf",
+      "from": "\tfor t in tests(q) {\n\t\tif passes(x, t) {\n\t\t\treturn true\n\t\t}\n\t}\n\tfalse\n",
+      "to": "\tfor t in tests(q) {\n\t\tif !passes(x, t) {\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n",
+      "rule": "x is P | Q needs one alternative, not each of Q's.",
+      "killers": [
+        "models/ispattern:law:AlternativesAnswerAsTheOrOfTheirTests"
+      ]
+    },
+    {
+      "name": "ispattern-name-lives-across-or",
+      "origin": "wf10 SPEC-IS-TAKES-A-PATTERN",
+      "file": "models/ispattern/scope.ergo",
+      "decl": "Admits",
+      "from": "\t\tAdmits(l, outer) && Admits(r, outer)\n",
+      "to": "\t\tAdmits(l, outer) && Admits(r, inner(outer, WhenTrue(l)))\n",
+      "rule": "The right of || runs when the left is false, so the left's name is not bound there.",
+      "killers": [
+        "models/ispattern:law:ABoundNameIsNeverReadUnbound"
+      ]
+    },
+    {
+      "name": "ispattern-name-lives-under-not",
+      "origin": "wf10 SPEC-IS-TAKES-A-PATTERN",
+      "file": "models/ispattern/scope.ergo",
+      "decl": "WhenTrue",
+      "from": "\tcase Leaf | Not | Or:\n\t\tNobody\n",
+      "to": "\tcase Leaf | Or:\n\t\tNobody\n\tcase Not{X: x}:\n\t\tWhenTrue(x)\n",
+      "rule": "A test under ! is false in the block, so its name is not bound there.",
+      "killers": [
+        "models/ispattern:law:ABoundNameIsNeverReadUnbound"
+      ]
+    },
+    {
+      "name": "ispattern-name-lives-in-the-else",
+      "origin": "wf10 SPEC-IS-TAKES-A-PATTERN",
+      "file": "models/ispattern/scope.ergo",
+      "decl": "scopeOf",
+      "from": "if inElse { Nobody } else { WhenTrue(e) }",
+      "to": "if inElse { WhenTrue(e) } else { WhenTrue(e) }",
+      "rule": "The else runs when the condition is false, so it sees no name of it.",
+      "killers": [
+        "models/ispattern:law:ABoundNameIsNeverReadUnbound"
+      ]
+    },
+    {
+      "name": "ispattern-name-leaves-one-side-of-or",
+      "origin": "wf10 SPEC-IS-TAKES-A-PATTERN",
+      "file": "models/ispattern/scope.ergo",
+      "decl": "WhenTrue",
+      "from": "\tcase Leaf | Not | Or:\n\t\tNobody\n",
+      "to": "\tcase Leaf | Not:\n\t\tNobody\n\tcase Or{L: l}:\n\t\tWhenTrue(l)\n",
+      "rule": "A true || does not say which side was true, so the block sees no name of either.",
+      "killers": [
+        "models/ispattern:law:ABoundNameIsNeverReadUnbound"
+      ]
+    },
+    {
+      "name": "ispattern-name-bound-twice",
+      "origin": "wf10 SPEC-IS-TAKES-A-PATTERN",
+      "file": "models/ispattern/scope.ergo",
+      "decl": "Admits",
+      "from": "\tcase Leaf{Of: Binds}:\n\t\touter == Nobody\n",
+      "to": "",
+      "rule": "A name in scope is bound by no second test: the first would read the second's value.",
+      "killers": [
+        "models/ispattern:law:ABoundNameIsNeverReadUnbound"
+      ]
+    },
+    {
+      "name": "ispattern-right-of-and-refused",
+      "origin": "wf10 SPEC-IS-TAKES-A-PATTERN",
+      "file": "models/ispattern/scope.ergo",
+      "decl": "Admits",
+      "from": "Admits(r, inner(outer, WhenTrue(l)))",
+      "to": "Admits(r, outer)",
+      "rule": "A name is in scope right of && when the test left of it binds it.",
+      "killers": [
+        "models/ispattern:law:ABoundNameIsNeverReadUnbound"
+      ]
+    }
+  ]
+}
