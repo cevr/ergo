@@ -90,8 +90,7 @@ func placementStreamAttempt(p LivePlacer, req PlaceRequest, put func(frame Provi
 	let st = p.state.Get()
 	match Admit(st.Registry, st.Ledger, st.Pushes, placeToPoolRequest(req)) {
 	case AdmitHeld as held:
-		writeLog(p, PlacerLog{Event: "held", Account: "", Family: PlacementFamily(req.Driver), Status: 0})
-		PlaceHeld{RetryAtMs: held.RetryAtMs, Reason: held.Reason}
+		p.placementHeld(req, held)
 	case AdmitAllowed as allow:
 		let family = PlacementFamily(req.Driver)
 		let slot = string(allow.AccountID)
