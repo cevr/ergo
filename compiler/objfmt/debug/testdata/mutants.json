@@ -55,7 +55,7 @@
       "name": "debug-info-subprogram-named-by-symbol",
       "origin": "objfmt-debug",
       "file": "compiler/objfmt/debug/line.ergo",
-      "decl": "infoTable",
+      "decl": "lineInfoTable",
       "from": "\t\t\tname = obs.DefId[int(d)]\n",
       "to": "\t\t\tname = sym + obs.DefId[int(d)][0:0]\n",
       "rule": "A subprogram is named by its definition id, whatever its symbol is called (not-run-crunch).",
@@ -149,6 +149,7 @@
       "killers": [
         "compiler/objfmt/debug:law:TheSectionTableAloneGivesTheSections"
       ]
-    }
+    },
+    {"name":"debug-info-scans-the-definitions-for-each-function","origin":"OBJFMT-DEBUG-A-DEFINITION-IS-FOUND-BY-AN-INDEX-WHERE-DEFOF-SCANS-THE-DEFINITIONS-FOR-EACH-FUNCTION-EMITTED r1","file":"compiler/objfmt/debug/line.ergo","decl":"lineInfoTable","from":"\t\tlet (d, ok, step) = defs.obsLookup(sym)\n","to":"\t\tlet (d, ok, step) = obs.obsDefOfCount(sym)\n","rule":"infoTable builds a definition index once and looks up each function in it instead of scanning Obs definitions for every function.","killers":["compiler/objfmt/debug:law:ADefinitionIsFoundWithoutAScan"]}
   ]
 }

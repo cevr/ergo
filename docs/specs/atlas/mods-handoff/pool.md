@@ -103,3 +103,9 @@ Atlas documents: `docs/specs/atlas/spec.md` §5 and `docs/specs/atlas/machines.m
 
 - **What we measured:** the Antigravity group was held for a third day because its usage reading was old (138 minutes, against a bound of 43), with 3% of the week used. The hold says the pool reads again at its next usage read; the tool's text says the provider is read only on request, so nothing may ever renew it (inferred).
 - **For Atlas:** a hold for a stale reading must itself ask for the new reading.
+
+## Dec 30: the renewal covered one of two holds
+
+- **What we measured:** the fix that renews an old reading was installed, and the group was still held: four fresh quotes in three minutes each moved the hold one minute on and began no read.
+- **What failed:** the renewal is tied to one cause of a hold (width). A reading too old to count is refused earlier, by the pace rule, under another cause (usage unread). The law tested only the first.
+- **For Atlas:** renewal belongs to the state "this reading is too old", not to one of the refusals it can produce. Test every refusal that names a stale reading.
