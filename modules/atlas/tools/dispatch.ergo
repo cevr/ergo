@@ -241,6 +241,31 @@ type DispatchRequest {
 	MaxParallel int,
 }
 
+// afterFailedCall is state after parsed failed: a kernel call's cell may have begun before it failed, so its id is spent and no later cell takes it.
+func afterFailedCall(parsed ParsedToolCall, state ToolState) ToolState {
+	match parsed {
+	case ParsedKernel:
+		let (spent, _) = allocHandleID(state, "cell")
+		spent
+	case ParsedRead, ParsedEdit, ParsedShell, ParsedSearch, ParsedHandles, ParsedSubagent, ParsedAskUserAsync, ParsedJob:
+		state
+	}
+}
+
+// AFailedKernelCallKeepsItsCellID: the cell after a kernel call that failed has another id than the failed call's cell.
+law AFailedKernelCallKeepsItsCellID() {
+	let mem = fstest.NewMemory()
+	let port = ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}
+	let ctx = ToolContext{..kernelLawContext(), Role: subagent.RoleRoot}
+	let first = kernelLawState()
+	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}}, Approver: AlwaysDeny{Reason: "law"}, KernelPort: port } {
+		let (next, out) = ExecuteBarrierCall(llm.Call{Id: "k", Name: "kernel", Arguments: "{\"code\":\"subagents.wait\"}"}, first, ctx)
+		let (_, failed) = allocHandleID(first, "cell")
+		let (_, later) = allocHandleID(next, "cell")
+		out.Failed && later != failed
+	}
+}
+
 // ExecuteBarrierCall parses, policy-checks, and executes one sequential barrier tool call against state.
 func ExecuteBarrierCall(call llm.Call, state ToolState, ctx ToolContext) (ToolState, ToolCallOutcome) needs fs.Files | fs.Writes | exec.Runner | Approver | KernelPort {
 	let parsed = ParseToolCall(ctx.Role, call.Name, call.Arguments) catch {
@@ -253,7 +278,7 @@ func ExecuteBarrierCall(call llm.Call, state ToolState, ctx ToolContext) (ToolSt
 	}
 	let (nextState, res) = runMutatingParsed(parsed, state, ctx) catch {
 	case ToolError as e:
-		return (state, ToolCallOutcome{CallID: call.Id, Name: call.Name, Text: FormatToolError(e), Failed: true, Error: option.Some[ToolError]{Value: e}})
+		return (afterFailedCall(parsed, state), ToolCallOutcome{CallID: call.Id, Name: call.Name, Text: FormatToolError(e), Failed: true, Error: option.Some[ToolError]{Value: e}})
 	}
 	(nextState, ToolCallOutcome{CallID: call.Id, Name: call.Name, Text: res.Text, Failed: res.Failed, Error: option.None})
 }
@@ -394,8 +419,8 @@ func checkToolsYoloPhase(st1 ToolState, caps adapter.Capabilities) bool needs fs
 		llm.Call{Id: "21", Name: "shell", Arguments: "{\"command\":\"rm -rf /\"}"},
 		llm.Call{Id: "22", Name: "job", Arguments: "{\"action\":\"start\",\"id\":\"job-1\",\"command\":\"echo job-done\"}"},
 		llm.Call{Id: "23", Name: "handles", Arguments: "{\"action\":\"list\"}"},
-		llm.Call{Id: "24", Name: "kernel", Arguments: "{\"action\":\"eval\",\"cell_id\":\"c1\",\"code\":\"1 + 1\"}"},
-		llm.Call{Id: "25", Name: "kernel", Arguments: "{\"action\":\"restore\",\"cell_id\":\"c1\",\"bindings_json\":\"{}\",\"lost_bindings\":[\"tempBuf\"]}"},
+		llm.Call{Id: "24", Name: "kernel", Arguments: "{\"code\":\"1 + 1\"}"},
+		llm.Call{Id: "25", Name: "kernel", Arguments: "{\"code\":\"1 + 1\",\"description\":\"add again\",\"reset\":true}"},
 		llm.Call{Id: "26", Name: "subagent", Arguments: "{\"action\":\"spawn\",\"child_id\":\"ch-1\",\"role\":\"implementor\"}"},
 		llm.Call{Id: "27", Name: "subagent", Arguments: "{\"action\":\"open_handle\",\"child_id\":\"ch-1\",\"handle_id\":\"sub-h1\"}"},
 		llm.Call{Id: "28", Name: "subagent", Arguments: "{\"action\":\"hand_back\",\"child_id\":\"ch-1\"}"},

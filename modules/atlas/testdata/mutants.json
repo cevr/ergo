@@ -10879,6 +10879,65 @@
       "killers": [
         "modules/atlas/guard:law:WhatTheGuardCannotEvaluateIsUnknown"
       ]
+    },
+    {
+      "name": "atlas-tools-kernel-calls-share-one-cell-id",
+      "origin": "ATLAS-THE-KERNEL-TOOL-TAKES-CODE-DESCRIPTION-AND-RESET-WHERE-IT-REQUIRES-AN-ACTION-AND-SHARES-ONE-CELL-ID",
+      "file": "modules/atlas/tools/ops_runtime.ergo",
+      "decl": "RunKernel",
+      "from": "let (s1, cell) = allocHandleID(state, \"cell\")",
+      "to": "let (s1, _) = allocHandleID(state, \"cell\")\n\tlet cell = handle.HandleID(\"cell-1\")",
+      "rule": "Each kernel call of a session runs as a cell of its own id (every call runs as cell-1).",
+      "killers": [
+        "modules/atlas/tools:law:AKernelCallNeedsOnlyItsCode"
+      ]
+    },
+    {
+      "name": "atlas-tools-kernel-admits-a-field-of-the-host",
+      "origin": "ATLAS-THE-KERNEL-TOOL-TAKES-CODE-DESCRIPTION-AND-RESET-WHERE-IT-REQUIRES-AN-ACTION-AND-SHARES-ONE-CELL-ID",
+      "file": "modules/atlas/tools/schemas.ergo",
+      "decl": "parseKernelArgs",
+      "from": "if key != \"code\" &&",
+      "to": "if false && key != \"code\" &&",
+      "rule": "A kernel call that names an action, a cell id, a clock or a snapshot field is refused by that field (the field is dropped and the cell runs).",
+      "killers": [
+        "modules/atlas/tools:law:AKernelCallNeedsOnlyItsCode"
+      ]
+    },
+    {
+      "name": "atlas-tools-kernel-reset-keeps-the-session",
+      "origin": "ATLAS-THE-KERNEL-TOOL-TAKES-CODE-DESCRIPTION-AND-RESET-WHERE-IT-REQUIRES-AN-ACTION-AND-SHARES-ONE-CELL-ID",
+      "file": "modules/atlas/tools/ops_runtime.ergo",
+      "decl": "RunKernel",
+      "from": "if args.Reset {",
+      "to": "if false && args.Reset {",
+      "rule": "A kernel call with reset runs its code on an empty session (reset is ignored).",
+      "killers": [
+        "modules/atlas/tools:law:AKernelCallNeedsOnlyItsCode"
+      ]
+    },
+    {
+      "name": "atlas-tools-kernel-reset-refused-by-the-hosted-worker",
+      "origin": "ATLAS-THE-KERNEL-TOOL-TAKES-CODE-DESCRIPTION-AND-RESET-WHERE-IT-REQUIRES-AN-ACTION-AND-SHARES-ONE-CELL-ID",
+      "file": "modules/atlas/tools/ops_runtime.ergo",
+      "from": "let own = if blob == emptyKernelSession(p.Name()) {",
+      "to": "let own = if false && blob == emptyKernelSession(p.Name()) {",
+      "rule": "The hosted port gives its engine the empty session in the engine's own bytes (the engine refuses the empty blob, so every reset fails).",
+      "killers": [
+        "modules/atlas/tools:law:AKernelResetGivesTheHostedWorkerAnEmptySession"
+      ]
+    },
+    {
+      "name": "atlas-tools-kernel-failed-call-gives-its-cell-id-back",
+      "origin": "ATLAS-THE-KERNEL-TOOL-TAKES-CODE-DESCRIPTION-AND-RESET-WHERE-IT-REQUIRES-AN-ACTION-AND-SHARES-ONE-CELL-ID",
+      "file": "modules/atlas/tools/dispatch.ergo",
+      "decl": "ExecuteBarrierCall",
+      "from": "return (afterFailedCall(parsed, state), ",
+      "to": "return (state, ",
+      "rule": "The id of a kernel call that failed is not given to a later cell (the next cell takes it again).",
+      "killers": [
+        "modules/atlas/tools:law:AFailedKernelCallKeepsItsCellID"
+      ]
     }
   ]
 }

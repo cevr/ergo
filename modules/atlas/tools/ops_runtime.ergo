@@ -1,3 +1,4 @@
+import base64
 import exec
 import fs
 import fstest
@@ -12,11 +13,13 @@ import github.com/cevr/ergo/modules/atlas/questions
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/turn
 import json
+import jsonschema
 import llm
 import option
 import strconv
 import strings
 import sync
+import time
 
 func allocHandleID(state ToolState, prefix string) (ToolState, handle.HandleID) {
 	let seq = state.NextSeq
@@ -323,9 +326,23 @@ func SnapshotSession(p HostedKernelPort, sessionID handle.SessionID) kernel.Snap
 	p.Engine.Snapshot(sessionID)
 }
 
-// RestoreSession restores a snapshot on the hosted engine.
+// RestoreSession restores a snapshot on the hosted engine, which reads a session from its engine bytes alone: the empty session (emptyKernelSession) goes to it as the bytes of a worker that stored no global and ran no cell.
 func RestoreSession(p HostedKernelPort, sessionID handle.SessionID, blob kernel.SnapshotBlob) kernel.RestoreResult fails kernel.KernelError {
-	p.Engine.Restore(sessionID, blob)
+	let own = if blob == emptyKernelSession(p.Name()) {
+		kernel.SnapshotBlob{..blob, EngineBytesBase64: base64.Encode(base64.StdEncoding, "0\n"+worker.HostLine(worker.RestoreFrame{Bindings: []worker.Binding{}}))}
+	} else {
+		blob
+	}
+	p.Engine.Restore(sessionID, own)
+}
+
+// AKernelResetGivesTheHostedWorkerAnEmptySession: reset starts a cell on an empty session on the worker Atlas hosts too.
+law AKernelResetGivesTheHostedWorkerAnEmptySession() {
+	let clk = time.NewManual(0)
+	let engine = with context { time.Scheduler: clk } {
+		host.NewWiredEngine(host.NewScriptedWorkers(), host.NewWire(), func() int64 { time.Milliseconds(clk.Now()) })
+	}
+	kernelLawResetForgets(HostedKernelPort{Engine: engine})
 }
 
 // CutCell cuts a cell on the hosted engine.
@@ -338,32 +355,46 @@ func KillCell(p HostedKernelPort, cellID string) fails kernel.KernelError {
 	p.Engine.Kill(cellID)
 }
 
-type kernelEnv {
-	Args    KernelArgs,
-	State   ToolState,
-	Context ToolContext,
+// emptyKernelSession is the snapshot of a session that ran no cell, as engine's.
+func emptyKernelSession(engine string) kernel.SnapshotBlob {
+	kernel.SnapshotBlob{
+		Format:            2,
+		Engine:            engine,
+		BuildID:           "direct-loop-v1",
+		BindingsJSON:      "{}",
+		LostBindings:      []string{},
+		EngineBytesBase64: "",
+		Tasks:             []kernel.TaskRecord{},
+	}
 }
 
-func runKernelEval(env kernelEnv) (ToolState, ToolResult) fails ToolError needs KernelPort {
-	let active = activeCallHandles(env.State.Handles, env.Context.SessionID)
-	let rawReq = kernel.EvalRequest{
-		CellID:           env.Args.CellID,
-		SessionID:        env.Context.SessionID,
-		ThreadID:         env.Context.ThreadID,
-		RootThreadID:     env.Context.RootThreadID,
-		Owner:            env.Context.Owner,
-		Role:             env.Context.Role,
-		Code:             env.Args.Code,
-		ComputeMs:        env.Args.ComputeMs,
-		WaitMs:           env.Args.WaitMs,
-		AskMs:            env.Args.AskMs,
+// RunKernel runs args.Code as one cell of the thread's kernel session, under an id of the state's allocator and the kernel's own clocks; Reset puts the empty session in the session's place first.
+func RunKernel(args KernelArgs, state ToolState, ctx ToolContext) (ToolState, ToolResult) fails ToolError needs KernelPort {
+	if args.Reset {
+		let _ = KernelPort.RestoreSession(ctx.SessionID, emptyKernelSession(KernelPort.Name())) catch {
+		case kernel.KernelError as ke:
+			return ToolKernelError{Cause: ke}
+		}
+	}
+	let (s1, cell) = allocHandleID(state, "cell")
+	let req = kernel.EvalRequest{
+		CellID:           string(cell),
+		SessionID:        ctx.SessionID,
+		ThreadID:         ctx.ThreadID,
+		RootThreadID:     ctx.RootThreadID,
+		Owner:            ctx.Owner,
+		Role:             ctx.Role,
+		Code:             args.Code,
+		ComputeMs:        kernel.DefaultComputeMs(),
+		WaitMs:           kernel.DefaultWaitMs(),
+		AskMs:            kernel.DefaultAskMs(),
 		IsAutomation:     false,
-		ToolNames:        questions.FilterVisibleTools(env.Context.Role, CoreToolNames()),
-		ActiveHandles:    active,
+		ToolNames:        questions.FilterVisibleTools(ctx.Role, CoreToolNames()),
+		ActiveHandles:    activeCallHandles(s1.Handles, ctx.SessionID),
 		MaxCallWaitSteps: kernel.MaxCallWaitSteps(),
 		CallWaitSteps:    0,
 	}
-	let (nextReg, res) = KernelPort.RunCell(env.State.Handles, rawReq) catch {
+	let (nextReg, res) = KernelPort.RunCell(s1.Handles, req) catch {
 	case kernel.KernelError as ke:
 		return ToolKernelError{Cause: ke}
 	}
@@ -373,61 +404,89 @@ func runKernelEval(env kernelEnv) (ToolState, ToolResult) fails ToolError needs 
 	case kernel.EvalCompleted, kernel.EvalHanded, kernel.EvalUnfinished, kernel.EvalCut:
 		false
 	}
-	let nextState = ToolState{..env.State, Handles: nextReg}
 	let label = evalStatusLabel(res.Status)
-	(nextState, ToolResult{Text: "status=\(label) value=\(res.ValueJSON) logs=\(res.Logs)", Failed: failed})
+	(ToolState{..s1, Handles: nextReg}, ToolResult{Text: "status=\(label) value=\(res.ValueJSON) logs=\(res.Logs)", Failed: failed})
 }
 
-func runKernelRestore(env kernelEnv) (ToolState, ToolResult) fails ToolError needs KernelPort {
-	let blob = kernel.SnapshotBlob{
-		Format:            2,
-		Engine:            KernelPort.Name(),
-		BuildID:           "direct-loop-v1",
-		BindingsJSON:      env.Args.BindingsJSON,
-		LostBindings:      env.Args.LostBindings,
-		EngineBytesBase64: "",
-		Tasks:             []kernel.TaskRecord{},
+// kernelLawCall is the kernel call the model makes with raw, run against state on the bound port.
+func kernelLawCall(raw string, state ToolState) (ToolState, ToolResult) fails ToolError needs KernelPort {
+	let parsed = try ParseToolCall(subagent.RoleWorker, "kernel", raw)
+	match parsed {
+	case ParsedKernel as k:
+		try RunKernel(k.Args, state, kernelLawContext())
+	case ParsedRead, ParsedEdit, ParsedShell, ParsedSearch, ParsedHandles, ParsedSubagent, ParsedAskUserAsync, ParsedJob:
+		UnknownToolError{Name: "kernel"}
 	}
-	let rr = KernelPort.RestoreSession(env.Context.SessionID, blob) catch {
-	case kernel.KernelError as ke:
-		return ToolKernelError{Cause: ke}
-	}
-	let txt = if rr.Notice != "" { rr.Notice } else { "restored clean" }
-	(env.State, ToolResult{Text: txt, Failed: false})
 }
 
-// RunKernel dispatches eval, cut, kill, snapshot, and restore against KernelPort.
-func RunKernel(args KernelArgs, state ToolState, ctx ToolContext) (ToolState, ToolResult) fails ToolError needs KernelPort {
-	let act = args.Action
-	let env = kernelEnv{Args: args, State: state, Context: ctx}
-	if act == "eval" {
-		return try runKernelEval(env)
+func kernelLawContext() ToolContext { DefaultToolContext("/repo", adapter.ModeYolo, adapter.CapabilitiesFor(adapter.CodexDirect, false)) }
+
+func kernelLawState() ToolState { NewToolState("t", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0) }
+
+// kernelLawRefused is the field a kernel call that also has field is refused by; "" when it is not.
+func kernelLawRefused(field string) string {
+	let _ = ParseToolCall(subagent.RoleWorker, "kernel", "{\"code\":\"set a\",\"\(field)\":null}") catch {
+	case BadToolArgs as b:
+		return b.Field
+	case ToolError:
+		return ""
 	}
-	if act == "cut" {
-		let cut = KernelPort.CutCell(args.CellID, kernel.CutWaiting) catch {
-		case kernel.KernelError as ke:
-			return ToolKernelError{Cause: ke}
+	""
+}
+
+// kernelLawResetForgets is whether, on port, a cell sees what the cell before it bound, and a cell called with reset sees none of it.
+func kernelLawResetForgets(port KernelPort) bool {
+	let session = kernelLawContext().SessionID
+	with context { KernelPort: port } {
+		let (s1, _) = kernelLawCall("{\"code\":\"set a\"}", kernelLawState()) catch {
+		case ToolError:
+			return false
 		}
-		return (state, ToolResult{Text: "cut \(args.CellID) started=\(cut.Started)", Failed: false})
-	}
-	if act == "kill" {
-		KernelPort.KillCell(args.CellID) catch {
-		case kernel.KernelError as ke:
-			return ToolKernelError{Cause: ke}
+		let (s2, _) = kernelLawCall("{\"code\":\"set b\",\"description\":\"bind b\"}", s1) catch {
+		case ToolError:
+			return false
 		}
-		return (state, ToolResult{Text: "killed " + args.CellID, Failed: false})
-	}
-	if act == "snapshot" {
-		let snap = KernelPort.SnapshotSession(ctx.SessionID) catch {
-		case kernel.KernelError as ke:
-			return ToolKernelError{Cause: ke}
+		let kept = KernelPort.SnapshotSession(session) catch {
+		case kernel.KernelError:
+			return false
 		}
-		return (state, ToolResult{Text: snap.BindingsJSON, Failed: false})
+		let _ = kernelLawCall("{\"code\":\"set c\",\"reset\":true}", s2) catch {
+		case ToolError:
+			return false
+		}
+		let fresh = KernelPort.SnapshotSession(session) catch {
+		case kernel.KernelError:
+			return false
+		}
+		let seen = kept.BindingsJSON
+		let left = fresh.BindingsJSON
+		strings.Contains(seen, "\"a\"") && strings.Contains(seen, "\"b\"") && strings.Contains(left, "\"c\"") && !strings.Contains(left, "\"a\"") && !strings.Contains(left, "\"b\"")
 	}
-	if act == "restore" {
-		return try runKernelRestore(env)
+}
+
+// AKernelCallNeedsOnlyItsCode: the model calls the kernel with code and, when it wants, description and reset; a call that names a field of the host is refused by that field, each call of a session is a cell of its own, and reset starts the cell on an empty session.
+law AKernelCallNeedsOnlyItsCode() {
+	if jsonschema.TextOf(kernelToolSpec().Input) != "{\"type\":\"object\",\"properties\":{\"code\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"},\"reset\":{\"type\":\"boolean\"}},\"required\":[\"code\"]}" {
+		return false
 	}
-	BadToolArgs{Tool: "kernel", Field: "action", Reason: "expected eval | cut | kill | snapshot | restore"}
+	for field in []string{"action", "cell_id", "compute_ms", "wait_ms", "ask_ms", "bindings_json", "lost_bindings"} {
+		if kernelLawRefused(field) != field {
+			return false
+		}
+	}
+	let port = ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}
+	let handed = with context { KernelPort: port } {
+		let (s1, _) = kernelLawCall("{\"code\":\"call never\"}", kernelLawState()) catch {
+		case ToolError:
+			return false
+		}
+		let (s2, _) = kernelLawCall("{\"code\":\"call never\"}", s1) catch {
+		case ToolError:
+			return false
+		}
+		handles.ListUnified(s2.Handles, kernelLawContext().SessionID).Len()
+	}
+	handed == 2 && kernelLawResetForgets(ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})})
 }
 
 func parseChildRole(raw string) subagent.AgentRole fails ToolError {
