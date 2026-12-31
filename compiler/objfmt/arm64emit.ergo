@@ -1,4 +1,5 @@
 import bits
+import slices
 
 // Arm64Asm emits AAPCS64 little-endian machine code with label fixups and
 // relocations; it keeps Emitter. X16 and X17 (IP0, IP1) are its own
@@ -623,11 +624,42 @@ func Trap(a mut Arm64Asm) {
 	a.a64Put(a64Imm(A64Brk, uint8(0), uint8(0), 0, 0))
 }
 
+// a64Reaches is whether a B.cond holds the displacement disp: 19 signed
+// bits of instructions.
+func a64Reaches(disp int) bool {
+	disp >= -(1<<20) && disp < 1<<20
+}
+
+func a64BranchWord(disp int) uint32 fails Unencodable {
+	try A64Encode(a64Imm(A64B, uint8(0), uint8(0), disp, 0))
+}
+
+func a64CondWord(cond uint8, disp int) uint32 fails Unencodable {
+	try A64Encode(A64Inst{Form: A64BCond, Rd: uint8(0), Rn: uint8(0), Rm: uint8(0), Ra: uint8(0), Imm: disp, Imm2: 0, Cond: cond})
+}
+
+// a64Island makes the conditional jump at offset site, whose label is disp
+// bytes away and out of its reach, a B to an island appended to code: a
+// B.cond of the same condition over a B back to the word after the site,
+// then a B to the label. No word of the function moves, so an offset taken
+// before Finish (a relocation, a line row, an unwind site) stays true, and
+// B leaves the flags alone.
+func a64Island(code mut Buf, site int, disp int, cond uint8) fails Unencodable {
+	let at = code.Size()
+	code.Put32(site, try a64BranchWord(at-site))
+	code.U32(try a64CondWord(cond, 8))
+	code.U32(try a64BranchWord(site + 4 - (at + 4)))
+	code.U32(try a64BranchWord(site + disp - (at + 8)))
+}
+
+// Finish patches every branch. A conditional one out of B.cond's reach
+// goes through an island after the function's last word (a64Island); a
+// label past B's reach is Unencodable.
 func Finish(a mut Arm64Asm) ([]byte, []AsmReloc) fails UndefinedLabel | Unencodable {
 	if a.Refused.Len() > 0 {
 		return a.Refused[0]
 	}
-	let snap = a.Code.Bytes()
+	let mut code = Buf{b: a.Code.Bytes()}
 	for i in 0..a.FixupPc.Len() {
 		let lbl = a.FixupLabel[i]
 		let idx = int(lbl)
@@ -636,18 +668,22 @@ func Finish(a mut Arm64Asm) ([]byte, []AsmReloc) fails UndefinedLabel | Unencoda
 		}
 		let pc = int(a.FixupPc[i])
 		let disp = int(a.Labels[idx]) - pc
-		let orig = ReadU32At(snap, pc) catch {
+		let orig = ReadU32At(code.b, pc) catch {
 		case Short:
 			uint32(0)
 		}
-		let inst = if (orig & uint32(0xFF000010)) == uint32(0x54000000) {
-			A64Inst{Form: A64BCond, Rd: uint8(0), Rn: uint8(0), Rm: uint8(0), Ra: uint8(0), Imm: disp, Imm2: 0, Cond: uint8(orig & uint32(15))}
-		} else {
-			a64Imm(A64B, uint8(0), uint8(0), disp, 0)
+		if (orig & uint32(0xFF000010)) != uint32(0x54000000) {
+			code.Put32(pc, try a64BranchWord(disp))
+			continue
 		}
-		a.Code.Put32(pc, try A64Encode(inst))
+		let cond = uint8(orig & uint32(15))
+		if a64Reaches(disp) {
+			code.Put32(pc, try a64CondWord(cond, disp))
+		} else {
+			try code.a64Island(pc, disp, cond)
+		}
 	}
-	(a.Code.Bytes(), a.Relocs.Clone())
+	(code.b, a.Relocs.Clone())
 }
 
 // Arm64BranchesLand: in seeded code of jumps forward and back, taken and
@@ -697,6 +733,155 @@ law Arm64BranchesLand(seed uint64) {
 		}
 	}
 	true
+}
+
+// a64FarSite is one jump the far law emits: the offset of its branch word,
+// the condition that word was given (-1 for Jump) and its label.
+type a64FarSite {
+	Pc    int,
+	Cond  int,
+	Label uint32,
+}
+
+// a64FarJump emits a drawn jump to l: a Jump, a JumpIf or a FloatJumpIf,
+// whose condition is the one FCMP's flags give its relation.
+func a64FarJump(a mut Arm64Asm, r mut a64Rng, l uint32, conditional bool) a64FarSite {
+	let kind = r.a64Draw(if conditional { 1 } else { 0 }, 2)
+	if kind == 0 {
+		a.Jump(l)
+		return a64FarSite{Pc: a.Code.Size() - 4, Cond: -1, Label: l}
+	}
+	if kind == 1 {
+		let conds = []uint8{CondEq, CondNe, CondHs, CondLo, CondHi, CondLs, CondGe, CondLt, CondGt, CondLe}
+		let cond = conds[r.a64Draw(0, conds.Len()-1)]
+		a.JumpIf(cond, l)
+		return a64FarSite{Pc: a.Code.Size() - 4, Cond: int(cond), Label: l}
+	}
+	let rels = []uint8{CondEq, CondNe, CondLt, CondLe, CondGt, CondGe}
+	let holds = []int{0, 1, 4, 9, 12, 10}
+	let k = r.a64Draw(0, rels.Len()-1)
+	a.FloatJumpIf(rels[k], uint8(1), uint8(2), true, l)
+	a64FarSite{Pc: a.Code.Size() - 4, Cond: holds[k], Label: l}
+}
+
+// a64FarFill appends filler until the code is size bytes.
+func a64FarFill(a mut Arm64Asm, size int) {
+	a.Code.RawBytes(slices.Repeat([]byte{byte(0)}, size-a.Code.Size()))
+}
+
+// a64FarWord is the instruction at offset at of code, and whether it is
+// form with displacement disp and, for a B.cond, condition cond.
+func a64FarWord(code []byte, at int, form uint8, disp int, cond int) bool {
+	let w = ReadU32At(code, at) catch {
+	case Short:
+		return false
+	}
+	let i = DecodeA64(w) catch {
+	case NotA64:
+		return false
+	}
+	i.Form == form && i.Imm == disp && (form != A64BCond || int(i.Cond) == cond)
+}
+
+// a64FarLands is whether the jump s of code lands on the offset to, taken,
+// and on the word after itself when its condition fails: by one word, or,
+// for a B.cond out of reach, by an island at end or after it.
+func a64FarLands(code []byte, s a64FarSite, to int, end int) bool {
+	let disp = to - s.Pc
+	if s.Cond < 0 {
+		return a64FarWord(code, s.Pc, A64B, disp, 0)
+	}
+	if disp >= -4*262144 && disp <= 4*262143 {
+		return a64FarWord(code, s.Pc, A64BCond, disp, s.Cond)
+	}
+	let w = ReadU32At(code, s.Pc) catch {
+	case Short:
+		return false
+	}
+	let i = DecodeA64(w) catch {
+	case NotA64:
+		return false
+	}
+	let at = s.Pc + i.Imm
+		i.Form == A64B && at >= end &&
+		a64FarWord(code, at, A64BCond, 8, s.Cond) &&
+		a64FarWord(code, at+4, A64B, s.Pc+4-(at+4), 0) &&
+		a64FarWord(code, at+8, A64B, to-(at+8), 0)
+}
+
+// a64FarReach is whether a conditional jump at offset 0 of two words
+// finishes when its label is at offset to, which no code has to fill.
+func a64FarReach(to int) bool {
+	let mut a = NewArm64Asm()
+	let l = a.Label()
+	a.JumpIf(CondLt, l)
+	a.Return()
+	a.Labels[int(l)] = uint32(to)
+	let (code, _) = a.Finish() catch {
+	case UndefinedLabel | Unencodable:
+		return false
+	}
+	a64FarLands(code, a64FarSite{Pc: 0, Cond: int(CondLt), Label: l}, to, 8)
+}
+
+// Arm64FarBranchesLand: in seeded code whose jumps, taken, conditional and
+// float-conditional, forward and back, span up to twice B.cond's reach and
+// the two words on each side of its bounds, every jump lands on its label:
+// one B or B.cond where the word holds the displacement, else a B to an
+// island after the function's last word, which tests the same condition and
+// goes to the label or back to the word after the jump. Nothing else moves:
+// a Pc, a relocation and a line row taken after a far jump name the same
+// word in the finished code. A label past B's own reach stays refused.
+law Arm64FarBranchesLand(seed uint64) {
+	let mut r = a64Rng{s: seed | uint64(1)}
+	let mut a = NewArm64Asm()
+	let mut sites = []a64FarSite{}
+	let labels = []uint32{a.Label(), a.Label(), a.Label(), a.Label()}
+	a.Place(labels[0])
+	for _ in 0..r.a64Draw(0, 3) {
+		sites = sites.Append(a.a64FarJump(&r, labels[r.a64Draw(0, 3)], false))
+	}
+	// A forward jump of 2^18 - 2 to 2^18 + 1 instructions.
+	let fwd = a.a64FarJump(&r, labels[1], true)
+	sites = sites.Append(fwd)
+	for _ in 0..r.a64Draw(0, 3) {
+		sites = sites.Append(a.a64FarJump(&r, labels[r.a64Draw(0, 3)], false))
+	}
+	let pc = int(a.Pc())
+	a.Pos("far.ergo", uint32(7), uint32(1), true)
+	a.Call(uint32(3))
+	a.a64FarFill(fwd.Pc + 4*r.a64Draw(262142, 262145))
+	a.Place(labels[1])
+	for _ in 0..r.a64Draw(0, 3) {
+		sites = sites.Append(a.a64FarJump(&r, labels[r.a64Draw(0, 3)], false))
+	}
+	// A backward jump of 2^18 - 1 to 2^18 + 2 instructions; a float one's
+	// branch is the word after its FCMP.
+	let back = a.Code.Size()
+	a.Place(labels[2])
+	a.a64FarFill(back + 4*r.a64Draw(262143, 262145))
+	sites = sites.Append(a.a64FarJump(&r, labels[2], true))
+	for _ in 0..r.a64Draw(0, 3) {
+		sites = sites.Append(a.a64FarJump(&r, labels[r.a64Draw(0, 3)], false))
+	}
+	a.Place(labels[3])
+	a.Return()
+	let end = a.Code.Size()
+	let (code, rels) = a.Finish() catch {
+	case UndefinedLabel | Unencodable:
+		return false
+	}
+	for s in sites {
+		if !a64FarLands(code, s, int(a.Labels[int(s.Label)]), end) {
+			return false
+		}
+	}
+	let dbg = a.Debug()
+		a64FarWord(code, pc, A64Bl, 0, 0) &&
+		rels.Len() == 1 && int(rels[0].Off) == pc &&
+		dbg.PosPc.Len() == 1 && int(dbg.PosPc[0]) == pc &&
+		a64FarWord(code, end-4, A64Ret, 0, 0) &&
+		a64FarReach(16+4*33554431) && !a64FarReach(16+4*33554432)
 }
 
 // Arm64MoveImmMaterializes: MoveImm writes the fewest MOVZ or MOVN and
