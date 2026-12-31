@@ -1,0 +1,31 @@
+type Bad {}
+
+type Late {}
+
+func lone[E](n int, body func() int fails E) int fails E | Late {
+	if n == 0 { fail Late }
+	try body()
+}
+
+func two[T](n T, body func() T fails Bad) T fails Bad | Late {
+	if false { fail Late }
+	try body()
+}
+
+func bad() int fails Bad { fail Bad }
+
+func caught() int {
+	lone(1) { try bad() } catch { case Late: 0 } // want S103 "this catch does not handle {Bad}"
+}
+
+func written() int {
+	lone[Bad](1) { try bad() } catch { case Late: 0 } // want S103 "this catch does not handle {Bad}"
+}
+
+func closed() int {
+	two(1) { try bad() } catch { case Late: 0 } // want S103 "this catch does not handle {Bad}"
+}
+
+func whole() int {
+	lone(1) { try bad() } catch { case Late | Bad: 0 }
+}
