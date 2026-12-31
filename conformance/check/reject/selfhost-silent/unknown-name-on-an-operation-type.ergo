@@ -1,0 +1,22 @@
+import task
+import time
+
+// Speaker says.
+type Speaker {
+	// Say gives s.
+	Say(s string) string,
+}
+
+func own(l Speaker) string {
+	l.Nope() // want S104 "Speaker has no field or method Nope"
+}
+
+func imported(s time.LiveScheduler) {
+	s.Nope() // want S104 "LiveScheduler has no field or method Nope"
+}
+
+func started() needs time.Scheduler {
+	let t = task.Go() {}
+	t.Cancel() // want S104 "has no field or method Cancel"
+	t.Wait()
+}

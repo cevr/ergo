@@ -465,37 +465,134 @@ law UnionValuesHaveNoVariantsFields(n int) {
 
 // unknownMethodDiag is the message for name on a value of type xt that has
 // no such field, method or function: a scalar, a slice, a map, an array, a
-// tuple, a function, a record or a union; none for a type the typer cannot
-// answer for.
-func unknownMethodDiag(s store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], name string) option.Option[string] {
-	let base = infer.ReceiverBase(s, xt)
-	let bk = store.KindOfType(s, base)
-	if bk == store.KParam || bk == store.KSelf || bk == store.KReapplied || bk == store.KForeign {
-		return option.None
+// tuple, a function, a record, a union or an operation type; none for a type
+// the typer cannot answer for.
+func unknownMethodDiag(s mut store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], name string) option.Option[string] {
+	let base = infer.ReceiverBase(*s, xt)
+	let bk = store.KindOfType(*s, base)
+	let (path, _, _) = importedRec(*s, k, base)
+	let lacks = if bk == store.KBasic {
+		store.ArgOf(*s, base) != 0
+	} else if bk == store.KSlice || bk == store.KMap || bk == store.KArray || bk == store.KTuple || bk == store.KSig {
+		true
+	} else if bk != store.KNamed && bk != store.KInstance && bk != store.KForeign || path != "" && depOf(k, path) < 0 || ownerHasSameNamed(*s, k, base, name) {
+		false
+	} else if bk == store.KForeign || int(store.OriginOfType(*s, base).Import) == store.ForeignBit {
+		claimLookupForeignLacks(s, k, base, name)
+	} else {
+		isKnownRecord(*s, k, base) || isUnionTypeHint(*s, k, k.facts, base) || claimLookupLacksOperation(s, k, base, name, 64)
 	}
-	if bk == store.KBasic {
-		if store.ArgOf(s, base) == 0 {
-			return option.None
+	if lacks { option.Some{Value: "\(typeText(*s, k, t, xt)) has no field or method \(name)"} } else { option.None }
+}
+
+// claimLookupOpReceiver is a value of type of in the law below: has is the
+// names a dot call on it reaches; told is whether any other name is refused.
+type claimLookupOpReceiver { of string, has []string, told bool }
+
+// UnknownNamesOnOperationTypesAreRefused: a name that a value's operation
+// type does not declare, include or have a function for is S104 at the name,
+// called or not, and every name it has is admitted (types.md, Methods 1): on
+// an operation type of the package, of an import and of the prelude, generic
+// or not, and on a record of the prelude. A type that includes one this
+// package cannot read (Loose) refuses nothing, for the name may be there.
+// The reference is each receiver's names, as the Go checker answers.
+law UnknownNamesOnOperationTypesAreRefused(n int, called bool) {
+	let prelude = "type Closer { Close() int }\ntype Held[T] { Wait() T, Stop() int, ..Closer }\ntype hidden { hide() int }\ntype Loose { Free() int, ..hidden }\ntype Live { N int }\nfunc Tick(l Live) int { 1 }\n"
+	let lib = "type Speaker { Say() int }\ntype Folder[T] { Fold() T }\nfunc Twice(s Speaker) int { 2 }\nfunc Thrice[T](f Folder[T]) int { 3 }\n"
+	let receivers = []claimLookupOpReceiver{
+		claimLookupOpReceiver{of: "Own", has: []string{"Mine()", "Stop()", "Close()", "double()"}, told: true},
+		claimLookupOpReceiver{of: "Box[int]", has: []string{"Get()", "size()"}, told: true},
+		claimLookupOpReceiver{of: "lib.Speaker", has: []string{"Say()", "Twice()"}, told: true},
+		claimLookupOpReceiver{of: "lib.Folder[int]", has: []string{"Fold()", "Thrice()"}, told: true},
+		claimLookupOpReceiver{of: "Held[int]", has: []string{"Wait()", "Stop()", "Close()"}, told: true},
+		claimLookupOpReceiver{of: "Live", has: []string{"N", "Tick()"}, told: true},
+		claimLookupOpReceiver{of: "Loose", has: []string{"Free()"}, told: false},
+	}
+	let mut src = "import lib\ntype Own { Mine() int, ..Held[int] }\ntype Box[T] { Get() T }\nfunc double(o Own) int { 2 }\nfunc size[T](b Box[T]) int { 1 }\n"
+	let mut want = []string{}
+	for i, r in receivers {
+		let at = ((n % r.has.Len()) + r.has.Len()) % r.has.Len()
+		src = src + "func f\(i)(v \(r.of)) {\n\tlet _ = v.\(r.has[at])\n\tlet _ = v."
+		if r.told {
+			want = want.Append("\(src.Len()) S104 \(r.of) has no field or method Nope")
 		}
-		return option.Some{Value: "\(typeText(s, k, t, xt)) has no field or method \(name)"}
+		src = src + "Nope\(if called { "()" } else { "" })\n}\n"
 	}
-	if bk == store.KSlice || bk == store.KMap || bk == store.KArray || bk == store.KTuple || bk == store.KSig {
-		return option.Some{Value: "\(typeText(s, k, t, xt)) has no field or method \(name)"}
+	claimLookupOpDiags(src, lib, prelude) == strings.Join(want, "\n")
+}
+
+// claimLookupOpDiags is the findings, with their offsets, in the package src
+// over the import lib and a prelude whose types stand in the foreign table.
+func claimLookupOpDiags(src string, lib string, prelude string) string {
+	let dep = depPkg("lib", lib)
+	let iface = types.Interface(dep.S, dep.K.Parsed, dep.K.Kinds, dep.K.Ext, dep.K.Foreign, []types.Iface{})
+	let foreign = slices.Transform([]string{"Closer", "Held", "Loose", "Live"}, func(name string) types.Foreign { types.Foreign{Qual: "-", Name: name, Arity: if name == "Held" { 1 } else { 0 }, Path: "prelude", Print: name, Key: "prelude.\(name)", Variants: []int{}, VarArgs: [][]int{}} })
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(dep.S)}, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{iface}), foreign, []types.Iface{iface}, false)
+	let t = Check(&s, WithDeps(k0, []Dep{dep, depPkg("prelude", prelude)}))
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
 	}
-	if bk == store.KNamed || bk == store.KInstance {
-		if bk == store.KInstance {
-			let o = store.OriginOfType(s, base)
-			if int(o.Import) == store.ForeignBit || int(o.Import) > k.Ifaces.Len() {
-				return option.None
+	for d in t.ExactDiags {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}
+
+// claimLookupForeignLacks is whether base, a type of the foreign table (the
+// prelude's Task, the LiveScheduler an alias of time names), is a record or
+// an operation type a loaded package declares without name.
+func claimLookupForeignLacks(s mut store.Store, k Pkg, base dense.ID[store.TKey], name string) bool {
+	match fieldNames(*s, k, base) {
+	case option.Some{Value: fields}:
+		!slices.Contains(fields, name)
+	case option.None:
+		claimLookupLacksOperation(s, k, base, name, 64)
+	}
+}
+
+// claimLookupLacksOperation is whether the operation type op has no
+// operation name, of its own or of a type it includes. It is false where
+// that cannot be told: op is no operation type, or an operation type it
+// includes, at most depth deep, is not loaded.
+func claimLookupLacksOperation(s mut store.Store, k Pkg, op dense.ID[store.TKey], name string, depth int) bool {
+	let role = match callRoleOf(s, k, op) {
+	case option.Some{Value: r}:
+		r
+	case option.None:
+		return false
+	}
+	if depth <= 0 || role.Includes.Len() != claimLookupIncludes(*s, k, op, role) {
+		return false
+	}
+	for m in role.Members {
+		if m.Name == name {
+			return false
+		}
+	}
+	for inc in role.Includes {
+		if !claimLookupLacksOperation(s, k, inc, name, depth-1) {
+			return false
+		}
+	}
+	true
+}
+
+// claimLookupIncludes is how many operation types the declaration of op
+// includes: role, op's role as this package reads it, leaves out one whose
+// type does not port.
+func claimLookupIncludes(s store.Store, k Pkg, op dense.ID[store.TKey], role types.Role) int {
+	let owner = ownerOf(s, k, op)
+	if owner >= 0 {
+		for r in k.Deps[owner].K.Roles {
+			if r.Name == role.Name {
+				return r.Includes.Len()
 			}
-			if int(o.Import) > 0 && depOf(k, k.Ifaces[int(o.Import)-1].Path) < 0 {
-				return option.None
-			}
 		}
-		if isOpType(s, k, base) || !isKnownRecord(s, k, base) && !isUnionTypeHint(s, k, k.facts, base) || ownerHasSameNamed(s, k, base, name) {
-			return option.None
-		}
-		return option.Some{Value: "\(typeText(s, k, t, xt)) has no field or method \(name)"}
 	}
-	option.None
+	role.Includes.Len()
 }
