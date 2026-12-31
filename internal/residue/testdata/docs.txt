@@ -174,6 +174,7 @@ docs/specs/crypto-tls.md	-	native crypto primitives and constant-time rules, TLS
 docs/specs/custom-lint.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/formatting.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/go-left-shards.md	-	the go-left and go-frozen ledgers as shards keyed by top tree and retiring unit: readers, invariants, the longest-glob owner rule, migration and units
+docs/specs/is-pattern.md	-	a pattern right of `is`: what it takes, where a bound name lives, the brace in a header, its meaning as a match, what ergo fix rewrites, and the units that build it
 docs/specs/laws/one-law-syntax.md	-	one syntax for every law: always and sometimes over what a law's place quantifies, the fold of reaches, which machine forms leave the machine, and the units that build it
 docs/specs/native-backend/actor-rows.md	-	std/actor's 27 extern ops and 35 laws mapped onto nativert actor.{h,c}: spec and state layout, the gaps, and units AR-1 to AR-12
 docs/specs/native-backend/architecture.md	-	native ELF64/Mach-O64/.wasm backend architecture, 16B Perceus RC ABI, arenas, actor heaps, fiber scheduler, C & TS FFI, and Stage-0 Go deletion criteria

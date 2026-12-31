@@ -779,6 +779,22 @@ For the test of a variant, `x is V` (the same document, The word `is`):
 
 Taken: the word and its place from Kotlin and C#; the meaning from Elixir and Rust, where the test is its match and nothing more; the lowering from Gleam and ReScript, a tag test with no value built. Refused: patterns on the right (a second place to write `match`), `!is` (a second way to write `!(x is V)`), and narrowing.
 
+### Pattern tests in conditions, 2026-12-30
+
+Read for [a pattern right of `is`](docs/specs/is-pattern.md); its Prior art section shows each in source.
+
+| Source | What it binds, and where the name lives | What it becomes | Taken or refused |
+|---|---|---|---|
+| Java: [JEP 394](https://openjdk.org/jeps/394); [JLS 21, 6.3.1 and 6.3.2](https://docs.oracle.com/javase/specs/jls/se21/html/jls-6.html); javac `7d437136`, `comp/TransPatterns.java:205-220` | `e instanceof P`: "in scope where it has definitely matched": right of `&&`, the block; also through `!` and `\|\|` when false, and after an early return | a type test and a cast to a new local, joined by `&&` | taken: names given when true, and one name by both sides refused. Refused: names given when false |
+| C#: [the standard](https://github.com/dotnet/csharpstandard/tree/40711932) `40711932`, `variables.md`, `patterns.md`; csharplang `proposals/csharp-9.0/patterns3.md:200`; roslyn `3d56c95b`, `LocalRewriter_IsPatternOperator.cs:129` | `e is P`: declared for the statement, "definitely assigned when true" | the decision graph of a `switch` with a true and a false label | taken: one word, any pattern. Refused: a name in scope with no value |
+| Rust: [the Reference](https://github.com/rust-lang/reference/tree/e88e8314) `e88e8314`, `if-expr.md` | `if let P = e && c`: "available for the next condition operand and the consequent block" | nested `if let`, each a `match` | taken: the region, and the match as the meaning. Refused: no `\|\|` beside a pattern |
+| Swift: [the book](https://github.com/swiftlang/swift-book/tree/16a2a4ca) `16a2a4ca`, `Statements.md`, `Patterns.md:311` | `if case P = e, c`: the later conditions and the block; `guard case`: after it | a branch on the enum's case | refused: a condition list that is no expression |
+| Dart: [the feature specification](https://github.com/dart-lang/language/tree/34bb30f6) `34bb30f6`, `feature-specification.md:1424` | `if (e case P when c)`: the guard and the then branch, not the else | a match with one case | agrees on the region. Refused: a second word for `&&` |
+| Kotlin: [typecasts](https://github.com/JetBrains/kotlin-web-site/tree/08d2216f) `08d2216f` | nothing: `is` changes the subject's type where it cannot have changed | a type test, and casts at the reads | refused: one name with two types |
+| Gleam `eafbd0be`, `compiler-core/src/javascript/tests/snapshots` (`guard_variable_only_brought_into_scope_when_needed_1`) | `case` with a guard: the guard and the arm. No `if` | an `if` chain; the name is a `let` before the guard's `if` | taken: the lowering |
+| ReScript `2079b237`; [pattern matching](https://rescript-lang.org/docs/manual/pattern-matching-destructuring/) | `switch` with `\| P if c`: the guard and the arm | a tag comparison, then an `if` | taken: the lowering |
+| Elixir `7021d836`, `lib/elixir/lib/kernel.ex` | `match?(P when c, e)`: the guard only | a `case` with `true` and `_ -> false` | taken: outside a condition nothing leaves the test |
+
 ## To survey
 
 - Make the [Effect language/library partition](docs/research/effect-language-boundary.md) executable through common typed functions, rows and ownership rather than library-specific compiler branches. Preserve automatic Go standard-protocol interoperability through the [finite four-unit contract](docs/spec/interop.md): method-set assignability, native values, partial results and explicit lifetime/cancellation contracts. Installed Go1.27.0 `src/io`, `src/io/fs`, `src/os`, `src/net`, `src/context` and `src/go/types` ground the acceptance cases. Current primitive imports establish none of the wider host-object guarantees.
