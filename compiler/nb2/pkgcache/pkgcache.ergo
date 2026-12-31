@@ -895,7 +895,7 @@ func pkgcacheScanAssets(dir string, files []pkgcacheFile, imports []string) (str
 	let mut refs = []pkgcacheAssetRef{}
 	let mut scanned = []string{}
 	for pat in pats {
-		if strings.Contains(pat, "*") {
+		if strings.Contains(pat, "*") || strings.Contains(pat, "?") || strings.Contains(pat, "[") || strings.HasPrefix(pat, "all:") {
 			continue
 		}
 		scanned = scanned.Append(pat)
@@ -940,10 +940,13 @@ func pkgcacheVerifyAssets(dir string, refs []pkgcacheAssetRef, scanned []string)
 			}
 			continue
 		}
-		let sub = filepath.Join([]string{dir, ref.Pattern})
-		let mut tf = []pkgcacheAssetFile{}
-		if !pkgcacheCollectTree(sub, "", &tf) {
+		let files = load.ReadAssetTree(dir, ref.Pattern) catch {
+		case load.AssetEscapes | load.AssetIsDir | load.AssetUnreadable:
 			return false
+		}
+		let mut tf = []pkgcacheAssetFile{}
+		for f in files {
+			tf = tf.Append(pkgcacheAssetFile{RelPath: f.RelPath, Digest: hex.Encode(sha256Sum(f.Bytes.Text()))})
 		}
 		let want = slices.SortFunc(slices.Clone(ref.Files), func(a pkgcacheAssetFile, b pkgcacheAssetFile) int {
 			strings.Compare(a.RelPath, b.RelPath)

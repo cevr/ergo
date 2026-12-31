@@ -84,6 +84,30 @@
       "killers": [
         "compiler/nb2/pkgcache:law:ABuildRecordChangedOrCutAtAnyByteIsAMiss"
       ]
+    },
+    {
+      "name": "pkgcache-tree-pattern-read-as-a-folder",
+      "origin": "wf10 NB2-PKGCACHE-A-PACKAGE-THAT-EMBEDS-A-GLOB-HITS-THE-BUILD-CACHE-WHERE-IT-MISSES-ON-EVERY-BUILD r1",
+      "file": "compiler/nb2/pkgcache/pkgcache.ergo",
+      "decl": "pkgcacheVerifyAssets",
+      "from": "\t\tlet files = load.ReadAssetTree(dir, ref.Pattern) catch {\n\t\tcase load.AssetEscapes | load.AssetIsDir | load.AssetUnreadable:\n\t\t\treturn false\n\t\t}\n\t\tlet mut tf = []pkgcacheAssetFile{}\n\t\tfor f in files {\n\t\t\ttf = tf.Append(pkgcacheAssetFile{RelPath: f.RelPath, Digest: hex.Encode(sha256Sum(f.Bytes.Text()))})\n\t\t}\n",
+      "to": "\t\tlet sub = filepath.Join([]string{dir, ref.Pattern})\n\t\tlet mut tf = []pkgcacheAssetFile{}\n\t\tif !pkgcacheCollectTree(sub, \"\", &tf) {\n\t\t\treturn false\n\t\t}\n",
+      "rule": "pkgcacheVerifyAssets resolves tree asset patterns through load.ReadAssetTree rather than joining the pattern to dir and calling pkgcacheCollectTree, so unchanged glob and all: embeds hit the build cache.",
+      "killers": [
+        "compiler/nb2/pkgcache:law:AnUnchangedTreePatternHitsTheBuildCache"
+      ]
+    },
+    {
+      "name": "pkgcache-tree-refs-not-compared",
+      "origin": "wf10 NB2-PKGCACHE-A-PACKAGE-THAT-EMBEDS-A-GLOB-HITS-THE-BUILD-CACHE-WHERE-IT-MISSES-ON-EVERY-BUILD r1",
+      "file": "compiler/nb2/pkgcache/pkgcache.ergo",
+      "decl": "pkgcacheVerifyAssets",
+      "from": "\t\tlet files = load.ReadAssetTree(dir, ref.Pattern) catch {\n\t\tcase load.AssetEscapes | load.AssetIsDir | load.AssetUnreadable:\n\t\t\treturn false\n\t\t}\n\t\tlet mut tf = []pkgcacheAssetFile{}\n\t\tfor f in files {\n\t\t\ttf = tf.Append(pkgcacheAssetFile{RelPath: f.RelPath, Digest: hex.Encode(sha256Sum(f.Bytes.Text()))})\n\t\t}\n\t\tlet want = slices.SortFunc(slices.Clone(ref.Files), func(a pkgcacheAssetFile, b pkgcacheAssetFile) int {\n\t\t\tstrings.Compare(a.RelPath, b.RelPath)\n\t\t})\n\t\tif tf.Len() != want.Len() {\n\t\t\treturn false\n\t\t}\n\t\tfor i in 0..tf.Len() {\n\t\t\tif tf[i].RelPath != want[i].RelPath || tf[i].Digest != want[i].Digest {\n\t\t\t\treturn false\n\t\t\t}\n\t\t}\n",
+      "to": "\t\tcontinue\n",
+      "rule": "pkgcacheVerifyAssets compares the sorted RelPath and digest of load.ReadAssetTree against the cached entry's AssetRefs rather than answering true for every tree, so adding, changing, or removing a selected file misses the build cache.",
+      "killers": [
+        "compiler/nb2/pkgcache:law:AnUnchangedTreePatternHitsTheBuildCache"
+      ]
     }
   ]
 }
