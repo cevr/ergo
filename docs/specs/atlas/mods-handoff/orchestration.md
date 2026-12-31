@@ -103,3 +103,7 @@ The opener for held starts was rebuilt to stay on time under stalls: one queue e
 ## Dec 30: landings without parallel boxes
 
 - **What we measured:** with the cloud boxes gone, merges on the largest repository fell from 62 to 6 in a day, with 82 finished heads waiting. The answer under way is one queue: batch many heads, run one verification that is also the landing, and drain its list from three machines. The first batch had run 81 of 125 lines at the reading, 75% of the time the same heads would take one by one.
+
+## Dec 31: multi-slot local batch landings
+
+- **What we measured:** with cloud boxes still unavailable (63 failed trial-check creations and 2 failed snapshot refreshes against free-tier limits), batching heads into a single combined verification-and-landing run lifted merges on the largest repository from 6 to 17 in 24 hours (31.5M tokens per merge, down from 121M), while a 63-line batch took over 9.3 hours across 6 local slots (51 of 63 lines finished).

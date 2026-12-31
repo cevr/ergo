@@ -180,3 +180,9 @@ Atlas document: `modules/atlas/cache/RULES.md` (with `docs/specs/atlas/spec.md` 
 - **What we measured:** three hosts, 91.8M tokens written: 83% new text, 3% expired caches, 14% folds, compactions and other prefix changes. Total efficiency 95.31%, 97.65% and 95.87%; counting only expired writes, 99.92%, 99.82% and 99.86%.
 - **Largest avoidable cause:** two installs, 1.74M written. On the busiest host 71 workers whose turn had ended over an hour before were woken, although only 3 of their shells had been cut.
 - **Still open:** a restart notice should go only to a session that lost something.
+
+## Measured Dec 31: tool_updates broke every keep-warm ping
+
+- **What we measured:** three hosts, 66.5M tokens written: 79% new text (52.4M, made of 18.3M chars of cell code, 8.0M chars of user and synthetic letters, 2.0M chars of assistant text and 0.24M chars of stored cell output), 8.6% expired caches (5.72M, up from 3.07M), and 12.5% deliberate folds, compactions and two login moves. Unintended prefix breaks: 0 on every host. Total efficiency 96.38%, 96.52% and 95.52%; counting only expired writes, 99.79%, 99.34% and 99.80%.
+- **What failed (3.64M written):** an upstream merge turned `tool_updates` on by default. Primary requests now run `ToolState.apply`, which canonicalizes tool JSON key order and replays the stored tool baseline, while `SessionGenerate` (used by runtime keep-warm pings) skips `ToolState.apply`. Starting 55 minutes after the install, the ping guard refused 102 of 102 keep-warm pings across all three hosts for a changed prefix on the first tool and disarmed every schedule.
+- **For Atlas:** keep-warm pings and compactions must pass through the exact read-only request-shaping pipeline as primary turns, proven by a byte-identical prefix law across `primary`, `generate` and `compaction`.

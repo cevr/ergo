@@ -76,3 +76,9 @@ Atlas documents: `docs/specs/atlas/kernel/spec.md` and `docs/specs/atlas/machine
 
 - **What we measured:** a verifier's test program looped at full speed for 2 h 49 min. Its session was idle, waiting for the program's end, and no notice went out; the orchestrator found it by looking.
 - **For Atlas:** a background command with no new output for a set time sends its session one notice. It kills nothing.
+
+## Dec 31: empty wake_cancel calls, surviving restart waits, and empty monitors
+
+- **What we measured:** empty root wakes fell from 99 (19.4M prompt tokens) to 54 (11.5M); 20 of 32 on one host came from a single CI monitor firing on an empty watch list. One install woke 11 workers idle over an hour (0.25M written, 8.3M prompt) whose detached processes had survived.
+- **What failed:** calling `wake_cancel` with an empty object silently cancelled all four standing recurring alarms on a root session for a second time.
+- **For Atlas:** `wake_cancel` requires an explicit handle id (or an explicit `all: true` flag), never defaulting to all alarms of the session; a monitor whose command reports an empty watch list suspends or coalesces without waking its parent; and a restart wakes no finished worker whose awaited processes and monitors are all alive.

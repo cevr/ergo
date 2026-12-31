@@ -86,6 +86,9 @@ Sources: the riffs' proposals file (folded in whole), the daily and weekly riffs
 | Dec 30 daily #1 | A restart does not wake a finished worker whose waits all survived it | not built | filed Dec 30 (71 workers idle over an hour woken by two installs, 1.22M written, 76.2M prompt tokens; 3 shells were cut) |
 | Dec 30 daily #2 | Every hold for an old Antigravity reading starts the read | not built | filed Dec 30 (four fresh quotes in three minutes, each held one minute on, none beginning a read) |
 | Dec 30 daily #3 | A root's compaction does not freeze its server | not built | filed Dec 30 (stalls of 26.8 s and 20.1 s, 54 s and 31 s after the longest session's compaction) |
+| Dec 31 daily #1 | Keep-warm `generate` requests replay `ToolState` read-only so `tool_updates` does not break every ping | not built | filed Dec 31 (102 of 102 pings refused across all three hosts after `b00a451ab3`, 3.64M write tokens in 107 expired-while-pending turns) |
+| Dec 31 daily #2 | A restart leaves finished workers asleep when their waits survived, and `wake_cancel` requires an `id` or `all: true` | not built | filed Dec 31 (folds Dec 30 #1: 11 idle >1 h workers woken, 0.25M write / 8.3M prompt; plus `wake_cancel({})` wiped four standing alarms a second time) |
+| Dec 31 daily #3 | A retried `--merge` gate runs the branch's last red line before `owed` and fails fast | not built | filed Dec 31 (three 84-min red lands blocked `mods` for 24 h; `owed` ran 3,223 s before `scenarios` failed in 1,006 s) |
 
 ## For Atlas
 

@@ -70,3 +70,8 @@ Atlas documents: `docs/specs/atlas/machines.md` (14 Ergo machines, 203 laws, wit
   2. A test's reads raced a real 300 ms timer against a spawned command (`31de6f61`). Now the reads run on a test clock, and only the hanging command times out.
   3. A test started a file write without waiting for it, so the code under test could read a home with no login file (`4977ff59`).
 - **Rule:** a wait in a test waits on the event, never on a time. A merge check's selection only ever widens, and a red at main after a green check is a selection bug to fix before anything else lands. (measured)
+
+## Dec 31: wall-time scenario failures and 84-minute red merge retries
+
+- **What we measured:** three consecutive merge-check attempts on a joined branch failed overnight at 84 minutes (`5,057 s`) each, blocking all lands for 24 hours. In the third run `owed` ran `3,223 s` green before `scenarios` (`1,006 s`) failed on one wall-time check (`-1,619 ms`); earlier, an iOS simulator on the same machine turned four merge checks red on wall-time laws, and a lagging load average misjudged when the machine had settled.
+- **For Atlas:** scenario laws judge virtual or causal order rather than wall-clock deadlines; and a retried merge gate runs the branch's previously failing line first and fails fast before the long acceptance sweep.
