@@ -66,7 +66,6 @@ var inlinePaths = []string{
 // lowering gives each a wrong value or a wrong defect report, by the cause written beside it. The
 // change that fixes a cause removes its entry.
 var irKnownWrong = map[string]string{
-	"keep":          "splice (ir_forms_inline.go) puts a caller's local in place of a parameter the body only reads, though the body writes that local through another argument, a borrow of it",
 	"spill":         "ordered (ir_order.go) gives an operand a temporary only when a later one writes statements, so Go may read a place after a later operand's call wrote it",
 	"literal-frame": "a defect inside a function literal (the poke and guarded endings): the literal's Go frame is not at the position of its call, so the report's rule for such a frame (runtime/v1/exit.go, add) does not drop it and the report holds one frame too many",
 }
