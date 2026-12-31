@@ -1,7 +1,6 @@
 import compiler/check/expr
 import compiler/check/facts
 import compiler/check/load
-import compiler/check/modcheck
 import compiler/check/store
 import compiler/syntax
 import dense
@@ -435,11 +434,10 @@ law ParamWhereBoundsTopLevelAndMemberLaws() {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch {
-		case LoadError:
-			return false
-		}
+	let loaded = loadFixture("ParamWhereBoundsTopLevelAndMemberLaws", mem, "/ws", "", []string{"./demo"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	if sum.Total != 4 || sum.Holds != 3 || sum.Refused != 0 || sum.Disagree != 1 {
@@ -493,11 +491,10 @@ law UnsupportedParamWhereStaysRefused() {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch {
-		case LoadError:
-			return false
-		}
+	let loaded = loadFixture("UnsupportedParamWhereStaysRefused", mem, "/ws", "", []string{"./demo"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	sum.Total == 1 && sum.Refused == 1 && sum.Results.Len() == 1 && sum.Results[0].InterpWhy == "law: parameter where clause"
@@ -524,11 +521,10 @@ law DurationAndRuneParamWhereLawsHold(seed int) {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch {
-		case LoadError:
-			return false
-		}
+	let loaded = loadFixture("DurationAndRuneParamWhereLawsHold", mem, "/ws", "", []string{"./demo"}, "S108") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	if sum.Total != 3 || sum.Holds != 2 || sum.Disagree != 1 || sum.Refused != 0 {

@@ -1,5 +1,4 @@
 import bench
-import compiler/check/modcheck
 import compiler/driver
 import compiler/nativert
 import compiler/nb2/backend
@@ -109,7 +108,7 @@ func buildNativeStdDriver(src string, stdHost fs.Files) (string, string) {
 	case fs.Denied | fs.Failed:
 		return ("", "mkdir /ws/app")
 	}
-	mem.WriteFile("/ws/ergo.mod", "module benchdrv\n") catch {
+	mem.WriteFile("/ws/ergo.mod", "module benchdrv\n\ntrust go benchdrv\n") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return ("", "write ergo.mod")
 	}
@@ -122,11 +121,9 @@ func buildNativeStdDriver(src string, stdHost fs.Files) (string, string) {
 		return ("", "read native.externs")
 	}
 	let ov = stdBenchOverlay{primary: mem, std: stdHost}
-	let loaded = with context { fs.Files: ov, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "/std", []string{"./app"}) catch {
-		case LoadError as e:
-			return ("", "LoadPackages: " + e.Why)
-		}
+	let loaded = loadFixtureOver("benchdrv", ov, "/ws", "/std", []string{"./app"}, "", []string{"/ws"}) catch {
+	case LoadError as e:
+		return ("", "LoadPackages: " + e.Why)
 	}
 	let img = backend.BuildFor(emit.LinuxAmd64, loaded.Program, "benchdrv/app", externs, []driver.CLink{}) catch {
 	case backend.Refused as r:

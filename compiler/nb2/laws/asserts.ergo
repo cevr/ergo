@@ -481,7 +481,7 @@ law FailingAssertReportsFailLine() {
 		return false
 	}
 	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"})
+		loadFixture("FailingAssertReportsFailLine", mem, "/ws", "", []string{"./demo"}, "")
 	} catch {
 	case LoadError:
 		return false
@@ -798,7 +798,7 @@ law HarnessedTestDrawsAndShrinksFailure(bound int where 2 <= bound && bound <= 2
 		}
 	}
 	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./..."})
+		loadFixture("HarnessedTestDrawsAndShrinksFailure", mem, "/ws", "", []string{"./..."}, "")
 	} catch {
 	case LoadError:
 		return false
@@ -875,7 +875,7 @@ law UncaughtTryAndCustomHarnessFailureReportCleanly(code int where -50 <= code &
 		}
 	}
 	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./..."})
+		loadFixture("UncaughtTryAndCustomHarnessFailureReportCleanly", mem, "/ws", "", []string{"./..."}, "")
 	} catch {
 	case LoadError:
 		return false

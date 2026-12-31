@@ -1,4 +1,3 @@
-import compiler/check/modcheck
 import compiler/nativert
 import compiler/nb2/interp
 import compiler/nb2/mir
@@ -90,12 +89,10 @@ test NativeRouteRunsMemberLawOverSelf {
 		assert false
 		return
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch {
-		case LoadError:
-			assert false
-			return
-		}
+	let loaded = loadFixture("NativeRouteRunsMemberLawOverSelf", mem, "/ws", "", []string{"./demo"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return
 	}
 	let sum = with onNativeHost {
 		let dir = os.Self.HomeDir() catch {

@@ -788,7 +788,7 @@ func lawsTypeCacheFixture(withRef bool, variants int, nLaws int) option.Option[L
 	for i in 0..variants {
 		let fty = if withRef && i%2 == 0 { "Small" } else { "int" }
 		depSrc = depSrc + "type R" + strconv.Itoa(i) + " { A " + fty + " }\n"
-		parts = parts.Append("dep.R" + strconv.Itoa(i))
+		parts = parts.Append("W" + strconv.Itoa(i) + "{ V dep.R" + strconv.Itoa(i) + " }")
 	}
 	let mut appSrc = "import demo/dep\n\ntype Req = " + strings.Join(parts, " | ") + "\n\n"
 	for li in 0..nLaws {
@@ -807,7 +807,7 @@ func lawsTypeCacheFixture(withRef bool, variants int, nLaws int) option.Option[L
 		return option.None
 	}
 	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./dep", "./app"}) catch {
+		loadFixture("lawsTypeCacheFixture", mem, "/ws", "", []string{"./dep", "./app"}, "") catch {
 		case LoadError:
 			return option.None
 		}
@@ -816,7 +816,7 @@ func lawsTypeCacheFixture(withRef bool, variants int, nLaws int) option.Option[L
 }
 
 // BuildParamRefCallsTypeAtAtMostOncePerPackage: across a 2-package program
-// whose laws take an n-variant union of foreign records, buildParamRef and
+// whose laws take a union of n variants that each hold a foreign record, buildParamRef and
 // selectLaws perform 0 foreign load.TypeAt calls when refs is empty, and at
 // most one load.TypeAt call per package (<= loaded.Program.Loaded.Len()) when
 // refinements exist, while producing identical ParamRef trees.
@@ -902,7 +902,8 @@ law BuildParamRefCallsTypeAtAtMostOncePerPackage() {
 		} else {
 			emptyParamRef()
 		}
-		wantCh = wantCh.Append(ParamRef{Key: "", Children: []ParamRef{leaf}})
+		let record = ParamRef{Key: "", Children: []ParamRef{leaf}}
+		wantCh = wantCh.Append(ParamRef{Key: "", Children: []ParamRef{record}})
 	}
 	let wantPR = ParamRef{Key: "", Children: wantCh}
 	for c in ownFull {
@@ -1066,7 +1067,7 @@ let leftOutUnbound = []string{"law N() { Meter.Get() == 1 }\n", "func call(f fun
 // and unbound, which leaves Meter unbound, is refused by a checker or by the
 // runner naming Meter: never run.
 func leftOutStaysRefused(unbound string) bool {
-	let s = match warmLawSummary(leftOutSrc([]uint8{})+"\n"+unbound, Options{..DefaultOptions(""), RunNative: false}) {
+	let s = match lawsRefusedSummary(leftOutSrc([]uint8{})+"\n"+unbound, Options{..DefaultOptions(""), RunNative: false}, "S102") {
 	case option.Some as v:
 		v.Value
 	case option.None:
@@ -1196,7 +1197,7 @@ func contextLawVerdict(n uint8, inBody bool) option.Option[LawResult] {
 		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
 	}
 	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "/std", []string{"./demo"}) catch { case LoadError: return option.None }
+		loadFixture("contextLawVerdict", mem, "/ws", "/std", []string{"./demo"}, "") catch { case LoadError: return option.None }
 	}
 	lawResultNamed(RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false}), "L")
 }
@@ -1699,7 +1700,7 @@ func lawsPatSeq(d mut lawsPatDraw, depth int) string {
 // (lo > hi) is refused by the checker (S108), so no TWhere holds.
 law ARefinementsLawIsListedAndJudged(lo int8, hi int8) {
 	let src = "type T int where \(lo) <= it && it <= \(hi)\n"
-	let s = match warmLawSummary(src, Options{..DefaultOptions(""), RunNative: false}) {
+	let s = match lawsRefusedSummary(src, Options{..DefaultOptions(""), RunNative: false}, if lo > hi { "S108" } else { "" }) {
 	case option.Some as x:
 		x.Value
 	case option.None:
@@ -2109,7 +2110,7 @@ law InterpDisagreementNamesTheEscapedFailure(code int where -50 <= code && code 
 		}
 	}
 	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"})
+		loadFixture("InterpDisagreementNamesTheEscapedFailure", mem, "/ws", "", []string{"./demo"}, "")
 	} catch {
 	case LoadError:
 		return false
@@ -2177,26 +2178,24 @@ func trimProgram(loaded Loaded, rootPath string) load.Program {
 
 // lawsAssetSrc is a package whose operation type Src has the member law L,
 // run under the provider context on, that reads count (1 to 3) files
-// fI.txt, each through embed.File[string] at its drawn place (digit I of
-// places in base 3): 0 in L's body, 1 in a helper L calls, 2 in a
-// package-level let; each read equals the file's text, lawsAssetText(I, k).
+// fI.txt, each through a package-level let whose whole initializer is the
+// embed.File[string] (the only place the checker takes one), read at its
+// drawn place (digit I of places in base 2): 0 in L's body, 1 in a helper L
+// calls; each read equals the file's text, lawsAssetText(I, k).
 func lawsAssetSrc(count int, places int) string {
 	let mut lets = ""
 	let mut helpers = ""
 	let mut checks = "Get() == 1"
 	let mut p = places
 	for i in 0..count {
-		let read = "embed.File[string](\"f\(i).txt\")"
-		let mut use = read
-		if p%3 == 1 {
-			helpers = helpers + "\nfunc read\(i)() string { \(read) }\n"
+		lets = lets + "\nlet held\(i) = embed.File[string](\"f\(i).txt\")\n"
+		let mut use = "held\(i)"
+		if p%2 == 1 {
+			helpers = helpers + "\nfunc read\(i)() string { held\(i) }\n"
 			use = "read\(i)()"
-		} else if p%3 == 2 {
-			lets = lets + "\nlet held\(i) = \(read)\n"
-			use = "held\(i)"
 		}
 		checks = checks + " && \(use) == want\(i)()"
-		p = p / 3
+		p = p / 2
 	}
 	"import embed\n" + lets + helpers + "\ntype Src {\n\tGet() int,\n\n\tlaw L() { \(checks) },\n}\n\ntype Host {} implements Src\n\nfunc Get(h Host) int { 1 }\n\nlet on = context { Src: Host{} }\n"
 }
@@ -2219,7 +2218,7 @@ law ALawsProgramHoldsTheAssetsItsEmbedCallsRead(n uint8, places uint8, k uint16)
 	}
 	let mem = fstest.NewMemory()
 	let mut paths = []string{"/std/embed/embed.ergo", "/ws/ergo.mod", "/ws/app/app.ergo", "/ws/app/want.ergo", "/ws/aa/aa.ergo"}
-	let mut bodies = []string{"// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n", "module sample\n", lawsAssetSrc(count, int(places)), wants, "import embed\n\nfunc Other() string { embed.File[string](\"f0.txt\") + embed.File[string](\"f1.txt\") + embed.File[string](\"f2.txt\") }\n"}
+	let mut bodies = []string{"// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n", "module sample\n", lawsAssetSrc(count, int(places)), wants, "import embed\n\nlet f0 = embed.File[string](\"f0.txt\")\n\nlet f1 = embed.File[string](\"f1.txt\")\n\nlet f2 = embed.File[string](\"f2.txt\")\n\nfunc Other() string { f0 + f1 + f2 }\n"}
 	for i in 0..3 {
 		paths = paths.Append("/ws/aa/f\(i).txt")
 		bodies = bodies.Append("other" + lawsAssetText(i, k))
@@ -2232,8 +2231,10 @@ law ALawsProgramHoldsTheAssetsItsEmbedCallsRead(n uint8, places uint8, k uint16)
 		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: return false }
 		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "/std", []string{"./..."}) catch { case LoadError: return false }
+	let loaded = loadFixture("ALawsProgramHoldsTheAssetsItsEmbedCallsRead", mem, "/ws", "/std", []string{"./..."}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	let mut ran = false
@@ -3295,7 +3296,13 @@ func warmLawSrc(helper string, sibling string) string {
 
 // warmLawSummary loads src as the demo package and judges its laws with opts.
 func warmLawSummary(src string, opts Options) option.Option[Summary] {
-	let loaded = match demoModule(src) {
+	lawsRefusedSummary(src, opts, "")
+}
+
+// lawsRefusedSummary is warmLawSummary of a src the checker is meant to
+// refuse with the code refused, or to take when it is "".
+func lawsRefusedSummary(src string, opts Options, refused string) option.Option[Summary] {
+	let loaded = match lawsDemoModule(src, refused) {
 	case option.Some as l:
 		l.Value
 	case option.None:
@@ -3514,7 +3521,7 @@ law FalseLawReportsDisagreeWithInput() {
 		return false
 	}
 	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		loadFixture("FalseLawReportsDisagreeWithInput", mem, "/ws", "", []string{"./demo"}, "") catch {
 		case LoadError:
 			return false
 		}
@@ -3557,7 +3564,7 @@ law RefinedParamExtractedFromCheckedType() {
 		return false
 	}
 	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		loadFixture("RefinedParamExtractedFromCheckedType", mem, "/ws", "", []string{"./demo"}, "") catch {
 		case LoadError:
 			return false
 		}
@@ -3635,7 +3642,7 @@ law ReusedInterpMachineMatchesFreshAndKeepsGlobals() {
 		return false
 	}
 	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		loadFixture("ReusedInterpMachineMatchesFreshAndKeepsGlobals", mem, "/ws", "", []string{"./demo"}, "") catch {
 		case LoadError:
 			return false
 		}
@@ -3874,12 +3881,19 @@ func memberProgramFor(loaded Loaded, prefix string) option.Option[mir.Program] {
 // demoModule writes src as package demo/demo in a fresh memory file system and
 // loads it: the synthetic program a harness law needs, with no host file.
 func demoModule(src string) option.Option[Loaded] {
+	lawsDemoModule(src, "")
+}
+
+// lawsDemoModule is demoModule of a src the checker is meant to refuse with
+// the code refused, or to take when it is "".
+func lawsDemoModule(src string, refused string) option.Option[Loaded] {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/ws/demo") catch { case fs.Denied | fs.Failed: return option.None }
 	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
 	mem.WriteFile("/ws/demo/demo.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch { case LoadError: return option.None }
+	let loaded = loadFixture("demoModule", mem, "/ws", "", []string{"./demo"}, refused) catch {
+	case LoadError:
+		return option.None
 	}
 	option.Some{Value: loaded}
 }
@@ -3888,7 +3902,7 @@ func demoModule(src string) option.Option[Loaded] {
 // refined 20-value parameter, an operation type whose two laws refute at 19
 // (one by returning false, one by an escaping failure), and a provider its
 // constructor makes and core.Closer releases.
-let releaseModule = "type Closer { own Close() }\n\ntype Two int where it >= 0 && it <= 19\n\ntype Broken { At int }\n\ntype Meter {\n\tStep(n Two) bool,\n\tRead(n Two) int fails Broken,\n\n\tlaw StepBelow(n Two) { Step(n) },\n\n\tlaw ReadFails(n Two) { Read(n) == int(n) },\n}\n\ntype Counter { seen int } implements Meter, Closer\n\nfunc NewCounter() Counter { Counter{0} }\n\nfunc Step(_ Counter, n Two) bool { int(n) < 19 }\n\nfunc Read(_ Counter, n Two) int fails Broken {\n\tif int(n) == 19 {\n\t\treturn Broken{int(n)}\n\t}\n\tint(n)\n}\n\nfunc Close(_ Counter) { }\n"
+let releaseModule = "type Closer { own Close() }\n\ntype Two int where it >= 0 && it <= 19\n\ntype Broken { At int }\n\ntype Meter {\n\tStep(n Two) bool,\n\tRead(n Two) int fails Broken,\n\n\tlaw StepBelow(n Two) { Step(n) },\n\n\tlaw ReadFails(n Two) { try Read(n) == int(n) },\n}\n\ntype Counter { seen int } implements Meter, Closer\n\nfunc NewCounter() Counter { Counter{0} }\n\nfunc Step(_ Counter, n Two) bool { int(n) < 19 }\n\nfunc Read(_ Counter, n Two) int fails Broken {\n\tif int(n) == 19 {\n\t\treturn Broken{int(n)}\n\t}\n\tint(n)\n}\n\nfunc Close(_ Counter) { }\n"
 
 // releaseModuleHolds is releaseModule with a law that holds over every one of
 // its 20 cases, so the counted native route judges a hold and its live blocks.
@@ -3963,7 +3977,8 @@ let caseEndExterns = "github.com/cevr/ergo/runtime/v1.TestDirectory\tt\ttestdir\
 // take once first so TakeCaseEvidence is lowered into their program, as a
 // real submission's consumer would have it.
 func caseEndDemoSrc(k int) string {
-	let head = "import task\nimport testing\n\ntype Absent { Key string }\n\ntype store {\n\tGet(k string) int fails Absent,\n}\n\n"
+	let imports = if k == 0 { "import task\nimport testing\n" } else { "import testing\n" }
+	let head = imports + "\ntype Absent { Key string }\n\ntype store {\n\tGet(k string) int fails Absent,\n}\n\n"
 	if k == 0 {
 		return head + "law LeavesHeldCall() {\n\tlet s = testing.Script[store]{}\n\ts.Get.Hold()\n\twith context { store: s } {\n\t\tlet t = task.Go() { store.Get(\"first\") }\n\t\ts.Get.WaitCall()\n\t\tlet _ = t\n\t\ttrue\n\t}\n}\n"
 	}
@@ -3999,8 +4014,9 @@ func caseEndModule(which uint8) option.Option[Loaded] {
 	for i, path in writes {
 		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch { case LoadError: return option.None }
+	let loaded = loadFixture("caseEndModule", mem, "/ws", "/std", []string{"./demo"}, "") catch {
+	case LoadError:
+		return option.None
 	}
 	option.Some{Value: loaded}
 }

@@ -1,4 +1,3 @@
-import compiler/check/modcheck
 import fs
 import fstest
 
@@ -14,15 +13,17 @@ law LoadedProgramHoldsTargetAndImportedAssets(text string) {
 	mem.MkdirAll("/std/embed") catch { case fs.Denied | fs.Failed: return false }
 	mem.MkdirAll("/ws/app/sub") catch { case fs.Denied | fs.Failed: return false }
 	let embedSrc = "// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n"
-	let appSrc = "import embed\nimport sample/app/sub\n\nlaw AssetsArePresent() {\n\tembed.File[string](\"a.txt\") != \"\" && sub.Read() != \"\"\n}\n"
-	let subSrc = "import embed\n\nfunc Read() string { embed.File[string](\"a.txt\") }\n"
+	let appSrc = "import embed\nimport sample/app/sub\n\nlet held = embed.File[string](\"a.txt\")\n\nlaw AssetsArePresent() {\n\theld != \"\" && sub.Read() != \"\"\n}\n"
+	let subSrc = "import embed\n\nlet held = embed.File[string](\"a.txt\")\n\nfunc Read() string { held }\n"
 	let paths = []string{"/std/embed/embed.ergo", "/ws/ergo.mod", "/ws/app/a.txt", "/ws/app/p.ergo", "/ws/app/sub/a.txt", "/ws/app/sub/s.ergo"}
 	let bodies = []string{embedSrc, "module sample\n", top, appSrc, imported, subSrc}
 	for i, path in paths {
 		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "/std", []string{"./..."}) catch { case LoadError: return false }
+	let loaded = loadFixture("LoadedProgramHoldsTargetAndImportedAssets", mem, "/ws", "/std", []string{"./..."}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let mut held = 0
 	for a in loaded.Program.Assets {
