@@ -1,0 +1,1 @@
+-128 -56; conversion at ovfconv.ergo:23:27: 128 does not fit int8; conversion at ovfconv.ergo:25:27: -1 does not fit uint

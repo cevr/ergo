@@ -1,0 +1,1 @@
+2147483647 -2147483648 -2147483648; integer overflow at ovfint32.ergo:23:38; integer overflow at ovfint32.ergo:25:38; integer overflow at ovfint32.ergo:27:38; integer overflow at ovfint32.ergo:31:4; integer overflow at ovfint32.ergo:37:4; integer overflow at ovfint32.ergo:43:4

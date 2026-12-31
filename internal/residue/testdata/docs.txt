@@ -28,6 +28,7 @@ docs/receipts/cmd-ergo-untwinned-tests.md	-	the classification of every Go test 
 docs/receipts/compile-speed.md	-	delete: DEL-DEAD
 docs/receipts/cutoff-count.md	-	delete: DEL-DEAD
 docs/receipts/dod-floor.md	-	the compiler's data-oriented floor: instructions per byte of fmt and parse per target, measured by internal/opcount
+docs/receipts/integer-overflow-red-today.md	-	what each law program of types.md, Integer overflow, prints today on each route beside its specified answer: the red the building rows turn green
 docs/receipts/opt-floor.md	-	the native route against Go: instructions and compile cost of the register allocator and the op forms
 docs/receipts/dod0.md	-	delete: DEL-DEAD
 docs/receipts/fixpoint-slowdown-647.md	-	the commit that doubled the fixpoint's stage 2 at landing 647: seconds and instructions at each bisected point, the scratch edit that takes it back, two profiles

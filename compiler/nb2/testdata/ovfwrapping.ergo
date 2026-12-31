@@ -1,0 +1,22 @@
+import bits
+import io
+
+// ovfwrapping: std bits' named operations wrap a signed sum, difference
+// and product at every width and never stop (types.md, Integer
+// overflow 7).
+
+func wrap8(top int8, bottom int8) string { "\(bits.WrappingAdd8(top, 1)) \(bits.WrappingSub8(bottom, 1)) \(bits.WrappingMul8(top, top))" }
+
+func wrap16(top int16, bottom int16) string { "\(bits.WrappingAdd16(top, 1)) \(bits.WrappingSub16(bottom, 1)) \(bits.WrappingMul16(top, top))" }
+
+func wrap32(top int32, bottom int32) string { "\(bits.WrappingAdd32(top, 1)) \(bits.WrappingSub32(bottom, 1)) \(bits.WrappingMul32(top, top))" }
+
+func wrap64(top int64, bottom int64) string { "\(bits.WrappingAdd64(top, 1)) \(bits.WrappingSub64(bottom, 1)) \(bits.WrappingMul64(top, top))" }
+
+func wrap(top int, bottom int) string { "\(bits.WrappingAdd(top, 1)) \(bits.WrappingSub(bottom, 1)) \(bits.WrappingMul(top, top))" }
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("\(wrap8(127, -128)); \(wrap16(32767, -32768)); \(wrap32(2147483647, -2147483648)); \(wrap64(9223372036854775807, -9223372036854775808)); \(wrap(9223372036854775807, -9223372036854775808))\n")
+	}
+}

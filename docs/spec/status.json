@@ -208,6 +208,13 @@
       ]
     },
     {
+      "construct": "Integer overflow: signed arithmetic past its type is a defect, and the `bits.Wrapping…` operations wrap",
+      "status": "designed",
+      "cell": "Designed, not yet implemented: a signed result past its type wraps on every route, std `bits` has no wrapping operation, and the Ergo checker lets an untyped `int` constant past 64 bits through; unsigned arithmetic wraps as specified",
+      "section": "[types](types.md#integer-overflow)",
+      "witnesses": []
+    },
+    {
       "construct": "`duration` as a type name in signatures and fields",
       "status": "implemented",
       "cell": "Checked; runs (Gap 25)",
