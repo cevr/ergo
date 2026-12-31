@@ -8,8 +8,13 @@
 #if defined(__aarch64__)
 /* arm64 (NB-5A r7): eight bytes a step while both ends allow, then bytes.
    The loops must not become calls to themselves: GCC's loop-pattern pass
-   is off for these functions. */
+   is off for these functions, and clang, which has no optimize attribute,
+   takes no_builtin for the same. */
+#if defined(__clang__)
+#define ERGO_MEM_FN __attribute__((no_builtin))
+#else
 #define ERGO_MEM_FN __attribute__((optimize("no-tree-loop-distribute-patterns")))
+#endif
 
 ERGO_MEM_FN void *memcpy(void *restrict dst, const void *restrict src, size_t n) {
     uint8_t *d = (uint8_t *)dst;
