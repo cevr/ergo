@@ -1429,12 +1429,13 @@ func withfactsTallied(s store.Store, k expr.Pkg, t expr.Typer, tally mut walksTa
 
 // withfactsDropBound keeps, of each capability site from from on, the
 // capabilities in left: a with's operands bind the others; a site left
-// with none goes.
+// with none goes. A site deeper than the with is a literal's or a trailing
+// block's in it, charged against its own row: it stays as it is.
 func withfactsDropBound(w mut walker, from int, left []dense.ID[store.TKey]) {
 	let mut kept = w.sites[0:from]
 	for i in from..w.sites.Len() {
 		let mut st = w.sites[i]
-		if st.kind == kUses || st.kind == kUsesAt {
+		if st.depth <= w.depth && (st.kind == kUses || st.kind == kUsesAt) {
 			let mut need = []dense.ID[store.TKey]{}
 			for c in st.extra {
 				if withfactsHas(left, c) {
