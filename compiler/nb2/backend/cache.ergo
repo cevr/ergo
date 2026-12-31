@@ -64,13 +64,7 @@ func BuildCached(prog load.Program, root string, externs string, cache emit.Func
 	}
 	let (image, stats) = emit.NativeCached(mp, try prebuiltFor(t), cache) catch {
 	case emit.NotEmitted as n:
-		let refs = collectEmitRefusals(mp, n)
-		let mut lines = []string{}
-		for rf in refs {
-			lines = lines.Append(FormatRefusal(rf))
-		}
-		lines = lines.Append("nb2 refused \(refs.Len()) construct(s)")
-		return Refused{strings.Join(lines, "\n")}
+		return emitRefused(prog, root, mp, n)
 	}
 	(image.Text(), stats)
 }
