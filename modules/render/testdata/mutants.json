@@ -782,6 +782,40 @@
       "killers": [
         "modules/render/rig:law:ClipColorTrackIsRefused"
       ]
+    },
+    {
+      "name": "render-paths2d-flat-squares-in-int",
+      "origin": "wf10 RENDER-PATH2D-A-CURVE-IS-CALLED-FLAT-ONLY-WITHIN-A-QUARTER-PIXEL-OF-ITS-CHORD-WHERE-A-SQUARE-PAST-INT-DRAWS-IT-AS-ONE-LINE r1",
+      "file": "modules/render/path2d/path.ergo",
+      "decl": "flatPt",
+      "from": "squareAtMost(uint64(cross), uint64(FlatTol*FlatTol), uint64(dx*dx)+uint64(dy*dy))",
+      "to": "cross*cross <= FlatTol*FlatTol*(dx*dx+dy*dy)",
+      "rule": "A control point's distance is compared exactly; a square past int calls a bent curve flat.",
+      "anchor": {
+        "tests": [
+          "modules/render/path2d:law:FlatPtAnswersAsExactArithmetic"
+        ]
+      },
+      "killers": [
+        "modules/render/path2d:law:FlatPtAnswersAsExactArithmetic"
+      ]
+    },
+    {
+      "name": "render-paths2d-flat-past-reach",
+      "origin": "wf10 RENDER-PATH2D-A-CURVE-IS-CALLED-FLAT-ONLY-WITHIN-A-QUARTER-PIXEL-OF-ITS-CHORD-WHERE-A-SQUARE-PAST-INT-DRAWS-IT-AS-ONE-LINE r1",
+      "file": "modules/render/path2d/path.ergo",
+      "decl": "flatPt",
+      "from": "\tif !(inReach(a) && inReach(b) && inReach(c)) {\n\t\treturn false\n\t}\n\tlet dx = b.X - a.X",
+      "to": "\tlet dx = b.X - a.X",
+      "rule": "A piece with a point past Reach is never called flat.",
+      "anchor": {
+        "tests": [
+          "modules/render/path2d:law:FlatPtAnswersAsExactArithmetic"
+        ]
+      },
+      "killers": [
+        "modules/render/path2d:law:FlatPtAnswersAsExactArithmetic"
+      ]
     }
   ]
 }
