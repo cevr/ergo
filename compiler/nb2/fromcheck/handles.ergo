@@ -1211,6 +1211,13 @@ func handleErgoTypeMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce synt
 			emit(fb, ins(mir.OMove, d, res, -1, -1))
 			return d
 		}
+		if want != result {
+			// The result holds handles inside a tuple, a record or a slice.
+			if !externsWraps(pb, result, want) {
+				return refuse("handle: \(pb.paths[at]).\(fname) returns \(externsShown(pb, result)), \(hd.ergoName).\(op) \(externsShown(pb, want))")
+			}
+			return try externsWrapped(pb, fb, res, want)
+		}
 	case option.None:
 	}
 	if result == mir.TUnit { unitLocal(fb) } else { res }

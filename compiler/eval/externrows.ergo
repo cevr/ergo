@@ -85,7 +85,7 @@ func externrowsCallee(prog Program, target string, paramCount uint32) option.Opt
 // externrowsCompileCall emits, as the body of the extern at fnIdx (ext its
 // extern clause, tpIDs its type parameters), the call of its row's
 // function on its parameters and type arguments, whose result or failure
-// is the extern's; false, with nothing emitted, when externrowsCallee
+// is the extern's (externrowsTyped: its records the extern's); false, with nothing emitted, when externrowsCallee
 // finds none.
 func externrowsCompileCall(prog mut Program, p syntax.Parsed, ext dense.Opt[syntax.Node], tpIDs []uint32, fnIdx uint32, f uint32, dc dense.ID[syntax.Node]) bool {
 	let fm = prog.Fns[int(fnIdx)]
@@ -109,12 +109,400 @@ func externrowsCompileCall(prog mut Program, p syntax.Parsed, ext dense.Opt[synt
 	}
 	let run = AddTypeArgRun(prog, tpIDs)
 	let cm = prog.Fns[int(callee)]
-	if cm.IsNative {
+	let at = if cm.IsNative {
 		EmitOp(prog, OpCallNative, uint8(0), cm.NativeID, fm.ParamCount, run, f, dc)
 	} else {
 		EmitOp(prog, OpCall, uint8(0), callee, fm.ParamCount, run, f, dc)
 	}
 	EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), f, dc)
+	if !cm.IsNative {
+		// Its code comes after the extern's own.
+		prog.Insns[int(at)].A = externrowsTyped(prog, callee, fm.ReturnType, tpIDs.Len())
+	}
+	true
+}
+
+// externrowsRetypes is whether a row function's result of type from is of
+// another type than the extern's result type to only by records: from a
+// record of to's field names, or a tuple or a slice holding one. A handle
+// stays its body's value, which the methods find by its type. open is the
+// types it is inside of: a type that holds itself is left as it is.
+func externrowsRetypes(tp TypePool, from uint32, to uint32, open []uint32) bool {
+	if from == TypeVoid || to == TypeVoid || MatchesType(tp, from, to) || slices.Contains(open, from) {
+		return false
+	}
+	let k = tp.Kind[int(from)]
+	if k != tp.Kind[int(to)] {
+		return false
+	}
+	let inner = open.Append(from)
+	if k == KindSlice {
+		return externrowsRetypes(tp, tp.Elem[int(from)], tp.Elem[int(to)], inner)
+	}
+	let n = int(tp.Count[int(from)])
+	if k != KindRecord && k != KindTuple || n != int(tp.Count[int(to)]) {
+		return false
+	}
+	let a = int(tp.Aux[int(from)])
+	let b = int(tp.Aux[int(to)])
+	let mut some = k == KindRecord
+	for i in 0..n {
+		if k == KindRecord && tp.FieldName[a+i] != tp.FieldName[b+i] {
+			return false
+		}
+		some = some || externrowsRetypes(tp, tp.FieldType[a+i], tp.FieldType[b+i], inner)
+	}
+	some
+}
+
+// externrowsTyped is the function fn (of nTargs type parameters) with its
+// result as one of the type to: fn itself, or one added to prog that calls
+// it and gives its answer with each record of to's (externrowsRetypes) of
+// to's type, so a case that names the extern's record finds it.
+func externrowsTyped(prog mut Program, fn uint32, to uint32, nTargs int) uint32 {
+	let fm = prog.Fns[int(fn)]
+	if externrowsGeneric(prog.Types, fm.ReturnType) || externrowsGeneric(prog.Types, to) || !externrowsRetypes(prog.Types, fm.ReturnType, to, []uint32{}) {
+		return fn
+	}
+	let mut ps = []uint32{}
+	let mut targs = []uint32{}
+	for i in 0..nTargs {
+		targs = targs.Append(InternParam(&prog.Types, uint32(i)))
+	}
+	let run = AddTypeArgRun(prog, targs)
+	let start = uint32(prog.Insns.Len())
+	for i in 0..int(fm.ParamCount) {
+		ps = ps.Append(prog.ParamTypes[int(fm.ParamStart)+i])
+		externrowsEmit(prog, OpLoadLocal, uint8(0), uint32(i), uint32(0), uint32(0))
+	}
+	externrowsEmit(prog, OpCall, uint8(0), fn, fm.ParamCount, run)
+	let mut slots = fm.ParamCount
+	externrowsEmitTyped(prog, fm.ReturnType, to, &slots)
+	externrowsEmit(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0))
+	let out = externrowsAddFn(prog, ps, slots, start, to, fm.FailsType)
+	let at = int(prog.Fns[int(out)].ParamStart)
+	for i in 0..int(fm.ParamCount) {
+		prog.ParamMut[at+i] = prog.ParamMut[int(fm.ParamStart)+i]
+	}
+	out
+}
+
+// externrowsEmit appends one instruction that is at no place of a source.
+func externrowsEmit(prog mut Program, op uint8, aux uint8, a uint32, b uint32, c uint32) {
+	prog.Insns = prog.Insns.Append(Insn{Op: op, Aux: aux, A: a, B: b, C: c, File: uint32(0), Node: uint32(0)})
+}
+
+// externrowsEmitTyped emits the step from the value of type from on the
+// stack to the same value as one of type to (externrowsTyped), its local
+// slots from slots on.
+func externrowsEmitTyped(prog mut Program, from uint32, to uint32, slots mut uint32) {
+	if !externrowsRetypes(prog.Types, from, to, []uint32{}) {
+		return
+	}
+	let z = uint32(0)
+	let none = uint8(0)
+	let v = *slots
+	*slots = v + uint32(1)
+	externrowsEmit(prog, OpStoreLocal, none, v, z, z)
+	let k = prog.Types.Kind[int(from)]
+	if k != KindSlice {
+		let n = prog.Types.Count[int(from)]
+		for i in 0..int(n) {
+			externrowsEmit(prog, OpLoadLocal, none, v, z, z)
+			externrowsEmit(prog, OpGetField, none, uint32(i), z, z)
+			externrowsEmitTyped(prog, prog.Types.FieldType[int(prog.Types.Aux[int(from)])+i], prog.Types.FieldType[int(prog.Types.Aux[int(to)])+i], slots)
+		}
+		externrowsEmit(prog, if k == KindRecord { OpMakeRecord } else { OpMakeTuple }, none, to, n, z)
+		return
+	}
+	let i = v + uint32(1)
+	let out = v + uint32(2)
+	*slots = v + uint32(3)
+	let ea = prog.Types.Elem[int(from)]
+	let eb = prog.Types.Elem[int(to)]
+	let runA = AddTypeArgRun(prog, []uint32{ea})
+	let runB = AddTypeArgRun(prog, []uint32{eb})
+	let zero = AddConst(prog, MakeIntVal(prog.Types, TypeInt, uint64(0)))
+	let one = AddConst(prog, MakeIntVal(prog.Types, TypeInt, uint64(1)))
+	externrowsEmit(prog, OpMakeSlice, none, to, z, z)
+	externrowsEmit(prog, OpStoreLocal, none, out, z, z)
+	externrowsEmit(prog, OpConst, none, zero, z, z)
+	externrowsEmit(prog, OpStoreLocal, none, i, z, z)
+	let top = CurrentPC(*prog)
+	externrowsEmit(prog, OpLoadLocal, none, i, z, z)
+	externrowsEmit(prog, OpLoadLocal, none, v, z, z)
+	externrowsEmit(prog, OpCallNative, none, NatLen, uint32(1), runA)
+	externrowsEmit(prog, OpBinary, syntax.Lss, TypeBool, z, z)
+	let leave = CurrentPC(*prog)
+	externrowsEmit(prog, OpJumpIfFalse, none, z, z, z)
+	externrowsEmit(prog, OpLoadLocal, none, out, z, z)
+	externrowsEmit(prog, OpLoadLocal, none, v, z, z)
+	externrowsEmit(prog, OpLoadLocal, none, i, z, z)
+	externrowsEmit(prog, OpGetIndex, none, z, z, z)
+	externrowsEmitTyped(prog, ea, eb, slots)
+	externrowsEmit(prog, OpCallNative, none, NatAppend, uint32(2), runB)
+	externrowsEmit(prog, OpStoreLocal, none, out, z, z)
+	externrowsEmit(prog, OpLoadLocal, none, i, z, z)
+	externrowsEmit(prog, OpConst, none, one, z, z)
+	externrowsEmit(prog, OpBinary, syntax.Add, TypeInt, z, z)
+	externrowsEmit(prog, OpStoreLocal, none, i, z, z)
+	externrowsEmit(prog, OpJump, none, top, z, z)
+	PatchJumpTarget(prog, leave, CurrentPC(*prog))
+	externrowsEmit(prog, OpLoadLocal, none, out, z, z)
+}
+
+// externrowsMethodTyped is the function m that the method name of a
+// receiver of type recv runs, with its result of the type the extern's
+// declaration gives the method (externrowsTyped) when a row maps the
+// extern's type to recv's; made once per method. Two externs of one body
+// type whose methods give two types leave it as it is.
+func externrowsMethodTyped(prog mut Program, m vmMethod, recv uint32, name string, targs []uint32) vmMethod {
+	if !m.Row {
+		return m
+	}
+	let key = "externrows:\(m.Fn).\(name)"
+	match prog.FnByKey.Get(key) {
+	case option.Some as done:
+		return vmMethod{Fn: done.Value, Row: true}
+	case option.None:
+	}
+	let path = prog.PkgPaths[int(prog.Types.Pkg[int(recv)])]
+	let base, _ = strings.CutOrAll(prog.Types.Name[int(recv)], "[")
+	let mut to = TypeVoid
+	let mut agree = true
+	for target, r in prog.ExternRows {
+		if r.Package != path || r.Function != base {
+			continue
+		}
+		let t = externrowsDeclared(prog, target, name, prog.Fns[int(m.Fn)].ReturnType)
+		if t != TypeVoid {
+			agree = agree && (to == TypeVoid || to == t)
+			to = t
+		}
+	}
+	let fn = if agree { externrowsTyped(prog, m.Fn, to, targs.Len()) } else { m.Fn }
+	prog.FnByKey[key] = fn
+	vmMethod{Fn: fn, Row: true}
+}
+
+// externrowsDeclared is the result type the extern type bound to target
+// declares for its method name, whose row function gives from
+// (externrowsDeclaredAt); TypeVoid when it declares none.
+func externrowsDeclared(prog mut Program, target string, name string, from uint32) uint32 {
+	for pi, files in prog.FileParsed {
+		for p in files {
+			if p.Failed {
+				continue
+			}
+			for node in syntax.TopDecls(p) {
+				if syntax.KindOf(p.Tree, node) != syntax.KTypeDecl {
+					continue
+				}
+				let td = syntax.TypeDeclOf(p.Tree, node)
+				let named = match externrowsTarget(p, td.Extern) {
+				case option.Some as t:
+					t.Value == target
+				case option.None:
+					false
+				}
+				if !named {
+					continue
+				}
+				match externrowsResultNode(p, td.Spec, name) {
+				case option.Some as at:
+					return externrowsDeclaredAt(prog, uint32(pi), p, at.Value, from)
+				case option.None:
+				}
+			}
+		}
+	}
+	TypeVoid
+}
+
+// externrowsResultNode is the result type the interface spec of p writes
+// for its method name.
+func externrowsResultNode(p syntax.Parsed, spec dense.Opt[syntax.Node], name string) option.Option[dense.ID[syntax.Node]] {
+	let sp = match dense.Unpack(spec) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return option.None
+	}
+	if syntax.KindOf(p.Tree, sp) != syntax.KInterfaceType {
+		return option.None
+	}
+	let ms = syntax.InterfaceTypeOf(p.Tree, sp).Members
+	for i in 0..syntax.Len(ms) {
+		let mem = syntax.Item(p.Tree, ms, i)
+		if syntax.KindOf(p.Tree, mem) != syntax.KField {
+			continue
+		}
+		let fld = syntax.FieldOf(p.Tree, mem)
+		if syntax.Len(fld.Names) != 1 || syntax.NameText(p, syntax.Item(p.Tree, fld.Names, 0)) != name {
+			continue
+		}
+		match dense.Unpack(fld.Type) {
+		case option.Some as ft:
+			if syntax.KindOf(p.Tree, ft.Value) != syntax.KFuncType {
+				return option.None
+			}
+			match dense.Unpack(syntax.FuncTypeOf(p.Tree, ft.Value).Results) {
+			case option.Some as rs:
+				let fl = syntax.FieldListOf(p.Tree, rs.Value).List
+				for k in 0..syntax.Len(fl) {
+					match dense.Unpack(syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fl, k)).Type) {
+					case option.Some as ty:
+						if syntax.KindOf(p.Tree, ty.Value) != syntax.KErrorRow {
+							return ty
+						}
+					case option.None:
+					}
+				}
+			case option.None:
+			}
+		case option.None:
+		}
+		return option.None
+	}
+	option.None
+}
+
+// externrowsDeclaredAt is the type the node at of a file p of package pkg
+// writes, beside from, the type its row's function gives there: a record
+// the program declares by its name, a tuple and a slice of such by their
+// elements, and from for every other type.
+func externrowsDeclaredAt(prog mut Program, pkg uint32, p syntax.Parsed, at dense.ID[syntax.Node], from uint32) uint32 {
+	let kd = syntax.KindOf(p.Tree, at)
+	let tk = prog.Types.Kind[int(from)]
+	if kd == syntax.KArrayType && tk == KindSlice {
+		let a = syntax.ArrayTypeOf(p.Tree, at)
+		if a.Len >= 0 {
+			return from
+		}
+		return InternSlice(&prog.Types, externrowsDeclaredAt(prog, pkg, p, a.Elt, prog.Types.Elem[int(from)]))
+	}
+	if kd == syntax.KTupleExpr && tk == KindTuple {
+		let elts = syntax.TupleExprOf(p.Tree, at).Elts
+		if syntax.Len(elts) != int(prog.Types.Count[int(from)]) {
+			return from
+		}
+		let mut ts = []uint32{}
+		for i in 0..syntax.Len(elts) {
+			ts = ts.Append(externrowsDeclaredAt(prog, pkg, p, syntax.Item(p.Tree, elts, i), prog.Types.FieldType[int(prog.Types.Aux[int(from)])+i]))
+		}
+		return InternTuple(&prog.Types, ts)
+	}
+	if tk != KindRecord {
+		return from
+	}
+	let mut home option.Option[uint32] = option.None
+	let mut name = ""
+	if kd == syntax.KIdent {
+		home = option.Some{pkg}
+		name = textOfNameNode(p, at)
+	} else if kd == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(p.Tree, at)
+		home = externrowsImported(*prog, p, textOfNameNode(p, se.X))
+		name = textOfNameNode(p, se.Sel)
+	}
+	match home {
+	case option.Some as h:
+		let t = LookupTypeByKey(prog.Types, LookupDeclKey(h.Value, name, []uint32{}))
+		if t != TypeVoid && prog.Types.Kind[int(t)] == KindRecord { t } else { from }
+	case option.None:
+		from
+	}
+}
+
+// externrowsImported is the package of prog that p imports as name.
+func externrowsImported(prog Program, p syntax.Parsed, name string) option.Option[uint32] {
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+			continue
+		}
+		let is = syntax.ImportSpecOf(p.Tree, spec)
+		if importSpecBoundName(p, is) != name {
+			continue
+		}
+		let path = strings.TrimRight(strings.TrimLeft(syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, is.Path))), "\""), "\"")
+		for i, at in prog.PkgPaths {
+			if at == path || strings.HasSuffix(at, "/"+path) {
+				return option.Some{uint32(i)}
+			}
+		}
+	}
+	option.None
+}
+
+// externrowsRecordModule is a module whose extern (the function Make, or
+// the method Take of the handle T, which embeds another type as net's
+// UnixConn does) gives, by shape, a record Got holding a
+// slice of handles, or a tuple, a slice or a tuple of a slice of it, each
+// of n records counted up from k, and whose row's function gives the same
+// over got, the record of the handles' bodies; below 0 it fails Bad. Its
+// test reads the result by a case that names Got.
+func externrowsRecordModule(shape int, method bool, n int, k int) string {
+	let (sig, row, value, read) = if shape == 0 {
+		("Got", "got", "one(k)", "rd(r)")
+	} else if shape == 1 {
+		("(int, Got)", "(int, got)", "(k, one(k))", "let (r0, r1) = r\n\t\"\\(r0)/\" + rd(r1)")
+	} else if shape == 2 {
+		("[]Got", "[]got", "many(k)", "rds(r)")
+	} else {
+		("([]Got, Got)", "([]got, got)", "(many(k), one(k + 50))", "let (r0, r1) = r\n\trds(r0) + \"/\" + rd(r1)")
+	}
+	let one = func(v int) string { "\(v):\(v + 1),\(v + 2)," }
+	let mut many = ""
+	for i in 0..n {
+		many = many + one(k+10*i) + ";"
+	}
+	let want = if k < 0 {
+		"bad"
+	} else if shape == 0 {
+		one(k)
+	} else if shape == 1 {
+		"\(k)/" + one(k)
+	} else if shape == 2 {
+		many
+	} else {
+		many + "/" + one(k+50)
+	}
+	let body = "(k int) \(row) fails Bad {\n\tif k < 0 {\n\t\tfail Bad{N: k}\n\t}\n\t\(value)\n}\n\n"
+	let types = "type Bad { N int }\n\nextern go example.com/x.H type H {\n\truntimeOnly(),\n\tGet() int,\n}\n\ntype hb { n int }\n\nfunc get(h hb) int { h.n }\n\ntype Got { A int, Hs []H }\n\ntype got { A int, Hs []hb }\n\nfunc one(k int) got { got{A: k, Hs: []hb{hb{n: k + 1}, hb{n: k + 2}}} }\n\nfunc many(k int) []got {\n\tlet mut out = []got{}\n\tfor i in 0..\(n) {\n\t\tout = out.Append(one(k + 10*i))\n\t}\n\tout\n}\n\n"
+	let handle = "type Shut {\n\tShut() int,\n}\n\nextern go example.com/x.T type T {\n\truntimeOnly(),\n\t..Shut,\n\tTake(k int) \(sig) fails Bad,\n}\n\nextern go example.com/x.NewT func NewT() T\n\ntype tb { n int }\n\nfunc newTb() tb { tb{n: 0} }\n\nfunc shut(t tb) int { t.n }\n\nfunc take" + "(t tb, " + body.Slice(1, body.Len())
+	let make = "extern go example.com/x.Make func Make(k int) \(sig) fails Bad\n\nfunc makeBody" + body
+	let rds = "func rd(g Got) string {\n\tmatch g {\n\tcase Got{A: a, Hs: hs}:\n\t\tlet mut out = \"\\(a):\"\n\t\tfor h in hs {\n\t\t\tout = out + \"\\(h.Get()),\"\n\t\t}\n\t\tout\n\t}\n}\n\nfunc rds(gs []Got) string {\n\tlet mut out = \"\"\n\tfor g in gs {\n\t\tout = out + rd(g) + \";\"\n\t}\n\tout\n}\n\n"
+	let call = if method { "NewT().Take(\(k))" } else { "Make(\(k))" }
+	types + handle + make + rds + "func run() string {\n\tlet r = \(call) catch {\n\tcase Bad:\n\t\treturn \"bad\"\n\t}\n\t\(read)\n}\n\ntest Got {\n\tassert run() == \"\(want)\"\n}\n"
+}
+
+// ARowsRecordTakesTheExternsType: a record a row's function gives, for an
+// extern function or a method of a row's handle, is of the extern's
+// declared record type when the call returns, whole or inside a tuple or a
+// slice: a case that names the extern's record finds it with each field in
+// its place, and the function's failure is the call's. The native tier
+// holds the same rule (fromcheck's externsWrapped, its law
+// AnErgoBodysResultIsWrappedThroughRecordsAndSlices); before it, a match on
+// net.ReceivedFDs failed: "no matching case".
+// Mutants: eval-row-record-keeps-its-bodys-type,
+// eval-row-record-in-a-tuple-keeps-its-bodys-type,
+// eval-row-record-in-a-slice-keeps-its-bodys-type,
+// eval-row-methods-record-keeps-its-bodys-type.
+law ARowsRecordTakesTheExternsType(shape uint8, method bool, n uint8, k0 int8) {
+	let body = func(f string) ExternBody { ExternBody{Package: "main", Function: f} }
+	let rows = Map[string, ExternBody]{
+		"example.com/x.H":    body("hb"),
+		"example.com/x.T":    body("tb"),
+		"example.com/x.NewT": body("newTb"),
+		"example.com/x.Make": body("makeBody"),
+	}
+	let vs = externrowsVerdicts("", externrowsRecordModule(int(shape)%4, method, int(n)%4, int(k0)), rows)
+	assert vs.Len() == 1
+	assert vs[0].VerdictLine+vs[0].Reason == "ok Got"
 	true
 }
 

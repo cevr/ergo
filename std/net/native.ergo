@@ -455,8 +455,10 @@ type PipeEnd { H int, Ops PipeOps }
 // PipeOps are the steps of a memory network on its handles, each waiting
 // as Go's pipe waits: Accept the oldest connection dialed (its handle and
 // the two ends' names), Read and Write bytes, SendFrame a frame of data
-// carrying n descriptors and RecvFrame one carrying at most max, DupFD
-// the handle of a new FD of a listener or connection (a number from the
+// carrying the FDs of the ends given (it keeps the caller's) and RecvFrame
+// one carrying at most max, with the handles of the FDs received, Claim
+// a mark on the network itself, by which SendFrame tells an FD of another
+// network, whose handle may be one of its own, DupFD the handle of a new FD of a listener or connection (a number from the
 // network's own table, as Go's pipe makes one: runtime/v1/net/unix.go's
 // DupFD on a pipe end), SetUnlink a Unix listener's unlink-on-close and
 // Close any handle. The Fd steps are an FD handle's: FdNum its number (-1
@@ -467,8 +469,9 @@ type PipeOps {
 	Accept             func(int) (int, string, string) fails Failed,
 	Read               func(int) string fails Failed,
 	Write              func(int, string) fails Failed,
-	SendFrame          func(int, string, int) fails Failed,
-	RecvFrame          func(int, int) string fails Failed | Unsupported,
+	SendFrame          func(int, string, []PipeEnd) fails Failed,
+	RecvFrame          func(int, int) (string, []int) fails Failed,
+	Claim              func(),
 	DupFD              func(int) int fails Failed | Unsupported,
 	FdNum              func(int) int,
 	FdDup              func(int) int fails Failed,
@@ -690,8 +693,9 @@ func memoryFDTableOps(t memoryFDTable) PipeOps {
 		Accept:    func(h int) (int, string, string) fails Failed { fail Failed{Reason: "not in the law"} },
 		Read:      func(h int) string fails Failed { fail Failed{Reason: "not in the law"} },
 		Write:     func(h int, d string) fails Failed { fail Failed{Reason: "not in the law"} },
-		SendFrame: func(h int, d string, n int) fails Failed { fail Failed{Reason: "not in the law"} },
-		RecvFrame: func(h int, m int) string fails Failed | Unsupported { fail Failed{Reason: "not in the law"} },
+		SendFrame: func(h int, d string, fds []PipeEnd) fails Failed { fail Failed{Reason: "not in the law"} },
+		RecvFrame: func(h int, m int) (string, []int) fails Failed { fail Failed{Reason: "not in the law"} },
+		Claim:     func() {},
 		DupFD:     func(h int) int fails Failed | Unsupported { fail Failed{Reason: "not in the law"} },
 		FdNum:     func(h int) int {
 			match t.memoryFDTableFD(h) {
@@ -1988,18 +1992,37 @@ func sendFDs(c UnixConnBody, data string, fds []fdBody) fails Failed | Unsupport
 		if data.Len() > frameMax() {
 			fail Failed{Reason: "FD message data too large"}
 		}
-		try m.End.Ops.SendFrame(m.End.H, data, fds.Len())
+		let mut ends = []PipeEnd{}
+		for f in fds {
+			ends = ends.Append(match f.arm {
+			case memoryFD as e:
+				e.End
+			case liveFD:
+				// No handle of the network: its Failed names it, as Go's.
+				PipeEnd{H: -1, Ops: m.End.Ops}
+			})
+		}
+		try m.End.Ops.SendFrame(m.End.H, data, ends)
 	case liveSock:
 		try c.sendFDsVia(data, fds, c.ops)
 	}
 }
 
-func recvFDs(c UnixConnBody, maxFDs int) ReceivedFDs fails Failed | Unsupported {
+// receivedBody is ReceivedFDs over the FDs' bodies: what RecvFDs gives on
+// the native route, each body then an FD's.
+type receivedBody { Data string, FDs []fdBody }
+
+func recvFDs(c UnixConnBody, maxFDs int) receivedBody fails Failed | Unsupported {
 	match c.arm {
 	case memorySock as m:
-		ReceivedFDs{Data: try m.End.Ops.RecvFrame(m.End.H, maxFDs), FDs: []FD{}}
+		let (data, hs) = try m.End.Ops.RecvFrame(m.End.H, maxFDs)
+		let mut fds = []fdBody{}
+		for h in hs {
+			fds = fds.Append(memoryFDOf(PipeEnd{H: h, Ops: m.End.Ops}))
+		}
+		receivedBody{Data: data, FDs: fds}
 	case liveSock:
-		try c.recvFDsVia(maxFDs, c.ops)
+		try c.recvFDsBodies(maxFDs, c.ops)
 	}
 }
 
@@ -2311,6 +2334,42 @@ func sendFDsVia(c UnixConnBody, data string, fds []fdBody, o sockOps) fails Fail
 // data; each descriptor received becomes an FD. More descriptors than
 // maxFDs fail, every one closed.
 func recvFDsVia(c UnixConnBody, maxFDs int, o sockOps) ReceivedFDs fails Failed | Unsupported {
+	let (body, got) = try c.recvFDsRaw(maxFDs, o)
+	let mut out = []FD{}
+	for i in 0..got.Len() {
+		let fd = o.adopt(got[i]) catch {
+		case Failed as f:
+			closeAll(got.Slice(i, got.Len()), o)
+			fail f
+		case Unsupported as u:
+			closeAll(got.Slice(i, got.Len()), o)
+			fail u
+		}
+		let _ = o.close(got[i])
+		out = out.Append(fd)
+	}
+	ReceivedFDs{Data: body, FDs: out}
+}
+
+// recvFDsBodies is recvFDsVia with each FD as its body, which the native
+// route makes an FD of.
+func recvFDsBodies(c UnixConnBody, maxFDs int, o sockOps) receivedBody fails Failed {
+	let (body, got) = try c.recvFDsRaw(maxFDs, o)
+	let mut out = []fdBody{}
+	for i, n in got {
+		let fd = adoptVia(n, o) catch {
+		case Failed as f:
+			closeAll(got.Slice(i, got.Len()), o)
+			fail f
+		}
+		let _ = o.close(n)
+		out = out.Append(fd)
+	}
+	receivedBody{Data: body, FDs: out}
+}
+
+// recvFDsRaw is the frame recvFDsVia receives: its data and descriptors.
+func recvFDsRaw(c UnixConnBody, maxFDs int, o sockOps) (string, []int) fails Failed {
 	if maxFDs < 0 || maxFDs > 64 {
 		fail Failed{Reason: "invalid maxFDs"}
 	}
@@ -2355,20 +2414,7 @@ func recvFDsVia(c UnixConnBody, maxFDs int, o sockOps) ReceivedFDs fails Failed 
 		}
 		body = body + part
 	}
-	let mut out = []FD{}
-	for i in 0..got.Len() {
-		let fd = o.adopt(got[i]) catch {
-		case Failed as f:
-			closeAll(got.Slice(i, got.Len()), o)
-			fail f
-		case Unsupported as u:
-			closeAll(got.Slice(i, got.Len()), o)
-			fail u
-		}
-		let _ = o.close(got[i])
-		out = out.Append(fd)
-	}
-	ReceivedFDs{Data: body, FDs: out}
+	(body, got)
 }
 
 // unpackFDs is the descriptors raw names, 4 little-endian bytes each.
