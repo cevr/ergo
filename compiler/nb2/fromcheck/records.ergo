@@ -815,7 +815,7 @@ func zeroHolds(tab mir.Table, t int, stack []int) bool {
 }
 
 func recordsZeroFb(result int) Fb {
-	Fb{pkg: -1, file: -1, subst: []int{}, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: []int{}, open: false, params: 0, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, codePos: []mir.Pos{}, curPos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, harnessFail: -1, rowed: false, withs: []capsWith{}, given: []taskGiven{}}
+	Fb{pkg: -1, file: -1, subst: []int{}, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: []int{}, open: false, params: 0, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, rests: Map[int, []int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, codePos: []mir.Pos{}, curPos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, harnessFail: -1, rowed: false, withs: []capsWith{}, given: []taskGiven{}}
 }
 
 func recordsZeroRec(pb mut Pb, name string, fields []mir.Field) int {
