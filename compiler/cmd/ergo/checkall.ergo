@@ -2327,11 +2327,11 @@ func checkallWiredFallbackCheck(label string, seed int, files Map[string, string
 }
 
 // CheckWiredFuncFallbackMovesImportersKey: for a package with an exported
-// KFuncDecl absent from expr.Pkg.Fns (an exported generic wired[Box[T]]
-// function or a receiver extern declaration), check does not end by a defect,
-// and any edit of that package (a body edit included) moves its importers'
-// key; for a package with no such function, a body edit leaves its importers'
-// key unchanged.
+// KFuncDecl absent from expr.Pkg.Fns (a receiver extern declaration), check
+// does not end by a defect, and any edit of that package (a body edit
+// included) moves its importers' key; for a package with no such function, a
+// body edit leaves its importers' key unchanged, also beside an exported
+// generic wired[Box[T]] function, which is one of expr.Pkg.Fns.
 law CheckWiredFuncFallbackMovesImportersKey(seed int) {
 	let s = checkallAbsMod(seed, 60)
 	let delta = 3 + (s % 30)
@@ -2343,13 +2343,14 @@ law CheckWiredFuncFallbackMovesImportersKey(seed int) {
 	} else {
 		"type Box[T] { V T }\n\nfunc Wrap[T](x Box[T]) int needs wired[Box[T]] {\n\tlet _ = x\n\t1\n}\n"
 	}
-	let mut omitFiles = checkallStandinStd(0, false)
-	omitFiles["/ws/ergo.mod"] = "module sample\ntrust go sample\n"
-	omitFiles["/ws/dep/dep.ergo"] = "func Helper(n int) int {\n\tn + 1\n}\n\n" + extra
-	omitFiles["/ws/app/app.ergo"] = appSrc
-	omitFiles["/ws/side/side.ergo"] = sideSrc
-	let afterOmit = "func Helper(n int) int {\n\tn + \(delta)\n}\n\n" + extra
-	let m1 = checkallWiredFallbackCheck(if useRecv { "receiver" } else { "wired" }, seed, omitFiles, afterOmit, 2)
+	let mut extraFiles = checkallStandinStd(0, false)
+	extraFiles["/ws/ergo.mod"] = "module sample\ntrust go sample\n"
+	extraFiles["/ws/dep/dep.ergo"] = "func Helper(n int) int {\n\tn + 1\n}\n\n" + extra
+	extraFiles["/ws/app/app.ergo"] = appSrc
+	extraFiles["/ws/side/side.ergo"] = sideSrc
+	let afterExtra = "func Helper(n int) int {\n\tn + \(delta)\n}\n\n" + extra
+	let (label, wantDiag) = if useRecv { ("receiver", 2) } else { ("wired", 1) }
+	let m1 = checkallWiredFallbackCheck(label, seed, extraFiles, afterExtra, wantDiag)
 	assert m1 == ""
 	let mut plainFiles = checkallStandinStd(0, false)
 	plainFiles["/ws/ergo.mod"] = "module sample\ntrust go sample\n"
