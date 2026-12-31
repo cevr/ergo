@@ -717,18 +717,30 @@ type methodsSelectorCopies {
 	// method value, a capability operation named and not called) costs less
 	// than a copy of the Store. Reading 24 selectors of one package and not
 	// 8 adds fewer heap allocations than 16 copies of its Store make; one
-	// copy per selector adds at least those.
+	// copy per selector adds at least those. Where a copy shares its tables
+	// until one is written, an unwritten copy allocates nothing: the bound
+	// is a copy methodsWriteStore writes (15 allocations at this writing),
+	// and since a capability selector itself allocates about 8 there (the
+	// Option and Role results of opReceiver, resolveRole and roleMember), a
+	// copy written in one table a selector (8) is under the bound. Where an
+	// unwritten copy allocates, the bound is that copy, and one written in
+	// one table is caught.
 	law AnUncalledSelectorCopiesNoStore() {
 		for x in []string{"p.a", "p.inc", "Cap.Put"} {
 			let (s0, k, t0, sels) = methodsUncalledSelectors(x, 24)
 			assert sels.Len() == 24
-			let copy = methodsPerRun(4, func() {
+			let bare = methodsPerRun(4, func() {
 				let mut s = s0
 				store.SetPath(&s, "q")
 			})
+			let written = methodsPerRun(4, func() {
+				let mut s = s0
+				methodsWriteStore(&s)
+			})
+			assert written > 0
+			let copy = if bare > 0 { bare } else { written }
 			let few = methodsPerRun(4, func() { methodsReadUncalled(s0, k, t0, sels[0:8]) })
 			let many = methodsPerRun(4, func() { methodsReadUncalled(s0, k, t0, sels) })
-			assert copy > 0
 			let added = "\(x): 16 more selectors add \(many - few) allocations, 16 Store copies make \(16 * copy)"
 			assert (if many-few < 16*copy { "" } else { added }) == ""
 		}
@@ -745,6 +757,14 @@ func newMethodsSelectorHost() methodsSelectorHost needs os.TestAmbient {
 func methodsPerRun(h methodsSelectorHost, runs int, f func()) int { h.allocs.PerRun(runs, f) }
 
 let onMethodsSelectorCopies = context needs os.TestAmbient { methodsSelectorCopies: newMethodsSelectorHost() }
+
+// methodsWriteStore writes s in its names, its type parameters and its
+// declarations, so that a copy which shares its tables parts from them.
+func methodsWriteStore(s mut store.Store) {
+	let n = store.Name(s, "a name the package does not hold")
+	let t = store.TParam(s, 999)
+	let _ = store.Declare(s, n, 0, 0, store.TypeNameObj{Row: store.TypeName{Name: n, Type: t}})
+}
 
 // methodsReadUncalled asks valuesUncalledOperation of each of sels, on a
 // Store and a Typer of its own.
