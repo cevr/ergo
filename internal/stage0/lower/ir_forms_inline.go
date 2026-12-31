@@ -904,8 +904,8 @@ func irLeaves(list []*irStmt) bool {
 			held[s.Label] = true
 		}
 	}, func(*irExpr, bool) {})
-	var leaves func(list []*irStmt, loop, brk bool) bool
-	leaves = func(list []*irStmt, loop, brk bool) bool {
+	var jumpsOut func(list []*irStmt, loop, brk bool) bool
+	jumpsOut = func(list []*irStmt, loop, brk bool) bool {
 		for _, s := range list {
 			switch s.K {
 			case "goto", "break", "continue":
@@ -920,18 +920,18 @@ func irLeaves(list []*irStmt) bool {
 			case "switch", "tswitch", "match":
 				brk = true
 			}
-			if leaves(s.Then, loop, brk) || leaves(s.Else, loop, brk) || leaves(s.Body, loop, brk) {
+			if jumpsOut(s.Then, loop, brk) || jumpsOut(s.Else, loop, brk) || jumpsOut(s.Body, loop, brk) {
 				return true
 			}
 			for _, c := range s.Cases {
-				if leaves(c.Body, loop, brk) {
+				if jumpsOut(c.Body, loop, brk) {
 					return true
 				}
 			}
 		}
 		return false
 	}
-	return leaves(list, false, false)
+	return jumpsOut(list, false, false)
 }
 
 // irNames reports a reference to local x in list: an expression, or a
