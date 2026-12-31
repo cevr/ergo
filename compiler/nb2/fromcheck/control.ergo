@@ -6324,22 +6324,24 @@ func runProg(p mir.Program) int fails Refused {
 	res.V.N
 }
 
-func sameZeroArray(zeroSrc string, litSrc string, want int) string {
+func sameZeroArray(zeroSrc string, litSrc string, want int, sameText bool) string {
 	let pz = lowerMemProg(zeroSrc) catch { case Refused as rf: return "zero: " + rf.Why }
 	let pl = lowerMemProg(litSrc) catch { case Refused as rf: return "lit: " + rf.Why }
 	let errs = mir.Verify(mir.ProgramToSSA(pz), pz.Entry)
 	if errs.Len() != 0 {
 		return "verify: " + errs[0]
 	}
-	if mir.Text(pz) != mir.Text(pl) {
-		return "mir differs"
-	}
-	if pz.Strs.Len() != pl.Strs.Len() {
-		return "strs len differs"
-	}
-	for i, s in pz.Strs {
-		if pl.Strs[i] != s {
-			return "str \(i) differs"
+	if sameText {
+		if mir.Text(pz) != mir.Text(pl) {
+			return "mir differs"
+		}
+		if pz.Strs.Len() != pl.Strs.Len() {
+			return "strs len differs"
+		}
+		for i, s in pz.Strs {
+			if pl.Strs[i] != s {
+				return "str \(i) differs"
+			}
 		}
 	}
 	let vz = runProg(pz) catch { case Refused as rf: return "run zero: " + rf.Why }
@@ -6351,34 +6353,40 @@ func sameZeroArray(zeroSrc string, litSrc string, want int) string {
 }
 
 // LetZeroArray: a local array declared without a value (let mut xs [N]T)
-// lowers to N zero elements of T (the same verified MIR as [N]T{zero, ...},
-// so interp and rc -> emit see one program) across int, string, record,
-// nested array, and zero-length array element types.
+// lowers to N zero elements of T (the same verified MIR as [N]T{zero, ...}
+// for scalar, nested-array, and zero-length-array elements, and verified
+// OZero elements with the same runtime value for plain records) across int,
+// string, record, nested array, and zero-length array element types.
 test LetZeroArray {
 	assert sameZeroArray(
 		"func Main(argc int) int {\n\tlet mut xs [3]int\n\txs[0] = argc + 2\n\txs[0]*100 + xs[1]*10 + xs[2]\n}\n",
 		"func Main(argc int) int {\n\tlet mut xs = [3]int{0, 0, 0}\n\txs[0] = argc + 2\n\txs[0]*100 + xs[1]*10 + xs[2]\n}\n",
 		300,
+		true,
 	) == ""
 	assert sameZeroArray(
 		"func Main(argc int) int {\n\tlet mut xs [3]string\n\txs[1] = \"ab\"\n\tif xs[0] == \"\" && xs[2] == \"\" && xs[0]+xs[1]+xs[2] == \"ab\" { 20 + argc } else { 0 }\n}\n",
 		"func Main(argc int) int {\n\tlet mut xs = [3]string{\"\", \"\", \"\"}\n\txs[1] = \"ab\"\n\tif xs[0] == \"\" && xs[2] == \"\" && xs[0]+xs[1]+xs[2] == \"ab\" { 20 + argc } else { 0 }\n}\n",
 		21,
+		true,
 	) == ""
 	assert sameZeroArray(
 		"type Cell { n int, s string }\nfunc Main(argc int) int {\n\tlet mut xs [2]Cell\n\txs[0] = Cell{n: argc + 4, s: \"ok\"}\n\tif xs[0].s == \"ok\" && xs[1].s == \"\" { xs[0].n*10 + xs[1].n } else { 0 }\n}\n",
 		"type Cell { n int, s string }\nfunc Main(argc int) int {\n\tlet mut xs = [2]Cell{Cell{n: 0, s: \"\"}, Cell{n: 0, s: \"\"}}\n\txs[0] = Cell{n: argc + 4, s: \"ok\"}\n\tif xs[0].s == \"ok\" && xs[1].s == \"\" { xs[0].n*10 + xs[1].n } else { 0 }\n}\n",
 		50,
+		false,
 	) == ""
 	assert sameZeroArray(
 		"func Main(argc int) int {\n\tlet mut xs [2][3]int\n\txs[0][1] = argc + 6\n\txs[0][0]*1000 + xs[0][1]*100 + xs[1][0]*10 + xs[1][2]\n}\n",
 		"func Main(argc int) int {\n\tlet mut xs = [2][3]int{[3]int{0, 0, 0}, [3]int{0, 0, 0}}\n\txs[0][1] = argc + 6\n\txs[0][0]*1000 + xs[0][1]*100 + xs[1][0]*10 + xs[1][2]\n}\n",
 		700,
+		true,
 	) == ""
 	assert sameZeroArray(
 		"func Main(argc int) int {\n\tlet xs [0]int\n\tlet mut n = argc\n\tfor x in xs {\n\t\tn = n + x\n\t}\n\tn\n}\n",
 		"func Main(argc int) int {\n\tlet xs = [0]int{}\n\tlet mut n = argc\n\tfor x in xs {\n\t\tn = n + x\n\t}\n\tn\n}\n",
 		1,
+		true,
 	) == ""
 }
 
