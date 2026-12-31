@@ -46,28 +46,27 @@ func atlasKeyFindingsWith(names []string, texts []string, reveals []string) []st
 			continue
 		}
 		let name = names[i]
-		if name == "" {
+		if name == "" || !strings.Contains(texts[i], ".Reveal()") {
 			continue
 		}
-		for n, line in strings.Split(texts[i], "\n") {
-			if !strings.Contains(line, ".Reveal()") {
+		let lines = strings.Split(texts[i], "\n")
+		let mut listed = []bool{}
+		for _ in lines {
+			listed = listed.Append(false)
+		}
+		for k, entry in reveals {
+			let at = strings.Index(entry, "\t")
+			if at < 0 {
 				continue
 			}
-			let mut matched = false
-			for k, entry in reveals {
-				let at = strings.Index(entry, "\t")
-				if at < 0 {
-					continue
-				}
-				let file = entry[0:at]
-				let frag = entry[at+1:]
-				if file == name && strings.Contains(line, frag) {
-					seen[k] = true
-					matched = true
-					break
-				}
+			let file = entry[0:at]
+			let frag = entry[at+1:]
+			if file == name && atlasKeyMark(lines, frag, &listed) {
+				seen[k] = true
 			}
-			if !matched {
+		}
+		for n, line in lines {
+			if strings.Contains(line, ".Reveal()") && !listed[n] {
 				findings = findings.Append("\(name):\(n + 1): reveals a key where atlasReveals does not list it; keep it config.Redacted, or list a place no printer reads")
 			}
 		}
@@ -80,18 +79,58 @@ func atlasKeyFindingsWith(names []string, texts []string, reveals []string) []st
 	findings
 }
 
+// atlasKeyBare is s without its blanks: a fragment is the same text
+// in every layout of its line.
+func atlasKeyBare(s string) string {
+	strings.ReplaceAll(strings.ReplaceAll(s, " ", ""), "\t", "")
+}
+
+// atlasKeyMark marks in listed the lines that hold frag, blanks aside:
+// one line, or the lines an expression is broken over. A frag that
+// starts with a tab starts its line. It reports whether any line does.
+func atlasKeyMark(lines []string, frag string, listed mut []bool) bool {
+	let want = atlasKeyBare(frag)
+	let starts = strings.HasPrefix(frag, "\t")
+	let mut found = false
+	for i in 0..lines.Len() {
+		let first = atlasKeyBare(lines[i]).Len()
+		let mut text = ""
+		for j in i..lines.Len() {
+			text = text + atlasKeyBare(lines[j])
+			let rest = text.Len() - first
+			let holds = if starts { strings.HasPrefix(text, want) } else { strings.Contains(text, want) }
+			if holds && first > 0 && !(j > i && strings.Contains(text[first:], want)) {
+				for n in i..j+1 {
+					(*listed)[n] = true
+				}
+				found = true
+				break
+			}
+			if first == 0 || holds || rest >= want.Len() {
+				break
+			}
+		}
+	}
+	found
+}
+
 // atlasKeyPlant builds seeded (names, texts, want) covering every
 // atlasReveals site, then by seed: drops one allowed site (the
 // stale finding), adds an unlisted secret.Reveal() in another file
 // or an allowed fragment in the wrong file (the unlisted finding),
-// puts a second .Reveal() line where only one matches, or keeps
-// all seven sites clean (no findings).
+// puts a second .Reveal() line where only one matches, keeps only
+// the first line of a site broken over two (unlisted and stale), or
+// keeps all seven sites clean (no findings). Half the seeds write two
+// sites in another layout: one over two lines, one with more blanks.
 func atlasKeyPlant(seed uint64) ([]string, []string, []string) {
 	let r = rand.Seeded(seed)
-	let mode = r.IntN(4)
+	let mode = r.IntN(5)
 	let pick = r.IntN(7)
+	let broken = r.IntN(2) == 1
+	let login = if broken { "\tgot.Reveal() == key &&\n\t\toauth.Reveal() == \"\"" } else { "\tgot.Reveal() == key && oauth.Reveal() == \"\"" }
+	let sealed = if broken { "\thex.Encode(sha256.Sum(body + \":\" + t.secret.Reveal()))" } else { "\thex.Encode(sha256.Sum(body+\":\"+t.secret.Reveal()))" }
 	let mut names = []string{"modules/atlas/credential/keys.ergo", "modules/atlas/credential/opencode/opencode.ergo", "modules/atlas/providers/direct/policy.ergo", "modules/atlas/termstatus/resume.ergo"}
-	let table = [][]string{[]string{"\tentries = entries.Append(keyEntry{Family: fam, Key: k.Value.Reveal()})", "\t\tv.Value.Reveal()", "\tfunc sameKey(a config.Redacted[string], b config.Redacted[string]) bool { a.Reveal() == b.Reveal() }"}, []string{"\tgot.Reveal() == key && oauth.Reveal() == \"\""}, []string{"\tlet raw = b.Token.Reveal()", "\tlet raw = k.Key.Reveal()"}, []string{"\thex.Encode(sha256.Sum(body+\":\"+t.secret.Reveal()))"}}
+	let table = [][]string{[]string{"\tentries = entries.Append(keyEntry{Family: fam, Key: k.Value.Reveal()})", "\t\tv.Value.Reveal()", "\tfunc sameKey(a config.Redacted[string], b config.Redacted[string]) bool { a.Reveal() == b.Reveal() }"}, []string{login}, []string{"\tlet raw = b.Token.Reveal()", "\tlet raw = k.Key.Reveal()"}, []string{sealed}}
 	let mut texts = []string{}
 	let mut g = 0
 	for f in table {
@@ -118,7 +157,12 @@ func atlasKeyPlant(seed uint64) ([]string, []string, []string) {
 		}
 	} else if mode == 3 {
 		texts[1] = texts[1] + "\n\tsecret.Reveal()"
-		want = want.Append("modules/atlas/credential/opencode/opencode.ergo:2: reveals a key where atlasReveals does not list it; keep it config.Redacted, or list a place no printer reads")
+		want = want.Append("modules/atlas/credential/opencode/opencode.ergo:\(if broken { 3 } else { 2 }): reveals a key where atlasReveals does not list it; keep it config.Redacted, or list a place no printer reads")
+	}
+	if mode == 4 {
+		texts[1] = "\tgot.Reveal() == key &&\n\t\ttrue"
+		want = want.Append("modules/atlas/credential/opencode/opencode.ergo:1: reveals a key where atlasReveals does not list it; keep it config.Redacted, or list a place no printer reads")
+		want = want.Append("atlasReveals lists \(strconv.Quote(atlasReveals[3])), which the source no longer has: drop it")
 	}
 	(names, texts, want)
 }
@@ -128,8 +172,8 @@ func atlasKeyPlant(seed uint64) ([]string, []string, []string) {
 // allowed site is the one stale finding, an unlisted Reveal (in
 // another file, or an allowed fragment in the wrong file) is the
 // one unlisted finding at its 1-based line, a second Reveal line
-// where only one matches is reported, and the clean plant gives
-// none.
+// where only one matches is reported, half a site is no site, and
+// the clean plant gives none, in either layout.
 law AtlasKeyRevealsAreExact(seed uint64) {
 	let names, texts, want = atlasKeyPlant(seed)
 	slices.Equal(AtlasKeyRevealFindings(names, texts), want)

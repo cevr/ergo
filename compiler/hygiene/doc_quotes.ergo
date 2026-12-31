@@ -181,7 +181,9 @@ func docQuotesDedent(lines []string) []string {
 }
 
 // docQuotesDeclaration is the top-level declaration name of lines with the
-// comment lines just above it: its first line and, when that line opens a
+// comment lines just above it: its first line, then the lines of each list,
+// of parameters or of types, that a line of the head opens, or the indented
+// lines after an = that ends the first, and, when the last of these opens a
 // brace, every line up to the closing brace at the start of a line.
 func docQuotesDeclaration(lines []string, name string) option.Option[string] {
 	for i, line in lines {
@@ -197,7 +199,18 @@ func docQuotesDeclaration(lines []string, name string) option.Option[string] {
 			from = from - 1
 		}
 		let mut to = i
-		if strings.HasSuffix(line, "{") {
+		for to < lines.Len() && (strings.HasSuffix(lines[to], "(") || strings.HasSuffix(lines[to], "[")) {
+			to = to + 1
+			for to < lines.Len() && docQuotesIndent(lines[to]) != "" {
+				to = to + 1
+			}
+		}
+		if strings.HasSuffix(line, " =") {
+			for to+1 < lines.Len() && docQuotesIndent(lines[to+1]) != "" {
+				to = to + 1
+			}
+		}
+		if to < lines.Len() && strings.HasSuffix(lines[to], "{") {
 			for to < lines.Len() && lines[to] != "}" {
 				to = to + 1
 			}
@@ -236,8 +249,13 @@ func docQuotesCase(seed uint64, ranges bool) (string, string, string) {
 		} else {
 			let keyword = []string{"func", "type", "law", "let"}[r.IntN(4)]
 			let mut decl = []string{"// Name\(k) is quoted with", "// its comment: first \(k)."}
-			if r.IntN(2) == 0 {
+			let form = r.IntN(4)
+			if form == 0 {
 				decl = decl.Append("\(keyword) Name\(k) { one line }")
+			} else if form == 1 {
+				decl = slices.Concat(decl, []string{"\(keyword) Name\(k) =", "\t| One", "\t| Two"})
+			} else if form == 2 {
+				decl = slices.Concat(decl, []string{"\(keyword) Name\(k)(", "\ta int,", ") Pair[", "\tint,", "] {", "\ta", "}"})
 			} else {
 				decl = slices.Concat(decl, []string{"\(keyword) Name\(k)() {", "\tif so {", "\t}", "}"})
 			}
@@ -255,7 +273,10 @@ func docQuotesCase(seed uint64, ranges bool) (string, string, string) {
 
 // DocQuotesAreTheirSources: a block that is the text its marker names, by
 // ranges or by declarations, is no finding, and one whose source line
-// changed is exactly one, at the block. Mutants:
+// changed, or that lacks its last line, is exactly one, at the block. A
+// declaration may break its parameters or its variants over lines. Mutants:
+// hygiene-doc-quotes-variants-dropped, hygiene-doc-quotes-parameters-dropped,
+// hygiene-doc-quotes-result-dropped,
 // hygiene-doc-quotes-name-prefix-matches,
 // hygiene-doc-quotes-comment-dropped and
 // hygiene-doc-quotes-elision-unindented.
@@ -265,7 +286,9 @@ law DocQuotesAreTheirSources(seed uint64, ranges bool) {
 	let drifted = strings.ReplaceAll(source, "first 0", "first zero")
 	let clean = DocQuoteFindings("d.md", doc, "", Map[string, string]{"examples/a.ergo": source})
 	let found = DocQuoteFindings("d.md", doc, "", Map[string, string]{"examples/a.ergo": drifted})
-	clean.Len() == 0 && found.Len() == 1 && strings.HasPrefix(found[0], "d.md:4: the block is not examples/a.ergo \(strings.Join(strings.Fields(parts), " ")) now")
+	let cut = strings.TrimSuffix(block, slices.Last(strings.Split(block, "\n")).GetOr(""))
+	let short = DocQuoteFindings("d.md", strings.ReplaceAll(doc, block, cut), "", Map[string, string]{"examples/a.ergo": source})
+	clean.Len() == 0 && (short.Len() == 1 || cut == block) && found.Len() == 1 && strings.HasPrefix(found[0], "d.md:4: the block is not examples/a.ergo \(strings.Join(strings.Fields(parts), " ")) now")
 }
 
 // DocQuoteMarkersHoldTheirBlocks: a marker that names no text (no such

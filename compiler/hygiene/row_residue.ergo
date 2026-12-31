@@ -259,9 +259,22 @@ func rowResidueSpans(line string) []rowResidueSpan {
 // rowResidueExempt reports whether the match [start:end] in line is
 // a function type's row ending at its parameter list's comma
 // (Go's rowInParameterList): func( stands before the match and a
-// parameter declaration follows the comma.
+// parameter declaration follows the comma; or an operation's row
+// ending at the comma before the next operation of a type written on
+// one line: { stands before the match and an operation follows.
 func rowResidueExempt(line string, start int, end int) bool {
-	strings.Contains(line[0:start], "func(") && rowResidueParamFollows(line, end-1)
+	strings.Contains(line[0:start], "func(") && rowResidueParamFollows(line, end-1) || strings.Contains(line[0:start], "{") && rowResidueOperationFollows(line, end-1)
+}
+
+// rowResidueOperationFollows reports whether text at at opens the next
+// operation of an operation type written on one line: a name and its (
+// with no space between them. A capability in a row has no (.
+func rowResidueOperationFollows(text string, at int) bool {
+	let mut j = at
+	for j < text.Len() && isWordByte(text[j]) {
+		j = j + 1
+	}
+	j > at && j < text.Len() && text[j] == '('
 }
 
 // rowResidueParamFollows reports whether text at at opens a
@@ -395,7 +408,8 @@ func rowResidueSeededCase(seed uint64) (string, string, string, []string) {
 }
 
 // RowResidueLaw: a pipe row is clean, a function type's parameter
-// comma is exempt, an uncovered comma row is flagged in Go's words
+// comma is exempt, so is the comma between two operations of a type
+// on one line, where a comma row is still flagged, an uncovered comma row is flagged in Go's words
 // at its span, a covered or star-covered row is silent, a skipped
 // history file and the allowlist itself are not read, near misses
 // are no row, a row whose following parameter is no declaration is
@@ -415,6 +429,9 @@ law RowResidueLaw(seed uint64) {
 	let noFuncWant = []string{"x/a.ergo:1: \"needs R, l\" is not covered by a row of \(allowPath); \(fix)"}
 	let noFuncOK = slices.Equal(RowResidueFindings([](string, string){("x/a.ergo", "x needs R, limit int\n")}, cleanText, allowPath), noFuncWant)
 	let bareParamOK = slices.Equal(RowResidueFindings([](string, string){("x/a.ergo", "func() needs R, limit\n")}, cleanText, allowPath), noFuncWant)
+	let oneLineOK = slices.Equal(RowResidueFindings([](string, string){("x/a.ergo", "type L { Lock() needs R, Unlock() needs R }\n")}, cleanText, allowPath), []string{})
+	let oneLineWant = []string{"x/a.ergo:1: \"needs R, S\" is not covered by a row of \(allowPath); \(fix)"}
+	let oneLineCommaOK = slices.Equal(RowResidueFindings([](string, string){("x/a.ergo", "type L { Lock() needs R, S, Unlock() needs R }\n")}, cleanText, allowPath), oneLineWant)
 	let parenWant = []string{"p.ergo:1: \"provides (Alpha, B\" is not covered by a row of \(allowPath); \(fix)"}
 	let parenOK = slices.Equal(RowResidueFindings([](string, string){("p.ergo", "it provides (Alpha, Beta) now\n")}, cleanText, allowPath), parenWant)
 	let coveredAllow = "!docs/old/\ndocs/a.md\tneeds A, B\n"
@@ -443,5 +460,5 @@ law RowResidueLaw(seed uint64) {
 	let dupOK = slices.Equal(RowResidueFindings([](string, string){}, dupAllow, allowPath), dupWant)
 	let (seedPath, seedText, seedAllow, seedWant) = rowResidueSeededCase(seed)
 	let seededOK = slices.Equal(RowResidueFindings([](string, string){(seedPath, seedText)}, seedAllow, allowPath), seedWant)
-	pipeOK && exemptOK && exemptModeOK && flaggedOK && noFuncOK && bareParamOK && parenOK && coveredOK && starOK && starCandidateOK && starStaleOK && staleOK && skippedOK && selfOK && nearOK && badOK && dupOK && seededOK
+	pipeOK && exemptOK && exemptModeOK && flaggedOK && noFuncOK && bareParamOK && oneLineOK && oneLineCommaOK && parenOK && coveredOK && starOK && starCandidateOK && starStaleOK && staleOK && skippedOK && selfOK && nearOK && badOK && dupOK && seededOK
 }
