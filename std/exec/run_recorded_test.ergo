@@ -91,7 +91,7 @@ func runRecordedCommands(root string) []runRecordedCommand {
 		runRecordedCommand{..runRecordedOf("directory", "sh", []string{"-c", "basename \"$PWD\""}), dir: root + "/sub"},
 		runRecordedCommand{..runRecordedOf("directory-missing", "pwd", []string{}), dir: root + "/missing"},
 		runRecordedCommand{..runRecordedOf("directory-a-file", "pwd", []string{}), dir: root + "/plain"},
-		runRecordedCommand{..runRecordedOf("environment", "sh", []string{"-c", "env | grep '^[ABC]='"}), env: Map[string, string]{"PATH": "/usr/bin:/bin", "B": "two", "A": "a=b", "C": ""}},
+		runRecordedCommand{..runRecordedOf("environment", "sh", []string{"-c", "env | grep '^[ABC]=' | sort"}), env: Map[string, string]{"PATH": "/usr/bin:/bin", "B": "two", "A": "a=b", "C": ""}},
 		runRecordedCommand{..runRecordedOf("environment-key-with-equals", "env", []string{}), env: Map[string, string]{"PATH": "/usr/bin:/bin", "A=B": "x"}},
 		runRecordedCommand{..runRecordedOf("environment-key-empty", "env", []string{}), env: Map[string, string]{"": "x"}},
 		runRecordedCommand{..runRecordedOf("environment-key-with-nul", "env", []string{}), env: Map[string, string]{"A\x00": "x"}},

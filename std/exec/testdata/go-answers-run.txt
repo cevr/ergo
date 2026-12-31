@@ -2,6 +2,7 @@
 # Go answers of std/exec run, spawn, start, replace, confine, pipe and terminal bindings, recorded once while Go lived, by the scratch program of unit STD-EXEC-RUN-SPAWN-AND-PIPE-BODIES-HOLD-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1.
 # CASE, a tab, ANSWER as a quoted string. The inputs of each case are in std/exec/run_recorded_test.ergo.
 # Normalised: the folder of the cases is <root>; a pid and a start time are only whether they are above 0.
+# run/environment was recorded again on 2026-12-31 with go1.27.4, its command's lines sorted; the answer is the same on darwin and linux.
 run/both-streams-and-status	"ran 3 4:out\n err\n"
 run/input-read	"ran 0 13:in one\nin two "
 run/long-input-read	"ran 0 18:3552502430 200000\n "
@@ -19,7 +20,7 @@ run/no-path	"NotFound sh"
 run/directory	"ran 0 4:sub\n "
 run/directory-missing	"Failed pwd dir <root>/missing: no such file or directory"
 run/directory-a-file	"Failed pwd dir <root>/plain: not a directory"
-run/environment	"ran 0 15:C=\nA=a=b\nB=two\n "
+run/environment	"ran 0 15:A=a=b\nB=two\nC=\n "
 run/environment-key-with-equals	"Failed env invalid environment entry"
 run/environment-key-empty	"Failed env invalid environment entry"
 run/environment-key-with-nul	"Failed env invalid environment entry"
