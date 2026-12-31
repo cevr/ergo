@@ -99,9 +99,10 @@ func ExecRun(t *rt.Task, name string, args []string, env map[string]string, dir 
 }
 
 // ExecRunIn is ExecRun for a command of exec.NewTestHost's folder root
-// (exec confined.ergo checked its paths): on Linux the program runs in the
-// folder's sandbox, where the folder is the only path it can write
-// (exec_sandbox_linux.go); elsewhere it runs as ExecRun's does.
+// (exec confined.ergo checked its paths): on Linux and darwin the program
+// runs in the folder's sandbox, where the folder is the only path it can
+// write (exec_sandbox_linux.go, exec_sandbox_other.go); elsewhere it runs
+// as ExecRun's does.
 //
 //ergo:host
 //ergo:wait caller

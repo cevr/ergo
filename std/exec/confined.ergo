@@ -18,9 +18,12 @@ import os
 // mount is read-only but the folder, and no capability, so the paths a
 // program computes for itself cannot write outside the folder either. A
 // host that gives no user namespace fails the command with Failed; it
-// never runs unconfined. On other hosts only the check above holds: the
-// paths given to exec are confined, the program's own path choices are
-// not.
+// never runs unconfined. On darwin it runs in the folder's seatbelt
+// (exec_sandbox_other.go, compiler/nativert ergo_exec_darwin.c), which
+// allows writes in the folder and to devices only; macOS applies none
+// inside another, so there a command of a process in a seatbelt fails
+// with Failed. On other hosts only the check above holds: the paths given
+// to exec are confined, the program's own path choices are not.
 
 // NewTestHost is the Runner of the case's folder. It needs the test's
 // ambient, which only the test runner provides, to a context that states
@@ -28,8 +31,8 @@ import os
 func NewTestHost() Host needs os.TestAmbient { Host{root: os.TestFolder(), base: Map[string, string]{}} }
 
 // Confine is h narrowed to the folder root, an absolute path: the Host of
-// that folder, with the checks, the environment keys and, on Linux, the
-// sandbox of NewTestHost's, keeping h's inherited environment.
+// that folder, with the checks, the environment keys and, on Linux and
+// darwin, the sandbox of NewTestHost's, keeping h's inherited environment.
 // Confinement narrows authority and never grants it: it takes a Host the
 // caller holds, and a confined h narrows only to a folder in its own. A
 // root that is not absolute, or that lies out of a confined h's folder,

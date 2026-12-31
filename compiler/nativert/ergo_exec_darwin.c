@@ -24,9 +24,11 @@
      /dev/ptmx            posix_openpt, grantpt, unlockpt, ptsname_r
 
    The sandbox of a test's folder (ergo_exec_run_in, ergo_exec_start with
-   a root) is Linux's user and mount namespaces: macOS has neither, so
-   such a request fails at the sandbox's first step (SB_START) with
-   ENOTSUP, as a Linux kernel without user namespaces fails its clone.
+   a root) is a seatbelt: /usr/bin/sandbox-exec applies seatbelt_profile
+   and execs the program in place, as runtime/v1/exec's
+   exec_sandbox_other.go does on the Go route. A host that applies none,
+   as for a process in a seatbelt itself, fails the request at the
+   sandbox's first step (SB_START); nothing runs unconfined.
    The request's wire, the order of the checks, the deadlines
    (execWaitDelay, execReapWait) and every answer's shape are
    ergo_exec.c's; read it for the why of each step. On any other target
@@ -379,8 +381,23 @@ static int64_t onto(int32_t fd, int32_t to) {
    report pipe: the errno, and the sandbox's step (always 0 here). */
 typedef struct { int32_t code, step, arg; } XReport;
 
-/* ergo_exec.c's sandbox steps; only the first is ever reported here. */
+/* ergo_exec.c's sandbox steps, those a seatbelt has. */
 enum { SB_START = 1, SB_BIND = 5 };
+
+/* The folder's sandbox: reads everywhere, writes in ROOT and to the
+   devices (exec_sandbox_other.go's execSeatbeltProfile). */
+static const char seatbelt[] = "/usr/bin/sandbox-exec";
+static const char seatbelt_profile[] =
+    "(version 1)(allow default)(deny file-write*)(allow file-write* (subpath (param \"ROOT\")))(allow file-write-data (subpath \"/dev\"))";
+
+/* The words before a confined program's own arguments: sandbox-exec, -D,
+   ROOT=<folder>, -p, the profile and --; decode leaves room for them
+   before argv. */
+enum { SEATBELT_WORDS = 6 };
+
+/* The -D word's text, of the folder with its links resolved (a seatbelt
+   compares resolved paths); the caller's until the command started. */
+typedef struct { char text[5 + XE_PATH_MAX]; } XRoot;
 
 /* A command decoded from a request (ergo_exec.c's XCmd). */
 typedef struct {
@@ -390,6 +407,7 @@ typedef struct {
     char prog[XE_PATH_MAX];
     uint8_t *block;
     char **argv, **envp;
+    char **boxed; /* the seatbelt's command line, or NULL on the host */
     bool nul;
     bool wrapper_limit;
     int64_t data_limit;
@@ -609,6 +627,66 @@ static int64_t read_report(int32_t fd, XReport *r) {
     return got;
 }
 
+/* What execve would run at path, by async-signal-safe calls: 0 for a
+   Mach-O file, 1 for a script with its interpreter in interp, or -errno
+   for what is neither. */
+static int64_t image(const char *path, char interp[512]) {
+    struct stat st;
+    int64_t e = neg(stat(path, &st));
+    if (e == 0 && (st.st_mode & S_IFMT) != S_IFREG) {
+        e = -EACCES;
+    }
+    e = e < 0 ? e : neg(faccessat(AT_FDCWD, path, X_OK, 0));
+    if (e < 0) {
+        return e;
+    }
+    int32_t fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return 0; /* it may be run and not read: execve tells */
+    }
+    char head[512];
+    int64_t n = 0, got;
+    do {
+        got = neg(read(fd, head + n, sizeof head - (size_t)n));
+        n += got > 0 ? got : 0;
+    } while (got == -EINTR || (got > 0 && n < (int64_t)sizeof head));
+    xclose(fd);
+    if (got < 0) {
+        return got;
+    }
+    if (n >= 2 && head[0] == '#' && head[1] == '!') {
+        int64_t at = 2, to = 0;
+        while (at < n && (head[at] == ' ' || head[at] == '\t')) {
+            at++;
+        }
+        while (at < n && head[at] != ' ' && head[at] != '\t' && head[at] != '\n' && head[at] != '#' && head[at] != 0) {
+            interp[to++] = head[at++];
+        }
+        interp[to] = 0;
+        return to > 0 ? 1 : -ENOEXEC;
+    }
+    uint32_t magic = 0;
+    if (n >= 4) {
+        __builtin_memcpy(&magic, head, 4);
+    }
+    /* A thin file of 64 or 32 bits, or a fat one (big-endian). */
+    bool macho = magic == 0xfeedfacfu || magic == 0xfeedfaceu || magic == 0xbebafecau || magic == 0xbfbafecau;
+    return macho ? 0 : -ENOEXEC;
+}
+
+/* The errno execve gives for prog, negated, or 0: sandbox-exec would tell
+   of it only by its own exit status, and would hand a file of no known
+   format to the shell. */
+static int64_t refusal(const char *prog) {
+    char interp[512], second[512];
+    int64_t e = image(prog, interp);
+    if (e == 1) {
+        e = image(interp, second);
+        e = e == 1 ? -ENOEXEC : e; /* a script is no script's interpreter */
+    }
+    return e;
+}
+
 /* The child's half between the fork and the execve: only
    async-signal-safe calls. A Spawn's program (session) starts a session
    of its own (setsid); any other a process group (setpgid). */
@@ -630,7 +708,10 @@ static _Noreturn void child_of(int32_t in, int32_t out, int32_t err, int32_t rep
     }
     if (e == 0) {
         child_wrapper_hook(c);
-        e = neg(execve(c->prog, c->argv, c->envp));
+        e = c->boxed == NULL ? 0 : refusal(c->prog);
+    }
+    if (e == 0) {
+        e = neg(execve(c->boxed == NULL ? c->prog : seatbelt, c->boxed == NULL ? c->argv : c->boxed, c->envp));
     }
     report(rep, e);
 }
@@ -681,6 +762,7 @@ static int64_t decode(const uint8_t *p, int64_t n, int64_t at, XCmd *c, int64_t 
     int64_t dn, pn, cn;
     *e = 0;
     c->block = NULL;
+    c->boxed = NULL;
     c->nul = false;
     c->wrapper_limit = false;
     c->data_limit = 0;
@@ -751,9 +833,9 @@ static int64_t decode(const uint8_t *p, int64_t n, int64_t at, XCmd *c, int64_t 
         *e = EINVAL;
         return 4;
     }
-    int64_t ptrs = (argc + 2 + envc + 1) * (int64_t)sizeof(char *);
+    int64_t ptrs = (SEATBELT_WORDS + argc + 2 + envc + 1) * (int64_t)sizeof(char *);
     uint8_t *block = ergo_host_block(ptrs + n + nn + 1 + argc + envc + 2);
-    char **argv = (char **)(void *)block;
+    char **argv = (char **)(void *)block + SEATBELT_WORDS;
     char **envp = argv + argc + 2;
     uint8_t *texts = block + ptrs;
     bool nul = has_nul(name, nn);
@@ -1040,9 +1122,76 @@ ErgoExecRun ergo_exec_run(const uint8_t *p, int64_t n) {
     return run_cmd(&c);
 }
 
-/* std exec's Run for a test's Host: the sandbox is Linux's namespaces,
-   so after ergo_exec.c's checks of the request and the root the start
-   fails at SB_START with ENOTSUP. */
+/* c's command line in the seatbelt of the folder in r, written before the
+   fork. The program is named by its file, which sandbox-exec execs. */
+static void box(XCmd *c, XRoot *r) {
+    char **w = c->argv - SEATBELT_WORDS;
+    w[0] = (char *)(uintptr_t)seatbelt;
+    w[1] = (char *)(uintptr_t)"-D";
+    w[2] = r->text;
+    w[3] = (char *)(uintptr_t)"-p";
+    w[4] = (char *)(uintptr_t)seatbelt_profile;
+    w[5] = (char *)(uintptr_t)"--";
+    c->argv[0] = c->prog;
+    c->boxed = w;
+}
+
+/* Runs /usr/bin/true in a seatbelt before the first command that needs
+   one, so a host that applies none is the sandbox's failure and not the
+   program's exit status: 0, or the errno (EPERM for a process in a
+   seatbelt itself: macOS applies no second one). */
+static int64_t seatbelt_holds(void) {
+    static ErgoLock mu = ERGO_LOCK_INIT;
+    static bool holds;
+    static const char req[] = "13:/usr/bin/true0:0:0:1:0";
+    ergo_lock(&mu);
+    int64_t e = 0;
+    if (!holds) {
+        XCmd c;
+        XRoot r = {"ROOT=/"};
+        if (decode((const uint8_t *)req, (int64_t)sizeof req - 1, 0, &c, &e) == 0) {
+            box(&c, &r);
+            ErgoExecRun got = run_cmd(&c);
+            e = got.kind != 0 ? got.errnum : got.status != 0 ? EPERM : 0;
+            ergo_rc_drop((void *)(uintptr_t)got.out.ptr, NULL);
+            ergo_rc_drop((void *)(uintptr_t)got.err.ptr, NULL);
+        }
+        holds = e == 0;
+    }
+    ergo_unlock(&mu);
+    return e;
+}
+
+/* Puts c in the seatbelt of the folder root (rn bytes, no NUL, below
+   PATH_MAX), entered when the request names no directory: 0, or the errno
+   of the failed step *step. r is the caller's until c started. */
+static int64_t confine(XCmd *c, const uint8_t *root, int64_t rn, XRoot *r, int64_t *step) {
+    char path[XE_PATH_MAX];
+    __builtin_memcpy(path, root, (size_t)rn);
+    path[rn] = 0;
+    __builtin_memcpy(r->text, "ROOT=", 5);
+    *step = SB_BIND;
+    int64_t fd = neg(open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    int64_t e = fd < 0 ? fd : neg(fcntl((int32_t)fd, F_GETPATH, r->text + 5));
+    xclose((int32_t)fd);
+    if (e < 0) {
+        return -e;
+    }
+    *step = SB_START;
+    e = seatbelt_holds();
+    if (e != 0) {
+        return e;
+    }
+    if (c->dir[0] == 0) {
+        __builtin_memcpy(c->dir, path, (size_t)rn + 1);
+    }
+    box(c, r);
+    return 0;
+}
+
+/* std exec's Run for a test's Host: ergo_exec_run's answer, the program
+   run in the seatbelt of the folder root, or kind 5 for a failed step of
+   the sandbox (ergo_exec.c's ergo_exec_run_in). */
 ErgoExecRun ergo_exec_run_in(const uint8_t *root, int64_t rn, const uint8_t *p, int64_t n) {
     XCmd c;
     int64_t e = 0;
@@ -1050,14 +1199,22 @@ ErgoExecRun ergo_exec_run_in(const uint8_t *root, int64_t rn, const uint8_t *p, 
     if (k != 0) {
         return fail_run(k, e);
     }
-    ergo_rc_drop(c.block, NULL);
     if (c.nul) {
+        ergo_rc_drop(c.block, NULL);
         return fail_run(4, EINVAL);
     }
     if (rn <= 0 || rn >= XE_PATH_MAX || has_nul(root, rn)) {
+        ergo_rc_drop(c.block, NULL);
         return fail_sandbox(SB_BIND, 0, rn <= 0 ? ENOENT : EINVAL);
     }
-    return fail_sandbox(SB_START, 0, ENOTSUP);
+    XRoot r;
+    int64_t step = 0;
+    e = confine(&c, root, rn, &r, &step);
+    if (e != 0) {
+        ergo_rc_drop(c.block, NULL);
+        return fail_sandbox(step, 0, e);
+    }
+    return run_cmd(&c);
 }
 
 /* ---- Detached programs ---- */
@@ -1918,7 +2075,7 @@ void ergo_exec_running_drop_payload(void *h) {
 }
 
 /* std exec's Start (ergo_exec.c's ergo_exec_start); a root (rn above 0)
-   asks for the sandbox, which fails at SB_START with ENOTSUP (kind 8). */
+   asks for its seatbelt, whose failed step is kind 8. */
 ErgoExecStart ergo_exec_start(const uint8_t *root, int64_t rn, bool interactive, int64_t grace, ErgoStr req) {
     const uint8_t *p = req.ptr;
     int64_t n = req.len;
@@ -2015,12 +2172,16 @@ ErgoExecStart ergo_exec_start(const uint8_t *root, int64_t rn, bool interactive,
         res.errnum = EINVAL;
         failed = true;
     }
+    XRoot folder;
     if (!failed && rn > 0) {
-        /* The clone into the namespaces: macOS has none. */
-        res.kind = 8;
-        res.which = SB_START * 256;
-        res.errnum = ENOTSUP;
-        failed = true;
+        int64_t step = 0;
+        e = confine(&c, root, rn, &folder, &step);
+        if (e != 0) {
+            res.kind = 8;
+            res.which = step * 256;
+            res.errnum = e;
+            failed = true;
+        }
     }
     if (!failed) {
         if (interactive || c.inn > 0) {
