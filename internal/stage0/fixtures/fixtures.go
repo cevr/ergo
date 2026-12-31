@@ -47,6 +47,7 @@ var GrammarFixtures = []GrammarFixture{
 	{"Param", "func f(_ Store, id string) {}\n"},
 	{"FailsClause", "func f() fails NotFound | Unavailable | retry.Exhausted[E] {}\n"},
 	{"NeedsClause", "func f() needs Clock | go.Foreign {}\n"},
+	{"DefectsClause", "func f() defects {}\n"},
 	{"FactClause", "func At[T](xs []T, i int) T given InRange(xs, i) gives InRange(xs, i) {\n\txs[i]\n}\n\nfunc Free[T](a mut Of[T], r Ref[T]) T fails Stale keeps Live(*a, x) when x != r {\n\ttry pop(a, r)\n}\n\ntype Queue {\n\tPop() int fails Empty given Len() > 0,\n}\n"},
 	{"Param", "func Keep(f own File, g own File) Pair fails Full needs Clock {}\n\ntype Task[T] {\n\town Wait() T,\n\tPush(v own T) fails Closed,\n\tStop(),\n}\n\nfunc apply(h func(f own File), n int64) {}\n"},
 	{"Implements", "type Mem { rows Map[int, Row] } implements domain.Store, Closer\n\ntype Pair[T] = Left[T]{V T} | Right[T]{V T} implements Sized\n\ntype Port int where it > 0 implements Text\n\ntype Conn {\n\t..Closer,\n\tNumber() int,\n}\n"},

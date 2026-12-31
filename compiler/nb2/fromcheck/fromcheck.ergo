@@ -480,6 +480,10 @@ type Fb {
 	// withs is the withs around the code being lowered whose providers
 	// this frame built or is building, innermost last (caps.ergo).
 	withs []capsWith,
+	// given is the Tasks read as operands of a call or literal that is
+	// still to be made, each kept by the frame until the operand it waits
+	// for is lowered (controlTaskGive).
+	given []taskGiven,
 }
 
 // Snapshot is pb's type table, referenced function slots, strings, and
@@ -509,20 +513,17 @@ func DrainPending(pb mut Pb) []Pending {
 // caller drops what the slot carries.
 func LowerPending(pb mut Pb, w Pending) mir.Func fails Refused {
 	let wantPlace = w.At >= 0 && w.At < pb.keys.Len() && isPlaceTwin(pb.keys[w.At])
-	let f = if !wantPlace {
-		match try fromcheckCopyPending(pb, w.Pkg, w.Fn, w.Targs) {
-		case option.Some as cf:
-			cf.Value
-		case option.None:
-			try Func(pb, w.Pkg, w.Fn, w.Targs)
-		}
-	} else {
-		match try fromcheckExternPlacePending(pb, w.Pkg, w.Fn, w.Targs) {
-		case option.Some as pf:
-			pf.Value
-		case option.None:
-			let body = try Func(pb, w.Pkg, w.Fn, w.Targs)
-			if w.At >= 0 && w.At < pb.funcs.Len() && pb.funcs[w.At].Code.Len() > 0 { pb.funcs[w.At] } else { body }
+	let wrapper = if wantPlace { try fromcheckExternPlacePending(pb, w.Pkg, w.Fn, w.Targs) } else { try fromcheckCopyPending(pb, w.Pkg, w.Fn, w.Targs) }
+	// f holds the function alone, so a slot takes it over uncopied; a
+	// wrapper, and a twin its slot already holds, is copied into it.
+	let mut f = mir.NewFunc("", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0)
+	match wrapper {
+	case option.Some as wf:
+		f = wf.Value
+	case option.None:
+		f = try Func(pb, w.Pkg, w.Fn, w.Targs)
+		if wantPlace && w.At >= 0 && w.At < pb.funcs.Len() && pb.funcs[w.At].Code.Len() > 0 {
+			f = pb.funcs[w.At]
 		}
 	}
 	mir.Func{..f, ByLayout: w.At >= 0 && w.At < pb.funcs.Len() && pb.funcs[w.At].ByLayout}
@@ -918,10 +919,12 @@ test SharedPbResetsWiredAndInstArgs {
 // drain lowers the functions still to lower.
 func drain(pb mut Pb) fails Refused {
 	for pb.pending.Len() > 0 {
-		let w = pb.pending[pb.pending.Len()-1]
-		pb.pending = pb.pending[0 : pb.pending.Len()-1]
-		let f = try LowerPending(pb, Pending{Pkg: w.pkg, Fn: w.fn, Targs: w.targs, Key: "", At: w.at})
-		pb.funcs[w.at] = f
+		let last = pb.pending.Len() - 1
+		let at = pb.pending[last].at
+		let w = Pending{Pkg: pb.pending[last].pkg, Fn: pb.pending[last].fn, Targs: pb.pending[last].targs, Key: "", At: at}
+		pb.pending = pb.pending[0:last]
+		let f = try LowerPending(pb, w)
+		pb.funcs[at] = f
 	}
 }
 
@@ -1366,7 +1369,7 @@ law CopyOutEntriesAreMadeOnDemand(seed uint64) {
 }
 
 func fromcheckOnDemandSrc(a int, b int, k int, ifaceFirst bool, useDirect bool) string {
-	let head = "type Box { v int }\n\ntype Ops { f func(b mut Box, k int) }\n\ntype Adder {\n\tmut Add(k int),\n\tGet() int,\n}\n\ntype OnlyIface { v int } implements Adder\n\nfunc Add(c mut OnlyIface, k int) { c.v = c.v*3 + k }\n\nfunc Get(c OnlyIface) int { c.v }\n\ntype Stepper {\n\tmut Step(k int),\n\tVal() int,\n}\n\ntype BothWays { v int } implements Stepper\n\nfunc Step(c mut BothWays, k int) { c.v = c.v*2 + k }\n\nfunc Val(c BothWays) int { c.v }\n\nfunc directOnly(b mut Box, k int) { b.v = b.v + k*5 }\n\nfunc valField(b mut Box, k int) { b.v = b.v + k*7 }\n\nfunc valArg(b mut Box, k int) { b.v = b.v + k*11 }\n\nfunc Bump(b mut Box, k int) { b.v = b.v + k*13 }\n\nfunc applyMut(f func(b mut Box, k int), b mut Box, k int) { f(b, k) }\n\n"
+	let head = "type Box { v int }\n\ntype Ops { f func(b mut Box, k int) }\n\ntype Adder {\n\tmut Add(k int),\n\tGet() int,\n\tseal(),\n}\n\ntype OnlyIface { v int } implements Adder\n\nfunc seal(c OnlyIface) {}\n\nfunc Add(c mut OnlyIface, k int) { c.v = c.v*3 + k }\n\nfunc Get(c OnlyIface) int { c.v }\n\ntype Stepper {\n\tmut Step(k int),\n\tVal() int,\n\tseal(),\n}\n\ntype BothWays { v int } implements Stepper\n\nfunc seal(c BothWays) {}\n\nfunc Step(c mut BothWays, k int) { c.v = c.v*2 + k }\n\nfunc Val(c BothWays) int { c.v }\n\nfunc directOnly(b mut Box, k int) { b.v = b.v + k*5 }\n\nfunc valField(b mut Box, k int) { b.v = b.v + k*7 }\n\nfunc valArg(b mut Box, k int) { b.v = b.v + k*11 }\n\nfunc Bump(b mut Box, k int) { b.v = b.v + k*13 }\n\nfunc applyMut(f func(b mut Box, k int), b mut Box, k int) { f(b, k) }\n\n"
 	let b0Lines = if useDirect {
 		"\tlet mut b0 = Box{v: \(a) + argc}\n\tdirectOnly(&b0, \(k))\n"
 	} else {
@@ -1581,7 +1584,7 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 			let twin = try placeOverCopy(pb, pkg, f.File, targs, ef, em, k)
 			pb.funcs[at] = twin
 		}
-		return ef
+		return fromcheckOwned(ef)
 	}
 	// A test body that withs a context whose header row lists the runner's
 	// TestAmbient keeps it as one more parameter, bound to the case's folder
@@ -1627,7 +1630,10 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 		}
 	}
 	try bindOwnerCap(pb, pkg, fn, f, &fb)
-	fb.result = try typeIn(pb, pkg, ops[n], targs)
+	fb.result = typeIn(pb, pkg, ops[n], targs) catch {
+	case Refused as r:
+		return typesLeftOutOf(r, "the result of \(pb.paths[pkg]).\(syntax.NameText(p, f.Name))")
+	}
 	fb.failset = try failsOf(pb, pkg, ops[n+1], targs)
 	fb.open = syntax.KindOf(p.Tree, f.Decl) == syntax.KLawDecl || syntax.KindOf(p.Tree, f.Decl) == syntax.KTestDecl
 	if fb.harnessFail >= 0 {
@@ -1644,7 +1650,17 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 		lent = lent.Append(false)
 	}
 	let name = pb.paths[pkg] + "." + syntax.NameText(p, f.Name)
-	let lowered = mir.Func{..mir.NewFunc(name, fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: lent, Pos: fb.pos, CodePos: fb.codePos}
+	// The function takes fb's columns over: each leaves fb empty, so no
+	// other binding holds what the caller gets.
+	let locals = fb.locals
+	fb.locals = []int{}
+	let failset = fb.failset
+	fb.failset = []int{}
+	let code = fb.code
+	fb.code = []mir.Ins{}
+	let codePos = fb.codePos
+	fb.codePos = []mir.Pos{}
+	let lowered = mir.Func{..mir.NewFunc(name, fb.params, locals, fb.result, failset, code, fb.labels), MutArgs: lent, Pos: fb.pos, CodePos: codePos}
 	if !anyMut(muts) {
 		return lowered
 	}
@@ -1652,7 +1668,16 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	// copy-out entry over it.
 	let at = placeAt(pb, try refKey(pb, pkg, fn, targs), targs.Len() > 0)
 	pb.funcs[at] = mir.Func{..lowered, Name: placeKey(name), ByLayout: targs.Len() > 0}
-	try copyOutEntry(pb, pkg, f.File, targs, lowered, muts, at)
+	fromcheckOwned(try copyOutEntry(pb, pkg, f.File, targs, lowered, muts, at))
+}
+
+// fromcheckOwned is a copy of f that no other binding holds. Func gives a
+// wrapper (an extern's, a copy-out entry), a few instructions, through it,
+// so each function Func gives is its caller's to keep.
+func fromcheckOwned(f mir.Func) mir.Func {
+	let mut own = []mir.Func{}
+	own = own.Append(f)
+	own[0]
 }
 
 // copyOutEntry is the copy-out entry of the function whose by-place twin
@@ -1817,7 +1842,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 // standing for subst, whose first params locals are its parameters.
 func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refused {
 	let _ = try sidesOf(pb, pkg)
-	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, codePos: []mir.Pos{}, curPos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, harnessFail: -1, rowed: pb.typeDecls.typedSlice[pkg].T.RowConvs.Len() > 0, withs: []capsWith{}}
+	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, codePos: []mir.Pos{}, curPos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, harnessFail: -1, rowed: pb.typeDecls.typedSlice[pkg].T.RowConvs.Len() > 0, withs: []capsWith{}, given: []taskGiven{}}
 }
 
 // typedOf is the checker's typing of fb's package.

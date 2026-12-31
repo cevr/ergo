@@ -772,8 +772,8 @@ func (o *openQueueV) opCall(in *interp, fr *frame, at syntax.Node, name string, 
 
 // queuePush is q.Push(v): it fails with Closed on a closed queue, enters
 // at once when there is room and no earlier Push waits, else waits; a
-// stop while it waits leaves the value out, unless it entered already
-// (Queues 2, 5, 8).
+// stop while it waits leaves the value out, unless the Push was over
+// already: it entered, or End refused it (Queues 2, 5, 8).
 func (in *interp) queuePush(fr *frame, at syntax.Node, q *queueV, v Value) *abrupt {
 	if s := in.sched; s != nil && s.fatal != nil {
 		return fr.abort(at)
@@ -794,6 +794,9 @@ func (in *interp) queuePush(fr *frame, at syntax.Node, q *queueV, v Value) *abru
 	if ab != nil {
 		if w.in && ab.kind == ctlInterrupt {
 			return nil // it entered: the next point sees the stop
+		}
+		if w.failed && ab.kind == ctlInterrupt {
+			return q.closedFailure(fr, at) // End refused it before the stop, and took it out of the line
 		}
 		for i, x := range q.pushers {
 			if x == w {

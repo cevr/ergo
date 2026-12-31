@@ -1,0 +1,109 @@
+// The package lawforms is the design model of one law syntax
+// (docs/specs/laws/one-law-syntax.md), checked by `ergo test
+// models/lawforms`: the meaning of each form of a machine law is a
+// function over small machines, and the laws say which forms are one.
+//
+// A form that asks about runs (reaches, never reaches, a named predicate,
+// as the explorer decides them) is defined on runs; a form that asks
+// about cases (a body over the reachable states, as a function law's
+// runner decides it) is defined on the reachable set. The two are
+// computed apart, so a law that joins them proves something.
+//
+// Scope: every machine of three states and two signals that starts in
+// One. Another start is a renaming, and a step that ignores or rejects a
+// signal keeps its state, so it is a step to the state itself. A machine
+// is drawn as its three rows, a parameter each, because 729 machines are
+// more than one parameter may list (types.md, Laws 10).
+
+// Place is a state of a small machine.
+type Place = One{} | Two{} | Three{}
+
+// Row is where the two signals take one state.
+type Row { A Place, B Place }
+
+// Small is a machine's transition table, a row per state. It starts in
+// One.
+type Small { One Row, Two Row, Three Row }
+
+// Set is a set of states, and so a predicate over them.
+type Set { One bool, Two bool, Three bool }
+
+func places() []Place { []Place{One, Two, Three} }
+
+// sets are the eight predicates over the three states.
+func sets() []Set {
+	let mut out = []Set{}
+	for a in []bool{false, true} {
+		for b in []bool{false, true} {
+			for c in []bool{false, true} {
+				out = out.Append(Set{One: a, Two: b, Three: c})
+			}
+		}
+	}
+	out
+}
+
+// Has reports whether s is in x.
+func Has(x Set, s Place) bool {
+	match s {
+	case One:
+		x.One
+	case Two:
+		x.Two
+	case Three:
+		x.Three
+	}
+}
+
+func add(x Set, s Place) Set {
+	match s {
+	case One:
+		Set{..x, One: true}
+	case Two:
+		Set{..x, Two: true}
+	case Three:
+		Set{..x, Three: true}
+	}
+}
+
+// rowOf is where m's signals take s.
+func rowOf(m Small, s Place) Row {
+	match s {
+	case One:
+		m.One
+	case Two:
+		m.Two
+	case Three:
+		m.Three
+	}
+}
+
+// grow is x and every state one signal away from it.
+func grow(m Small, x Set) Set {
+	let mut out = x
+	for s in places() {
+		if Has(x, s) {
+			let r = rowOf(m, s)
+			out = add(add(out, r.A), r.B)
+		}
+	}
+	out
+}
+
+// Reached is m's reachable states: its start and what two signals add. A
+// shortest run to one of three states has at most two signals.
+func Reached(m Small) Set {
+	let start = Set{One: true, Two: false, Three: false}
+	grow(m, grow(m, start))
+}
+
+// Ends is where each run of at most two signals ends: the empty run
+// first, which ends in the start.
+func Ends(m Small) []Place {
+	let mut out = []Place{One}
+	for s in []Place{m.One.A, m.One.B} {
+		let r = rowOf(m, s)
+		out = out.Append(s).Append(r.A).Append(r.B)
+	}
+	out
+}

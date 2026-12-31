@@ -142,11 +142,14 @@ func stepSeq(m mut Machine, f mir.Func, ls mut []V, ins mir.Ins) V fails Defect 
 		return xsOf(xsOf(mp)[i])[1]
 	}
 	if op == mir.OSliceRepeat {
-		let xs = interpSliceElems(*m, (*ls)[ins.A])
 		let n = (*ls)[ins.B].N
 		if n < 0 {
 			return Defect{Msg: "panic: slices.Repeat: count cannot be negative"}
 		}
+		if m.interpByteTy(f.Locals[ins.A]) {
+			return m.interpByteRepeat((*ls)[ins.A], n)
+		}
+		let xs = m.interpSliceElemsMut((*ls)[ins.A])
 		let mut out = MakeSlice[V](xs.Len() * n)
 		for _ in 0..n {
 			out = out.Concat(xs)
@@ -154,17 +157,35 @@ func stepSeq(m mut Machine, f mir.Func, ls mut []V, ins mir.Ins) V fails Defect 
 		return sharedV(out, 0)
 	}
 	if op == mir.OSliceClone {
-		return sharedV(slices.Clone(interpSliceElems(*m, (*ls)[ins.A])), 0)
+		if m.interpByteTy(f.Locals[ins.A]) {
+			// No holder writes a buffer another reads: a clone shares it.
+			return V{..(*ls)[ins.A], Cap: 0}
+		}
+		return sharedV(slices.Clone(m.interpSliceElemsMut((*ls)[ins.A])), 0)
 	}
 	if op == mir.OSliceMake {
 		let n = (*ls)[ins.A].N
 		if n < 0 {
 			return Defect{Msg: "panic: runtime error: makeslice: cap out of range"}
 		}
+		if m.interpByteTy(f.Locals[ins.D]) {
+			let ver = m.interpByteCopy(unit(), 0)
+			return interpByteV(ver, 0, 0, n)
+		}
 		return interpNewSliceBuf(m, []V{}, n)
 	}
+	if op == mir.OSliceTakeAt && m.interpByteTy(f.Locals[ins.A]) {
+		let x = (*ls)[ins.A]
+		let i = (*ls)[ins.B].N
+		let n = interpSliceLen(*m, x)
+		if i < 0 || i >= n {
+			return Defect{Msg: indexDefect(i, n)}
+		}
+		let rest = m.interpByteConcat(interpSliceSub(*m, x, 0, i, i), interpSliceSub(*m, x, i+1, n, n-i-1))
+		return V{..unit(), Xs: []V{m.interpSliceAtMut(x, i), V{..rest, Cap: 0}}}
+	}
 	if op == mir.OSliceTakeAt {
-		let xs = interpSliceElems(*m, (*ls)[ins.A])
+		let xs = m.interpSliceElemsMut((*ls)[ins.A])
 		let i = (*ls)[ins.B].N
 		if i < 0 || i >= xs.Len() {
 			return Defect{Msg: indexDefect(i, xs.Len())}
@@ -173,15 +194,10 @@ func stepSeq(m mut Machine, f mir.Func, ls mut []V, ins mir.Ins) V fails Defect 
 		return V{..unit(), Xs: []V{xs[i], sharedV(rest, 0)}}
 	}
 	if op == mir.OStringBytes {
-		let s = (*ls)[ins.A].S
-		let mut out = MakeSlice[V](s.Len())
-		for i in 0..s.Len() {
-			out = out.Append(IntV(int(s[i])))
-		}
-		return interpNewSliceBuf(m, out, 0)
+		return m.interpByteOf((*ls)[ins.A].S)
 	}
 	if op == mir.OBytesText {
-		return interpBytesText(*m, (*ls)[ins.A])
+		return interpBytesText(m, (*ls)[ins.A])
 	}
 	if op == mir.OBytesAppendStr {
 		return interpBytesAppendStr(m, (*ls)[ins.A], (*ls)[ins.B].S)
@@ -621,9 +637,10 @@ func dropCell(h mut rcHeap, id int, ctx string) {
 		for i, e in c.elems {
 			dropVal(h, c.capTys[i], e, ctx)
 		}
-	} else if c.kind == rcKindAlarms || c.kind == rcKindDeadline {
-		// An AlarmClock's timeline and a deadline's AlarmClock: the
-		// reference each constructor took (ergo_timeline.c's drops).
+	} else if c.kind == rcKindAlarms || c.kind == rcKindDeadline || c.kind == rcKindTaskAlarm {
+		// An AlarmClock's timeline, a deadline's AlarmClock, and an
+		// Alarm's AlarmClock and task: the references each constructor
+		// took (ergo_timeline.c's drops).
 		for e in c.elems {
 			dropCell(h, e.cell, ctx)
 		}

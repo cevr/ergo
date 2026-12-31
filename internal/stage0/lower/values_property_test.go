@@ -159,6 +159,7 @@ type valueGen struct {
 	kturn   int      // the kept-argument calls written so far (KEEP1), likewise
 	rturn   int      // repeatStmt's calls so far, which pick its turns (no draw)
 	aturn   int      // armsStmt's calls so far, which pick its turns (no draw)
+	eturn   int      // entryStmt's calls so far, which pick its turns (no draw)
 	oturn   int      // the kMaps writes written so far, every third a move over a kept part (moveOver)
 	refs    []*vref
 	h       *rand.Rand // the draws of the hand-over statements (values_hand_test.go)
@@ -707,6 +708,78 @@ func stashF(s []int, h mut Hold) needs Console {
 // hold keeps s in the function it returns.
 func hold(s []int) func() int { func() int { ds(s) } }
 
+// A Map a pure call makes from a part of its argument holds its own value: a
+// write to the argument after the call, or through a binding it was moved to,
+// is not seen through the Map's entries.
+type Row { L []int }
+
+func rowM(xs []Row) Map[int, Row] {
+	let first = xs[0]
+	Map[int, Row]{0: first}
+}
+
+func rowMs(xs []Row) []Map[int, Row] { []Map[int, Row]{Map[int, Row]{0: xs[0]}} }
+
+func gridM(xs [][]int) Map[int, []int] { Map[int, []int]{0: xs[0]} }
+
+func putRowM(xs []Row) Map[int, Row] { Map[int, Row]{}.Put(0, xs[0]) }
+
+func setGenericM[T](xs []T) Map[int, T] {
+	let mut m = Map[int, T]{}
+	m[0] = xs[0]
+	m
+}
+
+func viaRowM(xs []Row) Map[int, Row] { rowM(xs) }
+
+func assignGenericM[T](empty T, xs []T) Map[int, T] {
+	let mut cur = empty
+	cur = xs[0]
+	Map[int, T]{0: cur}
+}
+
+func recRowM(xs [][]int) Map[int, Row] { Map[int, Row]{0: Row{L: xs[0]}} }
+
+func rowOf(m Map[int, Row]) int {
+	match m.Get(0) {
+	case Some[Row] as r:
+		ds(r.Value.L)
+	case None:
+		-1
+	}
+}
+
+func gridOf(m Map[int, []int]) int {
+	match m.Get(0) {
+	case Some[[]int] as r:
+		ds(r.Value)
+	case None:
+		-1
+	}
+}
+
+// A pure call that reads an element whose type holds a Map from a mut
+// parameter without putting any part of the parameter into a Map copies
+// the result, never the whole parameter (interpSliceAtMut).
+type Cell { L []int, Box Map[int, Cell] }
+type Shelf { Cells []Cell }
+
+func shelfAt(s Shelf, i int) Cell {
+	let mut at = i
+	for at < 0 {
+		at = at + 1
+	}
+	s.Cells[at]
+}
+
+func shelfAtMut(i int, s mut Shelf) Cell {
+	let mut at = i
+	for at < 0 {
+		at = at + 1
+	}
+	shelfAt(*s, at)
+}
+
 // crossS stores a slice of one place into another place and into another
 // binding: neither is a reslice (V7), so the write after reaches neither.
 type Two { A []int, B []int }
@@ -938,6 +1011,7 @@ func (g *valueGen) stmt() {
 		g.sortStmt()
 		g.armsStmt()
 		g.repeatStmt()
+		g.entryStmt()
 	case 5:
 		b := g.pick(func(b *vbind) bool { return true })
 		if b == nil {
@@ -1501,6 +1575,88 @@ func (g *valueGen) repeatStmt() {
 	}
 }
 
+// entryStmt makes, every second call, a Map or a list of Maps from an element
+// of a list (rowM, rowMs, gridM), writes the element's slice after it, through
+// the list or through the let mut the list moved to, and prints both. It counts
+// its calls instead of drawing, so the seeds keep their paths.
+func (g *valueGen) entryStmt() {
+	if g.eturn++; !g.shared || g.eturn%2 != 0 {
+		return
+	}
+	t := g.eturn / 2
+	k := t % 9
+	was, now := dsModel([]int{k, k + 1}), dsModel([]int{77, k + 1})
+	xs, m := g.fresh(), g.fresh()
+	if t%3 == 2 {
+		ys := g.fresh()
+		g.line(fmt.Sprintf("let mut %s = [][]int{[]int{0, %d}}", xs, k+1))
+		g.line(fmt.Sprintf("%s[0][0] = %d", xs, k))
+		g.line(fmt.Sprintf("let %s = gridM(%s)", m, xs))
+		g.line(fmt.Sprintf("let mut %s = %s", ys, xs))
+		g.line(fmt.Sprintf("%s[0][0] = 77", ys))
+		g.printInt(fmt.Sprintf("gridOf(%s)", m), was)
+		g.printInt(fmt.Sprintf("ds(%s[0])", ys), now)
+		g.reached["entry of a moved list"] = true
+		ax, am := g.fresh(), g.fresh()
+		g.line(fmt.Sprintf("let mut %s = []Row{Row{L: []int{%d, %d}}}", ax, k, k+1))
+		g.line(fmt.Sprintf("let %s = assignGenericM[Row](Row{L: []int{}}, %s)", am, ax))
+		g.line(fmt.Sprintf("%s[0].L[0] = 77", ax))
+		g.printInt(fmt.Sprintf("rowOf(%s)", am), was)
+		g.printInt(fmt.Sprintf("ds(%s[0].L)", ax), now)
+		g.reached["entry through assigned local"] = true
+		rx, rm := g.fresh(), g.fresh()
+		g.line(fmt.Sprintf("let mut %s = [][]int{[]int{%d, %d}}", rx, k, k+1))
+		g.line(fmt.Sprintf("let %s = recRowM(%s)", rm, rx))
+		g.line(fmt.Sprintf("%s[0][0] = 77", rx))
+		g.printInt(fmt.Sprintf("rowOf(%s)", rm), was)
+		g.printInt(fmt.Sprintf("ds(%s[0])", rx), now)
+		g.reached["entry through record literal field"] = true
+		return
+	}
+	made, read := "rowM", m
+	if t%3 == 0 {
+		made, read = "rowMs", m+"[0]"
+	}
+	g.line(fmt.Sprintf("let mut %s = []Row{Row{L: []int{%d, %d}}}", xs, k, k+1))
+	g.line(fmt.Sprintf("let %s = %s(%s)", m, made, xs))
+	g.line(fmt.Sprintf("%s[0].L[0] = 77", xs))
+	g.printInt(fmt.Sprintf("rowOf(%s)", read), was)
+	g.printInt(fmt.Sprintf("ds(%s[0].L)", xs), now)
+	g.reached["entry of a list, "+made] = true
+	if t%3 == 0 {
+		px, pm := g.fresh(), g.fresh()
+		g.line(fmt.Sprintf("let mut %s = []Row{Row{L: []int{%d, %d}}}", px, k, k+1))
+		g.line(fmt.Sprintf("let %s = putRowM(%s)", pm, px))
+		g.line(fmt.Sprintf("%s[0].L[0] = 77", px))
+		g.printInt(fmt.Sprintf("rowOf(%s)", pm), was)
+		g.printInt(fmt.Sprintf("ds(%s[0].L)", px), now)
+		g.reached["entry via Put"] = true
+		vx, vm := g.fresh(), g.fresh()
+		g.line(fmt.Sprintf("let mut %s = []Row{Row{L: []int{%d, %d}}}", vx, k, k+1))
+		g.line(fmt.Sprintf("let %s = viaRowM(%s)", vm, vx))
+		g.line(fmt.Sprintf("%s[0].L[0] = 77", vx))
+		g.printInt(fmt.Sprintf("rowOf(%s)", vm), was)
+		g.printInt(fmt.Sprintf("ds(%s[0].L)", vx), now)
+		g.reached["entry via callee"] = true
+	}
+	if t%3 == 1 {
+		sh, c := g.fresh(), g.fresh()
+		g.line(fmt.Sprintf("let mut %s = Shelf{Cells: []Cell{Cell{L: []int{%d, %d}, Box: Map[int, Cell]{}}}}", sh, k, k+1))
+		g.line(fmt.Sprintf("let %s = shelfAtMut(0, &%s)", c, sh))
+		g.line(fmt.Sprintf("%s.Cells[0].L[0] = 77", sh))
+		g.printInt(fmt.Sprintf("ds(%s.L)", c), was)
+		g.printInt(fmt.Sprintf("ds(%s.Cells[0].L)", sh), now)
+		g.reached["element of a borrow holding a Map"] = true
+		sx, sm := g.fresh(), g.fresh()
+		g.line(fmt.Sprintf("let mut %s = []Row{Row{L: []int{%d, %d}}}", sx, k, k+1))
+		g.line(fmt.Sprintf("let %s = setGenericM[Row](%s)", sm, sx))
+		g.line(fmt.Sprintf("%s[0].L[0] = 77", sx))
+		g.printInt(fmt.Sprintf("rowOf(%s)", sm), was)
+		g.printInt(fmt.Sprintf("ds(%s[0].L)", sx), now)
+		g.reached["entry via Map index assignment"] = true
+	}
+}
+
 // printInt prints the int expression x, which the model says is d.
 func (g *valueGen) printInt(x string, d int) {
 	g.line(fmt.Sprintf("Console.Println(\"\\(%s)\")", x))
@@ -1785,6 +1941,9 @@ func TestValueRuleAgrees(t *testing.T) {
 			if body := goFunc(t, p.mainGo(), fn); strings.Contains(strings.SplitN(body, "\n", 2)[0], "*Env") {
 				t.Errorf("%s is not lowered pure:\n%s", fn, body)
 			}
+		}
+		if body := goFunc(t, p.mainGo(), "shelfAtMut"); strings.Contains(body, goHelper("ergoCloneShelf")) || !strings.Contains(body, goHelper("ergoCloneCell")) {
+			t.Errorf("%s: shelfAtMut copies the Shelf argument instead of the Cell result:\n%s", p.name, body)
 		}
 	}
 	exes := buildAll(t, programs, true)

@@ -229,6 +229,213 @@
       "to": "\tmv -f -- \"$1\" \"$2\"\n",
       "rule": "A staged binary replaces its destination only when the destination is absent or its bytes differ, so an unchanged rebuild preserves the destination's mtime.",
       "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-always-rebuilds",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t\t\tif stamp_check \"$broot\" \"$bmode\" \"$bkey_before\" \"$bscript_sum\"; then\n",
+      "to": "\t\t\tif false; then\n",
+      "rule": "A second call on an unchanged tree with matching outputs exits 0 from the stamp without calling go or any ergo.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-ignores-no-stamp",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\tif [ \"${BUILD_ERGO_NO_STAMP:-0}\" != 1 ]; then\n\t\tif stamp_compute_key \"$broot\" \"$bgo\" \"$bmode\"; then\n",
+      "to": "\tif true; then\n\t\tif stamp_compute_key \"$broot\" \"$bgo\" \"$bmode\"; then\n",
+      "rule": "BUILD_ERGO_NO_STAMP=1 bypasses the stamp and always rebuilds.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-ignores-mode",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\tif [ \"$3\" = 1 ]; then bmode=only-stage0; else bmode=full; fi\n",
+      "to": "\tbmode=full\n",
+      "rule": "Switching build mode (--only-stage0 vs full) never accepts the other mode's stamp.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-ignores-nogit-top",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t[ \"$sk_top_real\" = \"$sk_root_real\" ] || return 1\n",
+      "to": "\ttrue\n",
+      "rule": "A directory that is not the top-level of a git checkout refuses the stamp and always builds.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-drops-index",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t\tprintf 'index %s\\n' \"$sk_idx_sum\"\n",
+      "to": "\t\tprintf 'index\\n'\n",
+      "rule": "A committed or staged tracked input change alters the git index digest in the stamp key and rebuilds.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-drops-dirty-digest",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t\t\tprintf 'status %s %s %s %s\\n' \"$sk_xy\" \"$sk_perm\" \"$sk_fsum\" \"$sk_p\" >>\"$stamp_tmp/dirty\"\n",
+      "to": "\t\t\tprintf 'status %s %s %s\\n' \"$sk_xy\" \"$sk_perm\" \"$sk_p\" >>\"$stamp_tmp/dirty\"\n",
+      "rule": "An unstaged edit to a tracked file hashes its working-tree bytes into the stamp key so later edits rebuild.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-drops-untracked",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\tgit --no-optional-locks -c core.quotepath=true -c core.fsmonitor=false -C \"$sk_root_real\" status --porcelain=v1 --no-renames -uall --ignored=matching >\"$stamp_tmp/status\" 2>/dev/null || { stamp_drop_tmp; return 1; }\n",
+      "to": "\tgit --no-optional-locks -c core.quotepath=true -c core.fsmonitor=false -C \"$sk_root_real\" status --porcelain=v1 --no-renames -uno --ignored=matching >\"$stamp_tmp/status\" 2>/dev/null || { stamp_drop_tmp; return 1; }\n",
+      "rule": "Untracked files in the working tree are listed and hashed into the stamp key.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-allows-ignored-input",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t\t\tstamp_allowed_ignored \"$sk_p\" || { stamp_drop_tmp; return 1; }\n",
+      "to": "\t\t\ttrue\n",
+      "rule": "Any gitignored file outside the known non-input directories refuses the stamp and rebuilds.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-allows-bin-std",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t[ ! -e \"$sk_root_real/bin/std\" ] || return 1\n",
+      "to": "\ttrue\n",
+      "rule": "A std tree placed inside gitignored bin/std (which stdroot reads before std/) refuses the stamp.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-allows-ergo-std",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t[ -z \"${ERGO_STD:-}\" ] || return 1\n",
+      "to": "\ttrue\n",
+      "rule": "External ERGO_STD refuses the stamp so edits inside that tree cannot produce a stale hit.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-allows-ergo-schemata",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t[ -z \"${ERGO_SCHEMATA:-}\" ] || return 1\n",
+      "to": "\ttrue\n",
+      "rule": "External ERGO_SCHEMATA refuses the stamp so edits to the spec file cannot produce a stale hit.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-allows-gowork",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t\t\t[ ! -e \"$sk_gw/go.work\" ] || return 1\n",
+      "to": "\t\t\ttrue\n",
+      "rule": "Any go.work at or above the repository root refuses the stamp.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-drops-go-binary",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t\tprintf 'go-bin %s\\n' \"$sk_go_sum\"\n",
+      "to": "\t\tprintf 'go-bin\\n'\n",
+      "rule": "Replacing or changing the go binary's bytes changes the stamp key without invoking go.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-drops-go-version",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t\tprintf 'go-version %s\\n' \"$sk_go_ver_sum\"\n",
+      "to": "\t\tprintf 'go-version\\n'\n",
+      "rule": "Changing GOROOT/VERSION changes the stamp key.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-drops-go-env-file",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t\tprintf 'go-env %s\\n' \"$sk_go_env_sum\"\n",
+      "to": "\t\tprintf 'go-env\\n'\n",
+      "rule": "Changing GOROOT/go.env changes the stamp key.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-drops-goenv-file",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t\tprintf 'goenv-file %s\\n' \"$sk_goenv_sum\"\n",
+      "to": "\t\tprintf 'goenv-file\\n'\n",
+      "rule": "Changing the contents of the GOENV file changes the stamp key even when GOENV's path is unchanged.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-drops-build-env",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t\tstamp_build_env\n\t\tprintf 'index %s\\n' \"$sk_idx_sum\"\n",
+      "to": "\t\t:\n\t\tprintf 'index %s\\n' \"$sk_idx_sum\"\n",
+      "rule": "Changing build-affecting environment variables (GOFLAGS, GOEXPERIMENT, ERGO_FALLBACK, etc.) invalidates the stamp.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-ignores-missing-output",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t\t[ -f \"$sc_root/$sc_out\" ] && [ ! -L \"$sc_root/$sc_out\" ] && [ -x \"$sc_root/$sc_out\" ] || return 1\n",
+      "to": "\t\tif [ ! -f \"$sc_root/$sc_out\" ]; then continue; fi\n",
+      "rule": "A missing output binary invalidates the stamp and triggers a rebuild.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-ignores-output-digest",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t\t[ \"$sc_got\" = \"$sc_expect\" ] || return 1\n",
+      "to": "\t\ttrue\n",
+      "rule": "Tampered or changed output bytes fail the stamp digest check and trigger a rebuild.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-ignores-stamp-version",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t[ \"$sc_ver\" = \"$STAMP_VERSION\" ] || return 1\n",
+      "to": "\ttrue\n",
+      "rule": "A stamp written by another stamp format version is refused and rebuilt.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-ignores-script-sha256",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t[ \"$sc_fscript\" = \"$sc_script\" ] || return 1\n",
+      "to": "\ttrue\n",
+      "rule": "A stamp written by another copy/version of build-ergo.sh is refused and rebuilt.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-allows-assume-unchanged",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t\t$1 != \"H\" || $4 != 0 { exit 2 }\n",
+      "to": "\t\t$4 != 0 { exit 2 }\n",
+      "rule": "Entries marked assume-unchanged or skip-worktree in the git index refuse the stamp.",
+      "killers": ["command:build-ergo-self-test"]
+    },
+    {
+      "name": "build-ergo-stamp-allows-escape-symlink",
+      "origin": "wf10 BUILD-ERGO-A-SECOND-CALL-ON-AN-UNCHANGED-TREE-CALLS-NO-COMPILER-WHERE-IT-BUILDS-FIVE-PROGRAMS-AGAIN r1",
+      "file": "scripts/build-ergo.sh",
+      "from": "\t\t\"$sk_root_real\"/*) ;;\n\t\t*) stamp_drop_tmp; return 1 ;;\n",
+      "to": "\t\t\"$sk_root_real\"/*) ;;\n\t\t*) ;;\n",
+      "rule": "A tracked symlink pointing outside the repository refuses the stamp.",
+      "killers": ["command:build-ergo-self-test"]
     }
   ]
 }

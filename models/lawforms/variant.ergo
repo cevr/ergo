@@ -1,0 +1,70 @@
+// The meaning of the word `is`, the test of a variant
+// (docs/specs/laws/one-law-syntax.md, The word `is`). The word is not
+// written here, since no parser reads it yet: Is is the test a compiler
+// emits, and Matches is the match an author writes today.
+
+// Shown is a value of a union with a variant that has no field and two
+// that have one.
+type Shown = Bare{} | Half{N bool} | Full{N bool}
+
+// Variant is the name right of `is`.
+type Variant = ABare{} | AHalf{} | AFull{}
+
+// tagOf is the tag a value carries: which variant it is, and nothing of
+// its fields.
+func tagOf(x Shown) int {
+	match x {
+	case Bare:
+		0
+	case Half:
+		1
+	case Full:
+		2
+	}
+}
+
+// tagNamed is the tag of the variant v names.
+func tagNamed(v Variant) int {
+	match v {
+	case ABare:
+		0
+	case AHalf:
+		1
+	case AFull:
+		2
+	}
+}
+
+// Is is `x is V`: the tags are equal.
+func Is(x Shown, v Variant) bool { tagOf(x) == tagNamed(v) }
+
+// Matches is `match x { case V: true case _: false }`.
+func Matches(x Shown, v Variant) bool {
+	match v {
+	case ABare:
+		match x {
+		case Bare:
+			true
+		case _:
+			false
+		}
+	case AHalf:
+		match x {
+		case Half:
+			true
+		case _:
+			false
+		}
+	case AFull:
+		match x {
+		case Full:
+			true
+		case _:
+			false
+		}
+	}
+}
+
+// IsAnswersAsItsMatch: `x is V` answers as the match whose arm V is true
+// and whose other arm is false, whatever x's fields hold.
+law IsAnswersAsItsMatch(x Shown, v Variant) { Is(x, v) == Matches(x, v) }

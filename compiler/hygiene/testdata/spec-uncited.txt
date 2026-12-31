@@ -404,7 +404,6 @@ runtime	runtime rules / automatic masks / release masks as built	2
 runtime	runtime rules / automatic masks / release masks as built	3
 runtime	runtime rules / automatic masks / release masks as built	4
 runtime	runtime rules / automatic masks / release masks as built	5
-runtime	runtime rules / exit actions	1
 runtime	runtime rules / exit actions	3
 runtime	runtime rules / exit actions	4
 runtime	runtime rules / exit causes	1
@@ -459,7 +458,6 @@ runtime	runtime rules / queues	11
 runtime	runtime rules / queues	2
 runtime	runtime rules / queues	3
 runtime	runtime rules / queues	4
-runtime	runtime rules / queues	5
 runtime	runtime rules / queues	7
 runtime	runtime rules / queues	8
 runtime	runtime rules / tasks	1

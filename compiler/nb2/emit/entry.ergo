@@ -4,6 +4,7 @@ import compiler/nb2/rc
 import compiler/objfmt
 import compiler/objfmt/debug
 import option
+import slices
 import strings
 
 // Native is p's native executable as nb2 build and ergo-nb2 build write
@@ -437,7 +438,7 @@ func entryObject[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, with
 	let mut uwFuncs = []unwindFuncRec{}
 	for fi in 0..p.Funcs.Len() {
 		let mut a = fresh()
-		try emitFunc(&c, &a, fi)
+		try funcEmit(&c, &a, p, p.Funcs[fi], fi)
 		try place(&c, &a, c.fnSyms[fi])
 		if c.rcMode && !c.probing && p.Funcs[fi].UnwindSlots.Len() > 0 && p.Funcs[fi].UnwindSites.Len() > 0 {
 			match try unwindFinishFunc(&c, fi, c.fnSyms[fi]) {
@@ -984,18 +985,27 @@ func callInits[E objfmt.Emitter](c mut Ctx, e mut E) fails NotEmitted {
 
 // entryShareGlobals marks every counted global shared (ergo_desc_share)
 // after the Inits built them, in a counted program whose tasks may read
-// them on another worker: from here on their counts are atomic.
+// them on another worker: from here on their counts are atomic. C's argc
+// stays at frame register - 8 over the calls, as callInits keeps it.
 func entryShareGlobals[E objfmt.Emitter](c mut Ctx, e mut E) fails NotEmitted {
 	if !c.rcMode || !entryTasksCross(c.P) {
 		return
 	}
+	let mut kept = false
 	for gi, gTy in c.P.Globals {
 		if gi < c.GlobalSyms.Len() && c.P.Types.Types[gTy].Desc.Drop {
+			if !kept {
+				e.Store(c.regs.args[0], c.regs.frame, -8, 8)
+				kept = true
+			}
 			let desc = try TypeDescSym(c, gTy)
 			e.AddrSym(c.regs.args[0], desc, uint64(0))
 			e.AddrSym(c.regs.args[1], c.GlobalSyms[gi], uint64(0))
 			e.Call(rtSym(c, "ergo_desc_share"))
 		}
+	}
+	if kept {
+		e.Load(c.regs.args[0], c.regs.frame, -8, 8, false)
 	}
 }
 
@@ -1046,6 +1056,68 @@ law APackageLetIsSharedWhereATaskMayReadIt(kind uint, counted bool) {
 		false
 	}
 	shares == (counted && at >= 2)
+}
+
+// entrySharesAround is entryShareGlobals' code in e, beside the two
+// instructions that keep argc over its calls: its store to the frame
+// register's slot at -8 in store, the load that gives it back in load.
+func entrySharesAround[E objfmt.Emitter](c mut Ctx, e mut E, store mut E, load mut E) fails NotEmitted {
+	let r = c.regs
+	store.Store(r.args[0], r.frame, -8, 8)
+	load.Load(r.args[0], r.frame, -8, 8, false)
+	try entryShareGlobals(c, e)
+}
+
+// entryBracketed is whether code starts with first and ends with last, the
+// two apart.
+func entryBracketed(code []byte, first []byte, last []byte) bool {
+	let n = code.Len()
+	n > first.Len()+last.Len() && slices.Equal(code[:first.Len()], first) && slices.Equal(code[n-last.Len():], last)
+}
+
+// MainGetsItsArgcWhereTheEntrySharesTheGlobals: on amd64 and arm64 the entry
+// stores argc before the first call that marks a counted global shared, and
+// after the last one loads it back into the first argument register, however
+// many the globals are; with none it emits nothing. A law's image reads its
+// argc as the node of its cases to run (compiler/nb2/laws, WrapForNative):
+// with another value a false case is never run, and the law is told ok. It
+// reads the code: a law whose cases run natively is in its folder's sandbox,
+// which starts no image. Mutant: emit-shared-globals-lose-argc.
+law MainGetsItsArgcWhereTheEntrySharesTheGlobals(globals int where 0 <= globals && globals <= 4, arm bool) {
+	let p = entryGlobalProgram("ergo_set_spawn", true)
+	let mut c = newCtx(mir.Program{..p, Globals: slices.Repeat([]int{mir.TString}, globals)})
+	c.rcMode = true
+	if arm {
+		c.arch = objfmt.ArchARM64
+	}
+	c.regs = archRegs(c.arch)
+	let mut code = []byte{}
+	let mut store = []byte{}
+	let mut load = []byte{}
+	if arm {
+		let mut e = objfmt.NewArm64Asm()
+		let mut s = objfmt.NewArm64Asm()
+		let mut l = objfmt.NewArm64Asm()
+		entrySharesAround(&c, &e, &s, &l) catch {
+		case NotEmitted:
+			return false
+		}
+		code = e.Code.Bytes()
+		store = s.Code.Bytes()
+		load = l.Code.Bytes()
+	} else {
+		let mut e = objfmt.NewAmd64Asm()
+		let mut s = objfmt.NewAmd64Asm()
+		let mut l = objfmt.NewAmd64Asm()
+		entrySharesAround(&c, &e, &s, &l) catch {
+		case NotEmitted:
+			return false
+		}
+		code = e.Code.Bytes()
+		store = s.Code.Bytes()
+		load = l.Code.Bytes()
+	}
+	if globals == 0 { code.Len() == 0 } else { entryBracketed(code, store, load) }
 }
 
 // writeInt writes the integer in RetReg(0), signed or not, in decimal

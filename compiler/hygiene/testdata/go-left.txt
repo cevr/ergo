@@ -73,7 +73,6 @@ scripts/bound/ test-runner MUTANTS-GO-RUNNER-AND-COVERAGE-STORE-DELETED -- scrip
 scripts/buildcost/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/cachecost/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/checkfloor/ go-test GO-DELETE-SELFHOSTCHECK-AND-CLOSURE -- conformance/check and check --want, OFF-GO-COMPILER laws, hygiene floors
-scripts/conformance/ tool CONFORMANCE-CHECKS-RUN-IN-ERGO -- ergo verify conform
 scripts/corpuscells/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/dodfloor/ go-test GO-DELETE-SELFHOSTCHECK-AND-CLOSURE -- conformance/check and check --want, OFF-GO-COMPILER laws, hygiene floors
 scripts/ergotests/ test-runner ERGOTESTS-STEPS-RUN-ERGO-TEST -- ergo test

@@ -1,0 +1,39 @@
+import io
+import queue
+import strconv
+import sync
+import task
+import testing
+import time
+
+// refused is 1 when a Push that End refused, whose task is stopped before it
+// runs again, still returns Closed to its caller: the refusal came first
+// (docs/spec/runtime.md, Queues 5). The clock moves, and the sleep ends,
+// only once the task waits at the Push the full queue has no room for.
+func refused(capacity int) int {
+	let c = testing.NewVirtualClock(0)
+	let q = queue.New[int](capacity)
+	let said = sync.NewRef[int](0)
+	with context { time.Scheduler: c, time.Clock: c } {
+		let b = task.Go() {
+			for i in 0..capacity+1 {
+				q.Push(i) catch {
+				case queue.Closed:
+					said.Set(1)
+				}
+			}
+		}
+		time.Scheduler.Sleep(1ns)
+		q.End()
+		b.Stop()
+	}
+	said.Get()
+}
+
+law ARefusedPushIsClosed(c uint8) { refused(int(c%4)) == 1 }
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Println("refused: " + strconv.Itoa(refused(1)))
+	}
+}

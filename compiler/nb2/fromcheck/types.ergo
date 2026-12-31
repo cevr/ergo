@@ -48,7 +48,24 @@ func basicType(pb mut Pb, n int) int fails Refused {
 	if n == 15 {
 		return mir.Float(&pb.tab, 8)
 	}
-	refuse("type: basic \(n)")
+	if n == 0 {
+		return refuse(typesLeftOut)
+	}
+	refuse("type: \(types.BasicName(n))")
+}
+
+// typesLeftOut refuses a type the checker left out where nothing says whose
+// it is. Every refusal of such a type opens "type: the checker left", by
+// which backend.LaneOfLower files it.
+let typesLeftOut = "type: the checker left a type out"
+
+// typesLeftOutOf is the refusal r with the construct what named, when r is
+// of a type left out that nothing has named yet: the innermost name stands.
+func typesLeftOutOf(r Refused, what string) Refused {
+	if r.Why == typesLeftOut {
+		return refuse("type: the checker left the type of \(what) out")
+	}
+	r
 }
 
 // sigParam is the mir type of the parameter p of a function value's
@@ -195,17 +212,18 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		}
 		let nRecs = pb.typeDecls.typedSlice[at].K.Recs.Len()
 		for ri in 0..nRecs {
+			if pb.typeDecls.typedSlice[at].K.Recs[ri].Name != name {
+				continue
+			}
 			let r = pb.typeDecls.typedSlice[at].K.Recs[ri]
-			if r.Name == name && !r.Op {
+			if !r.Op {
 				let sub = if r.Params.Len() > 0 { subst } else { []int{} }
 				return try recordOf(pb, at, key+argKey(pb, sub), name, r.Fields, sub)
 			}
-			if r.Name == name && r.Op {
-				if isNone(mir.Find(pb.tab, "cap:"+pb.paths[at]+"."+name)) {
-					let _ = try hostType(pb, at, name)
-				}
-				return try capType(pb, capRef{key: pb.paths[at] + "." + name, at: at, name: name, args: []int{}})
+			if isNone(mir.Find(pb.tab, "cap:"+pb.paths[at]+"."+name)) {
+				let _ = try hostType(pb, at, name)
 			}
+			return try capType(pb, capRef{key: pb.paths[at] + "." + name, at: at, name: name, args: []int{}})
 		}
 		if try hostType(pb, at, name) {
 			// A generic operation type named with no arguments.
@@ -277,8 +295,11 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		try typesEnsure(pb, dep)
 		let nRecs = pb.typeDecls.typedSlice[dep].K.Recs.Len()
 		for ri in 0..nRecs {
+			if pb.typeDecls.typedSlice[dep].K.Recs[ri].Name != name {
+				continue
+			}
 			let r = pb.typeDecls.typedSlice[dep].K.Recs[ri]
-			if r.Name == name && !r.Op {
+			if !r.Op {
 				// A derived provider's instance has the fields its plan
 				// derives, not its declaration's none (caps.ergo).
 				if r.Provider {
@@ -286,12 +307,10 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 				}
 				return try recordOf(pb, dep, key, name, r.Fields, args)
 			}
-			if r.Name == name && r.Op {
-				if isNone(mir.Find(pb.tab, "cap:"+path+"."+name)) {
-					let _ = try hostType(pb, dep, name)
-				}
-				return try capType(pb, capRef{key: path + "." + name, at: dep, name: name, args: []int{}})
+			if isNone(mir.Find(pb.tab, "cap:"+path+"."+name)) {
+				let _ = try hostType(pb, dep, name)
 			}
+			return try capType(pb, capRef{key: path + "." + name, at: dep, name: name, args: []int{}})
 		}
 		if try hostType(pb, dep, name) {
 			return try capType(pb, capRef{key: key, at: dep, name: name, args: args})
@@ -300,7 +319,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		// with the instance's arguments for its parameters.
 		match try declaredUnder(pb, dep, name) {
 		case option.Some as u:
-			return try typeIn(pb, dep, u.Value, args)
+			return try typesOverRecord(pb, dep, u.Value, args, key, name)
 		case option.None:
 		}
 		return try newtypeIn(pb, at, t, subst, path+"."+name)
@@ -713,24 +732,85 @@ func typesRowValueRun(src string) (int, string) {
 
 // newtypeIn is the mir type of the newtype or refined type t (named
 // name) of package at: its underlying type's, as Go lowers a defined type
-// to its underlying representation. Finding it may intern the instance's
+// to its underlying representation, but for one over a record, which is a
+// record type of its own (typesOverRecord). Finding it may intern the instance's
 // declared type in the package's store, kept as variantsIn keeps it.
 func newtypeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int, name string) int fails Refused {
 	try typesFresh(pb, at)
-	let d = pb.typeDecls.typedSlice[at]
-	let mut sm = d.S
-	let u = match expr.Underlying(&sm, d.K, t) {
+	let mut sm = pb.typeDecls.typedSlice[at].S
+	let u = match expr.Underlying(&sm, pb.typeDecls.typedSlice[at].K, t) {
 	case option.Some as x:
 		x.Value
 	case option.None:
 		return refuse("type: named type \(name) is no record, union or newtype")
 	}
-	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		let grown = load.Typed{..d, S: sm}
-		pb.typed[at] = grown
-		pb.typeDecls.typedSlice[at] = grown
+	if store.TypeCount(sm) != store.TypeCount(pb.typeDecls.typedSlice[at].S) {
+		pb.typed[at] = load.Typed{..pb.typeDecls.typedSlice[at], S: sm}
+		pb.typeDecls.typedSlice[at].S = sm
 	}
-	try typeIn(pb, at, u, subst)
+	if store.KindOfType(sm, t) != store.KNamed {
+		return try typeIn(pb, at, u, subst)
+	}
+	// The name stands for one type however it is read, so its key has
+	// type arguments only where its declaration has parameters.
+	let args = if concrete(sm, u, []int{}) { []int{} } else { subst }
+	try typesOverRecord(pb, at, u, subst, pb.paths[at]+"."+name+argKey(pb, args), name)
+}
+
+// typesOverRecord is the mir type key, named name, of a type defined over
+// u, a type of package at: over a record, a record type of its own with
+// u's fields, so a failure of it, a union's variant and a catch arm are
+// told apart from the record's (types.md, Defined types); over anything
+// else, u's own type. The fields are read from u's declaration, not from
+// its mir type: a record that holds its own defined type through a slice
+// is not filled yet when its field asks for it.
+func typesOverRecord(pb mut Pb, at int, u dense.ID[store.TKey], subst []int, key string, name string) int fails Refused {
+	let base = try typeIn(pb, at, u, subst)
+	match try known(pb, key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	if pb.tab.Types[base].Kind != mir.KRecord {
+		return base
+	}
+	let d = try typedAt(pb, at)
+	let (dep, rec, args) = if store.KindOfType(d.S, u) == store.KNamed {
+		(at, store.TypeNameText(d.S, store.ArgOf(d.S, u)), subst)
+	} else {
+		let (path, from, targs) = instanceOf(pb, at, d, u)
+		if from == "" {
+			return base
+		}
+		let mut ts = []int{}
+		for a in targs {
+			ts = ts.Append(try typeIn(pb, at, a, subst))
+		}
+		(try pkgIndex(pb, path), from, ts)
+	}
+	for r in (try typedAt(pb, dep)).K.Recs {
+		if r.Name != rec || r.Op || r.Provider {
+			continue
+		}
+		let i = mir.Reserve(&pb.tab, key)
+		let mut fs = []mir.Field{}
+		for f in r.Fields {
+			let ft = typeIn(pb, dep, f.T, args) catch {
+			case Refused as why:
+				return spoil(pb, i, why)
+			}
+			fs = fs.Append(mir.Field{Name: f.Name, T: ft, Off: 0})
+		}
+		mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KRecord, Name: name, Fields: fs})
+		return i
+	}
+	// u is itself a type its package defines over the record.
+	match try declaredUnder(pb, dep, rec) {
+	case option.Some as v:
+		try typesOverRecord(pb, dep, v.Value, args, key, name)
+	case option.None:
+		base
+	}
 }
 
 func isNone(o option.Option[int]) bool {
@@ -781,20 +861,18 @@ func sliceOfArray(pb mut Pb, t int) int {
 // name is no newtype there. A grown store is kept as newtypeIn keeps it.
 func declaredUnder(pb mut Pb, at int, name string) option.Option[dense.ID[store.TKey]] fails Refused {
 	try typesFresh(pb, at)
-	let d = pb.typeDecls.typedSlice[at]
-	let decl = match store.Lookup(d.S, name) {
+	let decl = match store.Lookup(pb.typeDecls.typedSlice[at].S, name) {
 	case option.Some as x:
 		x.Value
 	case option.None:
 		return option.None
 	}
-	let mut sm = d.S
+	let mut sm = pb.typeDecls.typedSlice[at].S
 	let nt = store.TNamed(&sm, decl)
-	let u = expr.Underlying(&sm, d.K, nt)
-	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		let grown = load.Typed{..d, S: sm}
-		pb.typed[at] = grown
-		pb.typeDecls.typedSlice[at] = grown
+	let u = expr.Underlying(&sm, pb.typeDecls.typedSlice[at].K, nt)
+	if store.TypeCount(sm) != store.TypeCount(pb.typeDecls.typedSlice[at].S) {
+		pb.typed[at] = load.Typed{..pb.typeDecls.typedSlice[at], S: sm}
+		pb.typeDecls.typedSlice[at].S = sm
 	}
 	u
 }
@@ -991,15 +1069,11 @@ func hostType(pb mut Pb, at int, name string) bool fails Refused {
 // so every later read of those types finds them.
 func variantsIn(pb mut Pb, at int, t dense.ID[store.TKey]) []dense.ID[store.TKey] fails Refused {
 	try typesFresh(pb, at)
-	let d = pb.typeDecls.typedSlice[at]
-	let mut sm = d.S
-	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
-	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		pb.typed[at] = load.Typed{..d, S: sm}
-	}
-	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		pb.typeDecls.typedLent[at] = true
-		try typesFresh(pb, at)
+	let mut sm = pb.typeDecls.typedSlice[at].S
+	let vs = infer.VariantsOf(&sm, pb.typeDecls.typedSlice[at].K.Unions, t)
+	if store.TypeCount(sm) != store.TypeCount(pb.typeDecls.typedSlice[at].S) {
+		pb.typed[at] = load.Typed{..pb.typeDecls.typedSlice[at], S: sm}
+		pb.typeDecls.typedSlice[at].S = sm
 	}
 	vs
 }
@@ -1012,24 +1086,22 @@ func ownVariants(pb mut Pb, at int, name string, n int) []dense.ID[store.TKey] f
 		return []dense.ID[store.TKey]{}
 	}
 	try typesFresh(pb, at)
-	let d = pb.typeDecls.typedSlice[at]
-	let decl = match store.Lookup(d.S, name) {
+	let decl = match store.Lookup(pb.typeDecls.typedSlice[at].S, name) {
 	case option.Some as x:
 		x.Value
 	case option.None:
 		return []dense.ID[store.TKey]{}
 	}
-	let mut sm = d.S
+	let mut sm = pb.typeDecls.typedSlice[at].S
 	let mut ps = []dense.ID[store.TKey]{}
 	for k in 0..n {
 		ps = ps.Append(store.TParam(&sm, k))
 	}
 	let t = store.TInstance(&sm, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(decl))}, ps)
-	let vs = infer.VariantsOf(&sm, d.K.Unions, t)
-	if store.TypeCount(sm) != store.TypeCount(d.S) {
-		let grown = load.Typed{..d, S: sm}
-		pb.typed[at] = grown
-		pb.typeDecls.typedSlice[at] = grown
+	let vs = infer.VariantsOf(&sm, pb.typeDecls.typedSlice[at].K.Unions, t)
+	if vs.Len() > 0 && store.TypeCount(sm) != store.TypeCount(pb.typeDecls.typedSlice[at].S) {
+		pb.typed[at] = load.Typed{..pb.typeDecls.typedSlice[at], S: sm}
+		pb.typeDecls.typedSlice[at].S = sm
 	}
 	vs
 }
@@ -1068,7 +1140,7 @@ func recordOf(pb mut Pb, at int, key0 string, name string, fields []expr.Field, 
 	for f in fields {
 		let ft = typeIn(pb, at, f.T, subst) catch {
 		case Refused as r:
-			return spoil(pb, i, r)
+			return spoil(pb, i, typesLeftOutOf(r, "field \(f.Name) of \(pb.paths[at]).\(name)"))
 		}
 		fs = fs.Append(mir.Field{Name: f.Name, T: ft, Off: 0})
 	}
@@ -1393,8 +1465,10 @@ func typedAt(pb mut Pb, at int) load.Typed fails Refused {
 			pb.typeDecls.typedLent[at] = true
 			return d.Value
 		}
-		pb.typeDecls.typedSlice[at] = d.Value
-		if !loaded {
+		if loaded {
+			pb.typeDecls.typedSlice[at].S = d.Value.S
+		} else {
+			pb.typeDecls.typedSlice[at] = d.Value
 			pb.typeDecls.typedPs[at] = d.Value.K.Ps
 			pb.typeDecls.typedParsed[at] = d.Value.K.Parsed
 			pb.typeDecls.typedFiles[at] = d.Value.K.Files
@@ -1520,6 +1594,57 @@ law GenericOperationNamedTypeLowersAtSubst(x int) {
 		return intOk && strOk && distinct
 	}
 	false
+}
+
+// typesBasicTypeWhy is the refusal text of the checker's basic type n, or
+// "" when basicType lowers it.
+func typesBasicTypeWhy(n int) string {
+	let mut pb = NewPb(load.EmptyProgram(), false)
+	let _ = basicType(&pb, n) catch {
+	case Refused as r:
+		return r.Why
+	}
+	""
+}
+
+// typesOpenWhy is the refusal text of the function Open of a package m
+// that holds src, loaded whatever the checker finds in it; "" when it
+// lowers.
+func typesOpenWhy(src string) string {
+	let mut u = load.UnitOf(load.TablesOf("", "@pkg m m 1\n"), []bind.File{bind.File{Name: "m.ergo", Parsed: syntax.Parse(src)}}, []string{"m.ergo"})
+	u.Path = "m"
+	let mut pb = NewPb(load.LoadAll([]load.Unit{u}, []types.Iface{}, 1), false)
+	let at = pkgIndex(&pb, "m") catch { case Refused: return "not loaded" }
+	let d = typedAt(&pb, at) catch { case Refused: return "not typed" }
+	for i, f in d.K.Fns {
+		if syntax.NameText(d.K.Parsed[f.File], f.Name) == "Open" {
+			let _ = Func(&pb, at, i, []int{}) catch {
+			case Refused as r:
+				return r.Why
+			}
+			return ""
+		}
+	}
+	"no Open"
+}
+
+// ATypeTheCheckerLeftOutIsRefusedByName: a type the checker left out (basic
+// ordinal 0) is refused as one, naming the record's field or the function
+// whose result it is, the innermost of the two; any other basic type
+// basicType does not lower is refused by its name. A name that resolves to
+// nothing is such a type in the program the checker still loads.
+//
+// Kills mutants 'fromcheck-basic-zero-unnamed' (the zero is refused
+// by its number again), 'fromcheck-left-out-field-unnamed' and
+// 'fromcheck-left-out-result-unnamed' (the field's, the result's name is
+// dropped).
+law ATypeTheCheckerLeftOutIsRefusedByName() {
+	let zeroWhy = typesBasicTypeWhy(0)
+	let c64Why = typesBasicTypeWhy(16)
+	let c128Why = typesBasicTypeWhy(17)
+	let fieldWhy = typesOpenWhy("type DB {\n\traw Missing,\n}\n\nfunc Open(d DB) DB { d }\n")
+	let resultWhy = typesOpenWhy("func Open() Missing { Open() }\n")
+	zeroWhy == "type: the checker left a type out" && c64Why == "type: complex64" && c128Why == "type: complex128" && fieldWhy == "type: the checker left the type of field raw of m.DB out" && resultWhy == "type: the checker left the type of the result of m.Open out"
 }
 
 // typesFactsBuild checks an in-memory two-package module for

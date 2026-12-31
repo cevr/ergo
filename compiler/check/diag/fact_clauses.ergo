@@ -1,0 +1,59 @@
+import compiler/syntax
+
+// CodeOutside is the Go checker's code for a form that is read and not
+// supported yet.
+let CodeOutside = "S109"
+
+// FactClauseWaits is the refusal of a fact clause and of a record's where
+// (facts.md), the Go checker's text.
+let FactClauseWaits = "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
+
+// FactClauses is S109 for each given, gives and keeps clause, wherever a
+// signature stands: no pass holds a caller or a body to one, so it is
+// refused and never admitted unchecked (internal/stage0/check/decl.go,
+// signature). The where of a record is the facts pass's (facts.Refined).
+func FactClauses(k []syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let id = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, id) != syntax.KFactClause {
+				continue
+			}
+			let at = syntax.NodePos(p, id)
+			out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, id) - at, Code: CodeOutside, Message: FactClauseWaits})
+		}
+	}
+	out
+}
+
+// EveryFactClauseIsRefused: over two files, each a signature in every place
+// one stands (a function, an extern, an operation, a function literal, a
+// function type) with zero to three drawn clauses, each clause is one S109
+// over its text and nothing else is reported. Seed n draws the clauses.
+// Mutant: fact-clauses-reads-only-declarations.
+law EveryFactClauseIsRefused(n int) {
+	let mut r = (n%2147483648 + 2147483648) % 2147483648
+	let mut files = []syntax.Parsed{}
+	let mut want = []Diag{}
+	for f in 0..2 {
+		let mut src = ""
+		for place in 0..5 {
+			src = src + []string{"func F(x int) int", "extern go strings.Count func E(x int) int", "type Q {\n\tPop(x int) int", "let g = func(x int) int", "type T func(x int) int"}[place]
+			r = (r*1103515245 + 12345) % 2147483648
+			for _ in 0..r/65536%4 {
+				r = (r*1103515245 + 12345) % 2147483648
+				let clause = []string{"given x > 0", "gives it >= x", "keeps x != 0", "keeps x != 0 when x > 1"}[r/65536%4]
+				src = src + " "
+				want = want.Append(Diag{File: f, Offset: src.Len(), Length: clause.Len(), Code: "S109", Message: "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"})
+				src = src + clause
+			}
+			src = src + []string{" {\n\tx\n}\n", "\n", ",\n}\n", " { x }\n", "\n"}[place]
+		}
+		files = files.Append(syntax.Parse(src))
+	}
+	!files[0].Failed && !files[1].Failed && FactClauses(files) == want
+}

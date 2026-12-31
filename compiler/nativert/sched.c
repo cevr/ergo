@@ -1099,6 +1099,15 @@ ErgoIoResult ergo_io_recvmsg(int32_t fd, void *msg, int32_t flags) {
     return wait_op(&op);
 }
 
+ErgoIoResult ergo_io_poll(int32_t fd, uint32_t events) {
+    ErgoIoOp op;
+    __builtin_memset(&op, 0, sizeof op);
+    op.kind = ERGO_OP_POLL;
+    op.fd = fd;
+    op.len = events; /* what the fake reactor answers */
+    return wait_op(&op);
+}
+
 ErgoIoResult ergo_io_timeout(uint64_t ns) {
     ErgoIoOp op;
     __builtin_memset(&op, 0, sizeof op);

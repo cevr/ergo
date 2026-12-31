@@ -596,6 +596,207 @@ static void wait_main(void *arg) {
     ergo_rc_drop(h, ergo_exec_running_drop_payload);
 }
 
+/* ---- A read of a program's output, and a Run, on a fiber ----
+   One worker: the fiber that reads or runs parks, or the fiber that makes
+   its program go on never runs (and SIGALRM ends the test). */
+
+/* One task of the laws below: body on a fiber of its own, given h. */
+static int64_t io_at;
+static ErgoExecNext io_next;
+static ErgoExecRun io_run;
+
+static int64_t next_body(void *clo, const void *arg, void *out) {
+    (void)arg;
+    ergo_exit_enter();
+    io_at = 1;
+    io_next = ergo_exec_running_next(((WaitClo *)clo)->h);
+    io_at = 2;
+    ergo_exit_leave();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+/* Runs sh -c script (h) with the standard input "in\n". */
+static int64_t run_body(void *clo, const void *arg, void *out) {
+    (void)arg;
+    ergo_exit_enter();
+    Buf b = {{0}, 0};
+    add(&b, "sh");
+    add(&b, "");
+    add(&b, "in\n");
+    add(&b, "/usr/bin:/bin");
+    add(&b, "2");
+    add(&b, "-c");
+    add(&b, (const char *)((WaitClo *)clo)->h);
+    add(&b, "PATH=/usr/bin:/bin");
+    io_at = 1;
+    io_run = ergo_exec_run(b.p, b.n);
+    io_at = 2;
+    ergo_exit_leave();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static void *spawn_io(int64_t (*body)(void *, const void *, void *), const void *h) {
+    WaitClo *c = (WaitClo *)ergo_rc_alloc(sizeof(WaitClo), 0u, 0u);
+    c->thunk = NULL;
+    c->boxed = body;
+    c->desc = NULL;
+    c->h = (void *)(uintptr_t)h;
+    io_at = 0;
+    void *t = ergo_task_spawn(c, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(c);
+    while (io_at == 0) {
+        ergo_yield();
+    }
+    return t;
+}
+
+static void join_io(void *t) {
+    ergo_task_join(t);
+    ergo_handle_drop(t);
+}
+
+static void drop_str(ErgoStr s) { ergo_rc_drop((void *)(uintptr_t)s.ptr, NULL); }
+
+/* The count of open descriptors: the same before and after a call that
+   closes what it opened. */
+static int64_t open_fds(void) {
+    int64_t n = 0;
+    for (int64_t fd = 0; fd < 256; fd++) {
+        n += ergo_sys_call6(ERGO_NR_FCNTL, fd, 1 /* F_GETFD */, 0, 0, 0, 0) >= 0;
+    }
+    return n;
+}
+
+static void end_input(void *h, const char *s) {
+    ErgoExecStdin e = ergo_exec_running_write_stdin(h, (const uint8_t *)s, slen(s));
+    drop_str(e.name);
+    drop_str(e.reason);
+    e = ergo_exec_running_close_stdin(h);
+    drop_str(e.name);
+    drop_str(e.reason);
+}
+
+/* Descriptors the programs below inherit: they say something on 8 (read
+   on say_rd) and wait for a line on 9 (written on go_wr). */
+static int32_t say_rd, go_wr;
+
+static void open_side_pipes(void) {
+    int32_t p[2] = {-1, -1};
+    LAW("side-pipes", ergo_sys_call6(ERGO_NR_PIPE2, (int64_t)(uintptr_t)p, 02000000, 0, 0, 0, 0) == 0 &&
+                          ergo_sys_call6(ERGO_NR_FCNTL, p[1], 0 /* F_DUPFD */, 8, 0, 0, 0) == 8);
+    say_rd = p[0];
+    (void)ergo_sys_close(p[1]);
+    LAW("side-pipes", ergo_sys_call6(ERGO_NR_PIPE2, (int64_t)(uintptr_t)p, 02000000, 0, 0, 0, 0) == 0 &&
+                          ergo_sys_call6(ERGO_NR_FCNTL, p[0], 0 /* F_DUPFD */, 9, 0, 0, 0) == 9);
+    go_wr = p[1];
+    (void)ergo_sys_close(p[0]);
+}
+
+/* The number a program wrote on 8; the fiber parks until it did. */
+static int64_t said(void) {
+    uint8_t b[32];
+    ErgoIoResult r = ergo_io_read(say_rd, b, sizeof b, -1);
+    int64_t v = 0;
+    for (int64_t i = 0; i < r.res && b[i] >= '0' && b[i] <= '9'; i++) {
+        v = v * 10 + (b[i] - '0');
+    }
+    return v;
+}
+
+static int64_t kill_pid(int64_t pid, int64_t sig) { return ergo_sys_call6(ERGO_NR_KILL, pid, sig, 0, 0, 0, 0); }
+
+static void next_main(void *arg) {
+    (void)arg;
+    int64_t fds = open_fds();
+    void *h = start_sh("cat; exec sleep 1000", true);
+    void *t = spawn_io(next_body, h);
+    LAW("a-read-parks", io_at == 1);
+    /* The bytes are there and the reader has not run: a look at the end
+       leaves them to it. */
+    end_input(h, "one\n");
+    await_sleep(h);
+    LAW("exited-under-a-parked-read", ergo_exec_running_exited(h) == 0);
+    join_io(t);
+    LAW("a-parked-read-gives-the-bytes", io_at == 2 && io_next.ok && io_next.text.len == 4);
+    drop_str(io_next.text);
+    LAW("stop-after-a-parked-read", ergo_exec_running_stop(h) == 137);
+    ergo_rc_drop(h, ergo_exec_running_drop_payload);
+
+    h = start_sh("cat", true);
+    uint64_t live = ergo_alloc_stats().live_blocks;
+    t = spawn_io(next_body, h);
+    ergo_task_stop_join(t);
+    ergo_handle_drop(t);
+    LAW("a-stop-ends-the-read", io_at == 1);
+    LAW("a-stopped-read-leaves-no-block", ergo_alloc_stats().live_blocks == live);
+    end_input(h, "two\n");
+    LAW("a-stopped-read-leaves-the-bytes", next_begins(h, "two\n"));
+    LAW("wait-after-a-stopped-read", ergo_exec_running_wait(h) == 0);
+    ergo_rc_drop(h, ergo_exec_running_drop_payload);
+
+    /* The program's end is not its stream's: a process outside its group
+       (it speaks once it has left) holds the stream, and Stop still ends
+       the read (Go's drop). */
+    h = start_sh("setsid sh -c 'echo $$ >&8; exec sleep 1000' & exec sleep 1000", false);
+    int64_t holder = said();
+    t = spawn_io(next_body, h);
+    LAW("stop-under-a-parked-read", ergo_exec_running_stop(h) == 137);
+    join_io(t);
+    LAW("a-parked-read-ends-with-its-running", io_at == 2 && !io_next.ok);
+    drop_str(io_next.text);
+    LAW("the-holder-ends", kill_pid(holder, 9) == 0);
+    ergo_rc_drop(h, ergo_exec_running_drop_payload);
+    LAW("a-read-leaves-no-descriptor", open_fds() == fds);
+}
+
+static void run_main(void *arg) {
+    (void)arg;
+    int64_t fds = open_fds();
+    void *t = spawn_io(run_body, "read x; echo $$ >&8; read y <&9; echo $x; exit 3");
+    LAW("a-run-parks", io_at == 1 && said() > 0);
+    uint64_t mask = 0;
+    (void)ergo_sys_call6(ERGO_NR_RT_SIGPROCMASK, 0, 0, (int64_t)(uintptr_t)&mask, 8, 0, 0);
+    LAW("a-parked-run-leaves-the-signal-mask", (mask & (uint64_t)1 << 12 /* SIGPIPE */) == 0);
+    LAW("a-run-goes-on", ergo_io_write(go_wr, "go\n", 3u, -1).res == 3);
+    join_io(t);
+    LAW("a-parked-run-gives-its-result", io_at == 2 && io_run.kind == 0 && io_run.status == 3 && io_run.out.len == 3);
+    drop_str(io_run.out);
+    drop_str(io_run.err);
+
+    /* The output (more than a pipe holds) was read before the program says
+       its number, so the stopped run holds a buffer. */
+    uint64_t live = ergo_alloc_stats().live_blocks;
+    t = spawn_io(run_body, "head -c 200000 /dev/zero; echo $$ >&8; sleep 1000 & exec sleep 1000");
+    int64_t group = said();
+    ergo_task_stop_join(t);
+    ergo_handle_drop(t);
+    LAW("a-stop-ends-the-run", io_at == 1);
+    LAW("a-stopped-run-leaves-no-program-of-its-group", group > 0 && kill_pid(-group, 0) == -3 /* ESRCH */);
+    LAW("a-stopped-run-leaves-no-block", ergo_alloc_stats().live_blocks == live);
+
+    /* A process outside the group holds the output: the read ends at the
+       deadline after the program's end. */
+    t = spawn_io(run_body, "setsid sh -c 'echo $$ >&8; exec sleep 1000' & read x <&9; exit 4");
+    int64_t holder = said();
+    LAW("a-run-goes-on", ergo_io_write(go_wr, "go\n", 3u, -1).res == 3);
+    join_io(t);
+    LAW("a-parked-run-ends-at-its-deadline", io_at == 2 && io_run.status == 4);
+    drop_str(io_run.out);
+    drop_str(io_run.err);
+    LAW("the-holder-ends", kill_pid(holder, 9) == 0);
+    LAW("a-run-leaves-no-descriptor", open_fds() == fds);
+}
+
+static void laws_io_parks(void) {
+    ErgoSchedConfig c = {0};
+    c.workers = 1;
+    open_side_pipes();
+    LAW("scheduler-runs", ergo_sched_run(&c, next_main, NULL, NULL) == 0);
+    LAW("scheduler-runs", ergo_sched_run(&c, run_main, NULL, NULL) == 0);
+}
+
 static void laws_wait_parks(void) {
     ErgoSchedConfig c = {0};
     c.workers = 1;
@@ -623,6 +824,7 @@ int main(void) {
     }
     laws_exited();
     laws_wait_parks();
+    laws_io_parks();
     if (g_failures != 0) {
         say("ergo_exec_test: failed laws\n");
         return 1;
