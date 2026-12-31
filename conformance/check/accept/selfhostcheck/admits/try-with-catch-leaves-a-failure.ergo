@@ -1,0 +1,29 @@
+// try with … catch is one partial catch: a failure in the block that no arm
+// names is not the catch's, so the try propagates it from where it stands and
+// the call needs no try of its own (docs/spec/rows.md, Error rows 3 and 6).
+type Er {}
+type D {}
+type St { Get() int }
+type Mem {} implements St
+func Get(_ Mem) int { 1 }
+let L = context { St: Mem }
+func f(n int) int fails Er {
+	if n > 0 {
+		fail Er
+	}
+	n
+}
+func d(n int) int fails D {
+	if n > 0 {
+		fail D
+	}
+	n
+}
+func g() int fails Er {
+	try with L {
+		let _ = f(0)
+		d(1)
+	} catch {
+	case D: 0
+	}
+}

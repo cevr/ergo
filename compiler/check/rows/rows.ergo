@@ -1536,12 +1536,13 @@ func tryCatch(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[sy
 	}
 	let tr = k.Parsed[w.file].Tree
 	let ce = syntax.CatchExprOf(tr, y)
-	let saved = w.tries
+	let (saved, from) = (w.tries, w.sites.Len())
 	// A with's block runs under the try: what the catch does not get, a
 	// failure inside the block, escapes there (withBlock; rows.md, With 6).
 	let caught = un(tr, ce.X)
 	w.tries = if syntax.KindOf(tr, caught) == syntax.KCallExpr && isWith(k.Parsed[w.file], syntax.CallExprOf(tr, caught).Fun) { saved + 1 } else { 0 }
 	walkNoEscape(env, w, s, k, ce.X)
+	tryCatchEscapes(env, w, s, k, ce.X, from)
 	// The arms stand under the try as well: a failure in one is not the
 	// catch's, and escapes where it stands (Error rows 3).
 	w.tries = saved + 1
@@ -1863,6 +1864,148 @@ law TryOverAWholeCatchReadsArmBlocks(n int) {
 	let src = "type Er {}\ntype Svc { Use() int }\ntype M {} implements Svc\nfunc Use(_ M) int { 1 }\nlet Live = context { Svc: M{} }\nfunc g(n int) int fails Er { n }\nfunc keep[E](h func() int fails E) int fails E { try h() }\nfunc G() int fails Er {\n\ttry g(1) catch {\n\tcase Er: \(value)\n\t}\n}\n"
 	let want = if m >= 4 { []string{} } else { []string{"\(strings.Index(src, "try g(1)")) S108 try over a catch that handles every failure: nothing is left to propagate; drop the try (rows.md, Error rows 6)"} }
 	slices.Filter(rowLines(src), func(l string) bool { strings.Contains(l, " S108 ") }) == want
+}
+
+// tryCatchEscapes makes the failures that the operand of a `try e catch`
+// left unhandled, among the sites from from on, escape where they stand:
+// the try covers the whole operand, and the catch handles only the
+// operand's own row (handlers.go try, expr.go handled). A function
+// literal or a trailing block in the operand is a failure target of its
+// own, so what is unhandled in it stays so. A catch of an operand x that
+// cannot fail is itself refused (Catch 1), so nothing is let through there.
+func tryCatchEscapes(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], from int) {
+	let walked = w.sites
+	let mut left = false
+	for i in from..walked.Len() {
+		left = left || tryCatchLeft(*w, walked[i])
+	}
+	if !left || !tryCatchFails(env, w, s, k, x) {
+		return
+	}
+	w.sites = walked[0:from]
+	for i in from..walked.Len() {
+		let st = walked[i]
+		if tryCatchLeft(*w, st) {
+			escape(w, st.at, st.extra)
+		} else {
+			w.sites = w.sites.Append(st)
+		}
+	}
+}
+
+// tryCatchFails is whether the value of x can fail with a row of its own
+// (rows.md, Error rows 2): a call whose row is not known to be empty, or a
+// with, an if or a match with such a value in its tail.
+func tryCatchFails(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) bool {
+	if !step(w, uint32(1)) {
+		return true
+	}
+	let tr = k.Parsed[w.file].Tree
+	let y = un(tr, x)
+	match syntax.ViewOf(tr, y) {
+	case syntax.ExprStmt as es:
+		tryCatchFails(env, w, s, k, es.X)
+	case syntax.BlockStmt as b:
+		let n = syntax.Len(b.List)
+		n > 0 && tryCatchFails(env, w, s, k, syntax.Item(tr, b.List, n-1))
+	case syntax.IfStmt as is:
+		if tryCatchFails(env, w, s, k, is.Body) {
+			return true
+		}
+		match dense.Unpack(is.Else) {
+		case option.Some{Value: e}:
+			tryCatchFails(env, w, s, k, e)
+		case option.None:
+			false
+		}
+	case syntax.SwitchStmt as ss:
+		tryCatchClauseFails(env, w, s, k, ss.Clauses)
+	case syntax.TypeSwitchStmt as ss:
+		tryCatchClauseFails(env, w, s, k, ss.Clauses)
+	case syntax.CallExpr as c:
+		match dense.Unpack(c.Trailing) {
+		case option.Some{Value: b}:
+			if isWith(k.Parsed[w.file], c.Fun) {
+				return tryCatchFails(env, w, s, k, b)
+			}
+		case option.None:
+		}
+		match sigOf(env, w, s, k, y, c.Fun) {
+		case option.Some{Value: sig}:
+			let ops = store.OperandsOf(s, sig)
+			ops.Len() < 3 || store.OperandsOf(s, ops[ops.Len()-2]).Len() > 0
+		case option.None:
+			true
+		}
+	case _:
+		false
+	}
+}
+
+// tryCatchClauseFails is tryCatchFails of the last statement of any of
+// the case clauses l.
+func tryCatchClauseFails(env rowEnv, w mut walker, s store.Store, k expr.Pkg, l syntax.List) bool {
+	let tr = k.Parsed[w.file].Tree
+	for i in 0..syntax.Len(l) {
+		let stmts = syntax.CaseClauseOf(tr, syntax.Item(tr, l, i)).Body
+		let n = syntax.Len(stmts)
+		if n > 0 && tryCatchFails(env, w, s, k, syntax.Item(tr, stmts, n-1)) {
+			return true
+		}
+	}
+	false
+}
+
+// TryCatchOfWhatCannotFailLetsNothingThrough: a catch needs an operand
+// that can fail (Catch 1), so a block whose last value cannot fail does not
+// have its other failures accepted by the try; one whose last value can
+// fail, itself or in a branch or a with of its own, does (tryCatchFails).
+law TryCatchOfWhatCannotFailLetsNothingThrough(n int) {
+	let m = (n%10 + 10) % 10
+	let can = m < 5
+	let last = if can { "d(1)" } else { "1" }
+	let tails = []string{last, "if n > 1 {\n\t\t\t0\n\t\t} else {\n\t\t\t\(last)\n\t\t}", "if n > 1 {\n\t\t\t\(last)\n\t\t} else {\n\t\t\t0\n\t\t}", "match n {\n\t\tcase 1: 0\n\t\tcase _: \(last)\n\t\t}", "with Ctx {\n\t\t\t\(last)\n\t\t}"}
+	let src = "type S { U() int }\ntype M {} implements S\nfunc U(_ M) int { 1 }\nlet Ctx = context { S: M }\ntype Er {}\ntype D {}\nfunc f(v int) int fails Er { v }\nfunc d(v int) int fails D { v }\nfunc G(n int) int fails Er {\n\ttry with Ctx {\n\t\tlet r = d(f(0)) catch {\n\t\tcase D: 0\n\t\t}\n\t\t_ = r\n\t\t\(tails[m%5])\n\t} catch {\n\tcase D: 0\n\t}\n}\n"
+	(rowLines(src).Len() == 0) == can
+}
+
+// tryCatchLeft is whether st is a failure the try over a catch propagates
+// (tryCatchEscapes): not one in a literal, nor the argument of a caught
+// call that cannot fail, whose catch is refused with it (Catch 1).
+func tryCatchLeft(w walker, st site) bool {
+	st.depth == w.depth && (st.kind == kUnhandled || st.kind == kCaughtArg)
+}
+
+// TryCatchPropagatesWhatItsBlockLeaves: under `try with … catch` a
+// fallible call before the block's last value needs no try of its own: its
+// failure escapes where it stands, whether or not an arm names it, for the
+// catch handles only the with's own row (tryCatch, tryCatchEscapes;
+// rows.md, Error rows 3 and 6). Drawn are the failure, named by the arm
+// (D) or not (Er), whether the function's row lists it, and its place: a
+// statement, a let, a nested statement, an argument of the caught call, a
+// try that is itself the last value of a with, and a function literal,
+// which is its own target, so the call in it is unhandled.
+law TryCatchPropagatesWhatItsBlockLeaves(n int) {
+	let m = (n%24 + 24) % 24
+	let place = m % 6
+	let (fun, name) = if m/6%2 == 0 { ("f", "Er") } else { ("d", "D") }
+	let listed = m/12 == 0
+	let left = []string{"\(fun)(0)", "let r = 1 + \(fun)(0)\n\t\t_ = r", "if n > 1 {\n\t\t\t\(fun)(0)\n\t\t}", "", "", "let r = func() int { 1 + \(fun)(0) }\n\t\t_ = r"}
+	let arms = " catch {\n\tcase D: 0\n\t}"
+	let block = "try with Ctx {\n\t\t\(left[place])\n\t\td(1)\n\t}\(arms)"
+	let body = if place == 3 { "try d(\(fun)(0))\(arms)" } else if place == 4 { "with Ctx {\n\t\ttry d(\(fun)(0))\(arms)\n\t}" } else { block }
+	let row = if listed { " fails \(name)" } else { "" }
+	let other = if fun == "f" { "type Er {}\nfunc f(v int) int fails Er { v }\n" } else { "" }
+	let src = "type S { U() int }\ntype M {} implements S\nfunc U(_ M) int { 1 }\nlet Ctx = context { S: M }\n\(other)type D {}\nfunc d(v int) int fails D { v }\nfunc G(n int) int\(row) {\n\t\(body)\n}\n"
+	let at = strings.Index(src, "\(fun)(0)")
+	let want = if place == 5 {
+		[]string{"\(at) S105 the failure {\(name)} of this expression is not handled: use try, catch or return (rows.md, Error rows 3)"}
+	} else if listed {
+		[]string{}
+	} else {
+		[]string{"\(at) S101 {\(name)} escapes function G, whose error row {} does not list it; write: func G(n int) int fails \(name)"}
+	}
+	rowLines(src) == want
 }
 
 // rowLines is the rows pass's diagnostics of src, one "OFFSET CODE
