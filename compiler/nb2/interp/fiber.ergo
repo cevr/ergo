@@ -2538,9 +2538,11 @@ func fiberExploreSchedule(m mut Machine, x mut fiberExplorer) {
 		let ended = runSwapped(m, &fb)
 		fiberExploreName(x, m, fb.id)
 		if !ended && m.waited && !m.moved && m.Steps == s0 {
+			// The turn did nothing and is no pick, so a replay of the picks
+			// never makes it: fb keeps the place it was taken from.
 			x.aside = x.aside.Put(fb.id, true)
 			m.Waited = m.Waited + 1
-			m.queue = m.queue.Append(fb)
+			m.queue = m.queue[0:at].Concat([]fiber{fb}).Concat(m.queue[at:m.queue.Len()])
 			continue
 		}
 		x.picks = x.picks.Append(fiberExplorePath(*x, fb.id))
@@ -2698,17 +2700,26 @@ func fiberExploreChoice(x mut fiberExplorer, m mut Machine, enabled []int) Explo
 // again on its next turn (a turn that does nothing is no pick), as waitOn
 // decides it: a join of a running task or set, a Pop of an empty queue
 // with no waiting Push, a Push or a Sleep whose ticket still waits.
-// Other waits count as able to move.
+// Other waits count as able to move. A fiber that gave its turn to a task
+// it started (kGiven) and goes on at a join has not waited yet, and its
+// turn at a running task does as little. It is read as the join's turn
+// will read it: callFrame writes the start's value (args[0]) to the
+// start's register first, then takes the join's handle from its register,
+// and waitOn parks while that Task's cell is taskRunning. A stop's join
+// moves on its first turn (fiberStopTask), so there it is able to move.
 func fiberExploreStill(m mut Machine, fb fiber) bool {
 	if fb.st.top == 0 {
 		return false
 	}
 	let top = fb.st.at[fb.st.top-1]
-	if top.k.k != kRetry || top.k.c == fiberExploreAt {
+	if top.k.k != kRetry && top.k.k != kGiven || top.k.c == fiberExploreAt {
 		return false
 	}
 	let ins = m.P.Funcs[top.fi].Code[top.pc]
 	if ins.Op != mir.OExt {
+		return false
+	}
+	if top.k.k == kGiven && ins.S != "ergo_task_join" {
 		return false
 	}
 	let t = top.k.c
@@ -2718,7 +2729,9 @@ func fiberExploreStill(m mut Machine, fb fiber) bool {
 	if ins.Xs.Len() == 0 {
 		return false
 	}
-	let c = top.ls[ins.Xs[0]].N - 1
+	let started = top.k.k == kGiven && m.P.Funcs[top.fi].Code[top.pc-1].D == ins.Xs[0]
+	let handle = if started { top.k.args[0] } else { top.ls[ins.Xs[0]] }
+	let c = handle.N - 1
 	if c < 0 || c >= m.cells.Len() {
 		return false
 	}
@@ -2983,4 +2996,49 @@ law RunExploredNamesEachPoint() {
 		}
 	}
 	race
+}
+
+// fiberExploreLists is the enabled tasks of each point, a line a point,
+// in their order, each with its step.
+func fiberExploreLists(points []ExplorePoint) string {
+	let mut lines = []string{}
+	for p in points {
+		let mut steps = []string{}
+		for e in p.Enabled {
+			steps = steps.Append("\(e.Task) \(e.Kind) \(e.Handle)")
+		}
+		lines = lines.Append(strings.Join(steps, ", "))
+	}
+	strings.Join(lines, "\n")
+}
+
+// fiberExploreLastFirst is fiberExploreLostUpdate with Main's two joins
+// swapped: it joins the task it has just started first.
+func fiberExploreLastFirst() mir.Program {
+	let p = fiberExploreLostUpdate()
+	let code = p.Funcs[0].Code
+	let joins = []mir.Ins{code[6], code[5]}
+	let main = mir.Func{..p.Funcs[0], Code: code[0:5].Concat(joins).Concat(code[7:code.Len()])}
+	mir.Program{..p, Funcs: []mir.Func{main, p.Funcs[1]}}
+}
+
+// AReplayMeetsTheEnabledListsOfItsRun: a replay of an explored run's picks
+// meets the run's enabled tasks at every point, in the run's order. The
+// seeded picks of the lost update also turn Main while it still waits for
+// a task: that turn does nothing and is no pick, so the replay never makes
+// it; it must leave the queue as it was, and Main is not among the enabled
+// before it either, whichever task Main joins first.
+law AReplayMeetsTheEnabledListsOfItsRun() {
+	for p in []mir.Program{fiberExploreLostUpdate(), fiberExploreLastFirst()} {
+		for s in 0..65 {
+			let mut m = New(p, 100000)
+			let run = RunExplored(&m, []V{}, []string{}, uint64(s))
+			let mut n = New(p, 100000)
+			let again = RunExplored(&n, []V{}, run.Picks, uint64(0))
+			if again.Diverged != "" || fiberExploreLists(again.Points) != fiberExploreLists(run.Points) {
+				return false
+			}
+		}
+	}
+	true
 }

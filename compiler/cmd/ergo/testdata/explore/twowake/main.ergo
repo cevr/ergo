@@ -1,0 +1,17 @@
+import sync
+import task
+
+// Two tasks wait for each other's deferred; there is no clock, no random
+// number and no map.
+test TwoWake {
+	let a = sync.NewDeferred[int]()
+	let b = sync.NewDeferred[int]()
+	let x = task.Go() { a.Wait() }
+	let y = task.Go() { b.Wait() }
+	let z = task.Go() {
+		let _ = b.Complete(2)
+		let _ = a.Complete(1)
+	}
+	assert x.Wait()+y.Wait() == 3
+	z.Wait()
+}
