@@ -493,7 +493,7 @@ func casefolderFixture(ops []int) option.Option[Loaded] {
 		return option.None
 	}
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let l = LoadPackages("/std", "/std", []string{"./amb"}) catch {
+		let l = loadFixture("casefolderFixture", mem, "/std", "/std", []string{"./amb"}, "") catch {
 		case LoadError:
 			return option.None
 		}
@@ -657,7 +657,7 @@ func casefolderCountedFixture(outside string) option.Option[Loaded] {
 		return option.None
 	}
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let l = LoadPackages("/std", "/std", []string{"./amb"}) catch {
+		let l = loadFixture("casefolderCountedFixture", mem, "/std", "/std", []string{"./amb"}, "") catch {
 		case LoadError:
 			return option.None
 		}

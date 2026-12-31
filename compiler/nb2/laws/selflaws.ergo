@@ -399,11 +399,10 @@ law EquationalMemberLawHoldsAndRefutesBrokenProvider() {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch {
-		case LoadError:
-			return false
-		}
+	let loaded = loadFixture("EquationalMemberLawHoldsAndRefutesBrokenProvider", mem, "/ws", "", []string{"./demo"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	let mut held = 0
@@ -805,7 +804,10 @@ func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, R
 // needs TestAmbient and builds a P that writes in the case's folder.
 func selflawsCtorSource(kind int, ctxs int) string {
 	let mut b = strings.NewBuilder()
-	b.WriteString("import sealr\n\nextern go github.com/cevr/ergo/runtime/v1.FSHostWriteFile func write(path string, text string, perm int, how int) int\n\n")
+	if kind == 0 {
+		b.WriteString("import sealr\n\n")
+	}
+	b.WriteString("extern go github.com/cevr/ergo/runtime/v1.FSHostWriteFile func write(path string, text string, perm int, how int) int\n\n")
 	b.WriteString("type Ops {\n\tPut() bool,\n\n\tlaw Holds() { Put() },\n}\n\ntype P { put func() bool } implements Ops\n\nfunc Put(p P) bool { p.put() }\n\n")
 	if kind == 0 {
 		b.WriteString("func NewP(r sealr.Root) P { P{put: func() bool { write(sealr.Dir(r)+\"f\", \"x\", 420, 0) == 0 }} }\n\n")
@@ -860,11 +862,9 @@ func selflawsCtorRuns(kind int, ctxs int) option.Option[selflawsCtorRun] {
 			return option.None
 		}
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/std", "/std", []string{"./ctorp"}) catch {
-		case LoadError:
-			return option.None
-		}
+	let loaded = loadFixture("selflawsCtorRuns", mem, "/std", "/std", []string{"./ctorp"}, "") catch {
+	case LoadError:
+		return option.None
 	}
 	let host = fstest.NewMemory()
 	host.MkdirAll("/tmp") catch {
@@ -2550,11 +2550,10 @@ law AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt(k int where 0 <= k && k <=
 			return false
 		}
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/std", "/std", []string{"./refm"}) catch {
-		case LoadError:
-			return false
-		}
+	let loaded = loadFixture("AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt", mem, "/std", "/std", []string{"./refm"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	let mut seen = 0
@@ -2615,11 +2614,10 @@ law MemberAndContextLawsVerifyALayoutSharedBody(s1 bool, s2 bool, member bool, u
 			return false
 		}
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo", "./demo/q", "./demo/c"}) catch {
-		case LoadError:
-			return false
-		}
+	let loaded = loadFixture("MemberAndContextLawsVerifyALayoutSharedBody", mem, "/ws", "", []string{"./demo", "./demo/q", "./demo/c"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	let mut sized = !runMember
@@ -2790,11 +2788,10 @@ law ProviderIsGeneratedOnlyWhereItsPackageCouldBuildIt() {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/std", "/std", []string{"./sealw"}) catch {
-		case LoadError:
-			return false
-		}
+	let loaded = loadFixture("ProviderIsGeneratedOnlyWhereItsPackageCouldBuildIt", mem, "/std", "/std", []string{"./sealw"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let host = fstest.NewMemory()
 	let sum = with context {
@@ -2943,11 +2940,10 @@ law MemberLawRunsOnTypeClaimProvider() {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch {
-		case LoadError:
-			return false
-		}
+	let loaded = loadFixture("MemberLawRunsOnTypeClaimProvider", mem, "/ws", "", []string{"./demo"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	if sum.Total != 2 || sum.Holds != 1 || sum.Refused != 0 || sum.Disagree != 1 {
@@ -2987,11 +2983,10 @@ law MemberLawReadingPackageGlobalHolds(k int) {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch {
-		case LoadError:
-			return false
-		}
+	let loaded = loadFixture("MemberLawReadingPackageGlobalHolds", mem, "/ws", "", []string{"./demo"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	if sum.Total != 2 || sum.Holds != 1 || sum.Refused != 0 || sum.Disagree != 1 {
@@ -3028,11 +3023,10 @@ law MemberLawRunsOnFunctionClaimProviders() {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch {
-		case LoadError:
-			return false
-		}
+	let loaded = loadFixture("MemberLawRunsOnFunctionClaimProviders", mem, "/ws", "", []string{"./demo"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	if sum.Total != 2 || sum.Holds != 2 || sum.Refused != 0 || sum.Disagree != 0 {
@@ -3071,11 +3065,10 @@ law BareOpMemberLawRunsUnderEachProvider() {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch {
-		case LoadError:
-			return false
-		}
+	let loaded = loadFixture("BareOpMemberLawRunsUnderEachProvider", mem, "/ws", "", []string{"./demo"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	let mut okGoodPut = false
@@ -3140,11 +3133,10 @@ law CapabilityMemberLawRunsPerProvider() {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch {
-		case LoadError:
-			return false
-		}
+	let loaded = loadFixture("CapabilityMemberLawRunsPerProvider", mem, "/ws", "", []string{"./demo"}, "S102") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	if sum.Total != 4 || sum.Holds != 3 || sum.Disagree != 1 || sum.Refused != 0 {
@@ -3402,11 +3394,9 @@ func selflawsUnfedRunsOf(src string) option.Option[Summary] {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return option.None
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/std", "/std", []string{"./unfp"}) catch {
-		case LoadError:
-			return option.None
-		}
+	let loaded = loadFixture("selflawsUnfedRunsOf", mem, "/std", "/std", []string{"./unfp"}, "") catch {
+	case LoadError:
+		return option.None
 	}
 	let host = fstest.NewMemory()
 	host.MkdirAll("/tmp") catch {
@@ -3638,11 +3628,10 @@ law MemberLawRunsUnderTheNamedContextThatBuildsItsProvider() {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch {
-		case LoadError:
-			return false
-		}
+	let loaded = loadFixture("MemberLawRunsUnderTheNamedContextThatBuildsItsProvider", mem, "/ws", "", []string{"./demo"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	let mut held = false
@@ -3684,7 +3673,7 @@ law MemberLawRunsUnderTheNamedContextThatBuildsItsProvider() {
 // no line that says so).
 law AnIncludedBindingGivesTheIncluderItsObligation() {
 	let meter = "type Meter {\n\tRead() int,\n\n\tlaw Pos() { Read() > 0 },\n\tlaw Two() { Read() == 2 },\n}\n\ntype gauge { n int, f func() int } implements Meter\n\nfunc Read(g gauge) int { g.n }\n\ntype dial { n int, f func() int } implements Meter\n\nfunc Read(d dial) int { d.n }\n\nfunc zero() int { 0 }\n\n"
-	let got = match selflawsIncludeRuns(meter + "let inner = context { Meter: gauge{n: 1, f: zero} }\n\nlet outer = context { inner }\n\nlet outmost = context { outer }\n\nlet after = context { inner, replace Meter: dial{n: 2, f: zero} }\n\nlet before = context { replace Meter: dial{n: 2, f: zero}, inner }\n") {
+	let got = match selflawsIncludeRuns(meter+"let inner = context { Meter: gauge{n: 1, f: zero} }\n\nlet outer = context { inner }\n\nlet outmost = context { outer }\n\nlet after = context { inner, replace Meter: dial{n: 2, f: zero} }\n\nlet before = context { replace Meter: dial{n: 2, f: zero}, inner }\n", "") {
 	case option.Some as s:
 		s.Value
 	case option.None:
@@ -3705,7 +3694,7 @@ law AnIncludedBindingGivesTheIncluderItsObligation() {
 	if slices.Sort(runs) != slices.Sort(want) || !selflawsUnlistedAs(got, "law Meter.Pos for dial", true, "") {
 		return false
 	}
-	let cycle = match selflawsIncludeRuns(meter + "let one = context { two, Meter: gauge{n: 1, f: zero} }\n\nlet two = context { one }\n") {
+	let cycle = match selflawsIncludeRuns(meter+"let one = context { two, Meter: gauge{n: 1, f: zero} }\n\nlet two = context { one }\n", "S108") {
 	case option.Some as s:
 		s.Value
 	case option.None:
@@ -3716,8 +3705,9 @@ law AnIncludedBindingGivesTheIncluderItsObligation() {
 }
 
 // selflawsIncludeRuns is the summary of the interpreter's runs of the
-// package demo of source src.
-func selflawsIncludeRuns(src string) option.Option[Summary] {
+// package demo of source src, which the checker refuses with the code
+// refused, or takes when it is "".
+func selflawsIncludeRuns(src string, refused string) option.Option[Summary] {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/ws/demo") catch {
 	case fs.Denied | fs.Failed:
@@ -3731,11 +3721,9 @@ func selflawsIncludeRuns(src string) option.Option[Summary] {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return option.None
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch {
-		case LoadError:
-			return option.None
-		}
+	let loaded = loadFixture("selflawsIncludeRuns", mem, "/ws", "", []string{"./demo"}, refused) catch {
+	case LoadError:
+		return option.None
 	}
 	option.Some{Value: RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})}
 }
@@ -3782,11 +3770,10 @@ law MemberAndContextLawProgramsRunExitsAtReturn() {
 			return false
 		}
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/std", "/std", []string{"./exitm"}) catch {
-		case LoadError:
-			return false
-		}
+	let loaded = loadFixture("MemberAndContextLawProgramsRunExitsAtReturn", mem, "/std", "/std", []string{"./exitm"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	let mut member = false
@@ -3827,12 +3814,12 @@ func selflawsReuseFixture(k int) option.Option[Loaded] {
 		return option.None
 	}
 	let opsSrc = "type Meter {\n\tRead() int,\n\n\tlaw Pos() { Read() > 0 },\n}\n\ntype Cell[T] {\n\tGet() T,\n\tSize(v T) int,\n\n\tlaw NonNeg() { Size(Get()) >= 0 },\n}\n"
-	let mut prov = "import demo/ops\n\ntype Closer { own Close() }\n\ntype Local {\n\tVal() int,\n\n\tlaw LocalPos() { Val() > 0 },\n}\n\ntype Measured {\n\tMeasure() int,\n\n\tlaw MeasureNonNeg(x Self) { x.Measure() >= 0 },\n}\n\nfunc Measure(b bool) int implements Measured { 1 }\n\ntype Bad {} implements ops.Meter\n\nfunc Read(_ Bad) int { -1 }\n\nlet onBad = context { ops.Meter: Bad{} }\n\ntype C0 {} implements ops.Meter, Closer\n\nfunc NewC0() C0 { C0{} }\n\nfunc Read(_ C0) int { 1 }\n\nfunc Close(_ C0) {}\n\ntype G0 {} implements ops.Cell[int]\n\nfunc Get(_ G0) int { 1 }\n\nfunc Size(_ G0, v int) int { if v == 0 { 1 } else { 2 } }\n\n"
+	let mut prov = "import demo/ops\n\ntype Closer { own Close() }\n\ntype Local {\n\tVal() int,\n\n\tlaw LocalPos() { Val() > 0 },\n}\n\ntype Measured {\n\tMeasure() int,\n\n\tlaw MeasureNonNeg(x Self) { x.Measure() >= 0 },\n}\n\nfunc Measure(b bool) int implements Measured { 1 }\n\ntype Bad {} implements ops.Meter\n\nfunc Read(_ Bad) int { -1 }\n\nlet onBad = context { ops.Meter: Bad }\n\ntype C0 {} implements ops.Meter, Closer\n\nfunc NewC0() C0 { C0 }\n\nfunc Read(_ C0) int { 1 }\n\nfunc Close(_ C0) {}\n\ntype G0 {} implements ops.Cell[int]\n\nfunc Get(_ G0) int { 1 }\n\nfunc Size(_ G0, v int) int { if v == 0 { 1 } else { 2 } }\n\n"
 	for i in 0..k {
 		if i == 0 {
-			prov = prov + "type P0 {} implements ops.Meter, Local\n\nfunc Read(_ P0) int { 1 }\n\nfunc Val(_ P0) int { 1 }\n\nlet onP0 = context { ops.Meter: P0{}, Local: P0{} }\n\n"
+			prov = prov + "type P0 {} implements ops.Meter, Local\n\nfunc Read(_ P0) int { 1 }\n\nfunc Val(_ P0) int { 1 }\n\nlet onP0 = context { ops.Meter: P0, Local: P0 }\n\n"
 		} else {
-			prov = prov + "type P\(i) {} implements ops.Meter\n\nfunc Read(_ P\(i)) int { \(i + 1) }\n\nlet onP\(i) = context { ops.Meter: P\(i){} }\n\n"
+			prov = prov + "type P\(i) {} implements ops.Meter\n\nfunc Read(_ P\(i)) int { \(i + 1) }\n\nlet onP\(i) = context { ops.Meter: P\(i) }\n\n"
 		}
 	}
 	mem.WriteFile("/ws/ops/ops.ergo", opsSrc) catch {
@@ -3844,7 +3831,7 @@ func selflawsReuseFixture(k int) option.Option[Loaded] {
 		return option.None
 	}
 	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./prov", "./ops"}) catch {
+		loadFixture("selflawsReuseFixture", mem, "/ws", "", []string{"./prov", "./ops"}, "") catch {
 		case LoadError:
 			return option.None
 		}

@@ -339,7 +339,7 @@ func runnerHostFixture() option.Option[Loaded] {
 		return option.None
 	}
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let l = LoadPackages("/std", "/std", []string{"./hostw"}) catch {
+		let l = loadFixture("runnerHostFixture", mem, "/std", "/std", []string{"./hostw"}, "") catch {
 		case LoadError:
 			return option.None
 		}
@@ -879,7 +879,7 @@ test ACaseThatCallsCIsJudgedByItsHostedImage {
 		}
 	}
 	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "/std", []string{"./demo"}) catch {
+		loadFixture("ACaseThatCallsCIsJudgedByItsHostedImage", mem, "/ws", "/std", []string{"./demo"}, "") catch {
 		case LoadError:
 			assert false
 			return
