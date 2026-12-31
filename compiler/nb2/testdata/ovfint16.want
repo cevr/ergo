@@ -1,0 +1,1 @@
+32767 -32768 -32768; integer overflow at ovfint16.ergo:26:38; integer overflow at ovfint16.ergo:28:38; integer overflow at ovfint16.ergo:30:38; integer overflow at ovfint16.ergo:34:4; integer overflow at ovfint16.ergo:40:4; integer overflow at ovfint16.ergo:46:4

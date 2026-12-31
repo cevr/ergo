@@ -131,6 +131,8 @@ type mcIndex {
 	callAt  dense.Col[store.PNode, int],
 	instAt  dense.Col[store.PNode, int],
 	decAt   dense.Col[store.PNode, int],
+	// valueAt is, for each call, its last record in Typer.valueCalls.
+	valueAt dense.Col[store.PNode, int],
 }
 
 func mcDeclTypeName(s store.Store, k Pkg, ty dense.ID[store.TKey]) string {
@@ -169,11 +171,13 @@ func buildMcIndex(k Pkg, t Typer) mcIndex {
 	let mut cs = dense.ColWithCap[store.PNode, int](rows)
 	let mut is = dense.ColWithCap[store.PNode, int](rows)
 	let mut ds = dense.ColWithCap[store.PNode, int](rows)
+	let mut vs = dense.ColWithCap[store.PNode, int](rows)
 	for _ in 0..rows {
 		dense.Push(&ts, dense.NoID[store.TKey]())
 		dense.Push(&cs, -1)
 		dense.Push(&is, -1)
 		dense.Push(&ds, -1)
+		dense.Push(&vs, -1)
 	}
 	for f, p in k.Parsed {
 		if p.Failed {
@@ -210,7 +214,12 @@ func buildMcIndex(k Pkg, t Typer) mcIndex {
 			dense.SetOf(&ds, dc.Call, i)
 		}
 	}
-	mcIndex{typesAt: ts, callAt: cs, instAt: is, decAt: ds}
+	for i, vc in t.valueCalls {
+		if dense.In(vs, vc.call) {
+			dense.SetOf(&vs, vc.call, i)
+		}
+	}
+	mcIndex{typesAt: ts, callAt: cs, instAt: is, decAt: ds, valueAt: vs}
 }
 
 func mcTypeAt(idx mcIndex, k Pkg, file int, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
@@ -3905,8 +3914,16 @@ law RowsMetAsValuesMatchByTheirMembers(n int) {
 	true
 }
 
-func substCallSig(s mut store.Store, k Pkg, idx mcIndex, file int, cNode dense.ID[syntax.Node], c syntax.CallExpr, t Typer) option.Option[dense.ID[store.TKey]] {
+func substCallSig(s mut store.Store, k Pkg, idx mcIndex, file int, cNode dense.ID[syntax.Node], c syntax.CallExpr, t mut Typer) option.Option[dense.ID[store.TKey]] {
 	let pn = pnode(k, file, cNode)
+	// A call of a function value, or a generic call its trailing block
+	// instantiated: the recorded signature is the call's own.
+	if dense.In(idx.valueAt, pn) {
+		let vi = dense.Of(idx.valueAt, pn)
+		if vi >= 0 {
+			return some(t.valueCalls[vi].sig)
+		}
+	}
 	let mut baseSig option.Option[dense.ID[store.TKey]] = option.None
 	let mut calleeGeneric = false
 	if dense.In(idx.callAt, pn) {
@@ -3943,6 +3960,21 @@ func substCallSig(s mut store.Store, k Pkg, idx mcIndex, file int, cNode dense.I
 	some(sig0)
 }
 
+// CatchOfAGenericCallWithABlockCoversTheBlocksFailures: the caught row of a
+// generic call with a trailing block is the call's own, so it holds the
+// failure the block raises (rows.md, Catch 4). Drawn: how the callee is
+// instantiated (its row parameter inferred from the block, the same one
+// written, or a closed row and only the type generic) and whether the arms
+// name the block's failure.
+law CatchOfAGenericCallWithABlockCoversTheBlocksFailures(n int, whole bool) {
+	let call = []string{"lone", "lone[Bad]", "two"}[(n%3+3)%3]
+	let arm = if whole { "Late | Bad" } else { "Late" }
+	let src = "type Bad {}\ntype Late {}\nfunc lone[E](n int, body func() int fails E) int fails E | Late {\n\tif n == 0 { fail Late }\n\ttry body()\n}\nfunc two[T](n T, body func() T fails Bad) T fails Bad | Late {\n\tif false { fail Late }\n\ttry body()\n}\nfunc bad() int fails Bad { fail Bad }\nfunc caught() int {\n\t\(call)(1) { try bad() } catch { case \(arm): 0 }\n}\n"
+	let want = if whole { "" } else { "\(strings.Index(src, "catch {")) S103 this catch does not handle {Bad}; a catch without try handles every error of the row (rows.md, Catch 4)" }
+	assert typerDiags(src) == want
+	true
+}
+
 func isNonConcreteErrElem(s store.Store, e dense.ID[store.TKey]) bool {
 	let kd = store.KindOfType(s, e)
 	if hasInvalidT(s, e, 0) || kd == store.KParam || kd == store.KRow || kd == store.KRowValue || kd == store.KWired || kd == store.KWiredNeeds {
@@ -3975,7 +4007,7 @@ func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[s
 		// is that call's (rows.md, With 6; Catch 4).
 		return matchChecksWithTailRow(s, k, idx, file, ce, t)
 	}
-	match substCallSig(s, k, idx, file, x, ce, *t) {
+	match substCallSig(s, k, idx, file, x, ce, t) {
 	case option.Some{Value: sig}:
 		match sigErrors(*s, sig) {
 		case option.Some{Value: errRow}:

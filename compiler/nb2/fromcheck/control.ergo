@@ -111,6 +111,7 @@ func valueOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 		let v = try valueOf(pb, fb, syntax.Item(tr, b.List, k-1), want)
 		// A tail that returns, fails or branches leaves no way here, so
 		// this close is unreachable then: the block's end runs its exits.
+		try controlTasksOnFrameEnd(pb, fb, n, false)
 		try closeOwned(pb, fb, n) // the block's end runs its exits (R5)
 		v
 	case syntax.ExprStmt as es:
@@ -370,6 +371,7 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 		}
 		// A tail that returns, fails or branches leaves no way here, as in
 		// valueOf's arm.
+		try controlTasksOnFrameEnd(pb, fb, n, false)
 		try closeOwned(pb, fb, n) // the block's end runs its exits (R5)
 	case syntax.ExprStmt as es:
 		let _ = try lowerExpr(pb, fb, es.X, (try discardedWant(pb, fb, es.X)))
@@ -1232,17 +1234,233 @@ func controlTaskMoves(pb mut Pb, fb mut Fb, scope dense.ID[syntax.Node], l int) 
 // every with's (contextWithVar).
 func controlTaskFlag(l int) int { -4611686018427387904 + l }
 
-// controlTaskHands clears the drop flag of the Task the name n reads, where
-// n is evaluated, when this use hands it on (stage 0's v1.Hand). A Task no
-// use hands on has no flag, and no other name has one.
+// controlTaskHands hands on the Task the name n reads, when this use of it
+// does (controlTaskGive). A Task no use hands on has no flag, and no other
+// name has one.
 func controlTaskHands(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], l int) fails Refused {
 	match fb.vars.Get(controlTaskFlag(l)) {
 	case option.Some as f:
 		if try controlTaskUse(pb, fb, n) {
-			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{f.Value, constInt(fb, mir.TInt, 0)}, S: "ergo_ref_set"})
+			try controlTaskGive(pb, fb, n, f.Value)
 		}
 	case option.None:
 	}
+}
+
+// taskGiven is a hand-off that waits for an operand (Fb.given): flag is the
+// drop flag of the Task, at the operand of file it waits for
+// (controlTaskAwaits). The file is part of it: a package let or a named
+// context lowered inside an operand has its nodes in a file of its own.
+type taskGiven { flag int, file int, at dense.ID[syntax.Node] }
+
+// controlTaskGive clears the drop flag flag of a Task the operand x hands
+// on, at the call that takes it and not where x is read: an operand after x
+// may still fail, raise a defect or be stopped, the call then never
+// happens, and the frame releases the Task (stage 0's PartHands). The clear
+// follows the last such operand (controlTaskOperand), so it runs before the
+// call, and the frame never releases a Task the call took.
+func controlTaskGive(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], flag int) fails Refused {
+	match try controlTaskAwaits(pb, fb, x) {
+	case option.Some as at:
+		fb.given = fb.given.Append(taskGiven{flag: flag, file: fb.file, at: at.Value})
+	case option.None:
+		controlTaskClear(fb, flag)
+	}
+}
+
+func controlTaskClear(fb mut Fb, flag int) {
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{flag, constInt(fb, mir.TInt, 0)}, S: "ergo_ref_set"})
+}
+
+// controlTaskOperand clears the drop flags that waited for the operand n,
+// whose value is now lowered. Every operand of a call is lowered, whether
+// or not one before it fails when it runs, so no hand-off outlives its call
+// in fb.given.
+func controlTaskOperand(fb mut Fb, n dense.ID[syntax.Node]) {
+	let mut rest = []taskGiven{}
+	for g in fb.given {
+		if g.at == n && g.file == fb.file {
+			controlTaskClear(fb, g.flag)
+		} else {
+			rest = rest.Append(g)
+		}
+	}
+	fb.given = rest
+}
+
+// controlTaskAwaits is the operand the hand-off of the operand x waits for:
+// of the call or literal x is a part of, the last operand lowered after x
+// that can end the frame; none when no such operand is left.
+func controlTaskAwaits(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut part = x
+	let mut up = x
+	let mut ops = []dense.ID[syntax.Node]{}
+	for ops.Len() == 0 {
+		up = match try parentOf(pb, fb, up) {
+		case option.Some as p:
+			p.Value
+		case option.None:
+			return option.None
+		}
+		match syntax.ViewOf(tr, up) {
+		case syntax.ParenExpr:
+			part = up
+		case syntax.KeyValueExpr:
+		case syntax.CallExpr as ce:
+			ops = try controlCallOperands(pb, fb, up, ce)
+		case syntax.CompositeLit as cl:
+			ops = controlLitOperands(tr, cl)
+		case syntax.TupleExpr as te:
+			for i in 0..syntax.Len(te.Elts) {
+				ops = ops.Append(syntax.Item(tr, te.Elts, i))
+			}
+		case _:
+			return option.None
+		}
+	}
+	let mut i = ops.Len() - 1
+	for i >= 0 && ops[i] != part {
+		if try controlCanEnd(pb, fb, ops[i]) {
+			return option.Some{Value: ops[i]}
+		}
+		i = i - 1
+	}
+	option.None
+}
+
+// controlCallOperands is the operands of the call n in the order they are
+// lowered: its receiver and its arguments, each mut argument as the place
+// mutPlace reads. A call of a declared function reads its mut arguments
+// after the others (callArgs), a call of a function value in their order
+// (callSig). A trailing block is not among them: it is made last and
+// cannot fail.
+func controlCallOperands(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) []dense.ID[syntax.Node] fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let s = (try typedOf(pb, fb)).S
+	let ix = dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, n))
+	let mut parts = []dense.ID[syntax.Node]{}
+	let mut ops = []dense.ID[store.TKey]{}
+	if ix > 0 {
+		let to = (try typedOf(pb, fb)).T.Calls[ix-1]
+		ops = store.OperandsOf(s, to.Callee.Sig)
+		if to.Recv {
+			match syntax.ViewOf(tr, ce.Fun) {
+			case syntax.SelectorExpr as se:
+				parts = parts.Append(se.X)
+			case _:
+				parts = parts.Append(ce.Fun)
+			}
+		}
+	} else {
+		match try checkedType(pb, fb, ce.Fun) {
+		case option.Some as t:
+			if store.KindOfType(s, t.Value) == store.KSig {
+				ops = store.OperandsOf(s, t.Value)
+			}
+		case option.None:
+		}
+	}
+	for i in 0..syntax.Len(ce.Args) {
+		parts = parts.Append(syntax.Item(tr, ce.Args, i))
+	}
+	let mut out = []dense.ID[syntax.Node]{}
+	let mut last = []dense.ID[syntax.Node]{}
+	for i, a in parts {
+		if i >= ops.Len()-3 || store.KindOfType(s, ops[i]) != store.KPointer {
+			out = out.Append(a)
+		} else if ix > 0 {
+			last = last.Append(controlLentPlace(tr, a))
+		} else {
+			out = out.Append(controlLentPlace(tr, a))
+		}
+	}
+	out.Concat(last)
+}
+
+// controlLentPlace is the place the mut argument x (&p, or p) lends.
+func controlLentPlace(tr syntax.Tree, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	match syntax.ViewOf(tr, x) {
+	case syntax.ParenExpr as pe:
+		controlLentPlace(tr, pe.X)
+	case syntax.UnaryExpr as u:
+		controlLentPlace(tr, u.X)
+	case _:
+		x
+	}
+}
+
+// controlLitOperands is the operands of the literal cl in the order they
+// are lowered: its elements, a Map's keys before their values, then the
+// value it copies.
+func controlLitOperands(tr syntax.Tree, cl syntax.CompositeLit) []dense.ID[syntax.Node] {
+	let mut out = []dense.ID[syntax.Node]{}
+	for i in 0..syntax.Len(cl.Elts) {
+		let e = syntax.Item(tr, cl.Elts, i)
+		match syntax.ViewOf(tr, e) {
+		case syntax.KeyValueExpr as kv:
+			if syntax.KindOf(tr, kv.Key) != syntax.KIdent {
+				out = out.Append(kv.Key)
+			}
+			out = out.Append(kv.Value)
+		case _:
+			out = out.Append(e)
+		}
+	}
+	match dense.Unpack(cl.Base) {
+	case option.Some as b:
+		out.Append(b.Value)
+	case option.None:
+		out
+	}
+}
+
+// controlCanEnd is whether the operand x can end the frame as it runs: by a
+// failure, a defect or a stop. A local, a constant, a function literal and
+// a field of one cannot; a let-bound place is read where it is named.
+func controlCanEnd(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, x) {
+	case syntax.BasicLit | syntax.FuncLit:
+		false
+	case syntax.Name:
+		(try placeBinding(pb, fb, x)) < 0
+	case syntax.ParenExpr as pe:
+		try controlCanEnd(pb, fb, pe.X)
+	case syntax.SelectorExpr as se:
+		try controlCanEnd(pb, fb, se.X)
+	case _:
+		true
+	}
+}
+
+let controlTaskGivenSrc = "import queue\nimport scope\nimport sync\nimport task\n\ntype Odd { N int }\n\ntype Pair { T Task[int, Odd], N int }\n\nfunc say(log sync.Ref[int], d int) { log.Update(func(v int) int { v*10 + d }) }\n\nfunc wait(q queue.Queue[int]) int {\n\tq.Pop() catch {\n\tcase queue.Closed:\n\t\t-1\n\t}\n}\n\nfunc start(q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] {\n\treturn task.Go(func() int fails Odd {\n\t\tscope.OnExit() { say(log, 1) }\n\t\twait(q)\n\t})\n}\n\nfunc risky(end int, log sync.Ref[int]) int fails Odd {\n\tlet xs = []int{1}\n\tsay(log, 4)\n\tif end == 1 {\n\t\tfail Odd{N: 3}\n\t}\n\txs[end] - 1\n}\n\nfunc first(t own Task[int, Odd], n int) Task[int, Odd] { t }\n\nfunc last(n int, t own Task[int, Odd]) Task[int, Odd] { t }\n\nfunc middle(a int, t own Task[int, Odd], b int) Task[int, Odd] { t }\n\nfunc slot(n mut int, t own Task[int, Odd]) Task[int, Odd] {\n\t*n = 5\n\tt\n}\n\nfunc before(end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet t = start(q, log)\n\tfirst(t, try risky(end, log))\n}\n\nfunc after(end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet t = start(q, log)\n\tlast(try risky(end, log), t)\n}\n\nfunc between(end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet t = start(q, log)\n\tmiddle(1+end, t, 1+(try risky(end, log)))\n}\n\ntype Box { v int }\n\nfunc keep(b mut Box, t own Task[int, Odd]) Task[int, Odd] {\n\tb.v = 5\n\tt\n}\n\nfunc receiver(end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet mut bs = []Box{Box{v: 1}}\n\tlet t = start(q, log)\n\tbs[try risky(end, log)].keep(t)\n}\n\nfunc value(f func(t own Task[int, Odd], n int) Task[int, Odd], end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet t = start(q, log)\n\tf(t, try risky(end, log))\n}\n\nfunc valueSlot(f func(n mut int, t own Task[int, Odd]) Task[int, Odd], end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet mut xs = []int{1}\n\tlet t = start(q, log)\n\tf(&xs[try risky(end, log)], t)\n}\n\nfunc place(end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet mut xs = []int{1}\n\tlet t = start(q, log)\n\tslot(&xs[try risky(end, log)], t)\n}\n\nfunc literal(end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet t = start(q, log)\n\tlet _p = Pair{T: t, N: try risky(end, log)}\n\tstart(q, log)\n}\n\nfunc tuple(end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tlet t = start(q, log)\n\tlet _p = (t, try risky(end, log))\n\tstart(q, log)\n}\n\nfunc form(how int, end int, q queue.Queue[int], log sync.Ref[int]) Task[int, Odd] fails Odd {\n\tif how == 0 { try before(end, q, log) } else if how == 1 { try after(end, q, log) } else if how == 2 { try between(end, q, log) } else if how == 3 { try receiver(end, q, log) } else if how == 4 { try value(func(t own Task[int, Odd], n int) Task[int, Odd] { first(t, n) }, end, q, log) } else if how == 5 { try place(end, q, log) } else if how == 6 { try valueSlot(func(n mut int, t own Task[int, Odd]) Task[int, Odd] {\n\t\t*n = 5\n\t\tt\n\t}, end, q, log) } else if how == 7 { try literal(end, q, log) } else { try tuple(end, q, log) }\n}\n\nfunc owner(how int, end int, q queue.Queue[int], log sync.Ref[int]) int {\n\tlet _t = form(how, end, q, log) catch {\n\tcase Odd:\n\t\tsay(log, 5)\n\t\treturn 0\n\t}\n\tsay(log, 2)\n\t0\n}\n\nfunc Main(n int) int {\n\tfor i in 0..27 {\n\t\tlet end = i % 3\n\t\t// A record that keeps a Task is not its block's to release yet.\n\t\tif i/3 >= 7 && end == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tlet log = sync.NewRef[int](0)\n\t\tlet q = queue.New[int](1)\n\t\tlet o = task.Go() { owner(i/3, end, q, log) }\n\t\tlet s = task.Exit(o)\n\t\tlet got = log.Get()*10 + s\n\t\tlet want = if end == 0 { 4210 } else if end == 1 { 4150 } else { 412 }\n\t\tif got != want {\n\t\t\treturn (i+1)*1000000 + got\n\t\t}\n\t}\n\tn\n}\n"
+
+// TaskIsGivenWhenTheCallIsMade: a Task named before an operand that fails
+// or raises a defect stays with its frame, which stops and joins it before
+// it returns, and a Task whose call happens leaves the frame alone. For each
+// place of the name (before the operand, after it, between two, an argument
+// of a function value, beside a mut argument and a mut receiver, each read
+// after it, and beside a function value's mut argument, read in its order, a
+// record's field, a tuple's part) and each end of the operand (a
+// value, a failure, a defect), the frame returns the Task its call gives
+// back, and one program logs the operand (4), the Task's end (1) and how
+// its caller went on (2 returned, 5 failed). Kills
+// 'fromcheck-task-given-where-its-name-is-read',
+// 'fromcheck-task-given-never-leaves-its-frame',
+// 'fromcheck-task-given-waits-for-an-operand-before-its-name',
+// 'fromcheck-task-given-beside-a-mut-place-read-later',
+// 'fromcheck-task-given-beside-a-mut-place-read-in-its-order',
+// 'fromcheck-task-given-to-a-field-where-its-name-is-read' and
+// 'fromcheck-task-given-to-a-tuple-where-its-name-is-read'.
+law TaskIsGivenWhenTheCallIsMade() {
+	let mut files = tasksStopStd[0 : tasksStopStd.Len()-1].Append(controlTaskGivenSrc)
+	for i, f in files {
+		if f == "/std/task/task.ergo" {
+			files[i+1] = files[i+1] + "\nextern go github.com/cevr/ergo/runtime/v1.TaskExit func Exit[T own, E](t Task[T, E]) int fails E\n"
+		}
+	}
+	assert tasksStdRun(files, 1) == "1"
+	true
 }
 
 // controlTaskLet is the Task local the let statement n binds and its block
@@ -2863,19 +3081,19 @@ func controlMovedCaptures(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) []i
 // closeOwned emits the Close of each Closer local block still owns, last
 // declared first: the block's normal end runs its exits (R5). The Closer
 // records its lets bound are on the exit stack (closerExit): leaving the
-// block's segment runs them, last registered first.
+// block's segment runs them, last registered first. One on the function's
+// segment is controlTasksOnFrameEnd's, which every way out runs first.
 func closeOwned(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) fails Refused {
 	let ls = try blockClosers(pb, fb, block)
 	let onExits = try exitClosers(pb, fb, block)
 	if onExits.Len() > 0 {
 		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_leave"})
 	}
-	try controlTasksOnFrameEnd(pb, fb, block)
 	let mut i = ls.Len()
 	for i > 0 {
 		i = i - 1
 		let l = ls[i]
-		if slices.Contains(onExits, l) {
+		if slices.Contains(onExits, l) || fb.vars.Get(closerOnceKey(l)) != option.None {
 			continue
 		}
 		match try closerClose(pb, fb.locals[l]) {
@@ -2897,9 +3115,12 @@ func closeOwned(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) fails Refused
 	try contextWithEnd(pb, fb, block) // a with of a context value restores its chain (context.ergo)
 }
 
-// controlTasksOnFrameEnd releases, last bound first, the Tasks of a block
-// whose segment is the function's (controlTaskOnFrame).
-func controlTasksOnFrameEnd(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) fails Refused {
+// controlTasksOnFrameEnd releases, last bound first, the Tasks and the
+// Closers of a block whose segment is the function's (controlTaskOnFrame,
+// closerOnFrame). A way out of the function (out) releases none of them
+// here: the function's leave comes next and runs them among its exit
+// actions, last registered first.
+func controlTasksOnFrameEnd(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node], out bool) fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
 	let b = match syntax.ViewOf(tr, block) {
 	case syntax.BlockStmt as b:
@@ -2913,12 +3134,31 @@ func controlTasksOnFrameEnd(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) f
 		case option.Some as l:
 			ls = ls.Append(l.Value)
 		case option.None:
+			match try exitCloserOf(pb, fb, syntax.Item(tr, b.List, i)) {
+			case option.Some as c:
+				if fb.vars.Get(closerOnceKey(c.Value)) != option.None {
+					ls = ls.Append(c.Value)
+				}
+			case option.None:
+			}
 		}
 	}
 	if ls.Len() == 0 || !(try controlTaskOnFrame(pb, fb, block)) {
 		return
 	}
+	if out && (try closerOnFrame(pb, fb, block)) {
+		return
+	}
 	for i in 0..ls.Len() {
+		match fb.vars.Get(closerOnceKey(ls[ls.Len()-1-i])) {
+		case option.Some as w:
+			// Through the exit stack, so that it runs masked (R9).
+			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_enter"})
+			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{w.Value}, S: "ergo_on_exit", K: 1})
+			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_leave"})
+			continue
+		case option.None:
+		}
 		let (fi, xs) = try controlTaskRelease(pb, fb, ls[ls.Len()-1-i])
 		emit(fb, mir.Ins{..ins(mir.OCall, newLocal(fb, mir.TUnit), fi, -1, -1), Xs: xs})
 	}
@@ -2940,11 +3180,119 @@ func exitClosers(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) []int fails 
 	for i in 0..syntax.Len(b.List) {
 		match try exitCloserOf(pb, fb, syntax.Item(tr, b.List, i)) {
 		case option.Some as l:
-			out = out.Append(l.Value)
+			if (try closerClose(pb, closeHeldType(pb, fb, l.Value))) == option.None || !(try closerOnFrame(pb, fb, block)) {
+				out = out.Append(l.Value)
+			}
 		case option.None:
 		}
 	}
 	out
+}
+
+// closerOnceKey is the key in fb.vars of the once closure of the Closer
+// local l (closerOnce), clear of every other key below the bindings'.
+func closerOnceKey(l int) int { -5764607523034234880 + l }
+
+// closerOnFrame is whether the Closers block's lets bind are on the
+// function's segment: block registers an exit action of its function
+// (controlTaskOnFrame, closerActs), which outlives the block, and block is
+// not the whole body of a function, a law or a test, whose end is the
+// function's own.
+func closerOnFrame(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) bool fails Refused {
+	if !(try controlTaskOnFrame(pb, fb, block)) {
+		return false
+	}
+	let tr = (try parsedOf(pb, fb)).Tree
+	match try parentOf(pb, fb, block) {
+	case option.Some as p:
+		let k = syntax.KindOf(tr, p.Value)
+		if k == syntax.KLawDecl || k == syntax.KTestDecl {
+			return false
+		}
+	case option.None:
+		return false
+	}
+	try closerActs(pb, fb, block)
+}
+
+// closerActs is whether n holds a scope.OnExit that registers with the
+// function being lowered: one in a literal, in a trailing block or in the
+// body of a range over a func (funcRange's yield) is another function's.
+func closerActs(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, n) {
+	case syntax.FuncLit:
+		return false
+	case syntax.RangeStmt as rs:
+		let t = try optType(pb, fb, rs.X)
+		if t >= 0 && pb.tab.Types[t].Kind == mir.KFunc {
+			return try closerActs(pb, fb, rs.X)
+		}
+	case syntax.CallExpr as ce:
+		if (try controlTaskTarget(pb, fb, n)) == taskV1+"OnExit" {
+			return true
+		}
+		if dense.Unpack(ce.Trailing) != option.None && !(try isWithCall(pb, fb, n)) {
+			for i in 0..syntax.Len(ce.Args) {
+				if try closerActs(pb, fb, syntax.Item(tr, ce.Args, i)) {
+					return true
+				}
+			}
+			return try closerActs(pb, fb, ce.Fun)
+		}
+	case _:
+	}
+	for kid in syntax.Children(tr, n, []uint32{}) {
+		if try closerActs(pb, fb, syntax.NodeAt(tr, int(kid))) {
+			return true
+		}
+	}
+	false
+}
+
+// closerOnce is a func() closure that runs the exit action a of the Closer
+// local l the first time it is called and does nothing after: it is on the
+// function's segment, and the end of l's block may run it before that.
+func closerOnce(pb mut Pb, fb mut Fb, a int, l int) int fails Refused {
+	let mine = assignedTaskRef(pb, fb, constInt(fb, mir.TInt, 1))
+	let key = "nb2.closerOnce"
+	let fi = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		try closerOnceFn(pb, fb, key, []int{fb.locals[mine], fb.locals[a]})
+	}
+	let w = newLocal(fb, fb.locals[a])
+	emit(fb, mir.Ins{..ins(mir.OClosure, w, fi, -1, -1), Xs: []int{mine, a}})
+	fb.vars = fb.vars.Put(closerOnceKey(l), w)
+	w
+}
+
+// closerOnceFn is the function of closerOnce's closure, named key, over ts:
+// a Ref of 1 while the action is still to run, and the action.
+func closerOnceFn(pb mut Pb, fb mut Fb, key string, ts []int) int fails Refused {
+	let mut af = try newFb(pb, fb.pkg, 0, []int{}, ts.Len())
+	af.pos = fb.pos
+	for t in ts {
+		let _ = newLocal(&af, t)
+	}
+	af.result = mir.TUnit
+	let mine = newLocal(&af, mir.TInt)
+	emit(&af, mir.Ins{..ins(mir.OExt, mine, -1, -1, -1), Xs: []int{0}, S: "ergo_ref_get"})
+	let done = newLabel(&af)
+	let held = newLabel(&af)
+	emit(&af, ins(mir.OBranch, -1, cmpTo(&af, mine, constInt(&af, mir.TInt, 0), mir.BEq), done, held))
+	label(&af, done)
+	emit(&af, ins(mir.ORet, -1, -1, -1, -1))
+	label(&af, held)
+	emit(&af, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{0, constInt(&af, mir.TInt, 0)}, S: "ergo_ref_set"})
+	emit(&af, mir.Ins{..ins(mir.OCallClo, newLocal(&af, mir.TUnit), 1, -1, -1), Xs: []int{}})
+	emit(&af, ins(mir.ORet, -1, -1, -1, -1))
+	let i = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, ts.Len(), af.locals, mir.TUnit, []int{}, af.code, af.labels), MutArgs: []bool{false, false}, Pos: af.pos})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, i)
+	i
 }
 
 // exitCloserOf is the local of the Closer record the let statement n binds
@@ -3401,7 +3749,8 @@ law CloseReleasesItsFieldsAfterItsBodyAsTheGoRoute(leaves uint8, nested bool, in
 // (exitClosers): a defect or a stop that unwinds the frame then runs it,
 // masked and last registered first, as the block's end and each way out
 // of it do (closeOwned leaves the segment). The block's first such let
-// opens the segment. The registration is marked K 1: it is the frame's
+// opens the segment, unless an exit action the block registers must outlive
+// it (closerOnFrame). The registration is marked K 1: it is the frame's
 // own, not an OnExit body's for its caller (registersExit). A let mut
 // record is closed as it is then, not as the let made it (closeHeldSlot).
 func closerExit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
@@ -3438,11 +3787,145 @@ func closerExit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 	case option.None:
 		return
 	}
-	if (try exitClosers(pb, fb, block)).Len() == 1 {
+	let onFrame = try closerOnFrame(pb, fb, block)
+	if !onFrame && (try exitClosers(pb, fb, block)).Len() == 1 {
 		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_enter"})
 	}
-	let a = try closeAction(pb, fb, c, l)
+	let act = try closeAction(pb, fb, c, l)
+	let a = if onFrame { try closerOnce(pb, fb, act, l) } else { act }
 	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{a}, S: "ergo_on_exit", K: 1})
+}
+
+let closerOrderDecls = "import queue\nimport scope\nimport sync\nimport task\n\ntype Odd { N int }\n\ntype Rec { D int, Log sync.Ref[int] } implements Closer\n\nfunc Close(r Rec) { say(r.Log, r.D) }\n\nfunc say(log sync.Ref[int], d int) { log.Update(func(v int) int { v*10 + d }) }\n\nfunc pop(q queue.Queue[int]) int {\n\tq.Pop() catch {\n\tcase queue.Closed:\n\t\t-1\n\t}\n}\n\nfunc start(q queue.Queue[int], log sync.Ref[int], d int) Task[int] {\n\tlet t = task.Go(func() int {\n\t\tscope.OnExit() { say(log, d) }\n\t\tpop(q)\n\t})\n\treturn t\n}\n"
+
+// closerOrderShapes is how many orders three items of three kinds have, and
+// closerOrderWays how many ways the inner block of a shape ends: its end, a
+// break, a continue, a return, a failure.
+let closerOrderShapes = 27
+
+let closerOrderWays = 5
+
+// closerOrderKinds is the kinds of the items of the shape s.
+func closerOrderKinds(s int) []int {
+	let mut n = s
+	let mut kinds = []int{}
+	for _ in 0..3 {
+		kinds = kinds.Append(n % 3)
+		n = n / 3
+	}
+	kinds
+}
+
+// closerOrderSrc is a program of every shape, one function each: Main(n) runs
+// the shape n / closerOrderWays the way n % closerOrderWays. One program
+// holds them all, as a program's front end costs far more than a run. A
+// shape is a loop of two turns whose body has one item and a nested block of
+// two more that ends the way w. The item i, by its kind, binds a Closer (0) or a Task (1), or registers an exit action (2);
+// each logs the digit i+1 as it runs. The body then logs 6, the function 7.
+func closerOrderSrc() string {
+	let mut fns = []string{closerOrderDecls}
+	let mut arms = []string{}
+	for s in 0..closerOrderShapes {
+		let mut item = []string{}
+		for i, k in closerOrderKinds(s) {
+			let d = i + 1
+			item = item.Append(if k == 0 { "let _c\(d) = Rec{D: \(d), Log: log}\n" } else if k == 1 { "let _t\(d) = start(q, log, \(d))\n" } else { "scope.OnExit() { say(log, \(d)) }\n" })
+		}
+		let ends = "\t\t\tif w == 1 {\n\t\t\t\tbreak\n\t\t\t}\n\t\t\tif w == 2 {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif w == 3 {\n\t\t\t\treturn 0\n\t\t\t}\n\t\t\tif w == 4 {\n\t\t\t\tfail Odd{N: w}\n\t\t\t}\n"
+		let inner = "\t\tif w >= 0 {\n\t\t\t" + item[1] + "\t\t\t" + item[2] + ends + "\t\t}\n"
+		fns = fns.Append("func shape\(s)(q queue.Queue[int], log sync.Ref[int], w int) int fails Odd {\n\tfor _ in 0..2 {\n\t\t" + item[0] + inner + "\t\tsay(log, 6)\n\t}\n\tsay(log, 7)\n\t0\n}\n")
+		arms = arms.Append("\tcase \(s):\n\t\ttry shape\(s)(q, log, w)\n")
+	}
+	let pick = "func pick(s int, q queue.Queue[int], log sync.Ref[int], w int) int fails Odd {\n\tmatch s {\n" + strings.Join(arms, "") + "\tcase _:\n\t\t0\n\t}\n}\n"
+	let main = "func Main(n int) int {\n\tlet log = sync.NewRef[int](0)\n\tlet q = queue.New[int](1)\n\tlet _ = pick(n / \(closerOrderWays), q, log, n % \(closerOrderWays)) catch {\n\tcase Odd:\n\t\t1\n\t}\n\tlog.Get()\n}\n"
+	strings.Join(fns.Append(pick).Append(main), "\n")
+}
+
+// closerOrderWant is what closerOrderSrc's function logs by the rule: one
+// list, last in first out (resources R5, runtime.md, Exit actions 1 and 2).
+// A block's end takes its own Closers and Tasks off it and leaves the exit
+// actions; the function's end runs what is left. The digits on the list
+// are held, an exit action's negated; an inner item is taken off with its block.
+func closerOrderWant(kinds []int, way int) int {
+	let mut run = closerOrderRun{held: []int{}, log: 0}
+	let mut left = false
+	for _ in 0..2 {
+		if left {
+			break
+		}
+		for i in 0..3 {
+			run.held = run.held.Append(if kinds[i] == 2 { -i - 1 } else { i + 1 })
+		}
+		if way >= 3 {
+			left = true
+			break
+		}
+		if way == 0 {
+			run.closerOrderEnd(2)
+			run.log = run.log*10 + 6
+		}
+		run.closerOrderEnd(1)
+		left = way == 1
+	}
+	if way < 3 {
+		run.log = run.log*10 + 7
+	}
+	for i in 0..run.held.Len() {
+		let d = run.held[run.held.Len()-1-i]
+		run.log = run.log*10 + (if d < 0 { -d } else { d })
+	}
+	run.log
+}
+
+// closerOrderRun is closerOrderWant's list and what has been logged.
+type closerOrderRun { held []int, log int }
+
+// closerOrderEnd ends a block of r: the items from digit from up that are
+// no exit action leave the list, last first, each logged.
+func closerOrderEnd(r mut closerOrderRun, from int) {
+	let mut kept = []int{}
+	for i in 0..r.held.Len() {
+		let d = r.held[r.held.Len()-1-i]
+		if d >= from {
+			r.log = r.log*10 + d
+		}
+	}
+	for d in r.held {
+		if d < from {
+			kept = kept.Append(d)
+		}
+	}
+	r.held = kept
+}
+
+// ABlocksCloserEndsBeforeItsFunctionsExitActions: a Closer or a Task a
+// nested block binds ends at that block's end, an exit action the block
+// registers at the function's, in whichever order they are written, and a
+// way out of the function runs both, last registered first. It holds over
+// every order of the lets and exit actions in two nested blocks of a loop
+// and every way the inner one ends. Every digit is one release, so the log
+// holds each Close exactly once.
+// compiler/nb2/testdata/onexitafteranestedclose.ergo and
+// onexitafteranestedtask.ergo hold the native tiers and the Go route to the
+// same rule.
+//
+// Kills 'fromcheck-nested-close-after-the-exit-action',
+// 'fromcheck-nested-close-runs-again-at-the-functions-end' and
+// 'fromcheck-return-ends-a-task-before-the-exit-action-after-it'.
+law ABlocksCloserEndsBeforeItsFunctionsExitActions() {
+	let prog = tasksStdProgram(tasksStopStd[0 : tasksStopStd.Len()-1].Append(closerOrderSrc())) catch {
+	case Refused as rf:
+		assert rf.Why == ""
+		return true
+	}
+	for n in 0..closerOrderShapes*closerOrderWays {
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(n)})
+		let want = closerOrderWant(closerOrderKinds(n/closerOrderWays), n%closerOrderWays)
+		let got = if res.Kind == interp.RValue { "\(res.V.N)" } else { res.Msg }
+		assert "\(n): \(got)" == "\(n): \(want)"
+	}
+	true
 }
 
 // closeHeldSlot is what the exit action of the Closer record l, bound by
@@ -3728,6 +4211,7 @@ func closeOutWalk(pb mut Pb, fb mut Fb, site dense.ID[syntax.Node], to int) fail
 		case syntax.FuncDecl | syntax.FuncLit:
 			return
 		case syntax.BlockStmt:
+			try controlTasksOnFrameEnd(pb, fb, p, to < 0)
 			try closeOwned(pb, fb, p)
 		case syntax.ContextLit | syntax.ContextDecl:
 			w = w - 1
@@ -3760,6 +4244,7 @@ func closeLoop(pb mut Pb, fb mut Fb, site dense.ID[syntax.Node]) fails Refused {
 		case option.None:
 			return
 		}
+		try controlTasksOnFrameEnd(pb, fb, p, false)
 		match syntax.ViewOf(tr, p) {
 		case syntax.FuncDecl:
 			return
@@ -4665,10 +5150,15 @@ func mutPlace(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
 		return try mutPlace(pb, fb, u.X)
 	case _:
 	}
-	if try addressable(pb, fb, n, false) {
-		return try placeRef(pb, fb, n)
+	let r = if try addressable(pb, fb, n, false) {
+		try placeRef(pb, fb, n)
+	} else {
+		lendSlot(pb, fb, try placeRead(pb, fb, n))
 	}
-	lendSlot(pb, fb, try placeRead(pb, fb, n))
+	if fb.given.Len() > 0 {
+		controlTaskOperand(fb, n)
+	}
+	r
 }
 
 // lendSlot is the ref of a pinned slot that holds the local l's value
@@ -5834,22 +6324,24 @@ func runProg(p mir.Program) int fails Refused {
 	res.V.N
 }
 
-func sameZeroArray(zeroSrc string, litSrc string, want int) string {
+func sameZeroArray(zeroSrc string, litSrc string, want int, sameText bool) string {
 	let pz = lowerMemProg(zeroSrc) catch { case Refused as rf: return "zero: " + rf.Why }
 	let pl = lowerMemProg(litSrc) catch { case Refused as rf: return "lit: " + rf.Why }
 	let errs = mir.Verify(mir.ProgramToSSA(pz), pz.Entry)
 	if errs.Len() != 0 {
 		return "verify: " + errs[0]
 	}
-	if mir.Text(pz) != mir.Text(pl) {
-		return "mir differs"
-	}
-	if pz.Strs.Len() != pl.Strs.Len() {
-		return "strs len differs"
-	}
-	for i, s in pz.Strs {
-		if pl.Strs[i] != s {
-			return "str \(i) differs"
+	if sameText {
+		if mir.Text(pz) != mir.Text(pl) {
+			return "mir differs"
+		}
+		if pz.Strs.Len() != pl.Strs.Len() {
+			return "strs len differs"
+		}
+		for i, s in pz.Strs {
+			if pl.Strs[i] != s {
+				return "str \(i) differs"
+			}
 		}
 	}
 	let vz = runProg(pz) catch { case Refused as rf: return "run zero: " + rf.Why }
@@ -5861,34 +6353,40 @@ func sameZeroArray(zeroSrc string, litSrc string, want int) string {
 }
 
 // LetZeroArray: a local array declared without a value (let mut xs [N]T)
-// lowers to N zero elements of T (the same verified MIR as [N]T{zero, ...},
-// so interp and rc -> emit see one program) across int, string, record,
-// nested array, and zero-length array element types.
+// lowers to N zero elements of T (the same verified MIR as [N]T{zero, ...}
+// for scalar, nested-array, and zero-length-array elements, and verified
+// OZero elements with the same runtime value for plain records) across int,
+// string, record, nested array, and zero-length array element types.
 test LetZeroArray {
 	assert sameZeroArray(
 		"func Main(argc int) int {\n\tlet mut xs [3]int\n\txs[0] = argc + 2\n\txs[0]*100 + xs[1]*10 + xs[2]\n}\n",
 		"func Main(argc int) int {\n\tlet mut xs = [3]int{0, 0, 0}\n\txs[0] = argc + 2\n\txs[0]*100 + xs[1]*10 + xs[2]\n}\n",
 		300,
+		true,
 	) == ""
 	assert sameZeroArray(
 		"func Main(argc int) int {\n\tlet mut xs [3]string\n\txs[1] = \"ab\"\n\tif xs[0] == \"\" && xs[2] == \"\" && xs[0]+xs[1]+xs[2] == \"ab\" { 20 + argc } else { 0 }\n}\n",
 		"func Main(argc int) int {\n\tlet mut xs = [3]string{\"\", \"\", \"\"}\n\txs[1] = \"ab\"\n\tif xs[0] == \"\" && xs[2] == \"\" && xs[0]+xs[1]+xs[2] == \"ab\" { 20 + argc } else { 0 }\n}\n",
 		21,
+		true,
 	) == ""
 	assert sameZeroArray(
 		"type Cell { n int, s string }\nfunc Main(argc int) int {\n\tlet mut xs [2]Cell\n\txs[0] = Cell{n: argc + 4, s: \"ok\"}\n\tif xs[0].s == \"ok\" && xs[1].s == \"\" { xs[0].n*10 + xs[1].n } else { 0 }\n}\n",
 		"type Cell { n int, s string }\nfunc Main(argc int) int {\n\tlet mut xs = [2]Cell{Cell{n: 0, s: \"\"}, Cell{n: 0, s: \"\"}}\n\txs[0] = Cell{n: argc + 4, s: \"ok\"}\n\tif xs[0].s == \"ok\" && xs[1].s == \"\" { xs[0].n*10 + xs[1].n } else { 0 }\n}\n",
 		50,
+		false,
 	) == ""
 	assert sameZeroArray(
 		"func Main(argc int) int {\n\tlet mut xs [2][3]int\n\txs[0][1] = argc + 6\n\txs[0][0]*1000 + xs[0][1]*100 + xs[1][0]*10 + xs[1][2]\n}\n",
 		"func Main(argc int) int {\n\tlet mut xs = [2][3]int{[3]int{0, 0, 0}, [3]int{0, 0, 0}}\n\txs[0][1] = argc + 6\n\txs[0][0]*1000 + xs[0][1]*100 + xs[1][0]*10 + xs[1][2]\n}\n",
 		700,
+		true,
 	) == ""
 	assert sameZeroArray(
 		"func Main(argc int) int {\n\tlet xs [0]int\n\tlet mut n = argc\n\tfor x in xs {\n\t\tn = n + x\n\t}\n\tn\n}\n",
 		"func Main(argc int) int {\n\tlet xs = [0]int{}\n\tlet mut n = argc\n\tfor x in xs {\n\t\tn = n + x\n\t}\n\tn\n}\n",
 		1,
+		true,
 	) == ""
 }
 

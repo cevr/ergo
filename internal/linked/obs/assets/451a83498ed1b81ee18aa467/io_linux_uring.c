@@ -280,6 +280,10 @@ static void uring_submit(void *state, ErgoIoOp *op) {
         e->addr = (uint64_t)(uintptr_t)op->ts;
         e->len = 1u;
         break;
+    case ERGO_OP_POLL:
+        e->opcode = IORING_OP_POLL_ADD;
+        e->poll32_events = op->len;
+        break;
     default:
         e->opcode = IORING_OP_NOP;
         break;

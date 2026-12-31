@@ -1,0 +1,1 @@
+127 -9223372036854775807; integer overflow at ovfneg.ergo:22:26; integer overflow at ovfneg.ergo:24:29; integer overflow at ovfneg.ergo:26:29; integer overflow at ovfneg.ergo:28:29; integer overflow at ovfneg.ergo:30:23

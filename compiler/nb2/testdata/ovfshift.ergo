@@ -1,0 +1,17 @@
+import io
+
+// ovfshift: a left shift of a signed value drops the bits past the type
+// and does not stop; a count at or past the width gives 0, or -1 for a
+// negative value shifted right (types.md, Integer overflow 5).
+
+func left8(x int8, n int) int8 { x << n }
+
+func left64(x int64, n int) int64 { x << n }
+
+func right8(x int8, n int) int8 { x >> n }
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("\(left8(127, 1)) \(left8(1, 7)) \(left8(1, 8)) \(left64(9223372036854775807, 1)) \(left64(1, 64)) \(right8(-128, 9)) \(right8(127, 9))\n")
+	}
+}

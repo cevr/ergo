@@ -1,0 +1,23 @@
+import io
+
+// ovfunsigned: a sum, a difference, a product and a negation of unsigned
+// values wrap modulo 2 to the type's width and never stop (types.md,
+// Integer overflow 3).
+
+func wrap8(top uint8, one uint8) string { "\(top + one) \(one - top) \(top * top) \(-one)" }
+
+func wrap16(top uint16, one uint16) string { "\(top + one) \(one - top) \(top * top) \(-one)" }
+
+func wrap32(top uint32, one uint32) string { "\(top + one) \(one - top) \(top * top) \(-one)" }
+
+func wrap64(top uint64, one uint64) string { "\(top + one) \(one - top) \(top * top) \(-one)" }
+
+func wrap(top uint, one uint) string { "\(top + one) \(one - top) \(top * top) \(-one)" }
+
+func wrapPtr(top uintptr, one uintptr) string { "\(uint64(top + one)) \(uint64(one - top)) \(uint64(top * top)) \(uint64(-one))" }
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("\(wrap8(255, 1)); \(wrap16(65535, 1)); \(wrap32(4294967295, 1)); \(wrap64(18446744073709551615, 1)); \(wrap(18446744073709551615, 1)); \(wrapPtr(18446744073709551615, 1))\n")
+	}
+}

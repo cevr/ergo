@@ -244,6 +244,10 @@ ErgoIoResult ergo_io_sendmsg(int32_t fd, const void *msg, int32_t flags);
 ErgoIoResult ergo_io_recvmsg(int32_t fd, void *msg, int32_t flags);
 /* The kernel's own timeout operation; res 0 when it expires. */
 ErgoIoResult ergo_io_timeout(uint64_t ns);
+/* Waits until fd (an epoll descriptor too) has one of events (poll(2)'s
+   bits), an error or a hangup: res is the bits it has. Linux only:
+   the macOS reactor has no such operation. */
+ErgoIoResult ergo_io_poll(int32_t fd, uint32_t events);
 
 /* The scheduler's clock: CLOCK_MONOTONIC in nanoseconds, the virtual
    clock in the deterministic mode. */

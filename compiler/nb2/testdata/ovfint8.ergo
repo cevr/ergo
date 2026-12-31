@@ -1,0 +1,60 @@
+import io
+import task
+
+// ovfint8: a sum, a difference or a product of two int8 values past
+// the type is a defect at the operator, in the plain and the assignment
+// form (types.md, Integer overflow 1); a result that is the greatest or
+// the least value itself is a value.
+
+// how is a task's end: the value it came to, or its defect's text.
+func how[E](e task.Exit[int8, E]) string {
+	match e {
+	case task.Done[int8] as d:
+		"\(d.Value)"
+	case task.Defected as d:
+		d.Reason
+	case task.Failed[E]:
+		"failed"
+	case task.Stopped:
+		"stopped"
+	}
+}
+
+func add(x int8, y int8) int8 { x + y }
+
+func sub(x int8, y int8) int8 { x - y }
+
+func mul(x int8, y int8) int8 { x * y }
+
+func addTo(x int8, y int8) int8 {
+	let mut n = x
+	n += y
+	n
+}
+
+func subFrom(x int8, y int8) int8 {
+	let mut n = x
+	n -= y
+	n
+}
+
+func mulBy(x int8, y int8) int8 {
+	let mut n = x
+	n *= y
+	n
+}
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let top int8 = 127
+		let bottom int8 = -128
+		let fits = "\(add(top-1, 1)) \(sub(bottom+1, 1)) \(mul(-64, 2))"
+		let a = how(task.ExitOf(task.Go() { add(top, 1) }))
+		let b = how(task.ExitOf(task.Go() { sub(bottom, 1) }))
+		let c = how(task.ExitOf(task.Go() { mul(top, 2) }))
+		let d = how(task.ExitOf(task.Go() { addTo(bottom, -1) }))
+		let e = how(task.ExitOf(task.Go() { subFrom(top, -1) }))
+		let f = how(task.ExitOf(task.Go() { mulBy(bottom, -1) }))
+		io.Stdout.Print("\(fits); \(a); \(b); \(c); \(d); \(e); \(f)\n")
+	}
+}

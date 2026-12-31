@@ -2,7 +2,7 @@
 // Ergo side of the check agreement (internal/selfhostcheck's
 // TestCompilerCheckAgrees, S3-AGREE):
 //
-//	checkdump [-std DIR] [-threads N] -corpus MANIFEST
+//	checkdump [-std DIR] [-threads N] [-gaps] -corpus MANIFEST
 //	checkdump [-std DIR] [-threads N] [-facts] -program ROOT TARGET...
 //
 // The manifest is exprdump's: one package per line, "PATH EXT FOREIGN
@@ -15,7 +15,9 @@
 // Each package's lines follow its "@pkg I" line: one JSON object per
 // diagnostic, {"file","line","col","len","code","message"}, in the Go checker's
 // order (diag.Before): every pass of modcheck.Diags. A code the Ergo
-// checker does not report yet is the agreement's ratchet.
+// checker does not report yet is the agreement's ratchet. With -gaps, a
+// "@gap FORM FILE OFFSET" line follows them for each site the ownership
+// pass (diag.Flow) cannot read or does not walk (gapsOf).
 //
 // -program checks each TARGET (a folder, or DIR/... for the packages
 // below it) as `ergo check TARGET` run in ROOT does (modcheck.Check, no
@@ -29,11 +31,14 @@ import compiler/check/diag
 import compiler/check/expr
 import compiler/check/load
 import compiler/check/modcheck
+import compiler/check/pureargs
+import compiler/check/store
 import compiler/check/task
 import compiler/check/types
 import compiler/contentmap
 import compiler/driver
 import compiler/syntax
+import dense
 import filepath
 import fs
 import fstest
@@ -245,8 +250,8 @@ func missingOf(ims []string, known Map[string, bool]) []string {
 }
 
 // dumpOne is package i's "@pkg I" line, then its diagnostics (modcheck.Diags)
-// as JSON lines.
-func dumpOne(i int, x modcheck.Expanded, miss []string, d load.Typed, deps Map[string, Map[string, bool]]) string {
+// as JSON lines, then with gaps the ownership pass's blind sites (gapsOf).
+func dumpOne(i int, x modcheck.Expanded, miss []string, d load.Typed, deps Map[string, Map[string, bool]], gaps bool) string {
 	let mut lines = []syntax.Lines{}
 	for src in x.Srcs {
 		lines = lines.Append(syntax.LinesOf(src))
@@ -256,7 +261,764 @@ func dumpOne(i int, x modcheck.Expanded, miss []string, d load.Typed, deps Map[s
 	for g in modcheck.Diags(d, x, miss, deps) {
 		b.WriteString(line(d.K.Files[g.File].Name, syntax.PositionOf(lines[g.File], g.Offset), g) + "\n")
 	}
+	if gaps {
+		b.WriteString(gapsOf(d, deps))
+	}
 	b.String()
+}
+
+// gapsRead is what gapsOf reads of a typed package, the place its walk is
+// at (the file f, the bracket parameters the function marks own, the
+// function literal around it) and the lines written.
+type gapsRead {
+	res   Map[string, bool],
+	deps  Map[string, Map[string, bool]],
+	types Map[int, dense.ID[store.TKey]],
+	calls Map[int, bool],
+	caps  Map[int, bool],
+	owned Map[int, bool],
+	f     int,
+	own   []bool,
+	lit   dense.Opt[syntax.Node],
+	kept  Map[string, bool],
+	out   []string,
+}
+
+// gapsOf is a "@gap FORM FILE OFFSET" line for each site of the package d
+// that the ownership pass (diag.Flow) cannot read or says it does not walk
+// (docs/receipts/ownership-pass-blind-spots.md defines each form):
+// untyped-KIND, an expression that stands for a value and has no type;
+// unknown-callee-KIND, a call with no callee whose takes neither an
+// operation nor a function type says; not-walked-NAME, a form flow.ergo's
+// comment names.
+func gapsOf(d load.Typed, deps Map[string, Map[string, bool]]) string {
+	let mut g = gapsRead{res: diag.Resources(d.S, d.K, deps), deps: deps, types: Map[int, dense.ID[store.TKey]]{}, calls: Map[int, bool]{}, caps: Map[int, bool]{}, owned: diag.Releases(d.S, d.K, d.T, deps).Owned, f: 0, own: []bool{}, lit: dense.NoID[syntax.Node](), kept: Map[string, bool]{}, out: []string{}}
+	for e in d.T.Entries {
+		g.types[dense.Index(e.At)] = e.T
+	}
+	for c in d.T.Calls {
+		g.calls[dense.Index(c.Call)] = true
+	}
+	for c in d.T.Caps {
+		g.caps[dense.Index(c.Call)] = true
+	}
+	for f, p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		g.f = f
+		let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+		for i in 0..syntax.Len(decls) {
+			let x = syntax.Item(p.Tree, decls, i)
+			g.own = []bool{}
+			for fn in d.K.Fns {
+				if fn.File == f && dense.Index(fn.Decl) == dense.Index(x) {
+					g.own = fn.Own
+				}
+			}
+			g.gapsWalk(d, x, false)
+		}
+	}
+	let mut b = strings.NewBuilder()
+	for l in g.out {
+		b.WriteString(l + "\n")
+	}
+	b.String()
+}
+
+func gapsAdd(g mut gapsRead, d load.Typed, form string, x dense.ID[syntax.Node]) {
+	g.out = g.out.Append("@gap \(form) \(d.K.Files[g.f].Name) \(syntax.NodePos(d.K.Parsed[g.f], x))")
+}
+
+func gapsRow(g mut gapsRead, d load.Typed, x dense.ID[syntax.Node]) dense.ID[store.PNode] { bind.PNodeOf(d.K.Ps, g.f, x) }
+
+// gapsType is the type the typer gave the expression x.
+func gapsType(g mut gapsRead, d load.Typed, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] { g.types.Get(dense.Index(g.gapsRow(d, x))) }
+
+func gapsUn(g mut gapsRead, d load.Typed, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	let tr = d.K.Parsed[g.f].Tree
+	let mut y = x
+	for syntax.KindOf(tr, y) == syntax.KParenExpr {
+		y = syntax.ParenExprOf(tr, y).X
+	}
+	y
+}
+
+// gapsWalkOpt and gapsWalkList are gapsWalk over an optional node and over
+// a list.
+func gapsWalkOpt(g mut gapsRead, d load.Typed, x dense.Opt[syntax.Node], value bool) {
+	match dense.Unpack(x) {
+	case option.Some{y}:
+		g.gapsWalk(d, y, value)
+	case option.None:
+	}
+}
+
+func gapsWalkList(g mut gapsRead, d load.Typed, l syntax.List, value bool) {
+	for i in 0..syntax.Len(l) {
+		g.gapsWalk(d, syntax.Item(d.K.Parsed[g.f].Tree, l, i), value)
+	}
+}
+
+// gapsWalk writes the sites of the node x and below; value is whether x
+// stands where a value does. A type, a pattern, a package's name, a name
+// after a dot, a record's field name, a declared name, a callee's name, a
+// for-in's range, the text of an interpolated string and a derive's
+// arguments are no values, and an if or a match counts only as a value.
+func gapsWalk(g mut gapsRead, d load.Typed, x dense.ID[syntax.Node], value bool) {
+	let p = d.K.Parsed[g.f]
+	if value {
+		if g.gapsNoValue(d, x) {
+			return
+		}
+		if !isSome(g.gapsType(d, x)) {
+			g.gapsAdd(d, "untyped-"+gapsKind(syntax.KindOf(p.Tree, x)), x)
+		}
+	}
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.VarDecl as v:
+		g.gapsWalk(d, v.Spec, false)
+	case syntax.VarSpec as v:
+		g.gapsWalkOpt(d, v.Value, true)
+		match dense.Unpack(v.Pattern) {
+		case option.Some{pat}:
+			g.gapsBinds(d, pat, "let-pattern", false)
+		case option.None:
+		}
+	case syntax.TypeDecl as v:
+		g.gapsWalkOpt(d, v.Spec, false)
+		g.gapsWalkOpt(d, v.Where, true)
+	case syntax.InterfaceType as v:
+		g.gapsWalkList(d, v.Members, false)
+	case syntax.StructType as v:
+		g.gapsWalk(d, v.Fields, false)
+	case syntax.MachineType as v:
+		g.gapsWalkList(d, v.Members, false)
+	case syntax.MachineEntry as v:
+		g.gapsWalk(d, v.Value, true)
+	case syntax.FieldList as v:
+		g.gapsWalkList(d, v.List, false)
+	case syntax.Field as v:
+		g.gapsWalkOpt(d, v.Where, true)
+	case syntax.FuncDecl as v:
+		g.gapsWalk(d, v.Type, false)
+		g.gapsWalkOpt(d, v.Body, false)
+	case syntax.FuncType as v:
+		g.gapsWalk(d, v.Params, false)
+		g.gapsWalkList(d, v.Facts, false)
+	case syntax.FactClause as v:
+		g.gapsWalk(d, v.Cond, true)
+		g.gapsWalkOpt(d, v.When, true)
+	case syntax.ContextDecl as v:
+		g.gapsWalk(d, v.Body, false)
+	case syntax.ContextLit as v:
+		g.gapsWalk(d, v.Body, false)
+	case syntax.ContextBody as v:
+		g.gapsWalkList(d, v.Entries, false)
+	case syntax.ContextEntry as v:
+		g.gapsWalkOpt(d, v.Value, true)
+	case syntax.TestDecl as v:
+		g.gapsWalkOpt(d, v.Params, false)
+		g.gapsWalkOpt(d, v.Body, false)
+	case syntax.LawDecl as v:
+		g.gapsWalkOpt(d, v.Params, false)
+		g.gapsWalkOpt(d, v.Body, false)
+	case syntax.CompositeLit as v:
+		g.gapsWalkOpt(d, v.Base, true)
+		for i in 0..syntax.Len(v.Elts) {
+			let e = syntax.Item(p.Tree, v.Elts, i)
+			match syntax.ViewOf(p.Tree, e) {
+			case syntax.KeyValueExpr as kv:
+				if syntax.KindOf(p.Tree, kv.Key) != syntax.KIdent || g.gapsResolves(d, kv.Key) {
+					g.gapsWalk(d, kv.Key, true)
+				}
+				g.gapsWalk(d, kv.Value, true)
+			case _:
+				g.gapsWalk(d, e, true)
+			}
+		}
+	case syntax.FuncLit as v:
+		let around = g.lit
+		g.lit = dense.OptOf(x)
+		g.gapsWalk(d, v.Type, false)
+		g.gapsWalk(d, v.Body, false)
+		g.lit = around
+	case syntax.Name:
+		g.gapsKept(d, x)
+	case syntax.ParenExpr as v:
+		g.gapsWalk(d, v.X, value)
+	case syntax.SelectorExpr as v:
+		g.gapsWalk(d, v.X, true)
+	case syntax.IndexExpr as v:
+		g.gapsWalk(d, v.X, true)
+		g.gapsWalkList(d, v.Indices, true)
+	case syntax.SliceExpr as v:
+		g.gapsWalk(d, v.X, true)
+		g.gapsWalkOpt(d, v.Low, true)
+		g.gapsWalkOpt(d, v.High, true)
+		g.gapsWalkOpt(d, v.Max, true)
+	case syntax.CallExpr as v:
+		g.gapsCall(d, x, v)
+	case syntax.StarExpr as v:
+		g.gapsWalk(d, v.X, true)
+	case syntax.UnaryExpr as v:
+		g.gapsWalk(d, v.X, true)
+	case syntax.BinaryExpr as v:
+		g.gapsWalk(d, v.X, true)
+		g.gapsWalk(d, v.Y, true)
+	case syntax.TryExpr as v:
+		g.gapsWalk(d, v.X, true)
+	case syntax.CatchExpr as v:
+		g.gapsWalk(d, v.X, true)
+		g.gapsWalkList(d, v.Arms, false)
+	case syntax.CatchArm as v:
+		g.gapsWalkList(d, v.Body, false)
+	case syntax.CaseClause as v:
+		g.gapsWalkList(d, v.Body, false)
+	case syntax.TupleExpr as v:
+		g.gapsWalkList(d, v.Elts, true)
+	case syntax.InterpolatedString as v:
+		for i in 0..syntax.Len(v.Parts) {
+			let part = syntax.Item(p.Tree, v.Parts, i)
+			g.gapsWalk(d, part, syntax.KindOf(p.Tree, part) != syntax.KBasicLit)
+		}
+	case syntax.DeclStmt as v:
+		g.gapsWalk(d, v.Decl, false)
+	case syntax.ExprStmt as v:
+		g.gapsWalk(d, v.X, true)
+	case syntax.AssignStmt as v:
+		g.gapsWalk(d, v.Lhs, true)
+		g.gapsWalk(d, v.Rhs, true)
+	case syntax.ReturnStmt as v:
+		g.gapsWalkOpt(d, v.Result, true)
+	case syntax.BlockStmt as v:
+		g.gapsWalkList(d, v.List, false)
+	case syntax.IfStmt as v:
+		g.gapsWalk(d, v.Cond, true)
+		g.gapsWalk(d, v.Body, false)
+		g.gapsWalkOpt(d, v.Else, false)
+	case syntax.SwitchStmt as v:
+		g.gapsWalk(d, v.Tag, true)
+		g.gapsWalkList(d, v.Clauses, false)
+	case syntax.TypeSwitchStmt as v:
+		g.gapsWalk(d, v.Subject, true)
+		g.gapsMatch(d, v.Clauses)
+	case syntax.ForStmt as v:
+		g.gapsWalkOpt(d, v.Cond, true)
+		g.gapsWalk(d, v.Body, false)
+	case syntax.RangeStmt as v:
+		g.gapsWalk(d, v.X, match syntax.ViewOf(p.Tree, v.X) {
+		case syntax.BinaryExpr as r:
+			syntax.TokKind(p, r.Op) != syntax.DotDot
+		case _:
+			true
+		})
+		g.gapsRange(d, v)
+		g.gapsWalk(d, v.Body, false)
+	case syntax.AssertStmt as v:
+		g.gapsWalk(d, v.X, true)
+	case syntax.DieStmt as v:
+		g.gapsWalk(d, v.X, true)
+	case syntax.AlwaysStmt as v:
+		g.gapsWalk(d, v.X, true)
+	case syntax.SometimesStmt as v:
+		g.gapsWalk(d, v.X, true)
+	case _:
+	}
+}
+
+// gapsKind is the name the receipt gives an expression's kind.
+func gapsKind(k uint8) string {
+	let kinds = []uint8{syntax.KIdent, syntax.KBasicLit, syntax.KCompositeLit, syntax.KFuncLit, syntax.KParenExpr, syntax.KSelectorExpr, syntax.KIndexExpr, syntax.KSliceExpr, syntax.KCallExpr, syntax.KStarExpr, syntax.KUnaryExpr, syntax.KBinaryExpr, syntax.KTryExpr, syntax.KCatchExpr, syntax.KContextLit, syntax.KTupleExpr, syntax.KInterpolatedString, syntax.KIfStmt, syntax.KSwitchStmt, syntax.KTypeSwitchStmt, syntax.KBlockStmt}
+	let names = []string{"name", "literal", "composite-literal", "function-literal", "paren", "selector", "index", "slice", "call", "deref", "unary", "binary", "try", "catch", "context-literal", "tuple", "interpolated-string", "if", "match", "match", "block"}
+	for i, x in kinds {
+		if x == k {
+			return names[i]
+		}
+	}
+	"kind-\(int(k))"
+}
+
+// gapsResolves is whether the binder read the name x as a use.
+func gapsResolves(g mut gapsRead, d load.Typed, x dense.ID[syntax.Node]) bool {
+	match bind.ResolutionOf(d.K.U, d.K.Ps, g.gapsRow(d, x)) {
+	case bind.NotUse:
+		false
+	case _:
+		true
+	}
+}
+
+// gapsPackage is whether x names an import, or the go or c qualifier.
+func gapsPackage(g mut gapsRead, d load.Typed, x dense.ID[syntax.Node]) bool {
+	let p = d.K.Parsed[g.f]
+	if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+		return false
+	}
+	match bind.ResolutionOf(d.K.U, d.K.Ps, g.gapsRow(d, x)) {
+	case bind.Declared:
+		return false
+	case _:
+	}
+	let text = syntax.NameText(p, x)
+	if text == "go" || text == "c" {
+		return true
+	}
+	match store.Lookup(d.S, text) {
+	case option.Some{e}:
+		store.KindName(int(store.DeclOf(d.S, e).Kind)) == "pkg"
+	case option.None:
+		false
+	}
+}
+
+// gapsNoValue is whether x names a type, a context or a package (a
+// conversion's callee, a type argument, a capability before its
+// operation), or is the blank name.
+func gapsNoValue(g mut gapsRead, d load.Typed, x0 dense.ID[syntax.Node]) bool {
+	let p = d.K.Parsed[g.f]
+	let mut x = g.gapsUn(d, x0)
+	for syntax.KindOf(p.Tree, x) == syntax.KIndexExpr {
+		x = g.gapsUn(d, syntax.IndexExprOf(p.Tree, x).X)
+	}
+	let kind = syntax.KindOf(p.Tree, x)
+	if kind == syntax.KArrayType || kind == syntax.KMapType || kind == syntax.KFuncType || kind == syntax.KStructType || kind == syntax.KInterfaceType || kind == syntax.KErrorRow {
+		return true
+	}
+	if kind == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(p.Tree, x)
+		if !g.gapsPackage(d, se.X) {
+			return false
+		}
+		return match bind.ResolutionOf(d.K.U, d.K.Ps, g.gapsRow(d, se.Sel)) {
+		case bind.Imported as im:
+			let i = int(im.Ref.Import) - 1
+			i >= 0 && i < d.K.Ifaces.Len() && int(im.Ref.Decl) < d.K.Ifaces[i].Decls.Len() && d.K.Ifaces[i].Decls[int(im.Ref.Decl)].Type
+		case _:
+			g.gapsForeign(d, syntax.NameText(p, se.X), syntax.NameText(p, se.Sel))
+		}
+	}
+	if kind != syntax.KIdent {
+		return false
+	}
+	if syntax.NameText(p, x) == "_" || g.gapsPackage(d, x) {
+		return true
+	}
+	match bind.ResolutionOf(d.K.U, d.K.Ps, g.gapsRow(d, x)) {
+	case bind.Declared as de:
+		g.gapsTypeName(d, de.At)
+	case _:
+		g.gapsForeign(d, "-", syntax.NameText(p, x))
+	}
+}
+
+// gapsForeign is whether qual (a qualifier, or - for none) and name are a
+// type of the universe, the prelude or go and c.
+func gapsForeign(g mut gapsRead, d load.Typed, qual string, name string) bool {
+	for f in d.K.Foreign {
+		if f.Qual == qual && f.Name == name {
+			return true
+		}
+	}
+	qual == "-" && slices.Contains([]string{"int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "byte", "rune", "float32", "float64", "string", "bool", "error", "duration", "any", "comparable", "Map"}, name)
+}
+
+// gapsTypeName is whether the name at the row at declares a type, a
+// context or a bracket parameter.
+func gapsTypeName(g mut gapsRead, d load.Typed, at dense.ID[store.PNode]) bool {
+	let (f, _) = bind.RowOf(d.K.Ps, at)
+	let tr = d.K.Parsed[f].Tree
+	let up = match dense.Unpack(bind.ParentOf(d.K.Ps, at)) {
+	case option.Some{u}:
+		u
+	case option.None:
+		return false
+	}
+	let (_, ui) = bind.RowOf(d.K.Ps, up)
+	let kind = syntax.KindOf(tr, syntax.NodeAt(tr, ui))
+	if kind == syntax.KTypeDecl || kind == syntax.KContextDecl {
+		return true
+	}
+	if kind != syntax.KField {
+		return false
+	}
+	let list = match dense.Unpack(bind.ParentOf(d.K.Ps, up)) {
+	case option.Some{u}:
+		u
+	case option.None:
+		return false
+	}
+	let (_, li) = bind.RowOf(d.K.Ps, list)
+	let l = syntax.NodeAt(tr, li)
+	let of = match dense.Unpack(bind.ParentOf(d.K.Ps, list)) {
+	case option.Some{u}:
+		u
+	case option.None:
+		return false
+	}
+	let (_, oi) = bind.RowOf(d.K.Ps, of)
+	match syntax.ViewOf(tr, syntax.NodeAt(tr, oi)) {
+	case syntax.TypeDecl:
+		true
+	case syntax.FuncDecl as v:
+		v.TypeParams == dense.OptOf(l)
+	case syntax.LawDecl as v:
+		v.TypeParams == dense.OptOf(l)
+	case syntax.FuncType as v:
+		v.TypeParams == dense.OptOf(l)
+	case _:
+		false
+	}
+}
+
+// gapsCall writes the site of the call x when the typer names no callee
+// and neither an operation nor a function type says what it takes, and
+// walks its parts.
+func gapsCall(g mut gapsRead, d load.Typed, x dense.ID[syntax.Node], c syntax.CallExpr) {
+	let p = d.K.Parsed[g.f]
+	let fun = g.gapsUn(d, c.Fun)
+	if syntax.KindOf(p.Tree, fun) == syntax.KIdent && syntax.TokKind(p, syntax.TokStartingAt(p, syntax.NodePos(p, fun))) == syntax.With {
+		for i in 0..syntax.Len(c.Args) {
+			let a = syntax.Item(p.Tree, c.Args, i)
+			match syntax.ViewOf(p.Tree, a) {
+			case syntax.ContextLit as cl:
+				g.gapsProviders(d, cl, c.Trailing)
+				g.gapsWalk(d, a, false)
+			case _:
+				g.gapsWalk(d, a, true)
+			}
+		}
+		g.gapsWalkOpt(d, c.Trailing, false)
+		return
+	}
+	if !g.gapsNoValue(d, fun) {
+		if !isSome(g.calls.Get(dense.Index(g.gapsRow(d, x)))) {
+			let k = g.gapsCallee(d, x, fun)
+			if k != "" {
+				g.gapsAdd(d, "unknown-callee-"+k, x)
+			}
+		}
+		g.gapsWalkCallee(d, fun)
+	}
+	g.gapsWalkList(d, c.Args, true)
+	g.gapsWalkOpt(d, c.Trailing, false)
+}
+
+// gapsWalkCallee walks the parts of the callee fun that are values: a dot's
+// left side, and an index of a typed value; the function's own name and a
+// bracket argument are none.
+func gapsWalkCallee(g mut gapsRead, d load.Typed, fun dense.ID[syntax.Node]) {
+	match syntax.ViewOf(d.K.Parsed[g.f].Tree, fun) {
+	case syntax.Name:
+		g.gapsWalk(d, fun, false)
+	case syntax.SelectorExpr as v:
+		g.gapsWalk(d, v.X, true)
+	case syntax.IndexExpr as v:
+		if isSome(g.gapsType(d, v.X)) {
+			g.gapsWalk(d, fun, true)
+		} else {
+			g.gapsWalkCallee(d, v.X)
+		}
+	case _:
+		g.gapsWalk(d, fun, true)
+	}
+}
+
+// gapsCallee is the kind of the call x's unknown callee fun, "" where the
+// pass reads its takes: an operation of the receiver's type, or a function
+// type.
+func gapsCallee(g mut gapsRead, d load.Typed, x dense.ID[syntax.Node], fun dense.ID[syntax.Node]) string {
+	let p = d.K.Parsed[g.f]
+	let mut s = d.S
+	match syntax.ViewOf(p.Tree, fun) {
+	case syntax.SelectorExpr as se:
+		match g.gapsType(d, g.gapsUn(d, se.X)) {
+		case option.Some{t}:
+			match types.ReadRole(&s, d.K.Ifaces, d.K.Foreign, d.K.Roles, t) {
+			case option.Some{role}:
+				for m in role.Members {
+					if m.Name == syntax.NodeText(p, se.Sel) {
+						return ""
+					}
+				}
+			case option.None:
+			}
+		case option.None:
+		}
+	case _:
+	}
+	match g.gapsType(d, fun) {
+	case option.Some{t}:
+		let sig = match expr.Underlying(&s, d.K, t) {
+		case option.Some{u}:
+			u
+		case option.None:
+			t
+		}
+		if store.KindOfType(s, sig) == store.KSig {
+			return ""
+		}
+		return "typed-no-function"
+	case option.None:
+	}
+	if isSome(g.caps.Get(dense.Index(g.gapsRow(d, x)))) {
+		return "capability-operation"
+	}
+	match syntax.ViewOf(p.Tree, fun) {
+	case syntax.SelectorExpr as se:
+		if g.gapsPackage(d, se.X) {
+			"package-member"
+		} else if g.gapsNoValue(d, se.X) {
+			"type-member"
+		} else if isSome(g.gapsType(d, g.gapsUn(d, se.X))) {
+			"typed-receiver"
+		} else {
+			"untyped-receiver"
+		}
+	case _:
+		gapsKind(syntax.KindOf(p.Tree, fun))
+	}
+}
+
+// gapsTracked is whether the pass gives a value of type t an owner: t
+// holds a resource, or an own bracket parameter of the function
+// (diag's tracked, holds and holdsAcross).
+func gapsTracked(g mut gapsRead, d load.Typed, t dense.ID[store.TKey]) bool {
+	let s = d.S
+	let (path, name, args) = expr.ImportedRec(s, d.K, t)
+	if name != "" {
+		match g.deps.Get(path) {
+		case option.Some{r}:
+			if gapsHeld(r, name) {
+				return true
+			}
+		case option.None:
+		}
+		return g.gapsAnyTracked(d, args)
+	}
+	let kind = store.KindOfType(s, t)
+	if kind == store.KParam {
+		let i = store.ArgOf(s, t)
+		return i < g.own.Len() && g.own[i]
+	}
+	if kind == store.KNamed {
+		return gapsHeld(g.res, store.TypeNameText(s, store.ArgOf(s, t)))
+	}
+	if kind == store.KInstance {
+		let o = store.OriginOfType(s, t)
+		return g.gapsAnyTracked(d, store.OperandsOf(s, t)) || (int(o.Import) == 0 && gapsHeld(g.res, store.DeclText(s, int(o.Decl))))
+	}
+	if kind == store.KSlice || kind == store.KArray || kind == store.KMap || kind == store.KTuple || kind == store.KRowValue || kind == store.KOwn {
+		return g.gapsAnyTracked(d, store.OperandsOf(s, t))
+	}
+	false
+}
+
+func gapsHeld(res Map[string, bool], name string) bool {
+	match res.Get(name) {
+	case option.Some{held}:
+		held
+	case option.None:
+		false
+	}
+}
+
+func gapsAnyTracked(g mut gapsRead, d load.Typed, ts []dense.ID[store.TKey]) bool {
+	for t in ts {
+		if g.gapsTracked(d, t) {
+			return true
+		}
+	}
+	false
+}
+
+// gapsBindsTracked is whether the name x binds a value that has an owner.
+func gapsBindsTracked(g mut gapsRead, d load.Typed, x dense.ID[syntax.Node]) bool {
+	match expr.DefType(d.T, g.gapsRow(d, x)) {
+	case option.Some{t}:
+		g.gapsTracked(d, t)
+	case option.None:
+		false
+	}
+}
+
+// gapsBinds writes the sites of the pattern x: a name of a let pattern
+// (form let-pattern), and in a match (form "") a name bound inside a field
+// (field-pattern) and a name the pass gave no owner, its subject lent
+// (lent-subject-pattern), each whose type holds a resource; and a name of a
+// let's record pattern (record-let-pattern) and an as pattern inside a
+// field (as-pattern-in-a-field), to which the typer gives no type.
+func gapsBinds(g mut gapsRead, d load.Typed, x dense.ID[syntax.Node], form string, field bool) {
+	let p = d.K.Parsed[g.f]
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.Name:
+		if form != "" && field && syntax.NameText(p, x) != "_" && !isSome(expr.DefType(d.T, g.gapsRow(d, x))) {
+			g.gapsAdd(d, "not-walked-record-\(form)", x)
+			return
+		}
+		if !g.gapsBindsTracked(d, x) {
+			return
+		}
+		if form != "" {
+			g.gapsAdd(d, "not-walked-"+form, x)
+			return
+		}
+		if field {
+			g.gapsAdd(d, "not-walked-field-pattern", x)
+		}
+		if !isSome(g.owned.Get(dense.Index(g.gapsRow(d, x)))) {
+			g.gapsAdd(d, "not-walked-lent-subject-pattern", x)
+		}
+	case syntax.AsPattern as ap:
+		if field && !isSome(expr.DefType(d.T, g.gapsRow(d, ap.Name))) {
+			g.gapsAdd(d, "not-walked-as-pattern-in-a-field", ap.Name)
+		}
+		g.gapsBinds(d, ap.Name, form, field)
+		g.gapsBinds(d, ap.X, form, field)
+	case syntax.CompositeLit as cl:
+		for i in 0..syntax.Len(cl.Elts) {
+			let e = syntax.Item(p.Tree, cl.Elts, i)
+			match syntax.ViewOf(p.Tree, e) {
+			case syntax.KeyValueExpr as kv:
+				g.gapsBinds(d, kv.Value, form, true)
+			case _:
+				g.gapsBinds(d, e, form, true)
+			}
+		}
+	case syntax.TupleExpr as t:
+		for i in 0..syntax.Len(t.Elts) {
+			g.gapsBinds(d, syntax.Item(p.Tree, t.Elts, i), form, field)
+		}
+	case syntax.OrPattern as o:
+		for i in 0..syntax.Len(o.Alts) {
+			g.gapsBinds(d, syntax.Item(p.Tree, o.Alts, i), form, field)
+		}
+	case syntax.ParenExpr as e:
+		g.gapsBinds(d, e.X, form, field)
+	case _:
+	}
+}
+
+func gapsMatch(g mut gapsRead, d load.Typed, clauses syntax.List) {
+	let tr = d.K.Parsed[g.f].Tree
+	for i in 0..syntax.Len(clauses) {
+		let c = syntax.Item(tr, clauses, i)
+		if syntax.KindOf(tr, c) == syntax.KCaseClause {
+			let cc = syntax.CaseClauseOf(tr, c)
+			for j in 0..syntax.Len(cc.List) {
+				g.gapsBinds(d, syntax.Item(tr, cc.List, j), "", false)
+			}
+			g.gapsWalkList(d, cc.Body, false)
+		}
+	}
+}
+
+// gapsRange writes the sites of a for-in whose binding holds a resource
+// and that the pass does not lend from its container: the container is no
+// slice, array or map (a queue), or is no name.
+func gapsRange(g mut gapsRead, d load.Typed, r syntax.RangeStmt) {
+	let p = d.K.Parsed[g.f]
+	let on = g.gapsUn(d, r.X)
+	let container = match g.gapsType(d, on) {
+	case option.Some{t}:
+		let k = store.KindOfType(d.S, t)
+		k == store.KSlice || k == store.KArray || k == store.KMap
+	case option.None:
+		false
+	}
+	if container && syntax.KindOf(p.Tree, on) == syntax.KIdent {
+		return
+	}
+	let form = if container { "not-walked-for-in-of-no-name" } else { "not-walked-queue-for-in" }
+	if g.gapsBindsTracked(d, r.Value) {
+		g.gapsAdd(d, form, r.Value)
+	}
+	match dense.Unpack(r.Key) {
+	case option.Some{key}:
+		if g.gapsBindsTracked(d, key) {
+			g.gapsAdd(d, form, key)
+		}
+	case option.None:
+	}
+}
+
+// gapsProviders writes the resource providers of an inline context that
+// its with's block names nowhere (diag's providers and namesCap): what
+// the block's callees need may acquire them.
+func gapsProviders(g mut gapsRead, d load.Typed, cl syntax.ContextLit, body dense.Opt[syntax.Node]) {
+	let p = d.K.Parsed[g.f]
+	let b = match dense.Unpack(body) {
+	case option.Some{y}:
+		y
+	case option.None:
+		return
+	}
+	match syntax.ViewOf(p.Tree, cl.Body) {
+	case syntax.ContextBody as cb:
+		for i in 0..syntax.Len(cb.Entries) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, cb.Entries, i)) {
+			case syntax.ContextEntry as e:
+				let mut named = gapsNames(p, b, expr.TypeHeadName(p, e.Key))
+				for j in 0..syntax.Len(e.Keys) {
+					named = named || gapsNames(p, b, expr.TypeHeadName(p, syntax.Item(p.Tree, e.Keys, j)))
+				}
+				match dense.Unpack(e.Value) {
+				case option.Some{v}:
+					match g.gapsType(d, v) {
+					case option.Some{t}:
+						if !named && g.gapsTracked(d, t) {
+							g.gapsAdd(d, "not-walked-provider-through-callee-needs", v)
+						}
+					case option.None:
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	case _:
+	}
+}
+
+// gapsNames is whether the node x of p writes key before a dot.
+func gapsNames(p syntax.Parsed, x dense.ID[syntax.Node], key string) bool {
+	let hi = syntax.NodeEnd(p, x)
+	let mut j = syntax.TokStartingAt(p, syntax.NodePos(p, x))
+	for key != "" && j >= 0 && syntax.TokPos(p, j) < hi {
+		if syntax.TokKind(p, j) == syntax.Ident && syntax.TokText(p, j) == key && syntax.TokText(p, j+1) == "." {
+			return true
+		}
+		j = j + 1
+	}
+	false
+}
+
+// gapsKept writes the first use, in a function literal, of each local
+// declared outside it whose type holds a resource: a lend the literal
+// keeps wherever it goes.
+func gapsKept(g mut gapsRead, d load.Typed, x dense.ID[syntax.Node]) {
+	let lit = match dense.Unpack(g.lit) {
+	case option.Some{l}:
+		l
+	case option.None:
+		return
+	}
+	match bind.ResolutionOf(d.K.U, d.K.Ps, g.gapsRow(d, x)) {
+	case bind.Declared as de:
+		let (f, i) = bind.RowOf(d.K.Ps, de.At)
+		let p = d.K.Parsed[g.f]
+		if f != g.f {
+			return
+		}
+		let at = syntax.NodePos(p, syntax.NodeAt(p.Tree, i))
+		let key = "\(g.f) \(dense.Index(lit)) \(i)"
+		if (at >= syntax.NodePos(p, lit) && at < syntax.NodeEnd(p, lit)) || isSome(g.kept.Get(key)) || !g.gapsBindsTracked(d, syntax.NodeAt(p.Tree, i)) {
+			return
+		}
+		g.kept[key] = true
+		g.gapsAdd(d, "not-walked-kept-lend", x)
+	case _:
+	}
 }
 
 // programs is the -program output: for each target of dirs, a folder
@@ -414,16 +1176,18 @@ func dropSchedule(waves [][]int, last []int) [][]int {
 }
 
 func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expander | os.Process {
-	let usage = os.Exit{Code: 2, Message: "usage: checkdump [-std DIR] [-threads N] [-derived] -corpus MANIFEST | checkdump [-std DIR] [-threads N] [-facts] -program ROOT TARGET..."}
+	let usage = os.Exit{Code: 2, Message: "usage: checkdump [-std DIR] [-threads N] [-derived] [-gaps] -corpus MANIFEST | checkdump [-std DIR] [-threads N] [-facts] -program ROOT TARGET..."}
 	let mut std = ""
 	let mut threads = 1
 	let mut argv = argv0
 	let mut derived = false
 	let mut facts = false
-	for argv.Len() > 1 && (argv[0] == "-std" || argv[0] == "-threads" || argv[0] == "-derived" || argv[0] == "-facts") {
-		if argv[0] == "-derived" || argv[0] == "-facts" {
+	let mut gaps = false
+	for argv.Len() > 1 && (argv[0] == "-std" || argv[0] == "-threads" || argv[0] == "-derived" || argv[0] == "-facts" || argv[0] == "-gaps") {
+		if argv[0] == "-derived" || argv[0] == "-facts" || argv[0] == "-gaps" {
 			derived = derived || argv[0] == "-derived"
 			facts = facts || argv[0] == "-facts"
+			gaps = gaps || argv[0] == "-gaps"
 			argv = argv[1:argv.Len()]
 			continue
 		}
@@ -457,10 +1221,10 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Exp
 		}
 	}
 	let wd = os.Process.Getwd() catch { case os.NoWorkdir: "" }
-	io.Stdout.Print(try checkCorpus(specs, paths, std, threads, derived, wd))
+	io.Stdout.Print(try checkCorpus(specs, paths, std, threads, derived, gaps, wd))
 }
 
-func checkCorpus(specs []spec, paths []string, std string, threads int, derived bool, wd string) string fails os.Exit needs fs.Files | modcheck.Expander {
+func checkCorpus(specs []spec, paths []string, std string, threads int, derived bool, gaps bool, wd string) string fails os.Exit needs fs.Files | modcheck.Expander {
 	let mut boot = bootCache{set: false, tab: load.TablesOf("", "")}
 	let mut mods = Map[string, driver.AssetModule]{}
 	if derived {
@@ -669,13 +1433,17 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 			if at >= n {
 				continue
 			}
-			let d = load.TypeAt(p, i)
-			b.WriteString(dumpOne(i, xs[at], missingOf(imports[at], known), d, deps))
+			// Whole deps where Diags walks their bodies, as Check types it.
+			let near = load.TypeAt(p, i)
+			let d = if pureargs.Called(near.K, near.T) { load.TypeWholeAt(p, i) } else { near }
+			b.WriteString(dumpOne(i, xs[at], missingOf(imports[at], known), d, deps, gaps))
 		}
 		return b.String()
 	}
 	let dropAt = dropSchedule(plan.Waves, plan.Last)
 	let mut arts = Map[string, option.Option[load.Art]]{}
+	// The unit of each Art in arts, for wholeTyped.
+	let mut artUnits = Map[string, option.Option[load.Unit]]{}
 	let mut resDeps = Map[string, Map[string, bool]]{}
 	let mut blocks = slices.Repeat([]string{""}, specs.Len())
 	for w, wave in plan.Waves {
@@ -684,6 +1452,7 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 				let ou = outUnits[i-specs.Len()]
 				let a = load.Prepare(ou, arts, []types.Iface{}, threads)
 				arts[ou.Path] = option.Some[load.Art]{Value: a}
+				artUnits[ou.Path] = option.Some[load.Unit]{Value: ou}
 				resDeps[ou.Path] = diag.Resources(a.Dep.S, a.Dep.K, resDeps)
 				continue
 			}
@@ -697,19 +1466,22 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 			let keep = plan.Last[i] >= 0
 			let path = x.Unit.Path
 			let mut stepArts = arts
+			let mut stepUnits = artUnits
 			let mut stepDeps = resDeps
 			for mu in es.mapped {
 				let mst = load.Step(mu, stepArts, []types.Iface{}, threads, true)
 				stepArts[mu.Path] = mst.A
+				stepUnits[mu.Path] = option.Some[load.Unit]{Value: mu}
 				stepDeps[mu.Path] = diag.Resources(mst.T.S, mst.T.K, stepDeps)
 			}
 			// A call derive's package and a Hashing provider's check
 			// twice, as Check checks them (modcheck.StepPackage).
 			let (y, st) = modcheck.StepPackage(x, stepArts, derives, threads, keep)
-			blocks[i] = dumpOne(i, y, missingOf(imports[i], known), st.T, stepDeps)
+			blocks[i] = dumpOne(i, y, missingOf(imports[i], known), wholeTyped(st.T, y.Unit, stepUnits, threads), stepDeps, gaps)
 			match st.A {
 			case option.Some{Value: a}:
 				arts[path] = option.Some[load.Art]{Value: a}
+				artUnits[path] = option.Some[load.Unit]{Value: y.Unit}
 				if path != "main" {
 					resDeps[path] = diag.Resources(st.T.S, st.T.K, resDeps)
 				}
@@ -718,6 +1490,7 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 		}
 		for j in dropAt[w] {
 			arts[allPaths[j]] = option.None
+			artUnits[allPaths[j]] = option.None
 			if allPaths[j] != "main" {
 				resDeps[allPaths[j]] = Map[string, bool]{}
 			}
@@ -728,6 +1501,31 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 		b.WriteString(block)
 	}
 	b.String()
+}
+
+// wholeTyped is d, the unit u as a step typed it, for modcheck.Diags: when
+// u calls a function with a pure parameter (pureargs.Called), its findings
+// read the bodies of u's deps, which an Art's Dep holds without uses and
+// parents (expr.Exported), so u is loaded and typed again with their units
+// (held, by path) and its deps whole, as modcheck.Check types it.
+func wholeTyped(d load.Typed, u load.Unit, held Map[string, option.Option[load.Unit]], threads int) load.Typed {
+	if !pureargs.Called(d.K, d.T) {
+		return d
+	}
+	let mut units = []load.Unit{u}
+	for e in d.K.Deps {
+		match held.Get(e.Path) {
+		case option.Some[option.Option[load.Unit]] as at:
+			match at.Value {
+			case option.Some[load.Unit] as v:
+				units = units.Append(v.Value)
+			case option.None:
+			}
+		case option.None:
+		}
+	}
+	let p = load.LoadAll(units, []types.Iface{}, threads)
+	load.TypeWholeAt(p, slices.Index(p.Units, 0))
 }
 
 // assetDeriver is a test modcheck.Expander that maps each asset to "let V = <bytes>"
@@ -810,7 +1608,7 @@ test CorpusChecksMappedAssetClean {
 	}
 	let sp = spec{path: "sample/app", ext: "/ws/ext", foreign: "/ws/foreign", files: []string{"/ws/app/a.ergo"}}
 	let out = with context { fs.Files: mem, modcheck.Expander: assetDeriver } {
-		checkCorpus([]spec{sp}, []string{sp.path}, "/std", 1, false, "") catch {
+		checkCorpus([]spec{sp}, []string{sp.path}, "/std", 1, false, false, "") catch {
 		case os.Exit:
 			assert false
 			""
@@ -846,7 +1644,7 @@ test CorpusOutsideAliasReadsHeldPackage {
 	let held = spec{path: "base", ext: "/ws/ext", foreign: "/ws/foreign", files: []string{"/std/base/base.ergo"}}
 	let app = spec{path: "sample/app", ext: "/ws/ext", foreign: "/ws/foreign", files: []string{"/ws/app/a.ergo"}}
 	let out = with context { fs.Files: mem, modcheck.Expander: assetDeriver } {
-		checkCorpus([]spec{held, app}, []string{held.path, app.path}, "/std", 1, false, "") catch {
+		checkCorpus([]spec{held, app}, []string{held.path, app.path}, "/std", 1, false, false, "") catch {
 		case os.Exit:
 			assert false
 			""
@@ -900,7 +1698,7 @@ law CorpusHoldsOutsideResources(n int) {
 	}
 	let sp = spec{path: "sample/app", ext: "/ws/ext", foreign: "/ws/foreign", files: []string{"/ws/app/a.ergo"}}
 	let out = with context { fs.Files: mem, modcheck.Expander: assetDeriver } {
-		checkCorpus([]spec{sp}, []string{sp.path}, "/std", 1, false, "") catch {
+		checkCorpus([]spec{sp}, []string{sp.path}, "/std", 1, false, false, "") catch {
 		case os.Exit:
 			return false
 		}
@@ -935,13 +1733,56 @@ test CorpusChecksCallDerivePackage {
 	}
 	let sp = spec{path: "sample/app", ext: "/ws/ext", foreign: "/ws/foreign", files: []string{"/ws/app/a.ergo"}}
 	let out = with context { fs.Files: mem, modcheck.Expander: assetDeriver } {
-		checkCorpus([]spec{sp}, []string{sp.path}, "/std", 1, false, "") catch {
+		checkCorpus([]spec{sp}, []string{sp.path}, "/std", 1, false, false, "") catch {
 		case os.Exit:
 			assert false
 			""
 		}
 	}
 	assert out == "@pkg 0\n"
+}
+
+// Bug: the agreement corpus panics dumpOne (2026-12-29). A package that
+// passes a block to a pure parameter has the block's calls judged in the
+// bodies of the packages it reads: run, of the manifest, and host, outside
+// it. The corpus run held those without parents, so typing their bodies
+// panicked (examples/pipeline/pipeline). It reports the one S108 of the
+// opaque call two packages below, on the waves and, with an import cycle
+// in the manifest, on the whole program.
+test CorpusChecksPureArgumentThroughDeps {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std", "/ws/host", "/ws/run", "/ws/app", "/ws/one", "/ws/two"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: assert false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/ws/ext", "/ws/foreign", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/host/a.ergo", "/ws/run/a.ergo", "/ws/app/a.ergo", "/ws/one/a.ergo", "/ws/two/a.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"",
+		"",
+		"",
+		"",
+		"extern go github.com/cevr/ergo/runtime/v1.Wild func Wild() int\n\ntype Box { V int }\n\nfunc Loud(b Box) int { b.V + Wild() }\n",
+		"import sample/host\n\nfunc Plain(body pure func() int) int { body() }\n\nfunc Deep(n int) int { host.Loud(host.Box{V: n}) }\n",
+		"import sample/run\n\nfunc F() int { run.Plain() { run.Deep(1) } }\n",
+		"import sample/two\n\nfunc One() int { two.Two() }\n",
+		"import sample/one\n\nfunc Two() int { one.One() }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	}
+	for names in [][]string{[]string{"run", "app"}, []string{"run", "app", "one", "two"}} {
+		let specs = slices.Transform(names, func(n string) spec { spec{path: "sample/" + n, ext: "/ws/ext", foreign: "/ws/foreign", files: []string{"/ws/\(n)/a.ergo"}} })
+		let out = with context { fs.Files: mem, modcheck.Expander: assetDeriver } {
+			checkCorpus(specs, slices.Transform(specs, func(s spec) string { s.path }), "/std", 1, false, false, "") catch {
+			case os.Exit:
+				assert false
+				""
+			}
+		}
+		assert strings.Contains(out, "@pkg 0\n@pkg 1\n{")
+		assert strings.Count(out, "S108") == 1
+		assert strings.Contains(out, "block calls sample/run.Deep at 3:30, which calls the opaque operation sample/host.Wild at ")
+	}
 }
 
 func main() fails os.Exit needs os.Ambient {

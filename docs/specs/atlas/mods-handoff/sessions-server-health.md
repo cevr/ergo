@@ -87,3 +87,9 @@ At every cell's end the server saved all of a session's kernel bindings on its o
 - **Facts about the stores:** 6 to 7.5 GB each, in write-ahead mode, never analysed (no planner statistics). The heaviest reader is one root session open for two weeks with thousands of turns and hundreds of children: its checkpoint's log view passed 5 seconds and a search inside it passed 9 seconds.
 - **Status:** open; a unit ranks the statements on a scratch copy, writes a red test per top statement, and fixes what is small and additive.
 - **Rule for Atlas** (proposed): the store never runs a statement on the loop that serves events. Every statement is logged with its text, rows, bytes and time when it passes a budget, so a stall names its SQL. A read of one session costs the same at any session length (pages by key, never the whole log). Statistics are kept current as part of the store's upkeep. Judge a fix over a full day, not two hours.
+
+## Dec 30: a long root's compaction, and two servers on one store
+
+- **What we measured:** the busiest server stood still for 26.8 s and 20.1 s, 54 s and 31 s after its longest session compacted. In the longer one 39 s of a 62 s profile was inside synchronous SQLite calls, while the slow-statement log held 18 statements of at most 0.7 s around it: many reads just under the log's line (inferred), not one slow query. Only the last five stall files are kept, so counts of five are the limit, not the number.
+- **What failed:** a command-line run opened a second server on a store whose service was alive but stalled. Both drained one session, their turns interleaved, and every later request was refused for an unpaired tool result until a manual compaction.
+- **For Atlas:** a session is drained only by the holder of a lease in its store. A reader of a whole log yields between pages, and the budget that logs a statement also adds up statements of one caller.

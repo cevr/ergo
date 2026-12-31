@@ -265,11 +265,11 @@ func treeExpand(pkgDir string, dir string, parts []string, all bool) []string fa
 	out
 }
 
-// readAssetTree is the files of the package folder dir the embed.FS
+// ReadAssetTree is the files of the package folder dir the embed.FS
 // pattern selects (Go's loader: an "all:" prefix keeps dot and underscore
 // names), each read once, sorted by RelPath. A pattern that leaves the
 // folder escapes; one that selects nothing is unreadable.
-func readAssetTree(dir string, pattern string) []AssetFile fails AssetProblem needs fs.Files {
+func ReadAssetTree(dir string, pattern string) []AssetFile fails AssetProblem needs fs.Files {
 	let all = strings.HasPrefix(pattern, "all:")
 	let pat = if all { pattern[4:pattern.Len()] } else { pattern }
 	if pat == "" || pat == "." || strings.HasPrefix(pat, "/") || strings.Contains(pat, "\\") || strings.Contains(pat, ":") || strings.Contains(pat, "\n") || strings.Contains(pat, "\r") {
@@ -318,7 +318,7 @@ func isSingleAssetType(s mut store.Store, t dense.ID[store.TKey]) bool {
 
 // ReadUnitAssets resolves every single-file embed.File[T]("lit") call in
 // typed rooted at dir through ReadAsset, and every embed.File[embed.FS]
-// call's tree through readAssetTree. A single-file pattern with '*' and
+// call's tree through ReadAssetTree. A single-file pattern with '*' and
 // non-literal arguments are skipped.
 func ReadUnitAssets(unit int, dir string, typed Typed) UnitAssets needs fs.Files {
 	let mut assets = []EmbeddedAsset{}
@@ -361,7 +361,7 @@ func ReadUnitAssets(unit int, dir string, typed Typed) UnitAssets needs fs.Files
 		let off = syntax.NodePos(p, argNode)
 		let ln = syntax.NodeEnd(p, argNode) - off
 		if tree {
-			let files = readAssetTree(dir, pattern) catch {
+			let files = ReadAssetTree(dir, pattern) catch {
 			case AssetProblem as ap:
 				findings = findings.Append(AssetFinding{Unit: unit, File: fileIdx, Offset: off, Length: ln, Message: FormatAssetProblem(pattern, ap)})
 				continue

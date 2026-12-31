@@ -1,0 +1,140 @@
+{
+  "about": "The meanings of the forms of a law over a machine (docs/specs/laws/one-law-syntax.md): each mutant is a plausible wrong meaning, and a law that folds two forms refutes it.",
+  "mutants": [
+    {
+      "name": "lawforms-reaches-as-always",
+      "origin": "wf10 SPEC-A-LAW-IS-WRITTEN-ONE-WAY",
+      "file": "models/lawforms/forms.ergo",
+      "decl": "Reaches",
+      "from": "\t\tif s == v {\n\t\t\treturn true\n\t\t}\n\t}\n\tfalse\n",
+      "to": "\t\tif s != v {\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n",
+      "rule": "reaches V asks for one run that ends in V, not for every run to end there.",
+      "killers": [
+        "models/lawforms:law:ReachesIsSometimesAtThatState"
+      ]
+    },
+    {
+      "name": "lawforms-never-reaches-over-unreachable",
+      "origin": "wf10 SPEC-A-LAW-IS-WRITTEN-ONE-WAY",
+      "file": "models/lawforms/forms.ergo",
+      "decl": "NeverReaches",
+      "from": "\tfor s in Ends(m) {\n",
+      "to": "\tfor s in places() {\n",
+      "rule": "never reaches V asks about the reachable states only; a state no run enters refutes nothing.",
+      "killers": [
+        "models/lawforms:law:NeverReachesIsAlwaysNotAtThatState"
+      ]
+    },
+    {
+      "name": "lawforms-start-left-out",
+      "origin": "wf10 SPEC-A-LAW-IS-WRITTEN-ONE-WAY",
+      "file": "models/lawforms/small.ergo",
+      "decl": "Reached",
+      "from": "\tlet start = Set{One: true, Two: false, Three: false}\n\tgrow(m, grow(m, start))\n",
+      "to": "\tlet none = Set{One: false, Two: false, Three: false}\n\tlet first = add(add(none, m.One.A), m.One.B)\n\tgrow(m, first)\n",
+      "rule": "The start is reachable by the empty run, so a law over the machine has a case for it.",
+      "killers": [
+        "models/lawforms:law:ReachesIsSometimesAtThatState",
+        "models/lawforms:law:NeverReachesIsAlwaysNotAtThatState"
+      ]
+    },
+    {
+      "name": "lawforms-sometimes-over-every-state",
+      "origin": "wf10 SPEC-A-LAW-IS-WRITTEN-ONE-WAY",
+      "file": "models/lawforms/forms.ergo",
+      "decl": "Sometimes",
+      "from": "\tlet cases = Reached(m)\n",
+      "to": "\tlet cases = Set{One: true, Two: true, Three: true}\n",
+      "rule": "sometimes over a machine needs a reachable witness; a generated state no run enters is none.",
+      "killers": [
+        "models/lawforms:law:ReachesIsSometimesAtThatState"
+      ]
+    },
+    {
+      "name": "lawforms-predicate-skips-the-start",
+      "origin": "wf10 SPEC-A-LAW-IS-WRITTEN-ONE-WAY",
+      "file": "models/lawforms/forms.ergo",
+      "decl": "AlwaysNamed",
+      "from": "\t\tif !Has(p, s) {\n",
+      "to": "\t\tif s != One && !Has(p, s) {\n",
+      "rule": "A named predicate is asked at the start as at every other reachable state.",
+      "killers": [
+        "models/lawforms:law:APredicateFormIsItsBodyForm"
+      ]
+    },
+    {
+      "name": "lawforms-sometimes-statement-in-every-case",
+      "origin": "wf10 SPEC-A-LAW-IS-WRITTEN-ONE-WAY",
+      "file": "models/lawforms/forms.ergo",
+      "decl": "Statements",
+      "from": "\tlet mut hit = false\n\tfor s in places() {\n\t\tif !Has(cases, s) {\n\t\t\tcontinue\n\t\t}\n\t\tif !Has(p, s) {\n\t\t\treturn false\n\t\t}\n\t\thit = hit || Has(q, s)\n",
+      "to": "\tlet mut hit = true\n\tfor s in places() {\n\t\tif !Has(cases, s) {\n\t\t\tcontinue\n\t\t}\n\t\tif !Has(p, s) {\n\t\t\treturn false\n\t\t}\n\t\thit = hit && Has(q, s)\n",
+      "rule": "A sometimes statement needs one case of all, not every case.",
+      "killers": [
+        "models/lawforms:law:StatementsAreTheirHeaders"
+      ]
+    },
+    {
+      "name": "lawforms-one-value-beside-each-state",
+      "origin": "wf10 SPEC-A-LAW-IS-WRITTEN-ONE-WAY",
+      "file": "models/lawforms/forms.ergo",
+      "decl": "AlwaysBeside",
+      "from": "\t\tfor b in []bool{false, true} {\n",
+      "to": "\t\tfor b in []bool{true} {\n",
+      "rule": "A parameter beside a machine's state is asked for each of its values.",
+      "killers": [
+        "models/lawforms:law:AMachineParameterIsOneParameterOfMany"
+      ]
+    },
+    {
+      "name": "lawforms-within-one-operation-short",
+      "origin": "wf10 SPEC-A-LAW-IS-WRITTEN-ONE-WAY",
+      "file": "models/lawforms/within.ergo",
+      "decl": "Within",
+      "from": "!meets(m, s, q, n) {",
+      "to": "!meets(m, s, q, n-1) {",
+      "rule": "leadsto[n] gives the goal n operations, the last one counted.",
+      "killers": [
+        "models/lawforms:law:ABoundOfTheStatesIsEveryRun",
+        "models/lawforms:law:NeverLeadstoIsTheOtherAnswer"
+      ]
+    },
+    {
+      "name": "lawforms-within-one-sequence-enough",
+      "origin": "wf10 SPEC-A-LAW-IS-WRITTEN-ONE-WAY",
+      "file": "models/lawforms/within.ergo",
+      "decl": "meets",
+      "from": "meets(m, r.A, q, n-1) && meets(m, r.B, q, n-1)",
+      "to": "meets(m, r.A, q, n-1) || meets(m, r.B, q, n-1)",
+      "rule": "leadsto[n] asks every sequence of operations to meet the goal, not one.",
+      "killers": [
+        "models/lawforms:law:ABoundOfTheStatesIsEveryRun",
+        "models/lawforms:law:NeverLeadstoIsTheOtherAnswer"
+      ]
+    },
+    {
+      "name": "lawforms-never-leadsto-forgets-the-source",
+      "origin": "wf10 SPEC-A-LAW-IS-WRITTEN-ONE-WAY",
+      "file": "models/lawforms/within.ergo",
+      "decl": "Avoids",
+      "from": "if Has(p, s) && !Has(q, s) && ",
+      "to": "if Has(p, s) && ",
+      "rule": "A source state where the goal already holds is met there; it is no run that avoids the goal.",
+      "killers": [
+        "models/lawforms:law:NeverLeadstoIsTheOtherAnswer"
+      ]
+    },
+    {
+      "name": "lawforms-is-reads-a-field",
+      "origin": "wf10 SPEC-A-LAW-IS-WRITTEN-ONE-WAY",
+      "file": "models/lawforms/variant.ergo",
+      "decl": "tagOf",
+      "from": "\tcase Full:\n\t\t2\n",
+      "to": "\tcase Full{N: n}:\n\t\tif n { 2 } else { 1 }\n",
+      "rule": "x is V asks which variant x is; the value of a field changes nothing.",
+      "killers": [
+        "models/lawforms:law:IsAnswersAsItsMatch"
+      ]
+    }
+  ]
+}

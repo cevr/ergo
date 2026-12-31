@@ -404,7 +404,6 @@ runtime	runtime rules / automatic masks / release masks as built	2
 runtime	runtime rules / automatic masks / release masks as built	3
 runtime	runtime rules / automatic masks / release masks as built	4
 runtime	runtime rules / automatic masks / release masks as built	5
-runtime	runtime rules / exit actions	1
 runtime	runtime rules / exit actions	3
 runtime	runtime rules / exit actions	4
 runtime	runtime rules / exit causes	1
@@ -459,7 +458,6 @@ runtime	runtime rules / queues	11
 runtime	runtime rules / queues	2
 runtime	runtime rules / queues	3
 runtime	runtime rules / queues	4
-runtime	runtime rules / queues	5
 runtime	runtime rules / queues	7
 runtime	runtime rules / queues	8
 runtime	runtime rules / tasks	1
@@ -1054,6 +1052,16 @@ types	types / function values	6
 types	types / function values	7
 types	types / generics	10
 types	types / generics	3
+types	types / integer overflow	1
+types	types / integer overflow	10
+types	types / integer overflow	2
+types	types / integer overflow	3
+types	types / integer overflow	4
+types	types / integer overflow	5
+types	types / integer overflow	6
+types	types / integer overflow	7
+types	types / integer overflow	8
+types	types / integer overflow	9
 types	types / interface assignability	10
 types	types / interface assignability	2
 types	types / interface assignability	3

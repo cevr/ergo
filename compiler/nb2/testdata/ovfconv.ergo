@@ -1,0 +1,33 @@
+import bits
+import io
+import task
+
+// ovfconv: a conversion between integer types keeps the value or is the
+// conversion's own defect, never integer overflow, and std bits' sign
+// change keeps the bits (types.md, Integer overflow 6).
+
+// how is a task's end: the value it came to, or its defect's text.
+func how[E](e task.Exit[string, E]) string {
+	match e {
+	case task.Done[string] as d:
+		d.Value
+	case task.Defected as d:
+		d.Reason
+	case task.Failed[E]:
+		"failed"
+	case task.Stopped:
+		"stopped"
+	}
+}
+
+func narrow(x int) int8 { int8(x) }
+
+func unsign(x int) uint { uint(x) }
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let a = how(task.ExitOf(task.Go() { "\(narrow(128))" }))
+		let b = how(task.ExitOf(task.Go() { "\(unsign(-1))" }))
+		io.Stdout.Print("\(narrow(-128)) \(bits.Signed8(200)); \(a); \(b)\n")
+	}
+}

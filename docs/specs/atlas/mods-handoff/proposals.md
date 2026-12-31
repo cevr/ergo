@@ -71,12 +71,21 @@ Sources: the riffs' proposals file (folded in whole), the daily and weekly riffs
 | Dec 25 daily #1 | A cold worker folds from 60k tokens, not 100k | built and installed at 64k (`35bed0c3`, pair-1225a); 43 folds, 3.33M became 0.95M | filed Dec 25 (25 whole rewrites of 60k to 100k prompts, 1.96M written) |
 | Dec 25 daily #2 | A start held on a stale usage reading makes the pool read it | not built (two rounds failed verification; split) | filed Dec 25 (held two days running at 102 and 101 minutes; two retries, no new reading) |
 | Dec 25 daily #3 | A worker moved to another provider's model starts from its fold | built and installed (`4cf567c8`, pair-1225a); not yet met by real work | filed Dec 25 (26 moves, 2.09M written) |
-| Dec 26 daily #1 | The rest holds alarms and job ends as it holds monitors | built, not landed (held at round 5: two order cases left) | filed Dec 26 (4 idle roots started turns in the rest, 315k written) |
-| Dec 26 daily #2 | A root resumed on an expired cache starts from its derived checkpoint | built, not landed (held at round 4: needs a change in the fork) | filed Dec 26 (38 whole root rewrites in 8 days, 3.67M; 7 since Dec 20, 0.77M) |
-| Dec 26 daily #3 | A list of wakes says it covers this session only | landed, not installed (`d65056db`) | filed Dec 26 (one riff started twice) |
+| Dec 26 daily #1 | The rest holds alarms and job ends as it holds monitors | built and installed (`55ee0b3e`, pair-1227d); two order cases deferred on the owner's word | filed Dec 26 (4 idle roots started turns in the rest, 315k written) |
+| Dec 26 daily #2 | A root resumed on an expired cache starts from its derived checkpoint | built and installed with its fork change (`42d2ecda`, fork `f816d1ff`, pair-1227d) | filed Dec 26 (38 whole root rewrites in 8 days, 3.67M; 7 since Dec 20, 0.77M) |
+| Dec 26 daily #3 | A list of wakes says it covers this session only | built and installed (`d65056db`, pair-1227d) | filed Dec 26 (one riff started twice) |
 | Dec 27 daily #1 | Round 3 of a unit starts with a ruling, and shows its rounds and tokens | not built | filed Dec 27 (188.5M tokens on two units in rounds 4 and 5) |
 | Dec 27 daily #2 | A round that passes 250 requests tells its orchestrator once | not built | filed Dec 27 (one round of 733 requests, 91.3M, reverted) |
 | Dec 27 daily #3 | A background shell with no new output for 30 minutes sends one notice | not built | filed Dec 27 (a loop of 2 h 49 min beside an idle verifier) |
+| Dec 28 daily #1 | An install does not start turns in idle sessions | built, one part open | mods `82e2a6fa`, `c518cdf9`, `52a1e843`, installed Dec 29 with the fork's half: an idle root or a finished worker gets no turn. A worker whose wait was a background shell still wakes to start the wait again (Dec 29 #1) |
+| Dec 28 daily #2 | A land starts its check at once, whatever the host's load | built | `82c7b40e`: the kernel's tests hold the clock; the load wait is gone from the land |
+| Dec 28 daily #3 | A verifier's pass is recorded where the land reads it | built | `90735f44`, `bc309347`: a verifier's exact verdict is what the land reads, and a refused land names the missing record |
+| Dec 29 daily #1 | A wait for a file is a monitor, not a background shell | built | `b149bf1b`, installed Dec 29: shells cut by two installs on the busiest host fell from 147 to 3 |
+| Dec 29 daily #2 | A child's progress line does not wake its root | built | `c2b8c5d0`, `fe1f44f2`, installed Dec 29: empty root wakes 125 to 99; most of the rest are monitors |
+| Dec 29 daily #3 | The pool renews an old Antigravity reading before it holds a start | partly | `2ee6ae45`, installed Dec 29: renews a hold for want of width; a hold for unread usage still begins no read (Dec 30 #2) |
+| Dec 30 daily #1 | A restart does not wake a finished worker whose waits all survived it | not built | filed Dec 30 (71 workers idle over an hour woken by two installs, 1.22M written, 76.2M prompt tokens; 3 shells were cut) |
+| Dec 30 daily #2 | Every hold for an old Antigravity reading starts the read | not built | filed Dec 30 (four fresh quotes in three minutes, each held one minute on, none beginning a read) |
+| Dec 30 daily #3 | A root's compaction does not freeze its server | not built | filed Dec 30 (stalls of 26.8 s and 20.1 s, 54 s and 31 s after the longest session's compaction) |
 
 ## For Atlas
 

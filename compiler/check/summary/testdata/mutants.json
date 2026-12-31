@@ -513,6 +513,54 @@
       "killers": [
         "compiler/check/summary:law:ContextEntryOrderMovesTheInterfaceDigest"
       ]
+    },
+    {
+      "name": "summary-digest-forgets-an-unexported-pair",
+      "origin": "wf10 CHECK-SELF-HOSTED-CHECKS-A-FUNCTION-WHOSE-ROW-IS-WIRED-OF-AN-IMPORTS-TYPE r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "decl": "appendFileDeclItems",
+      "from": "if isExportedName(nm) || slices.Contains(wired, types.WiredFunc{File: f, Decl: d}) {",
+      "to": "if isExportedName(nm) {",
+      "rule": "The functions the wire form of a reached unexported type reads are in the interface: an importer's wired[T] of a type that reaches it holds their failures.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-digest-forgets-a-deeper-unexported-pair",
+      "origin": "wf10 CHECK-SELF-HOSTED-CHECKS-A-FUNCTION-WHOSE-ROW-IS-WIRED-OF-AN-IMPORTS-TYPE r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "decl": "extractWith",
+      "from": "types.WiredFuncs(unit.Parsed, reached)",
+      "to": "types.WiredFuncs(unit.Parsed, if reached.Len() > 1 { reached[0:1] } else { reached })",
+      "rule": "The pair of every reached unexported type is in the interface, not the first type's alone.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-digest-lists-a-parse-function-nothing-reaches",
+      "origin": "wf10 CHECK-SELF-HOSTED-CHECKS-A-FUNCTION-WHOSE-ROW-IS-WIRED-OF-AN-IMPORTS-TYPE r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "decl": "appendFileDeclItems",
+      "from": "if isExportedName(nm) || slices.Contains(wired, types.WiredFunc{File: f, Decl: d}) {",
+      "to": "if isExportedName(nm) || strings.HasPrefix(nm, \"parse\") {",
+      "rule": "A parse function of a type no exported declaration names is not in the interface: its edit rechecks no importer.",
+      "killers": [
+        "compiler/check/summary:law:InterfaceDigestMovesWithEveryFactAnImporterReads"
+      ]
+    },
+    {
+      "name": "summary-skips-an-exported-function-that-writes-wired",
+      "origin": "wf10 CHECK-SELF-HOSTED-CHECKS-A-FUNCTION-WHOSE-ROW-IS-WIRED-OF-AN-IMPORTS-TYPE r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "decl": "appendFileDeclItems",
+      "from": "if isExportedName(nm) || slices.Contains(wired, types.WiredFunc{File: f, Decl: d}) {",
+      "to": "if isExportedName(nm) && !strings.Contains(syntax.SourceOf(p)[syntax.NodePos(p, d):syntax.NodeEnd(p, d)], \"wired[\") || slices.Contains(wired, types.WiredFunc{File: f, Decl: d}) {",
+      "rule": "Every exported function is in the summary, whatever type its row writes wired[X] of.",
+      "killers": [
+        "compiler/check/summary:EveryExportedFunctionIsInTheSummary"
+      ]
     }
   ]
 }
