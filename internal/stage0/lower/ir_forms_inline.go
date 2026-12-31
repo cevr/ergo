@@ -654,9 +654,11 @@ func (in *irInliner) splice(s *irStmt, p *irPath) []*irStmt {
 		if i == frame.env {
 			t = "*"
 		}
-		if a.K == "local" && irReadOnly(callee.Body, i, t) && in.keepsValue(a.I, callee.Body, i, args[i+1:]) {
-			subst[i] = a
-			continue
+		if a.K == "local" && irReadOnly(callee.Body, i, t) {
+			if in.keepsValue(a.I, callee.Body, i, args[i+1:]) {
+				subst[i] = a
+				continue
+			}
 		}
 		// A parameter used only as a failure, whose argument is a variant
 		// literal of constants, locals and their fields, stands for that
