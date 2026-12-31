@@ -88,7 +88,7 @@ func VerifyHelp() string {
 
 // InspectHelp returns primary help text for ergo inspect.
 func InspectHelp() string {
-	"usage: ergo inspect [api|machine|deps|facts|copies|forms|rewrites|graph] [PATH...] [--json]\n\nInspect checked package APIs, machine states, imports, facts, and dependency graphs.\nOmitting PATH inspects the current package or module.\n\nSubcommands:\n  api        print exported package declarations and signatures\n  machine    print machine state transitions and laws\n  deps       print module and package dependencies\n  facts      print derived value/refinement facts\n  copies     print ownership and move analysis summary\n  forms      print canonical AST and lowered IR summary\n  rewrites   print law rewrite status\n  graph      inspect CSR import graph and wave schedule\n\nOptions:\n  --json     emit structured JSON output\n  --fresh    ignore cached analysis\n\nExit codes: 0 ok; 1 failure; 2 usage error.\n"
+	"usage: ergo inspect [api|machine|deps|facts|keeps|copies|forms|rewrites|graph] [PATH...] [--json]\n\nInspect checked package APIs, machine states, imports, facts, and dependency graphs.\nOmitting PATH inspects the current package or module.\n\nSubcommands:\n  api        print exported package declarations and signatures\n  machine    print machine state transitions and laws\n  deps       print module and package dependencies\n  facts      print derived value/refinement facts\n  keeps      print each parameter its function keeps, and where\n  copies     print ownership and move analysis summary\n  forms      print canonical AST and lowered IR summary\n  rewrites   print law rewrite status\n  graph      inspect CSR import graph and wave schedule\n\nOptions:\n  --json     emit structured JSON output\n  --fresh    ignore cached analysis\n\nExit codes: 0 ok; 1 failure; 2 usage error.\n"
 }
 
 // WorkspaceSubHelp returns concise help for workspace/utility subcommands.
@@ -107,7 +107,7 @@ func AllCommands() []CommandDesc {
 		CommandDesc{Name: "lint", Fate: FateAvailable, Group: "core", Hidden: false, Usage: "lint [PATH...] [--strict] [--json] [--fresh]", Help: LintHelp(), AllHelp: LintHelp(), Reason: ""},
 		CommandDesc{Name: "fix", Fate: FateAvailable, Group: "core", Hidden: false, Usage: "fix [--check] [--json] [PATH...]", Help: FixHelp(), AllHelp: FixAllHelp(), Reason: ""},
 		CommandDesc{Name: "verify", Fate: FateAvailable, Group: "verify", Hidden: false, Usage: "verify mutants|explore|hygiene|conform|cases ...", Help: VerifyHelp(), AllHelp: VerifyHelp(), Reason: ""},
-		CommandDesc{Name: "inspect", Fate: FateAvailable, Group: "verify", Hidden: false, Usage: "inspect [api|machine|deps|facts|copies|forms|rewrites|graph] ...", Help: InspectHelp(), AllHelp: InspectHelp(), Reason: ""},
+		CommandDesc{Name: "inspect", Fate: FateAvailable, Group: "verify", Hidden: false, Usage: "inspect [api|machine|deps|facts|keeps|copies|forms|rewrites|graph] ...", Help: InspectHelp(), AllHelp: InspectHelp(), Reason: ""},
 		CommandDesc{Name: "code", Fate: FateAvailable, Group: "verify", Hidden: false, Usage: "code [--in DIR] [--json] COMMAND [ARGS...]", Help: WorkspaceSubHelp("code", "code [--in DIR] [--json] COMMAND [ARGS...]", "Query checked source structure."), AllHelp: "", Reason: ""},
 		CommandDesc{Name: "dev", Fate: FateAvailable, Group: "verify", Hidden: false, Usage: "dev [DIR] [--idle DURATION]", Help: WorkspaceSubHelp("dev", "dev [DIR] [--idle DURATION]", "Run interactive development watcher."), AllHelp: "", Reason: ""},
 		CommandDesc{Name: "gen", Fate: FateAvailable, Group: "workspace", Hidden: false, Usage: "gen rpc|cli [--check] DIR.OPTYPE", Help: WorkspaceSubHelp("gen", "gen rpc|cli [--check] DIR.OPTYPE", "Generate typed RPC and CLI transports."), AllHelp: "", Reason: ""},
@@ -271,7 +271,7 @@ test HelpGroupedNoGoLeakage {
 		"Verify & Inspect:",
 		"Packages & Workspace:",
 		"verify mutants|explore|hygiene|conform|cases",
-		"inspect [api|machine|deps|facts|copies|forms|rewrites|graph]",
+		"inspect [api|machine|deps|facts|keeps|copies|forms|rewrites|graph]",
 		"--help-all",
 	}
 	for w in wants {
