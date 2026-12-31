@@ -928,6 +928,9 @@ func validateCheckExtras(c CheckSection, symCount int, typeCount int, tokCount i
 	try checkTypesInRange(c.ParseSigs, typeCount, false, "check.parseSigs")
 }
 
+// validateSortedOrders refuses imports out of order or listed twice, and
+// declarations out of order. Two declarations of one kind may have one name:
+// functions on different types do.
 func validateSortedOrders(c CheckSection) fails Malformed {
 	let nImp = c.ImportPaths.Len()
 	for i in 1..nImp {
@@ -944,7 +947,7 @@ func validateSortedOrders(c CheckSection) fails Malformed {
 		let ck = c.DeclKinds[i]
 		let pn = SymText(c.Syms, c.DeclNames[i-1])
 		let cn = SymText(c.Syms, c.DeclNames[i])
-		if ck < pk || (ck == pk && cn <= pn) {
+		if ck < pk || (ck == pk && cn < pn) {
 			return UnsortedOrDuplicate{Section: "check.decls"}
 		}
 	}
@@ -1143,6 +1146,8 @@ func EqualSummary(a Summary, b Summary) bool {
 	true
 }
 
+// makeSampleSummary is a summary with two functions of one name, on int and on
+// Invalid.
 func makeSampleSummary(seed int) Summary {
 	let mut c = EmptyCheckSection()
 	let pkgPath = InternSym(&c.Syms, "pkg/sample")
@@ -1168,30 +1173,30 @@ func makeSampleSummary(seed int) Summary {
 	let capT = InternNamed(&c.Types, impB, capSym)
 	let _ = InternRow(&c.Types, c.Syms, []uint32{errT})
 
-	c.DeclKinds = []uint8{DeclFunc, DeclType}
-	c.DeclNames = []uint32{fnName, errSym}
-	c.DeclSubs = []uint32{uint32(0), uint32(0)}
-	c.DeclDirectives = []uint32{NoIdx, NoIdx}
+	c.DeclKinds = []uint8{DeclFunc, DeclFunc, DeclType}
+	c.DeclNames = []uint32{fnName, fnName, errSym}
+	c.DeclSubs = []uint32{uint32(0), uint32(1), uint32(0)}
+	c.DeclDirectives = []uint32{NoIdx, NoIdx, NoIdx}
 
-	c.FnNames = []uint32{fnName}
-	c.FnFlags = []uint32{if sSeed%2 == 0 { FnFlagPure } else { FnFlagPure | FnFlagExtern }}
-	c.FnTParamStarts = []uint32{uint32(0), uint32(0)}
-	c.FnParamStarts = []uint32{uint32(0), uint32(1)}
-	c.FnResults = []uint32{sliceItemT}
-	c.FnFailStarts = []uint32{uint32(0), uint32(1)}
-	c.FnNeedStarts = []uint32{uint32(0), uint32(1)}
-	c.FnDefectStarts = []uint32{uint32(0), uint32(0)}
-	c.FnRefineStarts = []uint32{uint32(0), uint32(0)}
-	c.FnSelfBoundStarts = []uint32{uint32(0), uint32(0)}
-	c.FnSelfArity = []uint32{uint32(0)}
-	c.FnSelfRole = []uint32{NoIdx}
-	c.FnFactStarts = []uint32{uint32(0), uint32(0)}
-	c.FnBodyTokStarts = []uint32{uint32(0)}
-	c.FnBodyTokEnds = []uint32{uint32(0)}
-	c.FnTargets = []uint32{if sSeed%2 == 0 { NoIdx } else { InternSym(&c.Syms, "example.com/host.Build") }}
-	c.FnParamNames = []uint32{fnParam}
-	c.FnParamTypes = []uint32{intT}
-	c.FnParamModes = []uint8{ParamTakes}
+	c.FnNames = []uint32{fnName, fnName}
+	c.FnFlags = []uint32{if sSeed%2 == 0 { FnFlagPure } else { FnFlagPure | FnFlagExtern }, uint32(0)}
+	c.FnTParamStarts = []uint32{uint32(0), uint32(0), uint32(0)}
+	c.FnParamStarts = []uint32{uint32(0), uint32(1), uint32(2)}
+	c.FnResults = []uint32{sliceItemT, intT}
+	c.FnFailStarts = []uint32{uint32(0), uint32(1), uint32(1)}
+	c.FnNeedStarts = []uint32{uint32(0), uint32(1), uint32(1)}
+	c.FnDefectStarts = []uint32{uint32(0), uint32(0), uint32(0)}
+	c.FnRefineStarts = []uint32{uint32(0), uint32(0), uint32(0)}
+	c.FnSelfBoundStarts = []uint32{uint32(0), uint32(0), uint32(0)}
+	c.FnSelfArity = []uint32{uint32(0), uint32(0)}
+	c.FnSelfRole = []uint32{NoIdx, NoIdx}
+	c.FnFactStarts = []uint32{uint32(0), uint32(0), uint32(0)}
+	c.FnBodyTokStarts = []uint32{uint32(0), uint32(0)}
+	c.FnBodyTokEnds = []uint32{uint32(0), uint32(0)}
+	c.FnTargets = []uint32{if sSeed%2 == 0 { NoIdx } else { InternSym(&c.Syms, "example.com/host.Build") }, NoIdx}
+	c.FnParamNames = []uint32{fnParam, fnParam}
+	c.FnParamTypes = []uint32{intT, errT}
+	c.FnParamModes = []uint8{ParamTakes, ParamVal}
 	c.FnFailTypes = []uint32{errT}
 	c.FnNeedTypes = []uint32{capT}
 
@@ -1224,15 +1229,15 @@ func makeSampleSummary(seed int) Summary {
 	let lCapT = InternNamed(&l.Types, lCapPkg, lCapName)
 	l.ImportPaths = []uint32{lImpA, lImpB}
 	l.ImportLower = []Digest{dA, ZeroDigest()}
-	l.FnNames = []uint32{lFn}
-	l.FnFlags = []uint32{LowerPure | LowerInlineCandidate}
-	l.FnInlineCost = []uint32{uint32(4 + sSeed%7)}
-	l.FnCapStarts = []uint32{uint32(0), uint32(1)}
-	l.FnAbiStarts = []uint32{uint32(0), uint32(1)}
-	l.FnTokStarts = []uint32{uint32(0)}
-	l.FnTokEnds = []uint32{uint32(0)}
+	l.FnNames = []uint32{lFn, lFn}
+	l.FnFlags = []uint32{LowerPure | LowerInlineCandidate, uint32(0)}
+	l.FnInlineCost = []uint32{uint32(4 + sSeed%7), uint32(0)}
+	l.FnCapStarts = []uint32{uint32(0), uint32(1), uint32(1)}
+	l.FnAbiStarts = []uint32{uint32(0), uint32(1), uint32(2)}
+	l.FnTokStarts = []uint32{uint32(0), uint32(0)}
+	l.FnTokEnds = []uint32{uint32(0), uint32(0)}
 	l.FnCaps = []uint32{lCapT}
-	l.FnParamAbis = []uint8{ParamAbiTakes}
+	l.FnParamAbis = []uint8{ParamAbiTakes, ParamAbiCopy}
 
 	let mut s = Summary{
 		Header: Header{

@@ -515,6 +515,28 @@
       ]
     },
     {
+      "name": "summary-keeps-the-first-of-a-name",
+      "origin": "CHECK-SUMMARY-KEEPS-EVERY-EXPORTED-FUNCTION-OF-ONE-NAME-WHERE-SORTDECLITEMS-DROPS-ALL-BUT-THE-FIRST r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\tfor i in 0..decls.Len() {\n\t\tlet it = decls[i]\n",
+      "to": "\tfor i in 0..decls.Len() {\n\t\tlet it = decls[i]\n\t\tif i > 0 && it.Kind == decls[i-1].Kind && it.Name == decls[i-1].Name {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "Every exported declaration is in the summary: functions on different types share a name.",
+      "killers": [
+        "compiler/check/summary:law:EverySameNamedExportIsInTheSummary"
+      ]
+    },
+    {
+      "name": "summary-orders-one-name-by-place",
+      "origin": "CHECK-SUMMARY-KEEPS-EVERY-EXPORTED-FUNCTION-OF-ONE-NAME-WHERE-SORTDECLITEMS-DROPS-ALL-BUT-THE-FIRST r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\t\tif byText != 0 {",
+      "to": "\t\tif byText != 0 && a.FileIdx < 0 {",
+      "rule": "Functions of one name are ordered by their text, never by their file or their place in it.",
+      "killers": [
+        "compiler/check/summary:law:EverySameNamedExportIsInTheSummary"
+      ]
+    },
+    {
       "name": "summary-digest-forgets-an-unexported-pair",
       "origin": "wf10 CHECK-SELF-HOSTED-CHECKS-A-FUNCTION-WHOSE-ROW-IS-WIRED-OF-AN-IMPORTS-TYPE r1",
       "file": "compiler/check/summary/extract.ergo",
