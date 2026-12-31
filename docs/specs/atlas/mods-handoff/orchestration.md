@@ -99,3 +99,7 @@ The opener for held starts was rebuilt to stay on time under stalls: one queue e
 
 - **What we measured:** 125 wakes of four root sessions in a day ended with no tool call and an answer that nothing was to be done: 27.4M prompt tokens, a floor. Most were a child's progress line, or its final report after the root had already read the request file.
 - **For Atlas:** a hand-back is one fact with one delivery. Reading it settles its notice, and a progress line waits for the root's next turn.
+
+## Dec 30: landings without parallel boxes
+
+- **What we measured:** with the cloud boxes gone, merges on the largest repository fell from 62 to 6 in a day, with 82 finished heads waiting. The answer under way is one queue: batch many heads, run one verification that is also the landing, and drain its list from three machines. The first batch had run 81 of 125 lines at the reading, 75% of the time the same heads would take one by one.

@@ -1173,3 +1173,44 @@ law PatternBindingsReleaseAsTheGoRoute(f uint8, k bool, u uint8) {
 	let (lines, _) = releaseVerdicts(src)
 	lines == []string{"ok Releases"}
 }
+
+// ARecordPatternLetClosesItsParts: each Closer that a record pattern of a
+// let binds is owned as a single let's name is: it is closed once, when its
+// block ends, the last name of the pattern first, and a part that left is
+// not closed again. One program holds every pattern: flat, with its keys in
+// the other order, over a local, nested in a record's or a tuple's pattern,
+// and one that holds a tuple. The cases are the uses: both parts lent, one
+// returned, one moved into a record (which closes it) or into an own
+// parameter (whose callee closes it), and the block left by a return or run
+// by a loop. The want is the Go route's order.
+// Mutant: eval-release-skips-a-let-record-pattern.
+law ARecordPatternLetClosesItsParts(use int where 0 <= use && use < 7) {
+	let lets = []string{"let Pair{a: x, b: y} = pair(log)", "let Pair{b: y, a: x} = pair(log)", "let p = pair(log)\n\tlet Pair{a: x, b: y} = p", "let Deep{p: Pair{a: x, b: y}, n: _} = Deep{p: pair(log), n: 1}", "let (Pair{a: x, b: y}, _) = (pair(log), 1)", "let Two{t: (x, y), n: _} = Two{t: (C{name: \"a\", log: log}, C{name: \"b\", log: log}), n: 1}"}
+	let mut src = "import core\nimport sync\n\ntype C { name string, log sync.Ref[[]string] } implements core.Closer\n\nfunc Close(c C) {\n\tlet _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })\n}\n\ntype Pair { a C, b C }\n\ntype Deep { p Pair, n int }\n\ntype Two { t (C, C), n int }\n\ntype Held { c C }\n\nfunc one(n int) int { n }\n\nfunc lend(c C) {}\n\nfunc take(c own C) {}\n\nfunc pair(log sync.Ref[[]string]) Pair { Pair{a: C{name: \"a\", log: log}, b: C{name: \"b\", log: log}} }\n"
+	let mut oks = []string{}
+	for i, l in lets {
+		let bound = "\t" + l + "\n"
+		let ends = if i == 1 { "\"a\", \"b\"" } else { "\"b\", \"a\"" }
+		let (body, back, want) = match use {
+		case 0:
+			(bound + "\tlend(x)\n\tlend(y)\n", false, ends)
+		case 1:
+			(bound + "\tlend(y)\n\tx\n", true, "\"b\"")
+		case 2:
+			(bound + "\tlend(x)\n\ty\n", true, "\"a\"")
+		case 3:
+			(bound + "\tlend(x)\n\tlet h = Held{c: y}\n\tlend(h.c)\n", false, "\"b\", \"a\"")
+		case 4:
+			(bound + "\ttake(x)\n\tlend(y)\n", false, "\"a\", \"b\"")
+		case 5:
+			(bound + "\tif one(1) == 1 {\n\t\treturn\n\t}\n\tlend(x)\n\tlend(y)\n", false, ends)
+		case _:
+			("\tfor _ in 0..2 {\n" + bound + "\tlend(x)\n\tlend(y)\n\t}\n", false, ends + ", " + ends)
+		}
+		let (result, call, after) = if back { (" C", "\tlet back = f\(i)(log)\n", "\tlend(back)\n") } else { ("", "\tf\(i)(log)\n", "") }
+		src = src + "\nfunc f\(i)(log sync.Ref[[]string])" + result + " {\n" + body + "}\n\ntest Closes\(i) {\n\tlet log = sync.NewRef[[]string]([]string{})\n" + call + "\tlet got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })\n" + after + "\tassert got == []string{" + want + "}\n}\n"
+		oks = oks.Append("ok Closes\(i)")
+	}
+	let (lines, _) = releaseVerdicts(src)
+	lines == oks
+}

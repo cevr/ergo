@@ -174,3 +174,9 @@ Atlas document: `modules/atlas/cache/RULES.md` (with `docs/specs/atlas/spec.md` 
 
 - **What we measured:** three hosts, 71.6M tokens written: 81% new text, 6% expired caches, 13% folds, compactions and other prefix changes, no account or model move. Total efficiency 96.62%, 98.05% and 95.82%; counting only expired writes, 99.90%, 99.68% and 99.92%.
 - **Largest avoidable cause:** two installs on the busiest host, 1.95M written by workers whose waits the restart had cut.
+
+## Measured Dec 30
+
+- **What we measured:** three hosts, 91.8M tokens written: 83% new text, 3% expired caches, 14% folds, compactions and other prefix changes. Total efficiency 95.31%, 97.65% and 95.87%; counting only expired writes, 99.92%, 99.82% and 99.86%.
+- **Largest avoidable cause:** two installs, 1.74M written. On the busiest host 71 workers whose turn had ended over an hour before were woken, although only 3 of their shells had been cut.
+- **Still open:** a restart notice should go only to a session that lost something.

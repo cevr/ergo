@@ -7,9 +7,9 @@ import strings
 let netReadTestC = embed.File[string]("ergo_net_test.c")
 
 // netReadSuite compiles the current Headers() and Freestanding() C sources,
-// links ergo_net_test.c with them with no libc, and runs it under a
-// kernel-enforced memory bound.
-func netReadSuite() string needs fs.Writes | exec.Runner | os.Self {
+// links ergo_net_test.c with them with no libc, and runs it with args under
+// a kernel-enforced memory bound.
+func netReadSuite(args []string) string needs fs.Writes | exec.Runner | os.Self {
 	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
 	for h in Headers() {
 		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(h.Name)" }
@@ -27,7 +27,7 @@ func netReadSuite() string needs fs.Writes | exec.Runner | os.Self {
 		return serr
 	}
 	objs = objs.Append("free_start.c.o")
-	runFreestandingDriver("ergo_net_test.c", netReadTestC, dir, objs, []string{}, "--as=268435456", []string{})
+	runFreestandingDriver("ergo_net_test.c", netReadTestC, dir, objs, []string{}, "--as=268435456", args)
 }
 
 // AReadGivesItsBytesAndLeavesNoOtherBlock builds C because the prebuilt
@@ -40,6 +40,21 @@ test AReadGivesItsBytesAndLeavesNoOtherBlock {
 	if plat.OS != "linux" || plat.Arch != "amd64" {
 		return
 	}
-	let rep = strings.ReplaceAll(with onFreestandingHost { netReadSuite() }, "\n", "; ")
+	let rep = strings.ReplaceAll(with onFreestandingHost { netReadSuite([]string{}) }, "\n", "; ")
+	assert rep == ""
+}
+
+// StoppedNetWaitGivesNothing builds C for the same reason, and because a
+// parked socket call is the kernel's (io_uring): a task stopped in
+// ergo_net_accept, _connect, _read or _write, parked or before the call,
+// ends Stopped there, runs no code after it and leaves no block, its socket
+// serves the next wait, and a read the kernel had completed keeps its bytes
+// (runtime/v1/net's TestNetStopEndsWaits).
+test StoppedNetWaitGivesNothing {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rep = strings.ReplaceAll(with onFreestandingHost { netReadSuite([]string{"stopped"}) }, "\n", "; ")
 	assert rep == ""
 }

@@ -31,6 +31,7 @@ import compiler/check/diag
 import compiler/check/expr
 import compiler/check/load
 import compiler/check/modcheck
+import compiler/check/pureargs
 import compiler/check/store
 import compiler/check/task
 import compiler/check/types
@@ -1432,13 +1433,17 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 			if at >= n {
 				continue
 			}
-			let d = load.TypeAt(p, i)
+			// Whole deps where Diags walks their bodies, as Check types it.
+			let near = load.TypeAt(p, i)
+			let d = if pureargs.Called(near.K, near.T) { load.TypeWholeAt(p, i) } else { near }
 			b.WriteString(dumpOne(i, xs[at], missingOf(imports[at], known), d, deps, gaps))
 		}
 		return b.String()
 	}
 	let dropAt = dropSchedule(plan.Waves, plan.Last)
 	let mut arts = Map[string, option.Option[load.Art]]{}
+	// The unit of each Art in arts, for wholeTyped.
+	let mut artUnits = Map[string, option.Option[load.Unit]]{}
 	let mut resDeps = Map[string, Map[string, bool]]{}
 	let mut blocks = slices.Repeat([]string{""}, specs.Len())
 	for w, wave in plan.Waves {
@@ -1447,6 +1452,7 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 				let ou = outUnits[i-specs.Len()]
 				let a = load.Prepare(ou, arts, []types.Iface{}, threads)
 				arts[ou.Path] = option.Some[load.Art]{Value: a}
+				artUnits[ou.Path] = option.Some[load.Unit]{Value: ou}
 				resDeps[ou.Path] = diag.Resources(a.Dep.S, a.Dep.K, resDeps)
 				continue
 			}
@@ -1460,19 +1466,22 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 			let keep = plan.Last[i] >= 0
 			let path = x.Unit.Path
 			let mut stepArts = arts
+			let mut stepUnits = artUnits
 			let mut stepDeps = resDeps
 			for mu in es.mapped {
 				let mst = load.Step(mu, stepArts, []types.Iface{}, threads, true)
 				stepArts[mu.Path] = mst.A
+				stepUnits[mu.Path] = option.Some[load.Unit]{Value: mu}
 				stepDeps[mu.Path] = diag.Resources(mst.T.S, mst.T.K, stepDeps)
 			}
 			// A call derive's package and a Hashing provider's check
 			// twice, as Check checks them (modcheck.StepPackage).
 			let (y, st) = modcheck.StepPackage(x, stepArts, derives, threads, keep)
-			blocks[i] = dumpOne(i, y, missingOf(imports[i], known), st.T, stepDeps, gaps)
+			blocks[i] = dumpOne(i, y, missingOf(imports[i], known), wholeTyped(st.T, y.Unit, stepUnits, threads), stepDeps, gaps)
 			match st.A {
 			case option.Some{Value: a}:
 				arts[path] = option.Some[load.Art]{Value: a}
+				artUnits[path] = option.Some[load.Unit]{Value: y.Unit}
 				if path != "main" {
 					resDeps[path] = diag.Resources(st.T.S, st.T.K, resDeps)
 				}
@@ -1481,6 +1490,7 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 		}
 		for j in dropAt[w] {
 			arts[allPaths[j]] = option.None
+			artUnits[allPaths[j]] = option.None
 			if allPaths[j] != "main" {
 				resDeps[allPaths[j]] = Map[string, bool]{}
 			}
@@ -1491,6 +1501,31 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 		b.WriteString(block)
 	}
 	b.String()
+}
+
+// wholeTyped is d, the unit u as a step typed it, for modcheck.Diags: when
+// u calls a function with a pure parameter (pureargs.Called), its findings
+// read the bodies of u's deps, which an Art's Dep holds without uses and
+// parents (expr.Exported), so u is loaded and typed again with their units
+// (held, by path) and its deps whole, as modcheck.Check types it.
+func wholeTyped(d load.Typed, u load.Unit, held Map[string, option.Option[load.Unit]], threads int) load.Typed {
+	if !pureargs.Called(d.K, d.T) {
+		return d
+	}
+	let mut units = []load.Unit{u}
+	for e in d.K.Deps {
+		match held.Get(e.Path) {
+		case option.Some[option.Option[load.Unit]] as at:
+			match at.Value {
+			case option.Some[load.Unit] as v:
+				units = units.Append(v.Value)
+			case option.None:
+			}
+		case option.None:
+		}
+	}
+	let p = load.LoadAll(units, []types.Iface{}, threads)
+	load.TypeWholeAt(p, slices.Index(p.Units, 0))
 }
 
 // assetDeriver is a test modcheck.Expander that maps each asset to "let V = <bytes>"
@@ -1705,6 +1740,49 @@ test CorpusChecksCallDerivePackage {
 		}
 	}
 	assert out == "@pkg 0\n"
+}
+
+// Bug: the agreement corpus panics dumpOne (2026-12-29). A package that
+// passes a block to a pure parameter has the block's calls judged in the
+// bodies of the packages it reads: run, of the manifest, and host, outside
+// it. The corpus run held those without parents, so typing their bodies
+// panicked (examples/pipeline/pipeline). It reports the one S108 of the
+// opaque call two packages below, on the waves and, with an import cycle
+// in the manifest, on the whole program.
+test CorpusChecksPureArgumentThroughDeps {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std", "/ws/host", "/ws/run", "/ws/app", "/ws/one", "/ws/two"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: assert false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/ws/ext", "/ws/foreign", "/std/builtin.ergo", "/std/prelude.ergo", "/ws/host/a.ergo", "/ws/run/a.ergo", "/ws/app/a.ergo", "/ws/one/a.ergo", "/ws/two/a.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"",
+		"",
+		"",
+		"",
+		"extern go github.com/cevr/ergo/runtime/v1.Wild func Wild() int\n\ntype Box { V int }\n\nfunc Loud(b Box) int { b.V + Wild() }\n",
+		"import sample/host\n\nfunc Plain(body pure func() int) int { body() }\n\nfunc Deep(n int) int { host.Loud(host.Box{V: n}) }\n",
+		"import sample/run\n\nfunc F() int { run.Plain() { run.Deep(1) } }\n",
+		"import sample/two\n\nfunc One() int { two.Two() }\n",
+		"import sample/one\n\nfunc Two() int { one.One() }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	}
+	for names in [][]string{[]string{"run", "app"}, []string{"run", "app", "one", "two"}} {
+		let specs = slices.Transform(names, func(n string) spec { spec{path: "sample/" + n, ext: "/ws/ext", foreign: "/ws/foreign", files: []string{"/ws/\(n)/a.ergo"}} })
+		let out = with context { fs.Files: mem, modcheck.Expander: assetDeriver } {
+			checkCorpus(specs, slices.Transform(specs, func(s spec) string { s.path }), "/std", 1, false, false, "") catch {
+			case os.Exit:
+				assert false
+				""
+			}
+		}
+		assert strings.Contains(out, "@pkg 0\n@pkg 1\n{")
+		assert strings.Count(out, "S108") == 1
+		assert strings.Contains(out, "block calls sample/run.Deep at 3:30, which calls the opaque operation sample/host.Wild at ")
+	}
 }
 
 func main() fails os.Exit needs os.Ambient {

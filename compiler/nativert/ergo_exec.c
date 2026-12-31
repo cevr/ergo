@@ -26,8 +26,9 @@
    read), reaps the leader and waits at most execReapWait (500 ms) for the
    group to be gone. A child that outlives the leader and holds the
    streams therefore ends the read at the deadline, never later, and
-   leaves no zombie of the leader behind. With one task the call has no
-   stop: the command's grace serves only a stop, so it is not here. */
+   leaves no zombie of the leader behind. On a fiber each wait parks
+   (wait_park), and a stop of the task there kills the group with SIGKILL
+   at once and ends the task: the request holds no grace. */
 
 #include "ergo_rt.h"
 #include "ergo_os.h"
@@ -48,7 +49,8 @@ enum {
     X_EXIT_GROUP = 231, X_OPENAT = 257, X_FACCESSAT = 269, X_PPOLL = 271,
     X_DUP3 = 292, X_PIPE2 = 293, X_PRLIMIT64 = 302, X_PIDFD_OPEN = 434,
     X_GETCWD = 79, X_GETUID = 102, X_GETGID = 104, X_SETSID = 112, X_CAPSET = 126,
-    X_PRCTL = 157, X_MOUNT = 165, X_MOUNT_SETATTR = 442
+    X_PRCTL = 157, X_MOUNT = 165, X_MOUNT_SETATTR = 442, X_LANDLOCK = 444,
+    X_EPOLL_CTL = 233, X_TIMERFD_CREATE = 283, X_TIMERFD_SETTIME = 286, X_EPOLL_CREATE1 = 291
 };
 #elif defined(__linux__) && defined(__aarch64__)
 enum {
@@ -58,7 +60,8 @@ enum {
     X_EXIT_GROUP = 94, X_OPENAT = 56, X_FACCESSAT = 48, X_PPOLL = 73,
     X_DUP3 = 24, X_PIPE2 = 59, X_PRLIMIT64 = 261, X_PIDFD_OPEN = 434,
     X_GETCWD = 17, X_GETUID = 174, X_GETGID = 176, X_SETSID = 157, X_CAPSET = 91,
-    X_PRCTL = 167, X_MOUNT = 40, X_MOUNT_SETATTR = 442
+    X_PRCTL = 167, X_MOUNT = 40, X_MOUNT_SETATTR = 442, X_LANDLOCK = 444,
+    X_EPOLL_CTL = 21, X_TIMERFD_CREATE = 85, X_TIMERFD_SETTIME = 86, X_EPOLL_CREATE1 = 20
 };
 #else
 #error "ergo_exec: direct system calls are Linux only; this target is not supported yet"
@@ -66,7 +69,7 @@ enum {
 
 enum {
     XE_EINTR = 4, XE_EBADF = 9, XE_EAGAIN = 11, XE_EINVAL = 22, XE_ENOENT = 2, XE_ENOTDIR = 20,
-    XE_ERANGE = 34, XE_ENAMETOOLONG = 36,
+    XE_ERANGE = 34, XE_ENAMETOOLONG = 36, XE_ENOSPC = 28,
     XE_SIGCHLD = 17, XE_SIGKILL = 9, XE_SIGPIPE = 13,
     XE_O_CLOEXEC = 02000000, XE_O_PATH = 010000000, XE_O_RDONLY = 0, XE_O_RDWR = 2, XE_O_NOCTTY = 0400, XE_O_NONBLOCK = 04000,
     XE_F_GETFL = 3, XE_F_SETFL = 4, XE_F_DUPFD_CLOEXEC = 1030, XE_AT_FDCWD = -100, XE_X_OK = 1,
@@ -79,7 +82,7 @@ enum {
     XE_CLONE_NEWNS = 0x00020000, XE_CLONE_NEWUSER = 0x10000000,
     XE_MS_BIND = 4096, XE_MS_REC = 16384, XE_MS_PRIVATE = 1 << 18,
     XE_AT_RECURSIVE = 0x8000, XE_MOUNT_ATTR_RDONLY = 1,
-    XE_PR_SET_PDEATHSIG = 1, XE_PR_CAPBSET_DROP = 24, XE_PR_SET_NO_NEW_PRIVS = 38,
+    XE_PR_SET_PDEATHSIG = 1, XE_PR_CAPBSET_DROP = 24, XE_PR_SET_NO_NEW_PRIVS = 38, XE_PR_GET_NO_NEW_PRIVS = 39,
     XE_PR_CAP_AMBIENT = 47, XE_PR_CAP_AMBIENT_CLEAR_ALL = 4
 };
 
@@ -274,6 +277,7 @@ enum {
 typedef struct {
     const char *root; /* NUL-terminated, absolute */
     int64_t uid, gid;
+    bool within; /* this process stands in a folder's sandbox (clone_child) */
 } XSandbox;
 
 /* A command decoded from a request: the program found, its argv and envp
@@ -524,9 +528,76 @@ static void child_wrapper_hook(const XCmd *c) {
 /* struct mount_attr (linux/mount.h). */
 typedef struct { uint64_t set, clr, propagation, userns_fd; } XMountAttr;
 
+/* Whether this process stands in a folder's sandbox: no new privileges,
+   and one mount alone (the folder) that is not read-only. mountinfo's
+   sixth field is a mount's own options, "ro" or "rw" first. */
+static bool in_folder_sandbox(void) {
+    int64_t fd = sys(X_OPENAT, XE_AT_FDCWD, (int64_t)(uintptr_t)"/proc/self/mountinfo", XE_O_RDONLY | XE_O_CLOEXEC, 0, 0);
+    if (fd < 0) {
+        return false;
+    }
+    char buf[4096];
+    int64_t field = 0, at = 0, writable = 0, n;
+    while ((n = sys(X_READ, fd, (int64_t)(uintptr_t)buf, (int64_t)sizeof buf, 0, 0)) > 0 || n == -XE_EINTR) {
+        for (int64_t i = 0; i < n; i++) {
+            if (buf[i] == ' ' || buf[i] == '\n') {
+                field = buf[i] == ' ' ? field + 1 : 0;
+                at = 0;
+            } else {
+                writable += field == 5 && at == 1 && buf[i] == 'w';
+                at++;
+            }
+        }
+    }
+    xclose((int32_t)fd);
+    return n == 0 && writable == 1 && sys(X_PRCTL, XE_PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) == 1;
+}
+
+/* The clone of a program's child, in new namespaces for the sandbox sb. A
+   folder's sandbox forbids the second one (ENOSPC), so a process that
+   stands in one clones without, and its child narrows that sandbox to the
+   folder of sb (narrow). A host that gives no namespace stays refused. */
+static int64_t clone_child(XSandbox *sb) {
+    int64_t pid = sys(X_CLONE, XE_SIGCHLD | (sb != NULL ? XE_CLONE_NEWUSER | XE_CLONE_NEWNS : 0), 0, 0, 0, 0);
+    if (pid == -XE_ENOSPC && sb != NULL && in_folder_sandbox()) {
+        sb->within = true;
+        pid = sys(X_CLONE, XE_SIGCHLD, 0, 0, 0, 0);
+    }
+    return pid;
+}
+
+/* The sandbox the process stands in, narrowed to the folder root, in the
+   child: Landlock (linux/landlock.h; it needs no namespace and only takes
+   rights away) refuses each write, make, remove, rename and truncate out
+   of the folder, but a write to a device. A kernel without it (before
+   6.2, for the truncate) runs nothing. */
+static int64_t narrow(const char *root) {
+    enum { WRITE = 1 << 1, ALL = WRITE | 0x7ff0 /* remove_dir .. truncate */ };
+    uint64_t handled = ALL;
+    int64_t rules = sys(X_LANDLOCK, (int64_t)(uintptr_t)&handled, (int64_t)sizeof handled, 0, 0, 0);
+    int64_t e = rules < 0 ? rules : 0;
+    for (int32_t i = 0; e == 0 && i < 2; i++) {
+        struct __attribute__((packed)) { uint64_t allowed; int32_t fd; } rule = {i == 0 ? ALL : WRITE, -1};
+        int64_t fd = sys(X_OPENAT, XE_AT_FDCWD, (int64_t)(uintptr_t)(i == 0 ? root : "/dev"), XE_O_PATH | XE_O_CLOEXEC, 0, 0);
+        rule.fd = (int32_t)fd;
+        e = fd < 0 ? fd : sys(X_LANDLOCK + 1, rules, 1 /* PATH_BENEATH */, (int64_t)(uintptr_t)&rule, 0, 0);
+        xclose((int32_t)fd);
+    }
+    e = e < 0 ? e : sys(X_LANDLOCK + 2, rules, 0, 0, 0, 0);
+    xclose((int32_t)rules);
+    return e;
+}
+
 /* The sandbox, in the child: a failed step goes to the parent on rep. */
 static void sandbox(const XSandbox *sb, int32_t rep) {
     bool at_write = false;
+    if (sb->within) {
+        int64_t ne = narrow(sb->root);
+        if (ne != 0) {
+            report(rep, ne, SB_START, 0);
+        }
+        return;
+    }
     char line[64];
     int64_t e = write_file("/proc/self/setgroups", "deny", 4, &at_write);
     for (int64_t i = 0; e == 0 && i < 2; i++) {
@@ -868,9 +939,161 @@ static ErgoExecRun fail_sandbox(int64_t step, int64_t arg, int64_t e) {
     return r;
 }
 
+/* The scheduler's and the unwinder's entries a fiber's wait uses, weak: a
+   program with no fibers (or this file alone in a C test) links none of
+   them and waits on its thread. */
+typedef struct ErgoFiber ErgoFiber;
+typedef struct ErgoIoResult {
+    int64_t res;
+    uint32_t status;
+    uint32_t _pad;
+} ErgoIoResult;
+enum { XR_IO_UNSUPPORTED = 2 };
+__attribute__((weak)) ErgoFiber *ergo_fiber_self(void);
+__attribute__((weak)) bool ergo_fiber_stopping(void);
+__attribute__((weak)) ErgoIoResult ergo_sleep(uint64_t ns);
+__attribute__((weak)) ErgoIoResult ergo_io_poll(int32_t fd, uint32_t events);
+__attribute__((weak)) void ergo_unwind_stop(void);
+
+/* The descriptors a fiber waits for, as the one its reactor polls: an
+   epoll descriptor, which keeps them from one wait to the next, and with
+   them a timer for the deadline or for a wake by another fiber. -1 is
+   none. A descriptor leaves the set before it is closed (wait_forget): a
+   child that still holds a copy would keep it there. */
+enum { XW_FDS = 4 };
+typedef struct {
+    int32_t ep, timer;
+    int32_t fd[XW_FDS];
+    int64_t until; /* the timer's deadline; 0 none */
+} XWait;
+
+/* How a wait ended: look again; the task is stopped; it did not park (no
+   fiber, or no reactor), so the caller waits on its thread. */
+enum { XW_WOKE, XW_STOPPED, XW_THREAD };
+
+/* The kernel's struct epoll_event: packed on x86-64 only. */
+typedef struct
+#if defined(__x86_64__)
+    __attribute__((packed))
+#endif
+{
+    uint32_t events;
+    uint64_t data;
+} XEpoll;
+
+static void wait_init(XWait *w) {
+    w->ep = w->timer = -1;
+    for (int64_t i = 0; i < XW_FDS; i++) {
+        w->fd[i] = -1;
+    }
+    w->until = 0;
+}
+
+static void wait_end(XWait *w) {
+    xclose(w->ep);
+    xclose(w->timer);
+    wait_init(w);
+}
+
+static bool wait_add(const XWait *w, int32_t fd, int16_t events) {
+    XEpoll ev = {(uint32_t)(uint16_t)events, 0};
+    return sys(X_EPOLL_CTL, w->ep, 1 /* EPOLL_CTL_ADD */, fd, (int64_t)(uintptr_t)&ev, 0) == 0;
+}
+
+static void wait_forget(XWait *w, int32_t fd) {
+    for (int64_t i = 0; i < XW_FDS; i++) {
+        if (fd >= 0 && w->fd[i] == fd) {
+            XEpoll ev = {0, 0};
+            (void)sys(X_EPOLL_CTL, w->ep, 2 /* EPOLL_CTL_DEL */, fd, (int64_t)(uintptr_t)&ev, 0);
+            w->fd[i] = -1;
+        }
+    }
+}
+
+/* Sets the timer to the time at of CLOCK_MONOTONIC. */
+static void wait_until(XWait *w, int64_t at) {
+    XTime t[2] = {{0, 0}, {at / 1000000000, at % 1000000000}};
+    (void)sys(X_TIMERFD_SETTIME, w->timer, 1 /* TFD_TIMER_ABSTIME */, (int64_t)(uintptr_t)t, 0, 0);
+    w->until = at;
+}
+
+/* Makes the set hold the nf descriptors of fds and no other. */
+static bool wait_hold(XWait *w, const XPoll *fds, int64_t nf) {
+    if (w->ep < 0) {
+        w->ep = (int32_t)sys(X_EPOLL_CREATE1, XE_O_CLOEXEC, 0, 0, 0, 0);
+        w->timer = (int32_t)sys(X_TIMERFD_CREATE, 1 /* CLOCK_MONOTONIC */, XE_O_CLOEXEC, 0, 0, 0);
+        if (w->ep < 0 || w->timer < 0 || !wait_add(w, w->timer, XE_POLLIN)) {
+            wait_end(w);
+            return false;
+        }
+    }
+    for (int64_t i = 0; i < XW_FDS; i++) {
+        bool wanted = false;
+        for (int64_t k = 0; k < nf; k++) {
+            wanted = wanted || fds[k].fd == w->fd[i];
+        }
+        if (!wanted) {
+            wait_forget(w, w->fd[i]);
+        }
+    }
+    for (int64_t k = 0; k < nf; k++) {
+        int64_t at = -1;
+        for (int64_t i = 0; i < XW_FDS; i++) {
+            if (w->fd[i] == fds[k].fd) {
+                at = i;
+                break;
+            }
+            if (w->fd[i] < 0) {
+                at = i;
+            }
+        }
+        if (w->fd[at] < 0) {
+            if (!wait_add(w, fds[k].fd, fds[k].events)) {
+                return false;
+            }
+            w->fd[at] = fds[k].fd;
+        }
+    }
+    return true;
+}
+
+/* Parks the running fiber until one of the nf (at most XW_FDS)
+   descriptors of fds is ready or the deadline (0: none) passes, so the
+   other fibers of its worker run. A wake may find nothing ready. */
+static int64_t wait_park(XWait *w, const XPoll *fds, int64_t nf, int64_t deadline) {
+    if (ergo_io_poll == NULL || ergo_fiber_self == NULL || ergo_fiber_self() == NULL || !wait_hold(w, fds, nf)) {
+        return XW_THREAD;
+    }
+    if (deadline != w->until && deadline != 0) {
+        wait_until(w, deadline);
+    }
+    ErgoIoResult got = ergo_io_poll(w->ep, XE_POLLIN);
+    if (ergo_fiber_stopping != NULL && ergo_fiber_stopping()) {
+        return XW_STOPPED;
+    }
+    return got.status == XR_IO_UNSUPPORTED || got.res < 0 ? XW_THREAD : XW_WOKE;
+}
+
+/* write(2) to a pipe whose reader may be gone: the SIGPIPE it raises is
+   blocked on this thread, then taken, as Go's runtime ignores it on a
+   pipe it did not make standard output. The mask is the thread's, so no
+   fiber parks while it is set. */
+static int64_t write_no_sigpipe(int32_t fd, const uint8_t *p, int64_t n) {
+    uint64_t pipe_sig = (uint64_t)1 << (XE_SIGPIPE - 1), old_mask = 0;
+    (void)sys(X_RT_SIGPROCMASK, XE_SIG_BLOCK, (int64_t)(uintptr_t)&pipe_sig, (int64_t)(uintptr_t)&old_mask, 8, 0);
+    int64_t w = sys(X_WRITE, fd, (int64_t)(uintptr_t)p, n, 0, 0);
+    XTime zero = {0, 0};
+    while (sys(X_RT_SIGTIMEDWAIT, (int64_t)(uintptr_t)&pipe_sig, 0, (int64_t)(uintptr_t)&zero, 8, 0) == XE_SIGPIPE) {
+    }
+    (void)sys(X_RT_SIGPROCMASK, XE_SIG_SETMASK, (int64_t)(uintptr_t)&old_mask, 0, 8, 0);
+    return w;
+}
+
 /* Runs the decoded command c to its end, in the sandbox sb when it is not
-   NULL; drops c's block. */
-static ErgoExecRun run_cmd(XCmd *c, const XSandbox *sb) {
+   NULL; drops c's block. On a fiber the wait parks; a stop of its task
+   there kills the program's group at once and ends the task (Go's Run
+   with no grace). */
+static ErgoExecRun run_cmd(XCmd *c, XSandbox *sb) {
     int32_t outp[2] = {-1, -1}, errp[2] = {-1, -1}, inp[2] = {-1, -1}, rep[2] = {-1, -1};
     int64_t e = sys(X_PIPE2, (int64_t)(uintptr_t)outp, XE_O_CLOEXEC, 0, 0, 0);
     e = e < 0 ? e : sys(X_PIPE2, (int64_t)(uintptr_t)errp, XE_O_CLOEXEC, 0, 0, 0);
@@ -884,7 +1107,7 @@ static ErgoExecRun run_cmd(XCmd *c, const XSandbox *sb) {
             inp[0] = (int32_t)fd;
         }
     }
-    int64_t pid = e < 0 ? e : sys(X_CLONE, XE_SIGCHLD | (sb != NULL ? XE_CLONE_NEWUSER | XE_CLONE_NEWNS : 0), 0, 0, 0, 0);
+    int64_t pid = e < 0 ? e : clone_child(sb);
     if (pid == 0) {
         xclose(rep[0]);
         child(inp[0], outp[1], errp[1], rep[1], c, sb);
@@ -921,11 +1144,6 @@ static ErgoExecRun run_cmd(XCmd *c, const XSandbox *sb) {
     }
     int64_t group = pid; /* setpgid(0, 0) made it the leader */
     int64_t pidfd = sys(X_PIDFD_OPEN, pid, 0, 0, 0, 0);
-    /* SIGPIPE from a write to a program that stopped reading: blocked
-       while this call writes, then taken, as Go's runtime ignores it on
-       a pipe it did not make standard output. */
-    uint64_t pipe_sig = (uint64_t)1 << (XE_SIGPIPE - 1), old_mask = 0;
-    (void)sys(X_RT_SIGPROCMASK, XE_SIG_BLOCK, (int64_t)(uintptr_t)&pipe_sig, (int64_t)(uintptr_t)&old_mask, 8, 0);
     if (inp[1] >= 0) {
         int64_t fl = sys(X_FCNTL, inp[1], XE_F_GETFL, 0, 0, 0);
         (void)sys(X_FCNTL, inp[1], XE_F_SETFL, (fl < 0 ? 0 : fl) | XE_O_NONBLOCK, 0, 0);
@@ -938,6 +1156,9 @@ static ErgoExecRun run_cmd(XCmd *c, const XSandbox *sb) {
         deadline = INT64_MAX;
     }
     ergo_stdout_flush();
+    XWait wait;
+    wait_init(&wait);
+    bool stopped = false;
     while (out_open || err_open || !exited) {
         XPoll fds[4];
         int64_t nf = 0;
@@ -957,8 +1178,17 @@ static ErgoExecRun run_cmd(XCmd *c, const XSandbox *sb) {
             t.nsec = left % 1000000000;
             tp = &t;
         }
+        int64_t how = wait_park(&wait, fds, nf, tp == NULL ? 0 : deadline);
+        if (how == XW_STOPPED) {
+            stopped = true;
+            break;
+        }
+        if (how == XW_WOKE) {
+            t.sec = t.nsec = 0;
+            tp = &t;
+        }
         int64_t r = sys(X_PPOLL, (int64_t)(uintptr_t)fds, nf, (int64_t)(uintptr_t)tp, 0, 8);
-        if (r == -XE_EINTR) {
+        if (r == -XE_EINTR || (r == 0 && how == XW_WOKE)) {
             continue;
         }
         if (r == 0) {
@@ -971,11 +1201,12 @@ static ErgoExecRun run_cmd(XCmd *c, const XSandbox *sb) {
             buf_read(&eb, errp[0], &err_open);
         }
         if (ii >= 0 && fds[ii].revents != 0) {
-            int64_t w = sys(X_WRITE, inp[1], (int64_t)(uintptr_t)(c->input + written), c->inn - written, 0, 0);
+            int64_t w = write_no_sigpipe(inp[1], c->input + written, c->inn - written);
             if (w > 0) {
                 written += w;
             }
             if (written == c->inn || (w < 0 && w != -XE_EAGAIN && w != -XE_EINTR)) {
+                wait_forget(&wait, inp[1]);
                 xclose(inp[1]); /* all written, or the program stopped reading */
                 inp[1] = -1;
             }
@@ -983,6 +1214,7 @@ static ErgoExecRun run_cmd(XCmd *c, const XSandbox *sb) {
         if (ip >= 0 && fds[ip].revents != 0) {
             exited = true;
             deadline = now_ns() + wait_delay;
+            wait_forget(&wait, inp[1]);
             xclose(inp[1]);
             inp[1] = -1;
         }
@@ -992,14 +1224,22 @@ static ErgoExecRun run_cmd(XCmd *c, const XSandbox *sb) {
     xclose(errp[0]);
     xclose(inp[1]);
     xclose((int32_t)pidfd);
-    /* Take a SIGPIPE the writes raised, then unblock. */
-    XTime zero = {0, 0};
-    while (sys(X_RT_SIGTIMEDWAIT, (int64_t)(uintptr_t)&pipe_sig, 0, (int64_t)(uintptr_t)&zero, 8, 0) == XE_SIGPIPE) {
-    }
-    (void)sys(X_RT_SIGPROCMASK, XE_SIG_SETMASK, (int64_t)(uintptr_t)&old_mask, 0, 8, 0);
+    wait_end(&wait);
     ErgoExecRun res;
     res.status = reap(pid);
     await_group_end(group);
+    if (stopped) {
+        if (ob.p != NULL) {
+            ergo_rc_drop(ob.p, NULL);
+        }
+        if (eb.p != NULL) {
+            ergo_rc_drop(eb.p, NULL);
+        }
+        ob = eb = (XBuf){NULL, 0, 0};
+        if (ergo_unwind_stop != NULL) {
+            ergo_unwind_stop(); /* returns when no boundary is open */
+        }
+    }
     res.out = buf_text(&ob);
     res.err = buf_text(&eb);
     res.kind = 0;
@@ -1051,7 +1291,7 @@ ErgoExecRun ergo_exec_run_in(const uint8_t *root, int64_t rn, const uint8_t *p, 
     if (c.dir[0] == 0) {
         __builtin_memcpy(c.dir, croot, (size_t)rn + 1);
     }
-    XSandbox sb = {croot, sys(X_GETUID, 0, 0, 0, 0, 0), sys(X_GETGID, 0, 0, 0, 0, 0)};
+    XSandbox sb = {croot, sys(X_GETUID, 0, 0, 0, 0, 0), sys(X_GETGID, 0, 0, 0, 0, 0), false};
     return run_cmd(&c, &sb);
 }
 
@@ -1660,21 +1900,6 @@ ErgoExecReplace ergo_exec_replace(const uint8_t *p, int64_t n) {
 
 enum { XR_CHUNK = 32 << 10, XR_CHUNKS = 64 };
 
-/* The scheduler's and the unwinder's entries a fiber's wait uses, weak: a
-   program with no fibers (or this file alone in a C test) links none of
-   them and waits on its thread. */
-typedef struct ErgoFiber ErgoFiber;
-typedef struct ErgoIoResult {
-    int64_t res;
-    uint32_t status;
-    uint32_t _pad;
-} ErgoIoResult;
-enum { XR_IO_UNSUPPORTED = 2 };
-__attribute__((weak)) ErgoFiber *ergo_fiber_self(void);
-__attribute__((weak)) bool ergo_fiber_stopping(void);
-__attribute__((weak)) ErgoIoResult ergo_sleep(uint64_t ns);
-__attribute__((weak)) void ergo_unwind_stop(void);
-
 typedef struct {
     ErgoStr text;
     bool stderr_;
@@ -1690,6 +1915,8 @@ typedef struct ErgoExecRunning {
     ErgoStr name;
     XChunk *back; /* put back (a replay's chunks), from at to n */
     int64_t at, n, cap;
+    XWait wait;      /* the ToCaller streams a fiber waits for in next */
+    int64_t reading; /* the fibers parked there */
 } ErgoExecRunning;
 
 typedef ErgoExecRunning XRun;
@@ -1773,6 +2000,7 @@ static XRun *run_new(void) {
     r->drop = ergo_exec_running_drop_payload;
     r->fd[0] = r->fd[1] = r->in = r->pidfd = -1;
     r->writer = -1;
+    wait_init(&r->wait);
     r->name = ergo_host_text((const uint8_t *)"", 0);
     return r;
 }
@@ -1865,6 +2093,9 @@ static bool run_ended(XRun *r) {
    them, up to Go's execChunkBuffer (64) of them: a program that writes
    more waits for its reader. */
 static void run_fill(XRun *r) {
+    if (r->reading > 0) {
+        return; /* a parked reader takes them: its wait would miss them */
+    }
     while (r->n - r->at < XR_CHUNKS) {
         XPoll fds[2];
         int64_t nf = 0, io[2] = {-1, -1};
@@ -1900,6 +2131,7 @@ static void run_fill(XRun *r) {
             ergo_rc_drop(buf, NULL);
             back_push(r, c);
             if (k <= 0) {
+                wait_forget(&r->wait, r->fd[s]);
                 xclose(r->fd[s]); /* the end, or a failure Go's read ends at too */
                 r->fd[s] = -1;
             }
@@ -1961,6 +2193,9 @@ static void run_finish(XRun *r) {
     if (r->replay) {
         return;
     }
+    if (r->reading > 0) {
+        wait_until(&r->wait, 1); /* a parked reader gets none (Go's drop) */
+    }
     int64_t deadline = now_ns() + wait_delay;
     while (r->fd[0] >= 0 || r->fd[1] >= 0) {
         XPoll fds[2];
@@ -2010,6 +2245,9 @@ static void run_finish(XRun *r) {
         (void)reap(r->writer);
         r->writer = -1;
     }
+    if (r->reading == 0) {
+        wait_end(&r->wait);
+    }
 }
 
 /* Go's end: a program that still runs gets SIGTERM and the grace when
@@ -2032,6 +2270,7 @@ void ergo_exec_running_drop_payload(void *h) {
     XRun *r = (XRun *)h;
     run_end(r);
     run_finish(r);
+    wait_end(&r->wait);
     if (r->back != NULL) {
         ergo_rc_drop(r->back, NULL);
     }
@@ -2076,7 +2315,7 @@ ErgoExecStart ergo_exec_start(const uint8_t *root, int64_t rn, bool interactive,
         return res;
     }
     char croot[XE_PATH_MAX];
-    XSandbox sb = {NULL, 0, 0};
+    XSandbox sb = {NULL, 0, 0, false};
     if (rn > 0) {
         if (rn >= XE_PATH_MAX || has_nul(root, rn)) {
             ergo_rc_drop(c.block, NULL);
@@ -2172,7 +2411,7 @@ ErgoExecStart ergo_exec_start(const uint8_t *root, int64_t rn, bool interactive,
     }
     if (!failed) {
         ergo_stdout_flush(); /* the program starts after what was printed */
-        int64_t pid = sys(X_CLONE, XE_SIGCHLD | (rn > 0 ? XE_CLONE_NEWUSER | XE_CLONE_NEWNS : 0), 0, 0, 0, 0);
+        int64_t pid = clone_child(rn > 0 ? &sb : NULL);
         if (pid == 0) {
             xclose(rep[0]);
             child(inp[0], fds[0], fds[1], rep[1], &c, rn > 0 ? &sb : NULL);
@@ -2399,11 +2638,46 @@ void *ergo_exec_replay(const ErgoStr *texts, int64_t tn, int64_t tc, const int64
     return r;
 }
 
+/* Parks the running fiber until next has something to give: a ready
+   stream, a chunk put back, or the end. Another fiber may take the
+   chunk, or finish r, while it is parked, so each wake looks again. A
+   stop ends the task here: r, its program and its unread bytes stay the
+   owner's (Go's next). With no fiber it returns at once, and next waits
+   on the thread. */
+static void run_park_next(XRun *r) {
+    while (!r->done && r->caller && r->at == r->n && (r->fd[0] >= 0 || r->fd[1] >= 0)) {
+        XPoll fds[2];
+        int64_t nf = 0;
+        for (int64_t s = 0; s < 2; s++) {
+            if (r->fd[s] >= 0) {
+                fds[nf].fd = r->fd[s];
+                fds[nf].events = XE_POLLIN;
+                fds[nf++].revents = 0;
+            }
+        }
+        ergo_stdout_flush();
+        r->reading++;
+        int64_t how = wait_park(&r->wait, fds, nf, 0);
+        r->reading--;
+        if (how == XW_STOPPED && ergo_unwind_stop != NULL) {
+            ergo_unwind_stop(); /* returns when no boundary is open */
+        }
+        if (how != XW_WOKE) {
+            return;
+        }
+        XTime zero = {0, 0};
+        if (!r->done && sys(X_PPOLL, (int64_t)(uintptr_t)fds, nf, (int64_t)(uintptr_t)&zero, 0, 8) > 0) {
+            return;
+        }
+    }
+}
+
 /* The next chunk of the ToCaller streams: one put back first, then one
    read; ok false once both streams ended, after Wait, Stop or Close, or
    when no stream's sink is ToCaller. */
 ErgoExecNext ergo_exec_running_next(void *h) {
     XRun *r = (XRun *)h;
+    run_park_next(r);
     ErgoExecNext res;
     res.text = ergo_host_text((const uint8_t *)"", 0);
     res.stderr_ = false;
@@ -2450,6 +2724,7 @@ ErgoExecNext ergo_exec_running_next(void *h) {
                 str_drop(res.text);
                 res.text = ergo_host_text(buf, k);
             } else {
+                wait_forget(&r->wait, r->fd[s]);
                 xclose(r->fd[s]); /* the end, or a failure Go's read ends at too */
                 r->fd[s] = -1;
             }

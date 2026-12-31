@@ -1,3 +1,5 @@
+import math
+import option
 import stdcodec codec
 import strings
 
@@ -20,6 +22,43 @@ type Raw { text string }
 func RawOf(text string) Raw fails Malformed {
 	let r = Reader{c: try open(text, 0, 0)}
 	Raw{text: r.c.SkipText()}
+}
+
+// EncodeRaw is v's JSON text as a Raw: the Raw RawOf gives of Encode(c, v),
+// with no second pass over the text and no copy of it, since Encode writes
+// one JSON value with no white space around it. It cannot fail, so a value
+// nested past Open's default depth is a Raw too, which RawOf refuses.
+func EncodeRaw[T wire](c Codec[T], v T) Raw needs wired[T] { Raw{text: Encode(c, v)} }
+
+// EncodeRawEqualsRawOfEncode: EncodeRaw is the Raw RawOf reads from
+// Encode's text, and its String is that text, for drawn fleets, a drawn
+// JSON value as a Value, as a Raw with white space inside and as a record's
+// Raw field, and for the strings, floats and empty values whose text an
+// encoder most easily gets wrong.
+law EncodeRawEqualsRawOfEncode(v fleet, d doc, sp int, extra string, f float64) {
+	let text = spell(d, spaces(sp))
+	let r = RawOf(text) catch {
+	case _:
+		return false
+	}
+	let tricky = extra + " \"\\\n\r\t\x00\x1f<>&\u2028\u2029\xff\x80é€😀 "
+	let floats = []float64{f, 0.0, -0.0, 1e21, 1e-7, 5e-324, math.NaN(), math.Inf(1), math.Inf(-1)}
+	for x in floats {
+		if !rawEncodeAgrees(c[float64](), x) {
+			return false
+		}
+	}
+	rawEncodeAgrees(codec(), v) && rawEncodeAgrees(c[Value](), Literal(text)) && rawEncodeAgrees(c[Raw](), r) && rawEncodeAgrees(c[rawHeld](), rawHeld{ID: r, N: sp}) && rawEncodeAgrees(c[string](), "") && rawEncodeAgrees(c[string](), tricky) && rawEncodeAgrees(c[Map[string, []float64]](), Map[string, []float64]{tricky: floats}) && rawEncodeAgrees(c[[]int](), []int{}) && rawEncodeAgrees(c[Map[string, int]](), Map[string, int]{}) && rawEncodeAgrees(c[option.Option[int]](), option.None)
+}
+
+func rawEncodeAgrees[T wire](c Codec[T], v T) bool needs wired[T] {
+	let text = Encode(c, v)
+	let want = RawOf(text) catch {
+	case _:
+		return false
+	}
+	let got = EncodeRaw(c, v)
+	got == want && got.String() == text
 }
 
 // String is the value's text.
