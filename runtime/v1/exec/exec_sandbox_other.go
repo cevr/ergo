@@ -65,7 +65,7 @@ var execSeatbeltChecked struct {
 }
 
 // execSeatbeltHolds runs /usr/bin/true in a seatbelt before the first
-// command of the process that needs one, so a host that applies none is
+// command of the process that needs one. A host that applies none is then
 // the sandbox's failure and not the program's exit status. A process in a
 // seatbelt itself is refused here: macOS applies no second one.
 func execSeatbeltHolds() error {
