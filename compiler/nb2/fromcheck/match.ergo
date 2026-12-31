@@ -9,6 +9,7 @@ import dense
 import fs
 import fstest
 import option
+import slices
 
 // listValue is the value of a statement list (a case's or an arm's body):
 // its last statement's, as want.
@@ -79,14 +80,128 @@ func variantIndex(pb mut Pb, u int, name string) int {
 // naming another type is refused by name.
 func matchOwnType(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, name string) int fails Refused {
 	let st = fb.locals[s]
-	let pt = resolveTypeArg(pb, fb, p) catch {
-	case Refused:
-		return refuse("match: pattern \(name) on a \(pb.tab.Types[st].Name)")
-	}
+	let pt = try matchPatType(pb, fb, p, []int{st})
 	if pt != st {
 		return refuse("match: pattern \(name) on a \(pb.tab.Types[st].Name)")
 	}
 	s
+}
+
+// matchPatType is the type the type pattern p names, -1 when none is
+// found: the checker's (resolveTypeArg), or for a generic type named with
+// no arguments (case Pair on a Pair[int]) or with a type parameter (case
+// Pair[T]) the one of the types among that is an instance of it, by its
+// package-qualified key. Two such are told apart by nothing: -1.
+func matchPatType(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], among []int) int fails Refused {
+	let pt = resolveTypeArg(pb, fb, p) catch {
+	case Refused:
+		-1
+	}
+	if slices.Contains(among, pt) || pt >= 0 && syntax.KindOf((try parsedOf(pb, fb)).Tree, try unparen(pb, fb, p)) == syntax.KIndexExpr {
+		return pt
+	}
+	let key = try catchKey(pb, fb, p)
+	if key == "" {
+		return pt
+	}
+	let mut got = -1
+	for t in among {
+		if keyMatches(key, pb.tab.Types[t].Key) {
+			if got >= 0 {
+				return -1
+			}
+			got = t
+		}
+	}
+	if got >= 0 { got } else { pt }
+}
+
+// matchLeft is the failures the match subject n may hold when it is a name
+// whose local holds one of them at that failure's own type (Fb.rests), else
+// none. A copy of such a name (let e = err) has none: a pattern of another
+// type on it is refused by name (matchOwnType).
+func matchLeft(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) []int fails Refused {
+	match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, try unparen(pb, fb, n))) {
+	case bind.Declared as dc:
+		match fb.rests.Get(dense.Index(dc.At)) {
+		case option.Some as l:
+			l.Value
+		case option.None:
+			[]int{}
+		}
+	case _:
+		[]int{}
+	}
+}
+
+// matchHold keeps for the pattern name nm, bound to a copy of the match
+// subject, the failures left it may hold as the subject did (matchLeft).
+func matchHold(pb mut Pb, fb mut Fb, nm dense.ID[syntax.Node], left []int) fails Refused {
+	if left.Len() > 0 {
+		fb.rests = fb.rests.Put(try pnodeIx(pb, fb, nm), left)
+	}
+}
+
+// matchHeldKey is what the key of a function lowered from a literal's or a
+// range's body adds for the enclosing locals held it captures: their types,
+// where one local may hold one of several failures (Fb.rests), for the body
+// is lowered once for each; else nothing.
+func matchHeldKey(pb mut Pb, fb mut Fb, held []int) string {
+	if fb.rests.Len() == 0 || held.Len() == 0 {
+		return ""
+	}
+	let mut ts = []int{}
+	for l in held {
+		ts = ts.Append(fb.locals[l])
+	}
+	"#held" + argKey(pb, ts)
+}
+
+// matchLeftTest is the test of the type pattern p (named name) on the
+// subject s, which holds one of the failures left (matchLeft): the Go
+// route's type switch on the error, decided here because s's type is the
+// failure it holds. A pattern of that failure matches and gives s, one of
+// a union with it as a variant gives s as the union. A pattern of another
+// failure left, or of a union of such, never matches: it goes to no, and
+// gives a zero of its type, which the arm's body lowers with and never
+// reads. A pattern of any other type is refused by name. -1: s is itself a
+// union, and p names one of its variants (patTest tests its tag).
+func matchLeftTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int, name string, left []int) int fails Refused {
+	let st = fb.locals[s]
+	let pt = try matchPatType(pb, fb, p, left)
+	if pt == st {
+		return s
+	}
+	if pt >= 0 && matchShares(pb, pt, st) {
+		return if pb.tab.Types[st].Kind == mir.KUnion { -1 } else { try coerce(pb, fb, s, pt) }
+	}
+	for t in left {
+		if pt >= 0 && matchShares(pb, pt, t) {
+			let z = newLocal(fb, pt)
+			emit(fb, ins(mir.OZero, z, -1, -1, -1))
+			jump(fb, no)
+			label(fb, newLabel(fb))
+			return z
+		}
+	}
+	refuse("match: pattern \(name) on a \(pb.tab.Types[st].Name)")
+}
+
+// matchShares is whether a value can be both an a and a b: they are one
+// type, or a union and a variant of it, or unions with one in common.
+func matchShares(pb mut Pb, a int, b int) bool {
+	if a == b || exprVariantPath(pb, a, b, 0).Len() > 0 || exprVariantPath(pb, b, a, 0).Len() > 0 {
+		return true
+	}
+	if pb.tab.Types[a].Kind != mir.KUnion || pb.tab.Types[b].Kind != mir.KUnion {
+		return false
+	}
+	for v in pb.tab.Types[a].Variants {
+		if exprVariantPath(pb, b, v, 0).Len() > 0 {
+			return true
+		}
+	}
+	false
 }
 
 // matchSubUnion is the test of the type pattern p (named name) on the
@@ -150,28 +265,32 @@ func matchSubUnion(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int,
 
 // patTest emits the test of pattern p on the subject s: on a match it
 // falls through, else it jumps to no; it gives the local a binding (case
-// T as x) names: the variant's payload, else s.
-func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int fails Refused {
+// T as x) names: the variant's payload, else s. left is the failures s may
+// hold when its type is one of them (matchLeft), else none.
+func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int, left []int) int fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
 	let st = fb.locals[s]
 	let tt = pb.tab.Types[st]
 	match syntax.ViewOf(tr, p) {
 	case syntax.ParenExpr as pe:
-		return try patTest(pb, fb, pe.X, s, no)
+		return try patTest(pb, fb, pe.X, s, no, left)
 	case syntax.AsPattern as ap:
-		let inner = try patTest(pb, fb, ap.X, s, no)
+		let inner = try patTest(pb, fb, ap.X, s, no, left)
 		if try text(pb, fb, ap.Name) != "_" {
 			let b = newLocal(fb, fb.locals[inner])
 			emit(fb, ins(mir.OMove, b, inner, -1, -1))
 			fb.vars = fb.vars.Put(try pnodeIx(pb, fb, ap.Name), b)
+			if inner == s {
+				try matchHold(pb, fb, ap.Name, left)
+			}
 		}
 		return inner
 	case syntax.CompositeLit as cl:
-		return try fieldsTest(pb, fb, cl, s, no)
+		return try fieldsTest(pb, fb, cl, s, no, left)
 	case syntax.TupleExpr as te:
 		return try tupleTest(pb, fb, te, s, no)
 	case syntax.OrPattern as op:
-		return try matchOrTest(pb, fb, op, s, no)
+		return try matchOrTest(pb, fb, op, s, no, left)
 	case _:
 	}
 	let name = try patName(pb, fb, p)
@@ -184,7 +303,14 @@ func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int f
 		let b = newLocal(fb, st)
 		emit(fb, ins(mir.OMove, b, s, -1, -1))
 		fb.vars = fb.vars.Put(try pnodeIx(pb, fb, p), b)
+		try matchHold(pb, fb, p, left)
 		return s
+	}
+	if left.Len() > 0 {
+		let r = try matchLeftTest(pb, fb, p, s, no, name, left)
+		if r >= 0 {
+			return r
+		}
 	}
 	if tt.Kind == mir.KUnion {
 		if name == "" {
@@ -271,7 +397,7 @@ law ANamedRestOfAMatchHoldsTheVariantsLeft(first uint8, v uint8, n int) {
 // else a jump to no. The checker declares an or-pattern's names in its
 // first alternative and resolves every use there (bind's alternatives),
 // so a later alternative's binders move into the first's. It gives s.
-func matchOrTest(pb mut Pb, fb mut Fb, op syntax.OrPattern, s int, no int) int fails Refused {
+func matchOrTest(pb mut Pb, fb mut Fb, op syntax.OrPattern, s int, no int, left []int) int fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
 	let k = syntax.Len(op.Alts)
 	let hit = newLabel(fb)
@@ -279,7 +405,7 @@ func matchOrTest(pb mut Pb, fb mut Fb, op syntax.OrPattern, s int, no int) int f
 	for j in 0..k {
 		let alt = syntax.Item(tr, op.Alts, j)
 		let miss = if j == k-1 { no } else { newLabel(fb) }
-		let _ = try patTest(pb, fb, alt, s, miss)
+		let _ = try patTest(pb, fb, alt, s, miss, left)
 		if j > 0 {
 			for b in try matchBinders(pb, fb, alt) {
 				try matchMoveBinder(pb, fb, first, b)
@@ -356,7 +482,7 @@ func matchBinders(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) []dense.ID[synt
 // (Some{Value: v}, Full{S: Plan, N: n}) on the subject s: the type's test,
 // then each field's pattern on the field; a name the checker made a binder
 // binds the field. It gives the matched record.
-func fieldsTest(pb mut Pb, fb mut Fb, cl syntax.CompositeLit, s int, no int) int fails Refused {
+func fieldsTest(pb mut Pb, fb mut Fb, cl syntax.CompositeLit, s int, no int, left []int) int fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
 	let ty = match dense.Unpack(cl.Type) {
 	case option.Some as t:
@@ -364,7 +490,7 @@ func fieldsTest(pb mut Pb, fb mut Fb, cl syntax.CompositeLit, s int, no int) int
 	case option.None:
 		return refuse("match: a field pattern with no type")
 	}
-	let r = if pb.tab.Types[fb.locals[s]].Kind == mir.KRecord { s } else { try patTest(pb, fb, ty, s, no) }
+	let r = if left.Len() == 0 && pb.tab.Types[fb.locals[s]].Kind == mir.KRecord { try matchOwnType(pb, fb, ty, s, try patName(pb, fb, ty)) } else { try patTest(pb, fb, ty, s, no, left) }
 	let rt = fb.locals[r]
 	if pb.tab.Types[rt].Kind != mir.KRecord {
 		return refuse("match: field patterns on a \(pb.tab.Types[rt].Name)")
@@ -399,7 +525,7 @@ func fieldsTest(pb mut Pb, fb mut Fb, cl syntax.CompositeLit, s int, no int) int
 		if binder {
 			fb.vars = fb.vars.Put(try pnodeIx(pb, fb, sub), fl)
 		} else {
-			let _ = try patTest(pb, fb, sub, fl, no)
+			let _ = try patTest(pb, fb, sub, fl, no, []int{})
 		}
 	}
 	r
@@ -435,7 +561,7 @@ func tupleTest(pb mut Pb, fb mut Fb, te syntax.TupleExpr, s int, no int) int fai
 		if binder {
 			fb.vars = fb.vars.Put(try pnodeIx(pb, fb, sub), fl)
 		} else {
-			let _ = try patTest(pb, fb, sub, fl, no)
+			let _ = try patTest(pb, fb, sub, fl, no, []int{})
 		}
 	}
 	s
@@ -446,8 +572,9 @@ func tupleTest(pb mut Pb, fb mut Fb, te syntax.TupleExpr, s int, no int) int fai
 // Info records none; checker-asks.md ask 11), so its elements are
 // evaluated once each, left to right, and tested one by one; a pattern
 // that binds the tuple materializes it (subjectLocal), and no tuple type
-// is asked for otherwise.
-type subject { local int, elems []subject }
+// is asked for otherwise. left is the failures a local may hold when its
+// type is one of them (matchLeft).
+type subject { local int, elems []subject, left []int }
 
 // subjectOf lowers the match subject n.
 func subjectOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) subject fails Refused {
@@ -458,9 +585,10 @@ func subjectOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) subject fails Refu
 		for i in 0..syntax.Len(te.Elts) {
 			es = es.Append(try subjectOf(pb, fb, syntax.Item(tr, te.Elts, i)))
 		}
-		subject{local: -1, elems: es}
+		subject{local: -1, elems: es, left: []int{}}
 	case _:
-		subject{local: try lowerExpr(pb, fb, n, -1), elems: []subject{}}
+		let l = try lowerExpr(pb, fb, n, -1)
+		subject{local: l, elems: []subject{}, left: try matchLeft(pb, fb, n)}
 	}
 }
 
@@ -488,7 +616,7 @@ func subjectLocal(pb mut Pb, fb mut Fb, s subject) int fails Refused {
 // the checker made a binder binds a copy of the element.
 func subjectTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s subject, no int) fails Refused {
 	if s.local >= 0 {
-		let _ = try patTest(pb, fb, p, s.local, no)
+		let _ = try patTest(pb, fb, p, s.local, no, s.left)
 		return
 	}
 	let tr = (try parsedOf(pb, fb)).Tree
@@ -507,6 +635,7 @@ func subjectTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s subject, no in
 				let b = newLocal(fb, fb.locals[e.local])
 				emit(fb, ins(mir.OMove, b, e.local, -1, -1))
 				fb.vars = fb.vars.Put(try pnodeIx(pb, fb, sub), b)
+				try matchHold(pb, fb, sub, e.left)
 			} else {
 				try subjectTest(pb, fb, sub, e, no)
 			}
@@ -519,11 +648,11 @@ func subjectTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s subject, no in
 				emit(fb, ins(mir.OMove, b, d, -1, -1))
 				fb.vars = fb.vars.Put(try pnodeIx(pb, fb, q), b)
 			} else {
-				let _ = try patTest(pb, fb, q, d, no)
+				let _ = try patTest(pb, fb, q, d, no, []int{})
 			}
 		}
 	case syntax.OrPattern:
-		let _ = try patTest(pb, fb, q, try subjectLocal(pb, fb, s), no)
+		let _ = try patTest(pb, fb, q, try subjectLocal(pb, fb, s), no, []int{})
 	case _:
 		refuse("match: pattern kind \(syntax.KindOf(tr, q)) on a tuple literal subject")
 	}
@@ -569,6 +698,13 @@ func matchValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ts syntax.TypeSwi
 			let p = syntax.Item(tr, cc.List, j)
 			let miss = if j == k-1 { next } else { newLabel(fb) }
 			try subjectTest(pb, fb, p, s, miss)
+			// Every use in the arm reads the first alternative's names
+			// (matchOrTest).
+			if j > 0 {
+				for b in try matchBinders(pb, fb, p) {
+					try matchMoveBinder(pb, fb, syntax.Item(tr, cc.List, 0), b)
+				}
+			}
 			jump(fb, body)
 			if j < k-1 {
 				label(fb, miss)

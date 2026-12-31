@@ -441,6 +441,12 @@ type Fb {
 	handlers []handler,
 	backs    []back,
 	caps     Map[string, int],
+	// rests is the names that hold one of several failures at its own type,
+	// each with all it may hold: a catch-all's (case err:, bound once for
+	// each failure left, catchExpr) and a pattern's on such a name. The
+	// checker leaves them untyped, so a match on one reads them here
+	// (matchLeft). A literal keeps those of the body around it.
+	rests Map[int, []int],
 	// refs is the bindings whose vars entry is a ref (mir.KRef) to their
 	// slot, each with the slot's type: a let mut a staying frame captures
 	// and someone writes after the capture (closures.ergo, captureGuard).
@@ -1842,7 +1848,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 // standing for subst, whose first params locals are its parameters.
 func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refused {
 	let _ = try sidesOf(pb, pkg)
-	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, codePos: []mir.Pos{}, curPos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, harnessFail: -1, rowed: pb.typeDecls.typedSlice[pkg].T.RowConvs.Len() > 0, withs: []capsWith{}, given: []taskGiven{}}
+	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, rests: Map[int, []int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, codePos: []mir.Pos{}, curPos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, harnessFail: -1, rowed: pb.typeDecls.typedSlice[pkg].T.RowConvs.Len() > 0, withs: []capsWith{}, given: []taskGiven{}}
 }
 
 // typedOf is the checker's typing of fb's package.

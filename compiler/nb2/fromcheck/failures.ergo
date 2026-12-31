@@ -526,6 +526,13 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 			// (as a type switch's arm per type), so fail err and return
 			// err are the failure they are.
 			let at = try pnodeIx(pb, fb, syntax.Item(tr, arm.Types, 0))
+			let mut left = []int{}
+			for i, ft in h.failset {
+				if !caught[i] {
+					left = left.Append(ft)
+				}
+			}
+			fb.rests = fb.rests.Put(at, left)
 			for i, ft in h.failset {
 				// A failure an earlier arm took (failTest)
 				// never reaches the rest: f is bound only at what the
@@ -774,6 +781,128 @@ func failuresWrite(g mut failuresGen) string {
 	g.b.String()
 }
 
+// AMatchOnTheNameACatchAllBindsTakesTheArmOfItsFailure: 2026-12-31, a
+// match on the name of a catch-all (case err: match err { … }) read err at
+// the one failure its copy of the arm holds: case B on an err holding A
+// was refused (match: pattern B on a A), and case A{W: w} on an err
+// holding B was taken, a wrong value (B's W for A's). The seed is that
+// program; then per seed a call failing two to four records of one field
+// name, one at times defined over another's record, some taken by arms
+// before the catch-all, and a match on err whose arms name what is left in
+// a drawn order and form: a type, a type with a name, a record pattern,
+// two types by a comma or by |, two record patterns, a union with and
+// without a name, a last name matched again and a last _. The match stands
+// in the arm itself, in a function literal or in the body of a range over a
+// func: each of those is a function lowered once for each failure err may
+// hold. Each failure is raised, and the arm that names it gives the model's
+// value.
+law AMatchOnTheNameACatchAllBindsTakesTheArmOfItsFailure(seed int) {
+	let probe = "type A { W int }\n\ntype B { W int }\n\nfunc run(k int) int fails A | B {\n\tif k == 0 {\n\t\tfail A{W: 10}\n\t}\n\tif k == 1 {\n\t\tfail B{W: 20}\n\t}\n\tk\n}\n\nfunc score(k int) int {\n\trun(k) catch {\n\tcase err:\n\t\tmatch err {\n\t\tcase A{W: w}:\n\t\t\tw\n\t\tcase B{W: w}:\n\t\t\t100 + w\n\t\t}\n\t}\n}\n"
+	assert failuresRunsEach(probe, []int{10, 120, 2}) == ""
+	let mut g = failuresGen{s: seed, b: strings.NewBuilder(), want: []int{}, left: []int{}}
+	let src = g.failuresWriteMatched()
+	assert failuresRunsEach(src, g.want) == ""
+	true
+}
+
+// failuresWriteMatched writes one program of
+// AMatchOnTheNameACatchAllBindsTakesTheArmOfItsFailure: failure i holds
+// 10 + i, and by[i] is the value of the arm that names it.
+func failuresWriteMatched(g mut failuresGen) string {
+	let k = 2 + g.failuresNext(3)
+	let over = g.failuresNext(2) == 0
+	let mut row = []string{}
+	let mut by = []int{}
+	let mut body = strings.NewBuilder()
+	for i in 0..k {
+		if over && i == 1 {
+			g.b.WriteString("type F1 F0\n\n")
+			body.WriteString("\tif i == 1 {\n\t\tfail F1(F0{N: 11})\n\t}\n")
+		} else {
+			g.b.WriteString("type F\(i) { N int }\n\n")
+			body.WriteString("\tif i == \(i) {\n\t\tfail F\(i){N: \(10 + i)}\n\t}\n")
+		}
+		row = row.Append("F\(i)")
+		by = by.Append(0)
+		g.left = g.left.Append(i)
+	}
+	g.b.WriteString("func raise(i int) int fails \(strings.Join(row, " | ")) {\n\(body.String())\t-1\n}\n\n")
+	let mut before = strings.NewBuilder()
+	for g.left.Len() > 1 && g.failuresNext(4) == 0 {
+		let x = g.failuresTake()
+		before.WriteString("\tcase F\(x):\n\t\t\(1000 + x)\n")
+		by[x] = 1000 + x
+	}
+	let mut arms = strings.NewBuilder()
+	let mut a = 0
+	for g.left.Len() > 0 {
+		a = a + 1
+		let base = 100 * a
+		let form = g.failuresNext(if g.left.Len() > 1 { 10 } else { 3 })
+		if form == 3 {
+			arms.WriteString("\t\tcase _:\n\t\t\t\(base)\n")
+			for x in g.left {
+				by[x] = base
+			}
+			break
+		}
+		if form == 4 {
+			arms.WriteString("\t\tcase rest:\n\t\t\tmatch rest {\n")
+			for x in g.left {
+				arms.WriteString("\t\t\tcase F\(x){N: n}:\n\t\t\t\t\(base + 1000*(x+1)) + n\n")
+				by[x] = base + 1000*(x+1) + 10 + x
+			}
+			arms.WriteString("\t\t\t}\n")
+			break
+		}
+		let x = g.failuresTake()
+		if form == 0 {
+			arms.WriteString("\t\tcase F\(x):\n\t\t\t\(base)\n")
+			by[x] = base
+			continue
+		}
+		if form == 1 {
+			arms.WriteString("\t\tcase F\(x) as v:\n\t\t\t\(base) + v.N\n")
+			by[x] = base + 10 + x
+			continue
+		}
+		if form == 2 {
+			arms.WriteString("\t\tcase F\(x){N: n}:\n\t\t\t\(base) + n\n")
+			by[x] = base + 10 + x
+			continue
+		}
+		let y = g.failuresTake()
+		let held = form == 7 || form == 9
+		// A union's variant is a record the package declares, not F1 over F0.
+		let union = form > 7 && !(over && (x == 1 || y == 1))
+		by[x] = if held { base + 10 + x } else { base }
+		by[y] = if held { base + 10 + y } else { base }
+		if form == 5 {
+			arms.WriteString("\t\tcase F\(x), F\(y):\n\t\t\t\(base)\n")
+		} else if !held && !union {
+			arms.WriteString("\t\tcase F\(x) | F\(y):\n\t\t\t\(base)\n")
+		} else if !union {
+			arms.WriteString("\t\tcase F\(x){N: n} | F\(y){N: n}:\n\t\t\t\(base) + n\n")
+		} else {
+			g.b.WriteString("type U\(a) = F\(x) | F\(y)\n\nfunc un\(a)(u U\(a)) int {\n\tmatch u {\n\tcase F\(x) as v:\n\t\tv.N\n\tcase F\(y) as v:\n\t\tv.N\n\t}\n}\n\n")
+			arms.WriteString(if held { "\t\tcase U\(a) as u:\n\t\t\t\(base) + un\(a)(u)\n" } else { "\t\tcase U\(a):\n\t\t\t\(base)\n" })
+		}
+	}
+	let matched = "match err {\n\(arms.String())\t\t}\n"
+	let at = g.failuresNext(4)
+	let arm = if at == 0 {
+		"let f = func() int {\n\t\t\t\(matched)\t\t}\n\t\tf()\n"
+	} else if at == 1 {
+		g.b.WriteString("type Seq[T own] func(yield func(v T) bool)\n\nfunc once() Seq[int] {\n\tSeq[int](func(yield func(v int) bool) {\n\t\tlet _ = yield(1)\n\t})\n}\n\n")
+		"let mut got = 0\n\t\tfor turn in once() {\n\t\t\tlet r = \(matched)\t\t\tgot = got + r*turn\n\t\t}\n\t\tgot\n"
+	} else {
+		matched
+	}
+	g.b.WriteString("func score(i int) int {\n\traise(i) catch {\n\(before.String())\tcase err:\n\t\t\(arm)\t}\n}\n")
+	g.want = by.Append(-1)
+	g.b.String()
+}
+
 // failuresRunsEach is "" when src, checked and lowered with entry score,
 // gives want[i] for score(i), each i; else what went wrong.
 func failuresRunsEach(src string, want []int) string { failuresRunsWith("", src, want) }
@@ -948,7 +1077,7 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 		try tagIs(fb, tag, i, no)
 		let pl = newLocal(fb, h.failset[i])
 		emit(fb, ins(mir.OPayload, pl, h.local, -1, -1))
-		let _ = try patTest(pb, fb, p, pl, no)
+		let _ = try patTest(pb, fb, p, pl, no, []int{})
 		return
 	}
 	match syntax.ViewOf(tr, p) {

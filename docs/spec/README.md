@@ -42,7 +42,7 @@ Checked by `ergo verify hygiene`; written by `ergo verify hygiene --write`.
 | Planned words (specified, not built) | 1 | `isolated` |
 | Productions (grammar.md) | 94 |  |
 | Signature clause kinds | 5 | `defects`, `fact`, `fails`, `given`, `needs` |
-| Diagnostic rule bullets (diagnostics.md) | 113 |  |
+| Diagnostic rule bullets (diagnostics.md) | 114 |  |
 | Spec words (docs/spec) | 276993 |  |
 
 Uses count tokens, so neither a comment nor a string, in the 2850 `.ergo` files under `examples/`, `std/` and `modules/` (testdata left out; 0 that do not parse are not counted). A contextual word the syntax tree keeps as a name counts under Names, not as a use. A built form under 10 uses at two counts in a row is for the owner: delete or teach.

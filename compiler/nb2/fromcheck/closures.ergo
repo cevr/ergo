@@ -1332,7 +1332,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 	}
 	let result = try typeIn(pb, fb.pkg, ops[np], sub)
 	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
-	let key = pb.paths[fb.pkg] + "#lit\(try pnodeIx(pb, fb, at))" + argKey(pb, fb.subst) + (if capKeys.Len() == 0 { "" } else { "#caps:" + strings.Join(capKeys, ",") })
+	let key = pb.paths[fb.pkg] + "#lit\(try pnodeIx(pb, fb, at))" + argKey(pb, fb.subst) + matchHeldKey(pb, fb, outer) + (if capKeys.Len() == 0 { "" } else { "#caps:" + strings.Join(capKeys, ",") })
 	let fi = match pb.byKey.Get(key) {
 	case option.Some as i:
 		i.Value
@@ -1378,7 +1378,7 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		for _ in 0..cfb.params {
 			muts = muts.Append(false)
 		}
-		pb.funcs[i] = mir.Func{..mir.NewFunc(key, cfb.params, cfb.locals, result, failset, cfb.code, cfb.labels), MutArgs: muts, Pos: cfb.pos}
+		pb.funcs[i] = mir.Func{..mir.NewFunc(key, cfb.params, cfb.locals, result, failset, cfb.code, cfb.labels), MutArgs: muts, Pos: cfb.pos, CodePos: cfb.codePos[fb.codePos.Len():cfb.codePos.Len()]}
 		i
 	}
 	let d = newLocal(fb, mir.FuncFails(&pb.tab, ps, result, failset))

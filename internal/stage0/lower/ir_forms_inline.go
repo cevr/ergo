@@ -448,11 +448,13 @@ func (st *irState) inlineBodies(l *lowerer) {
 		if frame == nil {
 			continue
 		}
-		in := &irInliner{st: st, l: l, orig: orig, fn: fn, np: len(frame.params), frame: frame, names: map[string]bool{}, tagged: map[int]bool{}}
+		in := &irInliner{st: st, l: l, orig: orig, fn: fn, np: len(frame.params), frame: frame, names: map[string]bool{}, tagged: map[int]bool{}, reached: map[int]bool{}, set: map[int]bool{}}
 		for _, lc := range fn.Locals {
 			in.names[lc.Name] = true
 		}
-		body := in.stmts(in.clone(fn.Body, nil), irPath{})
+		body := in.clone(fn.Body, nil)
+		in.markWrites(body)
+		body = in.stmts(body, irPath{})
 		if in.count == 0 {
 			continue
 		}
@@ -483,6 +485,9 @@ type irInliner struct {
 	count  int
 	known  int // the known-variant sites rewritten, for unique labels (ir_forms_variant.go)
 	jumps  int // the checks failJumps rewrote, for unique labels (ir_forms_failjump.go)
+	// reached are the locals code other than fn's own statements can
+	// write, set those fn's statements write (markWrites).
+	reached, set map[int]bool
 }
 
 // slotType is the Go type of fn's slot i, a parameter's or a local's: ""
@@ -650,8 +655,10 @@ func (in *irInliner) splice(s *irStmt, p *irPath) []*irStmt {
 			t = "*"
 		}
 		if a.K == "local" && irReadOnly(callee.Body, i, t) {
-			subst[i] = a
-			continue
+			if in.keepsValue(a.I, callee.Body, i, args[i+1:]) {
+				subst[i] = a
+				continue
+			}
 		}
 		// A parameter used only as a failure, whose argument is a variant
 		// literal of constants, locals and their fields, stands for that
@@ -725,6 +732,7 @@ func (in *irInliner) splice(s *irStmt, p *irPath) []*irStmt {
 		cp.at = &call
 	}
 	body := in.clone(callee.Body, cp)
+	in.markWrites(body)
 	body = in.stmts(body, irPath{parent: parent, depth: p.depth + 1, loop: p.loop || site.loop, spent: p.spent})
 	end := "inl" + id
 	r := &irRets{in: in, mode: mode, local: s.Local, label: end}
@@ -733,6 +741,7 @@ func (in *irInliner) splice(s *irStmt, p *irPath) []*irStmt {
 	}
 	if into >= 0 {
 		body, r.into = in.irRenames(body, ren[into], s.Local)
+		in.reached[s.Local] = in.reached[s.Local] || in.reached[ren[into]]
 	}
 	body = r.stmts(body, true)
 	var out []*irStmt
@@ -844,7 +853,10 @@ func (in *irInliner) irRenames(body []*irStmt, x, dest int) ([]*irStmt, bool) {
 // declaration declares (or for a set, assigns) a instead, so a record of
 // five words or more is not copied in Go (the text path yields a call's
 // value to its destination), and a is unread from b's declaration to the
-// copy.
+// copy. A set stays when a jump between b's declaration and the copy leaves
+// the list (irLeaves): a is declared before both, so on that path it keeps
+// the value it had, which its readers after the jump see (the unset error
+// of a copy that returned its result early and ends in its failure).
 func (in *irInliner) coalesce(list []*irStmt) []*irStmt {
 	for _, s := range list {
 		s.Then, s.Else, s.Body = in.coalesce(s.Then), in.coalesce(s.Else), in.coalesce(s.Body)
@@ -871,6 +883,9 @@ func (in *irInliner) coalesce(list []*irStmt) []*irStmt {
 		if j < 0 || irNames(list[i+1:], b, true) || irNamesInLiteral(list, b) || irDeclares(list[j+1:i], b) || irNames(list[j:i], a, true) {
 			continue
 		}
+		if s.K == "set" && irLeaves(list[j:i]) {
+			continue
+		}
 		d := list[j]
 		switch {
 		case s.K == "def":
@@ -885,6 +900,47 @@ func (in *irInliner) coalesce(list []*irStmt) []*irStmt {
 		i--
 	}
 	return list
+}
+
+// irLeaves reports a goto, break or continue in list, outside a literal,
+// that jumps out of it: to a label list does not hold, or unlabeled with no
+// loop of list (for a break, or switch) around it. A return, a failure or a
+// panic ends the function, whose locals no one reads after.
+func irLeaves(list []*irStmt) bool {
+	held := map[string]bool{}
+	irWalk(list, false, func(s *irStmt, lit bool) {
+		if !lit && s.K != "goto" && s.K != "break" && s.K != "continue" {
+			held[s.Label] = true
+		}
+	}, func(*irExpr, bool) {})
+	var jumpsOut func(list []*irStmt, loop, brk bool) bool
+	jumpsOut = func(list []*irStmt, loop, brk bool) bool {
+		for _, s := range list {
+			switch s.K {
+			case "goto", "break", "continue":
+				if s.Label != "" && !held[s.Label] || s.Label == "" && (s.K == "break" && !brk || s.K == "continue" && !loop) {
+					return true
+				}
+			}
+			loop, brk := loop, brk
+			switch s.K {
+			case "while", "range", "count":
+				loop, brk = true, true
+			case "switch", "tswitch", "match":
+				brk = true
+			}
+			if jumpsOut(s.Then, loop, brk) || jumpsOut(s.Else, loop, brk) || jumpsOut(s.Body, loop, brk) {
+				return true
+			}
+			for _, c := range s.Cases {
+				if jumpsOut(c.Body, loop, brk) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return jumpsOut(list, false, false)
 }
 
 // irNames reports a reference to local x in list: an expression, or a
@@ -1215,6 +1271,73 @@ func irCallsOrWrites(e *irExpr) bool {
 		return true
 	}
 	return false
+}
+
+// markWrites records which locals body's statements write (in.set) and
+// which other code can write (in.reached): a local whose address body
+// takes, itself or a part of it, or that a function literal writes. A
+// pointer's own parts are not in it. A method that borrows its receiver
+// has the address spelled in its call (recvAddrCall, hostRecvOf).
+func (in *irInliner) markWrites(body []*irStmt) {
+	mark := func(m map[int]bool, place *irExpr) {
+		root := place
+		for root != nil && (root.K == "field" || root.K == "index") {
+			root = root.X
+		}
+		if root == nil || root.K != "local" || in.frame != nil && root.I == in.frame.env {
+			return // nothing writes the environment's slot
+		}
+		if root == place || !strings.HasPrefix(in.slotType(root.I), "*") {
+			m[root.I] = true
+		}
+	}
+	irWalk(body, false, func(s *irStmt, lit bool) {
+		switch s.K {
+		case "set":
+			in.set[s.Local] = true
+			in.reached[s.Local] = in.reached[s.Local] || lit
+		case "store":
+			mark(in.set, s.X)
+			if lit {
+				mark(in.reached, s.X)
+			}
+		}
+	}, func(e *irExpr, _ bool) {
+		if e.K == "addr" {
+			mark(in.reached, e.X)
+		}
+	})
+}
+
+// keepsValue reports that fn's local a holds the value it has at a call
+// for as long as the callee's body can read its parameter i, so that a
+// can stand for the parameter: the later operands and the body run no
+// code that can write a, and a literal of the body that names the
+// parameter, which may run after the call, reads a local nothing writes.
+func (in *irInliner) keepsValue(a int, body []*irStmt, i int, later []*irExpr) bool {
+	if in.set[a] || in.reached[a] {
+		captured := false
+		irWalk(body, false, func(*irStmt, bool) {}, func(e *irExpr, lit bool) {
+			captured = captured || lit && e.K == "local" && e.I == i
+		})
+		if captured {
+			return false
+		}
+	}
+	if !in.reached[a] {
+		return true
+	}
+	keeps := true
+	quiet := func(e *irExpr, _ bool) {
+		keeps = keeps && (e.K == "addr" || !irCallsOrWrites(e))
+	}
+	for _, x := range later {
+		irExprWalk(x, false, quiet)
+	}
+	irWalk(body, false, func(s *irStmt, _ bool) {
+		keeps = keeps && s.K != "store" && s.K != "defer"
+	}, quiet)
+	return keeps
 }
 
 // irFrameOnly reports that body writes nothing outside its own frame: no

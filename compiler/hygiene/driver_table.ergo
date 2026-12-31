@@ -178,10 +178,11 @@ func driverTableHeaderLine(line string) ([]string, bool) {
 
 // driverTableMergeValue reads work's setting key (name or driver)
 // from mergeSrc: the last "merge.ergo-<placeholder>.key", "value"
-// pair, its value with the placeholder replaced by CLASS. The
+// pair, its value with the placeholder replaced by CLASS. The value
+// stands after the key's comma, on its line or on a later one. The
 // second result is false when no such pair stands in the text.
 func driverTableMergeValue(mergeSrc string, key string) (string, bool) {
-	let prefix = driverTableQuote + "merge.ergo-" + driverTableBackslash + "(c)." + key + driverTableQuote + ", " + driverTableQuote
+	let prefix = driverTableQuote + "merge.ergo-" + driverTableBackslash + "(c)." + key + driverTableQuote + ","
 	let placeholder = driverTableBackslash + "(c)"
 	let n = mergeSrc.Len()
 	let mut value = ""
@@ -189,7 +190,15 @@ func driverTableMergeValue(mergeSrc string, key string) (string, bool) {
 	let mut i = 0
 	for i < n {
 		if strings.HasPrefix(mergeSrc[i:], prefix) {
-			let start = i + prefix.Len()
+			let mut open = i + prefix.Len()
+			for open < n && isSpaceByte(mergeSrc[open]) {
+				open = open + 1
+			}
+			if open >= n || mergeSrc[open] != byte(34) {
+				i = open
+				continue
+			}
+			let start = open + 1
 			let mut end = start
 			for end < n && mergeSrc[end] != byte(34) {
 				end = end + 1
@@ -342,12 +351,15 @@ func driverTableClassesSrc(work []string) string {
 
 // driverTableMergeSrc writes work's DriverSettings pairs for the
 // name and the driver, with the class placeholder standing in
-// both keys and values.
-func driverTableMergeSrc() string {
+// both keys and values: for kind 8 each value on the line after its
+// key, for kind 9 the name's key without a value.
+func driverTableMergeSrc(kind int) string {
 	let ph = driverTableBackslash + "(c)"
 	let q = driverTableQuote
-	let mut out = q + "merge.ergo-" + ph + ".name" + q + ", " + q + "work merge-file " + ph + q + "\n"
-	out = out + q + "merge.ergo-" + ph + ".driver" + q + ", " + q + "work merge-file -path %P " + ph + " %O %A %B >&2" + q + "\n"
+	let gap = if kind == 8 { ",\n\t\t\t" } else { ", " }
+	let name = if kind == 9 { ",\n\t\t})" } else { gap + q + "work merge-file " + ph + q }
+	let mut out = q + "merge.ergo-" + ph + ".name" + q + name + "\n"
+	out = out + q + "merge.ergo-" + ph + ".driver" + q + gap + q + "work merge-file -path %P " + ph + " %O %A %B >&2" + q + "\n"
 	out
 }
 
@@ -390,7 +402,9 @@ func driverTableSwappedHead(work []string) []string {
 // other classes; 2 the header's name setting drifted; 3 its
 // driver setting drifted; 4 a pattern line names an unknown
 // class; 5 a comment names an unknown class; 6 classes.ergo
-// declares no ClassNames; 7 .gitattributes has no header loop.
+// declares no ClassNames; 7 .gitattributes has no header loop; 8 a
+// clean table whose values stand on the line after their keys; 9
+// the name's key has no value.
 func driverTableCase(work []string, kind int) (string, string, string, []string) {
 	let nameValue = "work merge-file $c"
 	let driverValue = "work merge-file -path %P $c %O %A %B >&2"
@@ -418,8 +432,10 @@ func driverTableCase(work []string, kind int) (string, string, string, []string)
 	} else if kind == 7 {
 		attrs = driverTableAttrsBody(work, nameValue, driverValue, "")
 		want = []string{".gitattributes has no `#   for c in CLASSES; do` line in its driver table"}
+	} else if kind == 9 {
+		want = []string{"merge.ergo's DriverSettings gives 1 ergo-CLASS settings, want name and driver: map[driver:work merge-file -path %P CLASS %O %A %B >&2]"}
 	}
-	(classesSrc, driverTableMergeSrc(), attrs, want)
+	(classesSrc, driverTableMergeSrc(kind), attrs, want)
 }
 
 // DriverTableMatchesWorkClasses: on a seeded subset and
@@ -430,11 +446,13 @@ func driverTableCase(work []string, kind int) (string, string, string, []string)
 // when the header loop is swapped, the drifted setting's finding
 // when its template drifted, the unknown class's finding for a
 // rogue pattern line, and the single fatal finding when the
-// ClassNames declaration or the header loop is missing.
+// ClassNames declaration or the header loop is missing. A setting's
+// value on the line after its key is read, and a key without a value
+// is a missing setting.
 law DriverTableMatchesWorkClasses(seed uint64) {
 	let work = driverTableSeededClasses(seed)
 	let mut ok = true
-	for kind in 0..8 {
+	for kind in 0..10 {
 		let (classesSrc, mergeSrc, attrs, want) = driverTableCase(work, kind)
 		if !slices.Equal(DriverTableFindings(classesSrc, mergeSrc, attrs), want) {
 			ok = false

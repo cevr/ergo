@@ -165,7 +165,7 @@ law AFailureOfARowVariableFailsAsItsMember(k uint8, t uint8) {
 	let other = mir.Intern(&pb.tab, named("A9"))
 	let want = []int{mir.TInt, mir.TUnit, mir.Intern(&pb.tab, named("R"))}[int(t%3)]
 	let at = mir.Pos{Def: "", File: "", Line: 0, Col: 0}
-	let mut fb = Fb{pkg: 0, file: 0, subst: []int{}, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: want, failset: []int{other}.Concat(row), open: false, params: 0, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: at, codePos: []mir.Pos{}, curPos: at, harnessFail: -1, rowed: false, withs: []capsWith{}, given: []taskGiven{}}
+	let mut fb = Fb{pkg: 0, file: 0, subst: []int{}, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: want, failset: []int{other}.Concat(row), open: false, params: 0, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, rests: Map[int, []int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: at, codePos: []mir.Pos{}, curPos: at, harnessFail: -1, rowed: false, withs: []capsWith{}, given: []taskGiven{}}
 	let l = newLocal(&fb, if ks == 1 { row[0] } else { rowArg(&pb, row) })
 	let got = coerce(&pb, &fb, l, want) catch {
 	case Refused as rf:

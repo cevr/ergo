@@ -453,7 +453,7 @@ func ergo__CloneExt(v compiler_scheck_stypes__Ext) compiler_scheck_stypes__Ext {
 	return c
 }
 
-func ergo__CloneSlice_134(v []compiler_scheck_stypes__Ext) []compiler_scheck_stypes__Ext {
+func ergo__CloneSlice_137(v []compiler_scheck_stypes__Ext) []compiler_scheck_stypes__Ext {
 	if v == nil {
 		return nil
 	}
@@ -464,7 +464,7 @@ func ergo__CloneSlice_134(v []compiler_scheck_stypes__Ext) []compiler_scheck_sty
 	return c
 }
 
-func ergo__CloneSlice_41(v [][]int) [][]int {
+func ergo__CloneSlice_44(v [][]int) [][]int {
 	if v == nil {
 		return nil
 	}
@@ -478,11 +478,11 @@ func ergo__CloneSlice_41(v [][]int) [][]int {
 func ergo__CloneForeign(v compiler_scheck_stypes__Foreign) compiler_scheck_stypes__Foreign {
 	c := v
 	c.Variants = slices.Clone(v.Variants)
-	c.VarArgs = ergo__CloneSlice_41(v.VarArgs)
+	c.VarArgs = ergo__CloneSlice_44(v.VarArgs)
 	return c
 }
 
-func ergo__CloneSlice_135(v []compiler_scheck_stypes__Foreign) []compiler_scheck_stypes__Foreign {
+func ergo__CloneSlice_138(v []compiler_scheck_stypes__Foreign) []compiler_scheck_stypes__Foreign {
 	if v == nil {
 		return nil
 	}
@@ -495,8 +495,8 @@ func ergo__CloneSlice_135(v []compiler_scheck_stypes__Foreign) []compiler_scheck
 
 func ergo__CloneTables(v compiler_scheck_sload__Tables) compiler_scheck_sload__Tables {
 	c := v
-	c.Ext = ergo__CloneSlice_134(v.Ext)
-	c.Foreign = ergo__CloneSlice_135(v.Foreign)
+	c.Ext = ergo__CloneSlice_137(v.Ext)
+	c.Foreign = ergo__CloneSlice_138(v.Foreign)
 	return c
 }
 
@@ -506,7 +506,7 @@ func ergo__CloneFile(v compiler_scheck_sbind__File) compiler_scheck_sbind__File 
 	return c
 }
 
-func ergo__CloneSlice_58(v []compiler_scheck_sbind__File) []compiler_scheck_sbind__File {
+func ergo__CloneSlice_61(v []compiler_scheck_sbind__File) []compiler_scheck_sbind__File {
 	if v == nil {
 		return nil
 	}
@@ -520,7 +520,7 @@ func ergo__CloneSlice_58(v []compiler_scheck_sbind__File) []compiler_scheck_sbin
 func ergo__CloneUnit(v compiler_scheck_sload__Unit) compiler_scheck_sload__Unit {
 	c := v
 	c.Tab = ergo__CloneTables(v.Tab)
-	c.Files = ergo__CloneSlice_58(v.Files)
+	c.Files = ergo__CloneSlice_61(v.Files)
 	c.Paths = slices.Clone(v.Paths)
 	return c
 }
@@ -531,7 +531,7 @@ func ergo__CloneFileInput(v compiler_slint__FileInput) compiler_slint__FileInput
 	return c
 }
 
-func ergo__CloneSlice_166(v []compiler_slint__FileInput) []compiler_slint__FileInput {
+func ergo__CloneSlice_169(v []compiler_slint__FileInput) []compiler_slint__FileInput {
 	if v == nil {
 		return nil
 	}
@@ -548,7 +548,7 @@ func ergo__CloneFinding(v compiler_slint__Finding) compiler_slint__Finding {
 	return c
 }
 
-func ergo__CloneSlice_167(v []compiler_slint__Finding) []compiler_slint__Finding {
+func ergo__CloneSlice_170(v []compiler_slint__Finding) []compiler_slint__Finding {
 	if v == nil {
 		return nil
 	}
@@ -561,7 +561,7 @@ func ergo__CloneSlice_167(v []compiler_slint__Finding) []compiler_slint__Finding
 
 func ergo__CloneResult(v compiler_slint__Result) compiler_slint__Result {
 	c := v
-	c.Findings = ergo__CloneSlice_167(v.Findings)
+	c.Findings = ergo__CloneSlice_170(v.Findings)
 	c.Rules = slices.Clone(v.Rules)
 	c.Suppressions = slices.Clone(v.Suppressions)
 	c.MetricReadings = slices.Clone(v.MetricReadings)
@@ -627,7 +627,7 @@ func ergo__CloneAvoidTerm(v compiler_slint__AvoidTerm) compiler_slint__AvoidTerm
 	return c
 }
 
-func ergo__CloneSlice_163(v []compiler_slint__AvoidTerm) []compiler_slint__AvoidTerm {
+func ergo__CloneSlice_166(v []compiler_slint__AvoidTerm) []compiler_slint__AvoidTerm {
 	if v == nil {
 		return nil
 	}
@@ -642,7 +642,7 @@ func ergo__CloneWordOptions(v compiler_slint__WordOptions) compiler_slint__WordO
 	c := v
 	c.Words = slices.Clone(v.Words)
 	c.Verbs = slices.Clone(v.Verbs)
-	c.Avoid = ergo__CloneSlice_163(v.Avoid)
+	c.Avoid = ergo__CloneSlice_166(v.Avoid)
 	return c
 }
 
@@ -718,7 +718,7 @@ func slices__WithCapacityMono_i1177675196(n int) []compiler_scheck_sload__Unit {
 
 func ergo__ClonePackage(v compiler_scheck_stask__Package) compiler_scheck_stask__Package {
 	c := v
-	c.Files = ergo__CloneSlice_58(v.Files)
+	c.Files = ergo__CloneSlice_61(v.Files)
 	return c
 }
 
@@ -834,7 +834,7 @@ func ergo__CloneClaimLayout(v compiler_scheck_sstore__ClaimLayout) compiler_sche
 	return c
 }
 
-func ergo__CloneSlice_126(v []compiler_scheck_sstore__ClaimLayout) []compiler_scheck_sstore__ClaimLayout {
+func ergo__CloneSlice_129(v []compiler_scheck_sstore__ClaimLayout) []compiler_scheck_sstore__ClaimLayout {
 	if v == nil {
 		return nil
 	}
@@ -845,21 +845,21 @@ func ergo__CloneSlice_126(v []compiler_scheck_sstore__ClaimLayout) []compiler_sc
 	return c
 }
 
-func ergo__CloneSlice_28(v [][]compiler_scheck_sstore__ClaimLayout) [][]compiler_scheck_sstore__ClaimLayout {
+func ergo__CloneSlice_31(v [][]compiler_scheck_sstore__ClaimLayout) [][]compiler_scheck_sstore__ClaimLayout {
 	if v == nil {
 		return nil
 	}
 	c := make([][]compiler_scheck_sstore__ClaimLayout, len(v))
 	for i, e := range v {
-		c[i] = ergo__CloneSlice_126(e)
+		c[i] = ergo__CloneSlice_129(e)
 	}
 	return c
 }
 
 func ergo__CloneSide_8(v dense__Side[compiler_scheck_sstore__TKey, []compiler_scheck_sstore__ClaimLayout]) dense__Side[compiler_scheck_sstore__TKey, []compiler_scheck_sstore__ClaimLayout] {
 	c := v
-	c.xs = ergo__CloneSlice_28(v.xs)
-	c.zero = ergo__CloneSlice_126(v.zero)
+	c.xs = ergo__CloneSlice_31(v.xs)
+	c.zero = ergo__CloneSlice_129(v.zero)
 	return c
 }
 
@@ -875,7 +875,7 @@ func ergo__CloneCol_11(v dense__Col[compiler_scheck_sstore__FunctionClaim, dense
 	return c
 }
 
-func ergo__CloneSlice_14(v [][]bool) [][]bool {
+func ergo__CloneSlice_16(v [][]bool) [][]bool {
 	if v == nil {
 		return nil
 	}
@@ -888,17 +888,17 @@ func ergo__CloneSlice_14(v [][]bool) [][]bool {
 
 func ergo__CloneCol_7(v dense__Col[compiler_scheck_sstore__FunctionClaim, []bool]) dense__Col[compiler_scheck_sstore__FunctionClaim, []bool] {
 	c := v
-	c.xs = ergo__CloneSlice_14(v.xs)
+	c.xs = ergo__CloneSlice_16(v.xs)
 	return c
 }
 
 func ergo__CloneCol_9(v dense__Col[compiler_scheck_sstore__FunctionClaim, []int]) dense__Col[compiler_scheck_sstore__FunctionClaim, []int] {
 	c := v
-	c.xs = ergo__CloneSlice_41(v.xs)
+	c.xs = ergo__CloneSlice_44(v.xs)
 	return c
 }
 
-func ergo__CloneSlice_29(v [][]compiler_scheck_sstore__ClaimTerm) [][]compiler_scheck_sstore__ClaimTerm {
+func ergo__CloneSlice_32(v [][]compiler_scheck_sstore__ClaimTerm) [][]compiler_scheck_sstore__ClaimTerm {
 	if v == nil {
 		return nil
 	}
@@ -909,24 +909,24 @@ func ergo__CloneSlice_29(v [][]compiler_scheck_sstore__ClaimTerm) [][]compiler_s
 	return c
 }
 
-func ergo__CloneSlice_12(v [][][]compiler_scheck_sstore__ClaimTerm) [][][]compiler_scheck_sstore__ClaimTerm {
+func ergo__CloneSlice_14(v [][][]compiler_scheck_sstore__ClaimTerm) [][][]compiler_scheck_sstore__ClaimTerm {
 	if v == nil {
 		return nil
 	}
 	c := make([][][]compiler_scheck_sstore__ClaimTerm, len(v))
 	for i, e := range v {
-		c[i] = ergo__CloneSlice_29(e)
+		c[i] = ergo__CloneSlice_32(e)
 	}
 	return c
 }
 
 func ergo__CloneCol_6(v dense__Col[compiler_scheck_sstore__FunctionClaim, [][]compiler_scheck_sstore__ClaimTerm]) dense__Col[compiler_scheck_sstore__FunctionClaim, [][]compiler_scheck_sstore__ClaimTerm] {
 	c := v
-	c.xs = ergo__CloneSlice_12(v.xs)
+	c.xs = ergo__CloneSlice_14(v.xs)
 	return c
 }
 
-func ergo__CloneSlice_30(v [][]compiler_scheck_sstore__FunctionMember) [][]compiler_scheck_sstore__FunctionMember {
+func ergo__CloneSlice_33(v [][]compiler_scheck_sstore__FunctionMember) [][]compiler_scheck_sstore__FunctionMember {
 	if v == nil {
 		return nil
 	}
@@ -939,7 +939,7 @@ func ergo__CloneSlice_30(v [][]compiler_scheck_sstore__FunctionMember) [][]compi
 
 func ergo__CloneCol_8(v dense__Col[compiler_scheck_sstore__FunctionClaim, []compiler_scheck_sstore__FunctionMember]) dense__Col[compiler_scheck_sstore__FunctionClaim, []compiler_scheck_sstore__FunctionMember] {
 	c := v
-	c.xs = ergo__CloneSlice_30(v.xs)
+	c.xs = ergo__CloneSlice_33(v.xs)
 	return c
 }
 
@@ -949,7 +949,7 @@ func ergo__CloneCol_10(v dense__Col[compiler_scheck_sstore__FunctionClaim, bool]
 	return c
 }
 
-func ergo__CloneSlice_35(v [][]dense__ID[compiler_scheck_sstore__FunctionClaim]) [][]dense__ID[compiler_scheck_sstore__FunctionClaim] {
+func ergo__CloneSlice_38(v [][]dense__ID[compiler_scheck_sstore__FunctionClaim]) [][]dense__ID[compiler_scheck_sstore__FunctionClaim] {
 	if v == nil {
 		return nil
 	}
@@ -962,7 +962,7 @@ func ergo__CloneSlice_35(v [][]dense__ID[compiler_scheck_sstore__FunctionClaim])
 
 func ergo__CloneSide_9(v dense__Side[compiler_scheck_sstore__TKey, []dense__ID[compiler_scheck_sstore__FunctionClaim]]) dense__Side[compiler_scheck_sstore__TKey, []dense__ID[compiler_scheck_sstore__FunctionClaim]] {
 	c := v
-	c.xs = ergo__CloneSlice_35(v.xs)
+	c.xs = ergo__CloneSlice_38(v.xs)
 	c.zero = slices.Clone(v.zero)
 	return c
 }
@@ -1308,7 +1308,7 @@ func strings__ReplaceAll(s string, old string, repl string) string {
 
 // compiler_scheck_stypes__WithUnions copies its owned arguments into ergo__compiler_scheck_stypes__WithUnionsOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_stypes__WithUnions(foreign []compiler_scheck_stypes__Foreign, text string) []compiler_scheck_stypes__Foreign {
-	/*line check/types/resolve.ergo:189:5*/ return ergo__compiler_scheck_stypes__WithUnionsOwned(ergo__CloneSlice_135(foreign), text)
+	/*line check/types/resolve.ergo:189:5*/ return ergo__compiler_scheck_stypes__WithUnionsOwned(ergo__CloneSlice_138(foreign), text)
 }
 
 //line compiler.go:1119
@@ -1388,8 +1388,8 @@ func ergo__CloneSide_3(v dense__Side[compiler_scheck_sstore__Decl, int]) dense__
 func ergo__CloneKinds(v compiler_scheck_stypes__Kinds) compiler_scheck_stypes__Kinds {
 	c := v
 	c.Names = slices.Clone(v.Names)
-	c.Of = ergo__CloneSlice_41(v.Of)
-	c.Raw = ergo__CloneSlice_41(v.Raw)
+	c.Of = ergo__CloneSlice_44(v.Of)
+	c.Raw = ergo__CloneSlice_44(v.Raw)
 	c.at = ergo__CloneSide_3(v.at)
 	c.aliased = ergo__CloneStrings(v.aliased)
 	return c
@@ -1402,7 +1402,7 @@ func ergo__CloneFuncKinds(v compiler_scheck_stypes__FuncKinds) compiler_scheck_s
 	return c
 }
 
-func ergo__CloneSlice_136(v []compiler_scheck_stypes__FuncKinds) []compiler_scheck_stypes__FuncKinds {
+func ergo__CloneSlice_139(v []compiler_scheck_stypes__FuncKinds) []compiler_scheck_stypes__FuncKinds {
 	if v == nil {
 		return nil
 	}
@@ -1427,7 +1427,7 @@ func ergo__CloneRec(v compiler_scheck_sexpr__Rec) compiler_scheck_sexpr__Rec {
 	return c
 }
 
-func ergo__CloneSlice_77(v []compiler_scheck_sexpr__Rec) []compiler_scheck_sexpr__Rec {
+func ergo__CloneSlice_80(v []compiler_scheck_sexpr__Rec) []compiler_scheck_sexpr__Rec {
 	if v == nil {
 		return nil
 	}
@@ -1440,14 +1440,14 @@ func ergo__CloneSlice_77(v []compiler_scheck_sexpr__Rec) []compiler_scheck_sexpr
 
 // compiler_scheck_sexpr__Load copies its owned arguments into ergo__compiler_scheck_sexpr__LoadOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_sexpr__Load(env *ergo__Env, s *compiler_scheck_sstore__Store, files []compiler_scheck_sbind__File, u compiler_scheck_sbind__Uses, ps compiler_scheck_sbind__Parents, ext0 []compiler_scheck_stypes__Ext, foreign0 []compiler_scheck_stypes__Foreign, deps []compiler_scheck_stypes__Iface, prelude_1 bool) compiler_scheck_sexpr__Pkg {
-	/*line check/expr/pkg.ergo:715:5*/ return ergo__compiler_scheck_sexpr__LoadOwned(env, s, files, u, ps, ergo__CloneSlice_134(ext0), ergo__CloneSlice_135(foreign0), deps, prelude_1)
+	/*line check/expr/pkg.ergo:715:5*/ return ergo__compiler_scheck_sexpr__LoadOwned(env, s, files, u, ps, ergo__CloneSlice_137(ext0), ergo__CloneSlice_138(foreign0), deps, prelude_1)
 }
 
 //line compiler.go:1220
 
 // compiler_scheck_stypes__Interface copies its owned arguments into ergo__compiler_scheck_stypes__InterfaceOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_stypes__Interface(env *ergo__Env, s compiler_scheck_sstore__Store, files []compiler_ssyntax__Parsed, kinds compiler_scheck_stypes__Kinds, ext []compiler_scheck_stypes__Ext, foreign []compiler_scheck_stypes__Foreign, deps []compiler_scheck_stypes__Iface) compiler_scheck_stypes__Iface {
-	/*line check/types/program.ergo:150:5*/ return ergo__compiler_scheck_stypes__InterfaceOwned(env, s, files, kinds, ext, ergo__CloneSlice_135(foreign), deps)
+	/*line check/types/program.ergo:150:5*/ return ergo__compiler_scheck_stypes__InterfaceOwned(env, s, files, kinds, ext, ergo__CloneSlice_138(foreign), deps)
 }
 
 //line compiler.go:1223
@@ -2122,14 +2122,14 @@ func (x tasks__Policy) ErgoVariant() string {
 
 // compiler_scheck_stypes__WithReach copies its owned arguments into ergo__compiler_scheck_stypes__WithReachOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_stypes__WithReach(foreign []compiler_scheck_stypes__Foreign, s compiler_scheck_sstore__Store, deps []compiler_scheck_stypes__Iface) []compiler_scheck_stypes__Foreign {
-	/*line check/types/program.ergo:419:5*/ return ergo__compiler_scheck_stypes__WithReachOwned(ergo__CloneSlice_135(foreign), s, deps)
+	/*line check/types/program.ergo:419:5*/ return ergo__compiler_scheck_stypes__WithReachOwned(ergo__CloneSlice_138(foreign), s, deps)
 }
 
 //line compiler.go:1562
 
 // compiler_scheck_stypes__WithAliases copies its owned arguments into ergo__compiler_scheck_stypes__WithAliasesOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_stypes__WithAliases(foreign []compiler_scheck_stypes__Foreign, s compiler_scheck_sstore__Store, deps []compiler_scheck_stypes__Iface) []compiler_scheck_stypes__Foreign {
-	/*line check/types/program.ergo:328:5*/ return ergo__compiler_scheck_stypes__WithAliasesOwned(ergo__CloneSlice_135(foreign), s, deps)
+	/*line check/types/program.ergo:328:5*/ return ergo__compiler_scheck_stypes__WithAliasesOwned(ergo__CloneSlice_138(foreign), s, deps)
 }
 
 //line compiler.go:1565
@@ -2141,7 +2141,7 @@ func ergo__Clonegen(v compiler_scheck_stypes__gen) compiler_scheck_stypes__gen {
 	return c
 }
 
-func ergo__CloneSlice_147(v []compiler_scheck_stypes__gen) []compiler_scheck_stypes__gen {
+func ergo__CloneSlice_150(v []compiler_scheck_stypes__gen) []compiler_scheck_stypes__gen {
 	if v == nil {
 		return nil
 	}
@@ -2160,7 +2160,7 @@ func ergo__CloneRoleMember(v compiler_scheck_stypes__RoleMember) compiler_scheck
 	return c
 }
 
-func ergo__CloneSlice_143(v []compiler_scheck_stypes__RoleMember) []compiler_scheck_stypes__RoleMember {
+func ergo__CloneSlice_146(v []compiler_scheck_stypes__RoleMember) []compiler_scheck_stypes__RoleMember {
 	if v == nil {
 		return nil
 	}
@@ -2174,12 +2174,12 @@ func ergo__CloneSlice_143(v []compiler_scheck_stypes__RoleMember) []compiler_sch
 func ergo__CloneRole(v compiler_scheck_stypes__Role) compiler_scheck_stypes__Role {
 	c := v
 	c.Params = slices.Clone(v.Params)
-	c.Members = ergo__CloneSlice_143(v.Members)
+	c.Members = ergo__CloneSlice_146(v.Members)
 	c.Includes = slices.Clone(v.Includes)
 	return c
 }
 
-func ergo__CloneSlice_142(v []compiler_scheck_stypes__Role) []compiler_scheck_stypes__Role {
+func ergo__CloneSlice_145(v []compiler_scheck_stypes__Role) []compiler_scheck_stypes__Role {
 	if v == nil {
 		return nil
 	}
@@ -2194,7 +2194,7 @@ func ergo__CloneClaimHead(v compiler_scheck_sstore__ClaimHead) compiler_scheck_s
 	c := v
 	c.Binds = slices.Clone(v.Binds)
 	c.Positions = slices.Clone(v.Positions)
-	c.Bounds = ergo__CloneSlice_29(v.Bounds)
+	c.Bounds = ergo__CloneSlice_32(v.Bounds)
 	c.Members = slices.Clone(v.Members)
 	return c
 }
@@ -2206,7 +2206,7 @@ func ergo__ClonefunctionHead(v compiler_scheck_stypes__functionHead) compiler_sc
 	return c
 }
 
-func ergo__CloneSlice_146(v []compiler_scheck_stypes__functionHead) []compiler_scheck_stypes__functionHead {
+func ergo__CloneSlice_149(v []compiler_scheck_stypes__functionHead) []compiler_scheck_stypes__functionHead {
 	if v == nil {
 		return nil
 	}
@@ -2220,11 +2220,11 @@ func ergo__CloneSlice_146(v []compiler_scheck_stypes__functionHead) []compiler_s
 func ergo__ClonefunctionGroup(v compiler_scheck_stypes__functionGroup) compiler_scheck_stypes__functionGroup {
 	c := v
 	c.head = ergo__ClonefunctionHead(v.head)
-	c.members = ergo__CloneSlice_146(v.members)
+	c.members = ergo__CloneSlice_149(v.members)
 	return c
 }
 
-func ergo__CloneSlice_145(v []compiler_scheck_stypes__functionGroup) []compiler_scheck_stypes__functionGroup {
+func ergo__CloneSlice_148(v []compiler_scheck_stypes__functionGroup) []compiler_scheck_stypes__functionGroup {
 	if v == nil {
 		return nil
 	}
@@ -2291,7 +2291,7 @@ func dense__IDOptOfMono_i4128569600(id dense__ID[compiler_scheck_sstore__TKey]) 
 
 // compiler_scheck_sexpr__opTypes copies its owned arguments into ergo__compiler_scheck_sexpr__opTypesOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_sexpr__opTypes(env *ergo__Env, s *compiler_scheck_sstore__Store, p compiler_ssyntax__Parsed, parsed []compiler_ssyntax__Parsed, kinds compiler_scheck_stypes__Kinds, ext []compiler_scheck_stypes__Ext, foreign []compiler_scheck_stypes__Foreign, deps []compiler_scheck_stypes__Iface, recs []compiler_scheck_sexpr__Rec) []compiler_scheck_sexpr__Rec {
-	/*line check/expr/pkg.ergo:577:5*/ return ergo__compiler_scheck_sexpr__opTypesOwned(env, s, p, parsed, kinds, ext, foreign, deps, ergo__CloneSlice_77(recs))
+	/*line check/expr/pkg.ergo:577:5*/ return ergo__compiler_scheck_sexpr__opTypesOwned(env, s, p, parsed, kinds, ext, foreign, deps, ergo__CloneSlice_80(recs))
 }
 
 //line compiler.go:1685
@@ -2400,7 +2400,7 @@ func ergo__CloneparamCons(v compiler_scheck_sexpr__paramCons) compiler_scheck_se
 	return c
 }
 
-func ergo__CloneSlice_91(v []compiler_scheck_sexpr__paramCons) []compiler_scheck_sexpr__paramCons {
+func ergo__CloneSlice_94(v []compiler_scheck_sexpr__paramCons) []compiler_scheck_sexpr__paramCons {
 	if v == nil {
 		return nil
 	}
@@ -2414,7 +2414,7 @@ func ergo__CloneSlice_91(v []compiler_scheck_sexpr__paramCons) []compiler_scheck
 func ergo__ClonedeclFact(v compiler_scheck_sexpr__declFact) compiler_scheck_sexpr__declFact {
 	c := v
 	c.variants = slices.Clone(v.variants)
-	c.params = ergo__CloneSlice_91(v.params)
+	c.params = ergo__CloneSlice_94(v.params)
 	c.claims = slices.Clone(v.claims)
 	return c
 }
@@ -2428,7 +2428,7 @@ func ergo__CloneTypeHead(v compiler_scheck_sexpr__TypeHead) compiler_scheck_sexp
 	return c
 }
 
-func ergo__CloneSlice_45(v [][]uint32) [][]uint32 {
+func ergo__CloneSlice_48(v [][]uint32) [][]uint32 {
 	if v == nil {
 		return nil
 	}
@@ -3329,7 +3329,7 @@ func dense__CountIDAtMono_i2382804285(c dense__Count[compiler_scheck_sstore__PNo
 
 //line compiler.go:1959
 
-func ergo__CloneSlice_191(v []compiler_ssyntax__Parsed) []compiler_ssyntax__Parsed {
+func ergo__CloneSlice_194(v []compiler_ssyntax__Parsed) []compiler_ssyntax__Parsed {
 	if v == nil {
 		return nil
 	}
@@ -3344,11 +3344,11 @@ func ergo__CloneIfaceDecl(v compiler_scheck_stypes__IfaceDecl) compiler_scheck_s
 	c := v
 	c.Kinds = slices.Clone(v.Kinds)
 	c.Variants = slices.Clone(v.Variants)
-	c.VarArgs = ergo__CloneSlice_41(v.VarArgs)
+	c.VarArgs = ergo__CloneSlice_44(v.VarArgs)
 	return c
 }
 
-func ergo__CloneSlice_139(v []compiler_scheck_stypes__IfaceDecl) []compiler_scheck_stypes__IfaceDecl {
+func ergo__CloneSlice_142(v []compiler_scheck_stypes__IfaceDecl) []compiler_scheck_stypes__IfaceDecl {
 	if v == nil {
 		return nil
 	}
@@ -3365,7 +3365,7 @@ func ergo__CloneReexport(v compiler_scheck_stypes__Reexport) compiler_scheck_sty
 	return c
 }
 
-func ergo__CloneSlice_141(v []compiler_scheck_stypes__Reexport) []compiler_scheck_stypes__Reexport {
+func ergo__CloneSlice_144(v []compiler_scheck_stypes__Reexport) []compiler_scheck_stypes__Reexport {
 	if v == nil {
 		return nil
 	}
@@ -3382,7 +3382,7 @@ func ergo__CloneDeclSet(v compiler_scheck_stypes__DeclSet) compiler_scheck_stype
 	return c
 }
 
-func ergo__CloneSlice_132(v []compiler_scheck_stypes__DeclSet) []compiler_scheck_stypes__DeclSet {
+func ergo__CloneSlice_135(v []compiler_scheck_stypes__DeclSet) []compiler_scheck_stypes__DeclSet {
 	if v == nil {
 		return nil
 	}
@@ -3400,7 +3400,7 @@ func ergo__CloneWireForm(v compiler_scheck_stypes__WireForm) compiler_scheck_sty
 	return c
 }
 
-func ergo__CloneSlice_144(v []compiler_scheck_stypes__WireForm) []compiler_scheck_stypes__WireForm {
+func ergo__CloneSlice_147(v []compiler_scheck_stypes__WireForm) []compiler_scheck_stypes__WireForm {
 	if v == nil {
 		return nil
 	}
@@ -3413,21 +3413,21 @@ func ergo__CloneSlice_144(v []compiler_scheck_stypes__WireForm) []compiler_schec
 
 func ergo__CloneIface(v compiler_scheck_stypes__Iface) compiler_scheck_stypes__Iface {
 	c := v
-	c.Decls = ergo__CloneSlice_139(v.Decls)
+	c.Decls = ergo__CloneSlice_142(v.Decls)
 	c.Types = ergo__CloneStore(v.Types)
-	c.Roles = ergo__CloneSlice_142(v.Roles)
-	c.Claims = ergo__CloneSlice_28(v.Claims)
-	c.Foreign = ergo__CloneSlice_135(v.Foreign)
+	c.Roles = ergo__CloneSlice_145(v.Roles)
+	c.Claims = ergo__CloneSlice_31(v.Claims)
+	c.Foreign = ergo__CloneSlice_138(v.Foreign)
 	c.Refs = slices.Clone(v.Refs)
-	c.Reexports = ergo__CloneSlice_141(v.Reexports)
-	c.Reach = ergo__CloneSlice_135(v.Reach)
+	c.Reexports = ergo__CloneSlice_144(v.Reexports)
+	c.Reach = ergo__CloneSlice_138(v.Reach)
 	c.ReachRoles = slices.Clone(v.ReachRoles)
-	c.Sets = ergo__CloneSlice_132(v.Sets)
-	c.Wires = ergo__CloneSlice_144(v.Wires)
+	c.Sets = ergo__CloneSlice_135(v.Sets)
+	c.Wires = ergo__CloneSlice_147(v.Wires)
 	return c
 }
 
-func ergo__CloneSlice_138(v []compiler_scheck_stypes__Iface) []compiler_scheck_stypes__Iface {
+func ergo__CloneSlice_141(v []compiler_scheck_stypes__Iface) []compiler_scheck_stypes__Iface {
 	if v == nil {
 		return nil
 	}
@@ -3443,10 +3443,10 @@ func ergo__CloneEnv(v compiler_scheck_stypes__Env_1) compiler_scheck_stypes__Env
 	c.p = ergo__CloneParsed(v.p)
 	c.params = slices.Clone(v.params)
 	c.kinds = ergo__CloneKinds(v.kinds)
-	c.ext = ergo__CloneSlice_134(v.ext)
-	c.foreign = ergo__CloneSlice_135(v.foreign)
-	c.files = ergo__CloneSlice_191(v.files)
-	c.deps = ergo__CloneSlice_138(v.deps)
+	c.ext = ergo__CloneSlice_137(v.ext)
+	c.foreign = ergo__CloneSlice_138(v.foreign)
+	c.files = ergo__CloneSlice_194(v.files)
+	c.deps = ergo__CloneSlice_141(v.deps)
 	c.selfBounds = slices.Clone(v.selfBounds)
 	c.wired = slices.Clone(v.wired)
 	return c
@@ -3559,7 +3559,7 @@ func ergo__CloneInst(v compiler_scheck_sexpr__Inst) compiler_scheck_sexpr__Inst 
 	return c
 }
 
-func ergo__CloneSlice_75(v []compiler_scheck_sexpr__Inst) []compiler_scheck_sexpr__Inst {
+func ergo__CloneSlice_78(v []compiler_scheck_sexpr__Inst) []compiler_scheck_sexpr__Inst {
 	if v == nil {
 		return nil
 	}
@@ -3576,7 +3576,7 @@ func ergo__CloneCallTo(v compiler_scheck_sexpr__CallTo) compiler_scheck_sexpr__C
 	return c
 }
 
-func ergo__CloneSlice_69(v []compiler_scheck_sexpr__CallTo) []compiler_scheck_sexpr__CallTo {
+func ergo__CloneSlice_72(v []compiler_scheck_sexpr__CallTo) []compiler_scheck_sexpr__CallTo {
 	if v == nil {
 		return nil
 	}
@@ -3593,7 +3593,7 @@ func ergo__CloneBlockRow(v compiler_scheck_sexpr__BlockRow) compiler_scheck_sexp
 	return c
 }
 
-func ergo__CloneSlice_67(v []compiler_scheck_sexpr__BlockRow) []compiler_scheck_sexpr__BlockRow {
+func ergo__CloneSlice_70(v []compiler_scheck_sexpr__BlockRow) []compiler_scheck_sexpr__BlockRow {
 	if v == nil {
 		return nil
 	}
@@ -3610,7 +3610,7 @@ func ergo__CloneDecodeRow(v compiler_scheck_sexpr__DecodeRow) compiler_scheck_se
 	return c
 }
 
-func ergo__CloneSlice_71(v []compiler_scheck_sexpr__DecodeRow) []compiler_scheck_sexpr__DecodeRow {
+func ergo__CloneSlice_74(v []compiler_scheck_sexpr__DecodeRow) []compiler_scheck_sexpr__DecodeRow {
 	if v == nil {
 		return nil
 	}
@@ -3627,7 +3627,7 @@ func ergo__CloneBuiltinCall(v compiler_scheck_sexpr__BuiltinCall) compiler_schec
 	return c
 }
 
-func ergo__CloneSlice_68(v []compiler_scheck_sexpr__BuiltinCall) []compiler_scheck_sexpr__BuiltinCall {
+func ergo__CloneSlice_71(v []compiler_scheck_sexpr__BuiltinCall) []compiler_scheck_sexpr__BuiltinCall {
 	if v == nil {
 		return nil
 	}
@@ -3656,7 +3656,7 @@ func ergo__ClonetryRow(v compiler_scheck_sexpr__tryRow) compiler_scheck_sexpr__t
 	return c
 }
 
-func ergo__CloneSlice_92(v []compiler_scheck_sexpr__tryRow) []compiler_scheck_sexpr__tryRow {
+func ergo__CloneSlice_95(v []compiler_scheck_sexpr__tryRow) []compiler_scheck_sexpr__tryRow {
 	if v == nil {
 		return nil
 	}
@@ -3673,7 +3673,7 @@ func ergo__CloneuseRow(v compiler_scheck_sexpr__useRow) compiler_scheck_sexpr__u
 	return c
 }
 
-func ergo__CloneSlice_93(v []compiler_scheck_sexpr__useRow) []compiler_scheck_sexpr__useRow {
+func ergo__CloneSlice_96(v []compiler_scheck_sexpr__useRow) []compiler_scheck_sexpr__useRow {
 	if v == nil {
 		return nil
 	}
@@ -3693,8 +3693,8 @@ func ergo__CloneTyper(v compiler_scheck_sexpr__Typer) compiler_scheck_sexpr__Typ
 	c.LookupDiags = slices.Clone(v.LookupDiags)
 	c.ExactDiags = slices.Clone(v.ExactDiags)
 	c.UsedImports = slices.Clone(v.UsedImports)
-	c.Insts = ergo__CloneSlice_75(v.Insts)
-	c.Calls = ergo__CloneSlice_69(v.Calls)
+	c.Insts = ergo__CloneSlice_78(v.Insts)
+	c.Calls = ergo__CloneSlice_72(v.Calls)
 	c.Caps = slices.Clone(v.Caps)
 	c.Convs = slices.Clone(v.Convs)
 	c.MachineConvs = slices.Clone(v.MachineConvs)
@@ -3702,24 +3702,24 @@ func ergo__CloneTyper(v compiler_scheck_sexpr__Typer) compiler_scheck_sexpr__Typ
 	c.Narrows = slices.Clone(v.Narrows)
 	c.convHi = slices.Clone(v.convHi)
 	c.Lits = slices.Clone(v.Lits)
-	c.BlockRows = ergo__CloneSlice_67(v.BlockRows)
-	c.Decodes = ergo__CloneSlice_71(v.Decodes)
-	c.Wired = ergo__CloneSlice_71(v.Wired)
-	c.WiredNeeds = ergo__CloneSlice_71(v.WiredNeeds)
-	c.WiredDecodeByNeeds = ergo__CloneSlice_71(v.WiredDecodeByNeeds)
-	c.Builds = ergo__CloneSlice_71(v.Builds)
-	c.Headers = ergo__CloneSlice_71(v.Headers)
-	c.Provides = ergo__CloneSlice_71(v.Provides)
+	c.BlockRows = ergo__CloneSlice_70(v.BlockRows)
+	c.Decodes = ergo__CloneSlice_74(v.Decodes)
+	c.Wired = ergo__CloneSlice_74(v.Wired)
+	c.WiredNeeds = ergo__CloneSlice_74(v.WiredNeeds)
+	c.WiredDecodeByNeeds = ergo__CloneSlice_74(v.WiredDecodeByNeeds)
+	c.Builds = ergo__CloneSlice_74(v.Builds)
+	c.Headers = ergo__CloneSlice_74(v.Headers)
+	c.Provides = ergo__CloneSlice_74(v.Provides)
 	c.Outside = slices.Clone(v.Outside)
-	c.Builtins = ergo__CloneSlice_68(v.Builtins)
+	c.Builtins = ergo__CloneSlice_71(v.Builtins)
 	c.defs = ergo__CloneCol_14(v.defs)
 	c.lets = slices.Clone(v.lets)
 	c.letState = slices.Clone(v.letState)
 	c.letAt = maps.Clone(v.letAt)
 	c.frame = ergo__CloneFrame(v.frame)
 	c.badNodes = slices.Clone(v.badNodes)
-	c.tries = ergo__CloneSlice_92(v.tries)
-	c.usesStack = ergo__CloneSlice_93(v.usesStack)
+	c.tries = ergo__CloneSlice_95(v.tries)
+	c.usesStack = ergo__CloneSlice_96(v.usesStack)
 	c.valueCalls = slices.Clone(v.valueCalls)
 	c.refusedTypes = slices.Clone(v.refusedTypes)
 	return c
@@ -3839,7 +3839,7 @@ func ergo__CloneunionShapeDecl(v compiler_slint__unionShapeDecl) compiler_slint_
 	return c
 }
 
-func ergo__CloneSlice_184(v []compiler_slint__unionShapeDecl) []compiler_slint__unionShapeDecl {
+func ergo__CloneSlice_187(v []compiler_slint__unionShapeDecl) []compiler_slint__unionShapeDecl {
 	if v == nil {
 		return nil
 	}
@@ -5035,7 +5035,7 @@ func ergo__CloneTestCopy(v compiler_slint__TestCopy) compiler_slint__TestCopy {
 	return c
 }
 
-func ergo__CloneSlice_173(v []compiler_slint__TestCopy) []compiler_slint__TestCopy {
+func ergo__CloneSlice_176(v []compiler_slint__TestCopy) []compiler_slint__TestCopy {
 	if v == nil {
 		return nil
 	}
@@ -5720,7 +5720,7 @@ func ergo__ClonecopyOf(v compiler_slint__copyOf) compiler_slint__copyOf {
 	return c
 }
 
-func ergo__CloneSlice_178(v []compiler_slint__copyOf) []compiler_slint__copyOf {
+func ergo__CloneSlice_181(v []compiler_slint__copyOf) []compiler_slint__copyOf {
 	if v == nil {
 		return nil
 	}
@@ -5928,7 +5928,7 @@ func ergo__CloneParents(v compiler_scheck_sbind__Parents) compiler_scheck_sbind_
 	return c
 }
 
-func ergo__CloneSlice_34(v [][]compiler_ssemhash__Spot) [][]compiler_ssemhash__Spot {
+func ergo__CloneSlice_37(v [][]compiler_ssemhash__Spot) [][]compiler_ssemhash__Spot {
 	if v == nil {
 		return nil
 	}
@@ -5944,7 +5944,7 @@ func ergo__Clonewalker_3(v compiler_ssemhash__walker) compiler_ssemhash__walker 
 	c.s = ergo__CloneStore(v.s)
 	c.u = ergo__CloneUses(v.u)
 	c.ps = ergo__CloneParents(v.ps)
-	c.files = ergo__CloneSlice_58(v.files)
+	c.files = ergo__CloneSlice_61(v.files)
 	c.x = slices.Clone(v.x)
 	c.sh = slices.Clone(v.sh)
 	c.o = slices.Clone(v.o)
@@ -5957,7 +5957,7 @@ func ergo__Clonewalker_3(v compiler_ssemhash__walker) compiler_ssemhash__walker 
 	c.exact = slices.Clone(v.exact)
 	c.shape = slices.Clone(v.shape)
 	c.openOf = slices.Clone(v.openOf)
-	c.spotsOf = ergo__CloneSlice_34(v.spotsOf)
+	c.spotsOf = ergo__CloneSlice_37(v.spotsOf)
 	c.inPart = slices.Clone(v.inPart)
 	c.own = slices.Clone(v.own)
 	c.imports = maps.Clone(v.imports)
@@ -7414,8 +7414,8 @@ func slices__RepeatMono_i2957449275(xs [][]uint8, n int) [][]uint8 {
 
 func ergo__CloneUnitInput(v compiler_slint__UnitInput) compiler_slint__UnitInput {
 	c := v
-	c.Files = ergo__CloneSlice_166(v.Files)
-	c.BindFiles = ergo__CloneSlice_58(v.BindFiles)
+	c.Files = ergo__CloneSlice_169(v.Files)
+	c.BindFiles = ergo__CloneSlice_61(v.BindFiles)
 	return c
 }
 
@@ -8388,7 +8388,7 @@ func ergo__ClonerecordShape(v compiler_slint__recordShape) compiler_slint__recor
 	return c
 }
 
-func ergo__CloneSlice_44(v [][]string) [][]string {
+func ergo__CloneSlice_47(v [][]string) [][]string {
 	if v == nil {
 		return nil
 	}
@@ -8402,7 +8402,7 @@ func ergo__CloneSlice_44(v [][]string) [][]string {
 func ergo__ClonewtLaw(v compiler_slint__wtLaw) compiler_slint__wtLaw {
 	c := v
 	c.params = slices.Clone(v.params)
-	c.domains = ergo__CloneSlice_44(v.domains)
+	c.domains = ergo__CloneSlice_47(v.domains)
 	return c
 }
 
@@ -8990,7 +8990,7 @@ func (p codegraph__place) tangleNode() int {
 
 //line compiler.go:3735
 
-func ergo__CloneSlice_177(v []compiler_slint__bareSite) []compiler_slint__bareSite {
+func ergo__CloneSlice_180(v []compiler_slint__bareSite) []compiler_slint__bareSite {
 	if v == nil {
 		return nil
 	}
@@ -9870,7 +9870,7 @@ func ergo__CloneeqWork(v compiler_scheck_sexpr__eqWork) compiler_scheck_sexpr__e
 	return c
 }
 
-func ergo__CloneSlice_83(v []compiler_scheck_sexpr__eqWork) []compiler_scheck_sexpr__eqWork {
+func ergo__CloneSlice_86(v []compiler_scheck_sexpr__eqWork) []compiler_scheck_sexpr__eqWork {
 	if v == nil {
 		return nil
 	}
@@ -9887,7 +9887,7 @@ func ergo__ClonemcResolved(v compiler_scheck_sexpr__mcResolved) compiler_scheck_
 	return c
 }
 
-func ergo__CloneSlice_21(v [][]compiler_scheck_sexpr__mcCell) [][]compiler_scheck_sexpr__mcCell {
+func ergo__CloneSlice_24(v [][]compiler_scheck_sexpr__mcCell) [][]compiler_scheck_sexpr__mcCell {
 	if v == nil {
 		return nil
 	}
@@ -9908,7 +9908,7 @@ func ergo__ClonemcColInfo(v compiler_scheck_sexpr__mcColInfo) compiler_scheck_se
 	return c
 }
 
-func ergo__CloneSlice_87(v []compiler_scheck_sexpr__mcColInfo) []compiler_scheck_sexpr__mcColInfo {
+func ergo__CloneSlice_90(v []compiler_scheck_sexpr__mcColInfo) []compiler_scheck_sexpr__mcColInfo {
 	if v == nil {
 		return nil
 	}
@@ -9925,7 +9925,7 @@ func ergo__ClonemcPatNode(v compiler_scheck_sexpr__mcPatNode) compiler_scheck_se
 	return c
 }
 
-func ergo__CloneSlice_88(v []compiler_scheck_sexpr__mcPatNode) []compiler_scheck_sexpr__mcPatNode {
+func ergo__CloneSlice_91(v []compiler_scheck_sexpr__mcPatNode) []compiler_scheck_sexpr__mcPatNode {
 	if v == nil {
 		return nil
 	}
@@ -9938,8 +9938,8 @@ func ergo__CloneSlice_88(v []compiler_scheck_sexpr__mcPatNode) []compiler_scheck
 
 func ergo__ClonemcPatSpace(v compiler_scheck_sexpr__mcPatSpace) compiler_scheck_sexpr__mcPatSpace {
 	c := v
-	c.cols = ergo__CloneSlice_87(v.cols)
-	c.pats = ergo__CloneSlice_88(v.pats)
+	c.cols = ergo__CloneSlice_90(v.cols)
+	c.pats = ergo__CloneSlice_91(v.pats)
 	c.patIDs = maps.Clone(v.patIDs)
 	c.memo = maps.Clone(v.memo)
 	c.rowIDs = maps.Clone(v.rowIDs)
@@ -9947,7 +9947,7 @@ func ergo__ClonemcPatSpace(v compiler_scheck_sexpr__mcPatSpace) compiler_scheck_
 	return c
 }
 
-func ergo__CloneSlice_89(v []compiler_scheck_sexpr__mcResolved) []compiler_scheck_sexpr__mcResolved {
+func ergo__CloneSlice_92(v []compiler_scheck_sexpr__mcResolved) []compiler_scheck_sexpr__mcResolved {
 	if v == nil {
 		return nil
 	}
@@ -9967,11 +9967,11 @@ func ergo__ClonematchChecksProofRow(v compiler_scheck_sexpr__matchChecksProofRow
 func ergo__ClonemcCaseItem(v compiler_scheck_sexpr__mcCaseItem) compiler_scheck_sexpr__mcCaseItem {
 	c := v
 	c.row = slices.Clone(v.row)
-	c.more = ergo__CloneSlice_21(v.more)
+	c.more = ergo__CloneSlice_24(v.more)
 	return c
 }
 
-func ergo__CloneSlice_85(v []compiler_scheck_sexpr__mcCaseItem) []compiler_scheck_sexpr__mcCaseItem {
+func ergo__CloneSlice_88(v []compiler_scheck_sexpr__mcCaseItem) []compiler_scheck_sexpr__mcCaseItem {
 	if v == nil {
 		return nil
 	}
@@ -9994,7 +9994,7 @@ func ergo__CloneTuple_50(v struct {
 	return c
 }
 
-func ergo__CloneSlice_84(v []compiler_scheck_sexpr__matchChecksProofRow) []compiler_scheck_sexpr__matchChecksProofRow {
+func ergo__CloneSlice_87(v []compiler_scheck_sexpr__matchChecksProofRow) []compiler_scheck_sexpr__matchChecksProofRow {
 	if v == nil {
 		return nil
 	}
@@ -10007,7 +10007,7 @@ func ergo__CloneSlice_84(v []compiler_scheck_sexpr__matchChecksProofRow) []compi
 
 func ergo__ClonemcRowSet(v compiler_scheck_sexpr__mcRowSet) compiler_scheck_sexpr__mcRowSet {
 	c := v
-	c.rows = ergo__CloneSlice_84(v.rows)
+	c.rows = ergo__CloneSlice_87(v.rows)
 	c.dead = slices.Clone(v.dead)
 	c.byCell = maps.Clone(v.byCell)
 	c.byFirst = maps.Clone(v.byFirst)
@@ -10949,7 +10949,7 @@ func ergo__CloneTuple_60(v struct {
 
 // solverUseful copies its owned arguments into ergo__compiler_scheck_sexpr__solverUsefulOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func (sp *compiler_scheck_sexpr__mcPatSpace) solverUseful(env *ergo__Env, rows0 []compiler_scheck_sexpr__matchChecksProofRow, q0 []compiler_scheck_sexpr__mcCell) bool {
-	/*line check/expr/match_checks.ergo:1754:5*/ return sp.ergo__compiler_scheck_sexpr__solverUsefulOwned(env, ergo__CloneSlice_84(rows0), slices.Clone[[]compiler_scheck_sexpr__mcCell, compiler_scheck_sexpr__mcCell](q0))
+	/*line check/expr/match_checks.ergo:1754:5*/ return sp.ergo__compiler_scheck_sexpr__solverUsefulOwned(env, ergo__CloneSlice_87(rows0), slices.Clone[[]compiler_scheck_sexpr__mcCell, compiler_scheck_sexpr__mcCell](q0))
 }
 
 //line compiler.go:4157
@@ -11257,7 +11257,7 @@ func ergo__CloneclaimCandidate(v compiler_scheck_sexpr__claimCandidate) compiler
 	return c
 }
 
-func ergo__CloneSlice_81(v []compiler_scheck_sexpr__claimCandidate) []compiler_scheck_sexpr__claimCandidate {
+func ergo__CloneSlice_84(v []compiler_scheck_sexpr__claimCandidate) []compiler_scheck_sexpr__claimCandidate {
 	if v == nil {
 		return nil
 	}
@@ -11274,7 +11274,7 @@ func ergo__CloneSide_12(v dense__Side[compiler_scheck_sstore__TKey, int]) dense_
 	return c
 }
 
-func ergo__CloneSlice_37(v [][]dense__ID[compiler_scheck_sstore__TKey]) [][]dense__ID[compiler_scheck_sstore__TKey] {
+func ergo__CloneSlice_40(v [][]dense__ID[compiler_scheck_sstore__TKey]) [][]dense__ID[compiler_scheck_sstore__TKey] {
 	if v == nil {
 		return nil
 	}
@@ -11288,17 +11288,17 @@ func ergo__CloneSlice_37(v [][]dense__ID[compiler_scheck_sstore__TKey]) [][]dens
 func ergo__CloneUnions(v compiler_scheck_sinfer__Unions) compiler_scheck_sinfer__Unions {
 	c := v
 	c.at = ergo__CloneSide_12(v.at)
-	c.variants = ergo__CloneSlice_37(v.variants)
+	c.variants = ergo__CloneSlice_40(v.variants)
 	c.origins = slices.Clone(v.origins)
-	c.templates = ergo__CloneSlice_37(v.templates)
+	c.templates = ergo__CloneSlice_40(v.templates)
 	c.claimAt = ergo__CloneSide_12(v.claimAt)
-	c.claims = ergo__CloneSlice_37(v.claims)
+	c.claims = ergo__CloneSlice_40(v.claims)
 	c.claimOrigins = slices.Clone(v.claimOrigins)
-	c.claimTemplates = ergo__CloneSlice_37(v.claimTemplates)
+	c.claimTemplates = ergo__CloneSlice_40(v.claimTemplates)
 	return c
 }
 
-func ergo__CloneSlice_73(v []compiler_scheck_sexpr__Fn) []compiler_scheck_sexpr__Fn {
+func ergo__CloneSlice_76(v []compiler_scheck_sexpr__Fn) []compiler_scheck_sexpr__Fn {
 	if v == nil {
 		return nil
 	}
@@ -11316,7 +11316,7 @@ func ergo__CloneDep(v compiler_scheck_sexpr__Dep) compiler_scheck_sexpr__Dep {
 	return c
 }
 
-func ergo__CloneSlice_72(v []compiler_scheck_sexpr__Dep) []compiler_scheck_sexpr__Dep {
+func ergo__CloneSlice_75(v []compiler_scheck_sexpr__Dep) []compiler_scheck_sexpr__Dep {
 	if v == nil {
 		return nil
 	}
@@ -11333,7 +11333,7 @@ func ergo__CloneSide_13(v dense__Side[dense__Str, int]) dense__Side[dense__Str, 
 	return c
 }
 
-func ergo__CloneSlice_82(v []compiler_scheck_sexpr__declFact) []compiler_scheck_sexpr__declFact {
+func ergo__CloneSlice_85(v []compiler_scheck_sexpr__declFact) []compiler_scheck_sexpr__declFact {
 	if v == nil {
 		return nil
 	}
@@ -11344,21 +11344,21 @@ func ergo__CloneSlice_82(v []compiler_scheck_sexpr__declFact) []compiler_scheck_
 	return c
 }
 
-func ergo__CloneSlice_23(v [][]compiler_scheck_sexpr__paramCons) [][]compiler_scheck_sexpr__paramCons {
+func ergo__CloneSlice_26(v [][]compiler_scheck_sexpr__paramCons) [][]compiler_scheck_sexpr__paramCons {
 	if v == nil {
 		return nil
 	}
 	c := make([][]compiler_scheck_sexpr__paramCons, len(v))
 	for i, e := range v {
-		c[i] = ergo__CloneSlice_91(e)
+		c[i] = ergo__CloneSlice_94(e)
 	}
 	return c
 }
 
 func ergo__ClonetypeFacts(v compiler_scheck_sexpr__typeFacts) compiler_scheck_sexpr__typeFacts {
 	c := v
-	c.decls = ergo__CloneSlice_82(v.decls)
-	c.fnCons = ergo__CloneSlice_23(v.fnCons)
+	c.decls = ergo__CloneSlice_85(v.decls)
+	c.fnCons = ergo__CloneSlice_26(v.fnCons)
 	c.fnLaw = slices.Clone(v.fnLaw)
 	c.testOrLaw = slices.Clone(v.testOrLaw)
 	c.errDecls = slices.Clone(v.errDecls)
@@ -11372,7 +11372,7 @@ func ergo__CloneGenericOp(v compiler_scheck_sexpr__GenericOp) compiler_scheck_se
 	return c
 }
 
-func ergo__CloneSlice_74(v []compiler_scheck_sexpr__GenericOp) []compiler_scheck_sexpr__GenericOp {
+func ergo__CloneSlice_77(v []compiler_scheck_sexpr__GenericOp) []compiler_scheck_sexpr__GenericOp {
 	if v == nil {
 		return nil
 	}
@@ -11389,7 +11389,7 @@ func ergo__CloneCtxFace(v compiler_scheck_sexpr__CtxFace) compiler_scheck_sexpr_
 	return c
 }
 
-func ergo__CloneSlice_70(v []compiler_scheck_sexpr__CtxFace) []compiler_scheck_sexpr__CtxFace {
+func ergo__CloneSlice_73(v []compiler_scheck_sexpr__CtxFace) []compiler_scheck_sexpr__CtxFace {
 	if v == nil {
 		return nil
 	}
@@ -11400,7 +11400,7 @@ func ergo__CloneSlice_70(v []compiler_scheck_sexpr__CtxFace) []compiler_scheck_s
 	return c
 }
 
-func ergo__CloneSlice_78(v []compiler_scheck_sexpr__TypeHead) []compiler_scheck_sexpr__TypeHead {
+func ergo__CloneSlice_81(v []compiler_scheck_sexpr__TypeHead) []compiler_scheck_sexpr__TypeHead {
 	if v == nil {
 		return nil
 	}
@@ -11413,21 +11413,21 @@ func ergo__CloneSlice_78(v []compiler_scheck_sexpr__TypeHead) []compiler_scheck_
 
 func ergo__ClonePkg(v compiler_scheck_sexpr__Pkg) compiler_scheck_sexpr__Pkg {
 	c := v
-	c.Files = ergo__CloneSlice_58(v.Files)
-	c.Parsed = ergo__CloneSlice_191(v.Parsed)
+	c.Files = ergo__CloneSlice_61(v.Files)
+	c.Parsed = ergo__CloneSlice_194(v.Parsed)
 	c.U = ergo__CloneUses(v.U)
 	c.Ps = ergo__CloneParents(v.Ps)
 	c.Kinds = ergo__CloneKinds(v.Kinds)
-	c.Ext = ergo__CloneSlice_134(v.Ext)
-	c.Foreign = ergo__CloneSlice_135(v.Foreign)
-	c.Ifaces = ergo__CloneSlice_138(v.Ifaces)
-	c.Fns = ergo__CloneSlice_73(v.Fns)
-	c.Recs = ergo__CloneSlice_77(v.Recs)
+	c.Ext = ergo__CloneSlice_137(v.Ext)
+	c.Foreign = ergo__CloneSlice_138(v.Foreign)
+	c.Ifaces = ergo__CloneSlice_141(v.Ifaces)
+	c.Fns = ergo__CloneSlice_76(v.Fns)
+	c.Recs = ergo__CloneSlice_80(v.Recs)
 	c.Parses = slices.Clone(v.Parses)
 	c.Claims = slices.Clone(v.Claims)
 	c.FunctionClaimIssues = slices.Clone(v.FunctionClaimIssues)
-	c.Roles = ergo__CloneSlice_142(v.Roles)
-	c.Deps = ergo__CloneSlice_72(v.Deps)
+	c.Roles = ergo__CloneSlice_145(v.Roles)
+	c.Deps = ergo__CloneSlice_75(v.Deps)
 	c.Lets = slices.Clone(v.Lets)
 	c.Unions = ergo__CloneUnions(v.Unions)
 	c.fnBy = ergo__CloneCol_15(v.fnBy)
@@ -11436,9 +11436,9 @@ func ergo__ClonePkg(v compiler_scheck_sexpr__Pkg) compiler_scheck_sexpr__Pkg {
 	c.recBy = ergo__CloneSide_3(v.recBy)
 	c.facts = ergo__ClonetypeFacts(v.facts)
 	c.Plans = slices.Clone(v.Plans)
-	c.GenericOps = ergo__CloneSlice_74(v.GenericOps)
-	c.Contexts = ergo__CloneSlice_70(v.Contexts)
-	c.Heads = ergo__CloneSlice_78(v.Heads)
+	c.GenericOps = ergo__CloneSlice_77(v.GenericOps)
+	c.Contexts = ergo__CloneSlice_73(v.Contexts)
+	c.Heads = ergo__CloneSlice_81(v.Heads)
 	return c
 }
 
@@ -62632,14 +62632,14 @@ func ergo__LintSourcesJSON_1(env *ergo__Env, configJSON string, presets []string
 			} else {
 				/*line api/lint.ergo:142:4*/ typedOpt = option__Option[compiler_scheck_sload__Typed]{}.of1(option__None{})
 			}
-			/*line api/lint.ergo:144:3*/ units = append(units, compiler_slint__UnitInput{Module: pkgMeta[pi_2*5+0], Path: pkgMeta[pi_2*5+1], Dir: pkgMeta[pi_2*5+2], Name: pkgMeta[pi_2*5+3], Dependency: isDep, HasEntry: isEntry, Files: ergo__CloneSlice_166(pkgFiles[pi_2]), BindFiles: ergo__CloneSlice_58(pkgBind[pi_2]), Typed: typedOpt})
+			/*line api/lint.ergo:144:3*/ units = append(units, compiler_slint__UnitInput{Module: pkgMeta[pi_2*5+0], Path: pkgMeta[pi_2*5+1], Dir: pkgMeta[pi_2*5+2], Name: pkgMeta[pi_2*5+3], Dependency: isDep, HasEntry: isEntry, Files: ergo__CloneSlice_169(pkgFiles[pi_2]), BindFiles: ergo__CloneSlice_61(pkgBind[pi_2]), Typed: typedOpt})
 			/*line api/lint.ergo:135:2*/ env.task.Check()
 		}
 	} else {
 		/*line api/lint.ergo:157:2*/ pc_4 := 1024
 		/*line api/lint.ergo:157:2*/ for pi_3 := range nPkgs {
 			/*line api/lint.ergo:158:3*/ flag_1 := pkgMeta[pi_3*5+4]
-			/*line api/lint.ergo:159:3*/ units = append(units, compiler_slint__UnitInput{Module: pkgMeta[pi_3*5+0], Path: pkgMeta[pi_3*5+1], Dir: pkgMeta[pi_3*5+2], Name: pkgMeta[pi_3*5+3], Dependency: flag_1 == "dep", HasEntry: flag_1 == "entry", Files: ergo__CloneSlice_166(pkgFiles[pi_3]), BindFiles: ergo__CloneSlice_58(pkgBind[pi_3]), Typed: option__Option[compiler_scheck_sload__Typed]{}.of1(option__None{})})
+			/*line api/lint.ergo:159:3*/ units = append(units, compiler_slint__UnitInput{Module: pkgMeta[pi_3*5+0], Path: pkgMeta[pi_3*5+1], Dir: pkgMeta[pi_3*5+2], Name: pkgMeta[pi_3*5+3], Dependency: flag_1 == "dep", HasEntry: flag_1 == "entry", Files: ergo__CloneSlice_169(pkgFiles[pi_3]), BindFiles: ergo__CloneSlice_61(pkgBind[pi_3]), Typed: option__Option[compiler_scheck_sload__Typed]{}.of1(option__None{})})
 			/*line api/lint.ergo:157:2*/ {
 				/*line api/lint.ergo:157:2*/ pc_4 -= 1
 				/*line api/lint.ergo:157:2*/ if pc_4 == 0 {
@@ -64268,11 +64268,11 @@ func compiler_scheck_sload__LoadAll(env *ergo__Env, units []compiler_scheck_sloa
 		/*line check/load/program.ergo:295:13*/ v_2 := compiler_scheck_sload__loadDeps(env_1, units[i_1].Path, stores_1[i_1], have0, held, ins)
 		/*line check/load/program.ergo:295:2*/ deps := v_2
 		/*line check/load/program.ergo:296:2*/ s_1 := ergo__CloneStore(stores_1[i_1])
-		/*line check/load/program.ergo:297:10*/ v_3 := ergo__compiler_scheck_sexpr__LoadOwned(env_1, &s_1, units[i_1].Files, checked[i_1].Uses, checked[i_1].Parents, ergo__CloneSlice_134(units[i_1].Tab.Ext), ergo__CloneSlice_135(units[i_1].Tab.Foreign), deps, units[i_1].Tab.PkgName == "")
+		/*line check/load/program.ergo:297:10*/ v_3 := ergo__compiler_scheck_sexpr__LoadOwned(env_1, &s_1, units[i_1].Files, checked[i_1].Uses, checked[i_1].Parents, ergo__CloneSlice_137(units[i_1].Tab.Ext), ergo__CloneSlice_138(units[i_1].Tab.Foreign), deps, units[i_1].Tab.PkgName == "")
 		/*line check/load/program.ergo:297:2*/ k := v_3
 		/*line check/load/program.ergo:303:2*/ at := ergo__CloneStore(stores_1[i_1])
 		/*line check/load/program.ergo:304:2*/ (&at).SetPath(units[i_1].Path)
-		/*line check/load/program.ergo:305:30*/ v_4 := ergo__compiler_scheck_stypes__InterfaceOwned(env_1, at, k.Parsed, k.Kinds, k.Ext, ergo__CloneSlice_135(units[i_1].Tab.Foreign), deps)
+		/*line check/load/program.ergo:305:30*/ v_4 := ergo__compiler_scheck_stypes__InterfaceOwned(env_1, at, k.Parsed, k.Kinds, k.Ext, ergo__CloneSlice_138(units[i_1].Tab.Foreign), deps)
 		/*line check/load/program.ergo:305:2*/ return compiler_scheck_sload__unitLoad{s: s_1, k: k, iface: v_4}, nil
 	})
 	/*line check/load/program.ergo:307:1*/ of := []int{}
@@ -68271,13 +68271,13 @@ func ergo__compiler_scheck_stypes__WithUnionsOwned(foreign []compiler_scheck_sty
 		}
 		/*line check/types/resolve.ergo:196:2*/ vs := []int{}
 		/*line check/types/resolve.ergo:197:2*/ at := (-1)
-		/*line check/types/resolve.ergo:198:2*/ for i, f := range ergo__CloneSlice_135(out) {
+		/*line check/types/resolve.ergo:198:2*/ for i, f := range ergo__CloneSlice_138(out) {
 			/*line check/types/resolve.ergo:199:3*/ if f.Qual == parts[1] && f.Name == parts[2] {
 				/*line check/types/resolve.ergo:200:4*/ at = i
 			}
 		}
 		/*line check/types/resolve.ergo:203:2*/ for _, v := range strings__Split(parts[3], ",") {
-			/*line check/types/resolve.ergo:204:3*/ for i_1, f_1 := range ergo__CloneSlice_135(out) {
+			/*line check/types/resolve.ergo:204:3*/ for i_1, f_1 := range ergo__CloneSlice_138(out) {
 				/*line check/types/resolve.ergo:205:4*/ if f_1.Qual == parts[1] && f_1.Name == v {
 					/*line check/types/resolve.ergo:206:5*/ vs = append(vs, i_1)
 				}
@@ -68837,7 +68837,7 @@ func ergo__compiler_scheck_sexpr__LoadOwned(env *ergo__Env, s *compiler_scheck_s
 			}
 		}
 	}
-	/*line check/expr/pkg.ergo:724:1*/ foreign := ergo__CloneSlice_135(ergo__compiler_scheck_stypes__WithReachOwned(ergo__compiler_scheck_stypes__WithAliasesOwned(foreign0, *s, deps), *s, deps))
+	/*line check/expr/pkg.ergo:724:1*/ foreign := ergo__CloneSlice_138(ergo__compiler_scheck_stypes__WithReachOwned(ergo__compiler_scheck_stypes__WithAliasesOwned(foreign0, *s, deps), *s, deps))
 	/*line check/expr/pkg.ergo:725:1*/ kinds := ergo__CloneKinds(compiler_scheck_stypes__SolveKinds(*s, parsed, ext))
 	/*line check/expr/pkg.ergo:726:13*/ var roles []compiler_scheck_stypes__Role
 	/*line check/expr/pkg.ergo:726:13*/ if len(parsed) == 0 {
@@ -68848,7 +68848,7 @@ func ergo__compiler_scheck_sexpr__LoadOwned(env *ergo__Env, s *compiler_scheck_s
 	/*line check/expr/pkg.ergo:727:1*/ compiler_scheck_stypes__ImportClaimLayouts(env, s, deps)
 	/*line check/expr/pkg.ergo:728:14*/ claims := compiler_scheck_sexpr__claimsOf(env, s, parsed, kinds, ext, foreign, deps, roles)
 	/*line check/expr/pkg.ergo:729:1*/ compiler_scheck_stypes__ImportFunctionClaims(env, s, deps, foreign)
-	/*line check/expr/pkg.ergo:730:1*/ solved := ergo__CloneSlice_136(compiler_scheck_stypes__SolveFuncKinds(*s, parsed, ext, kinds))
+	/*line check/expr/pkg.ergo:730:1*/ solved := ergo__CloneSlice_139(compiler_scheck_stypes__SolveFuncKinds(*s, parsed, ext, kinds))
 	/*line check/expr/pkg.ergo:731:22*/ var functionClaims []compiler_scheck_stypes__ClaimIssue
 	/*line check/expr/pkg.ergo:731:22*/ if len(parsed) != 0 {
 		/*line check/expr/pkg.ergo:732:2*/ functionClaims = compiler_scheck_stypes__FunctionClaimFacts(env, s, compiler_scheck_stypes__NewEnv(*s, parsed, parsed[0], []string{}, kinds, ext, foreign, deps), roles, solved)
@@ -70360,7 +70360,7 @@ func ergo__compiler_scheck_sexpr__LoadOwned(env *ergo__Env, s *compiler_scheck_s
 		/*line check/expr/pkg.ergo:879:2*/ recs = v_16
 		/*line check/expr/pkg.ergo:869:1*/ env.task.Check()
 	}
-	/*line check/expr/pkg.ergo:881:8*/ v_17 := compiler_scheck_sexpr__expandIncludes(env, s, ergo__CloneSlice_77(recs))
+	/*line check/expr/pkg.ergo:881:8*/ v_17 := compiler_scheck_sexpr__expandIncludes(env, s, ergo__CloneSlice_80(recs))
 	/*line check/expr/pkg.ergo:881:1*/ recs = v_17
 	/*line check/expr/pkg.ergo:887:1*/ r_5 := ergo__Range[int]{Start: 0, End: len(recs)}
 	/*line check/expr/pkg.ergo:887:1*/ for i_1 := r_5.Start; i_1 < r_5.End; i_1++ {
@@ -70969,7 +70969,7 @@ func ergo__compiler_scheck_stypes__InterfaceOwned(env *ergo__Env, s compiler_sch
 			} else {
 				/*line check/types/program.ergo:182:63*/ if45 = [][]int{}
 			}
-			/*line check/types/program.ergo:182:3*/ vps = ergo__CloneSlice_41(if45)
+			/*line check/types/program.ergo:182:3*/ vps = ergo__CloneSlice_44(if45)
 			/*line check/types/program.ergo:183:3*/ harness = compiler_scheck_stypes__Harness(files, name)
 		}
 		/*line check/types/program.ergo:185:2*/ p_2 := compiler_scheck_stypes__funcShape(s, d, files)
@@ -79064,7 +79064,7 @@ func compiler_scheck_stypes__SolveKinds(s compiler_scheck_sstore__Store, files [
 	}
 	/*line check/types/kinds.ergo:652:1*/ st.gens = compiler_scheck_stypes__gensOf(files)
 	/*line check/types/kinds.ergo:653:1*/ st.genAt = compiler_scheck_stypes__genSide(s, files, st.gens)
-	/*line check/types/kinds.ergo:654:1*/ for _, g := range ergo__CloneSlice_147(st.gens) {
+	/*line check/types/kinds.ergo:654:1*/ for _, g := range ergo__CloneSlice_150(st.gens) {
 		/*line check/types/kinds.ergo:655:2*/ for i, _ := range g.params {
 			/*line check/types/kinds.ergo:656:3*/ st.sv.parent = append(st.sv.parent, g.base+i)
 			/*line check/types/kinds.ergo:657:22*/ arg := st.sv.seen
@@ -79077,7 +79077,7 @@ func compiler_scheck_stypes__SolveKinds(s compiler_scheck_sstore__Store, files [
 			/*line check/types/kinds.ergo:657:3*/ st.sv.seen = append(arg, if8)
 		}
 	}
-	/*line check/types/kinds.ergo:664:1*/ for _, g_1 := range ergo__CloneSlice_147(st.gens) {
+	/*line check/types/kinds.ergo:664:1*/ for _, g_1 := range ergo__CloneSlice_150(st.gens) {
 		/*line check/types/kinds.ergo:665:2*/ if g_1.owner < 0 {
 			/*line check/types/kinds.ergo:666:3*/ continue
 		}
@@ -79105,7 +79105,7 @@ func compiler_scheck_stypes__SolveKinds(s compiler_scheck_sstore__Store, files [
 			}
 		}
 	}
-	/*line check/types/kinds.ergo:678:1*/ for _, g_2 := range ergo__CloneSlice_147(st.gens) {
+	/*line check/types/kinds.ergo:678:1*/ for _, g_2 := range ergo__CloneSlice_150(st.gens) {
 		/*line check/types/kinds.ergo:679:2*/ p := files[g_2.file]
 		/*line check/types/kinds.ergo:680:2*/ vars := []int{}
 		/*line check/types/kinds.ergo:681:2*/ for i_2, _ := range g_2.params {
@@ -79136,7 +79136,7 @@ func compiler_scheck_stypes__SolveKinds(s compiler_scheck_sstore__Store, files [
 	}
 	/*line check/types/kinds.ergo:708:15*/ base_1 := compiler_scheck_stypes__NoKinds()
 	/*line check/types/kinds.ergo:708:1*/ out := compiler_scheck_stypes__Kinds{at: ergo__CloneSide_3(st.genAt), read: true, callDerive: compiler_scheck_stypes__CallsDeriveName(files), aliased: compiler_scheck_stypes__kindsAliasedNames(files), Names: base_1.Names, Of: base_1.Of, Raw: base_1.Raw, Steps: base_1.Steps}
-	/*line check/types/kinds.ergo:709:1*/ for _, g_3 := range ergo__CloneSlice_147(st.gens) {
+	/*line check/types/kinds.ergo:709:1*/ for _, g_3 := range ergo__CloneSlice_150(st.gens) {
 		/*line check/types/kinds.ergo:710:2*/ ks := []int{}
 		/*line check/types/kinds.ergo:711:2*/ raw := []int{}
 		/*line check/types/kinds.ergo:712:2*/ for i_3, _ := range g_3.params {
@@ -79188,7 +79188,7 @@ func compiler_scheck_stypes__Roles(env *ergo__Env, s *compiler_scheck_sstore__St
 	}
 	/*line check/types/roles.ergo:240:1*/ states := []int{}
 	/*line check/types/roles.ergo:241:1*/ pc := 1024
-	/*line check/types/roles.ergo:241:1*/ for range ergo__CloneSlice_142(out) {
+	/*line check/types/roles.ergo:241:1*/ for range ergo__CloneSlice_145(out) {
 		/*line check/types/roles.ergo:242:2*/ states = append(states, 0)
 		/*line check/types/roles.ergo:241:1*/ {
 			/*line check/types/roles.ergo:241:1*/ pc -= 1
@@ -80007,7 +80007,7 @@ func compiler_scheck_stypes__FunctionClaimFacts(env *ergo__Env, s *compiler_sche
 			/*line check/types/function_claims.ergo:292:3*/ continue
 		}
 		/*line check/types/function_claims.ergo:294:2*/ merged := false
-		/*line check/types/function_claims.ergo:295:2*/ for i_1, g := range ergo__CloneSlice_145(groups) {
+		/*line check/types/function_claims.ergo:295:2*/ for i_1, g := range ergo__CloneSlice_148(groups) {
 			/*line check/types/function_claims.ergo:296:7*/ v_5 := compiler_scheck_stypes__sameFunctionGroup(env, s, g.head, h)
 			/*line check/types/function_claims.ergo:296:3*/ if !v_5 {
 				/*line check/types/function_claims.ergo:296:41*/ env.task.Check()
@@ -80033,7 +80033,7 @@ func compiler_scheck_stypes__FunctionClaimFacts(env *ergo__Env, s *compiler_sche
 				/*line check/types/function_claims.ergo:305:19*/ p_1 := groups
 				/*line check/types/function_claims.ergo:305:26*/ p_2 := i_1
 				/*line check/types/function_claims.ergo:305:31*/ base_1 := ergo__ClonefunctionGroup(g)
-				/*line check/types/function_claims.ergo:305:19*/ p_1[p_2] = compiler_scheck_stypes__functionGroup{members: ergo__CloneSlice_146(append(slices.Clip[[]compiler_scheck_stypes__functionHead, compiler_scheck_stypes__functionHead](g.members), h)), head: base_1.head}
+				/*line check/types/function_claims.ergo:305:19*/ p_1[p_2] = compiler_scheck_stypes__functionGroup{members: ergo__CloneSlice_149(append(slices.Clip[[]compiler_scheck_stypes__functionHead, compiler_scheck_stypes__functionHead](g.members), h)), head: base_1.head}
 			}
 			/*line check/types/function_claims.ergo:306:3*/ merged = true
 			/*line check/types/function_claims.ergo:307:3*/ break
@@ -84973,7 +84973,7 @@ func ergo__compiler_scheck_sexpr__opTypesOwned(env *ergo__Env, s *compiler_schec
 //line check/expr/pkg.ergo:670:1
 func compiler_scheck_sexpr__expandIncludes(env *ergo__Env, s *compiler_scheck_sstore__Store, recs []compiler_scheck_sexpr__Rec) []compiler_scheck_sexpr__Rec {
 	/*line check/expr/pkg.ergo:670:1*/ env.task.Check()
-	/*line check/expr/pkg.ergo:671:1*/ out := ergo__CloneSlice_77(recs)
+	/*line check/expr/pkg.ergo:671:1*/ out := ergo__CloneSlice_80(recs)
 	/*line check/expr/pkg.ergo:672:1*/ r := ergo__Range[int]{Start: 0, End: len(recs)}
 	/*line check/expr/pkg.ergo:672:1*/ for i := r.Start; i < r.End; i++ {
 		/*line check/expr/pkg.ergo:673:2*/ p := out
@@ -86587,7 +86587,7 @@ func compiler_scheck_sexpr__buildTypeFacts(env *ergo__Env, s *compiler_scheck_ss
 				}
 				/*line check/expr/assign.ergo:573:4*/ f145_st := dense__IDOptOfMono_i1428406671(node)
 				/*line check/expr/assign.ergo:573:4*/ f146_st := compiler_scheck_sexpr__parseNameOf(tname)
-				/*line check/expr/assign.ergo:573:4*/ f147_st := ergo__CloneSlice_91(pcons)
+				/*line check/expr/assign.ergo:573:4*/ f147_st := ergo__CloneSlice_94(pcons)
 				/*line check/expr/assign.ergo:573:4*/ decls[di].file = file
 				/*line check/expr/assign.ergo:573:4*/ decls[di].decl = f145_st
 				/*line check/expr/assign.ergo:573:4*/ decls[di].isStruct = isStruct
@@ -86744,7 +86744,7 @@ func compiler_scheck_sexpr__buildTypeFacts(env *ergo__Env, s *compiler_scheck_ss
 						/*line check/expr/assign.ergo:603:150*/ owner = []compiler_scheck_sexpr__paramCons{}
 					}
 					/*line check/expr/assign.ergo:604:39*/ v_9 := compiler_scheck_sexpr__buildDeclCons(env, s, env_3, p_3, ld.TypeParams, roles, parsed, deps, ext, foreign, kinds)
-					/*line check/expr/assign.ergo:604:3*/ fnCons = append(fnCons, ergo__CloneSlice_91(ergo.SlicesConcat[compiler_scheck_sexpr__paramCons](slices.Clip[[]compiler_scheck_sexpr__paramCons, compiler_scheck_sexpr__paramCons](owner), v_9)))
+					/*line check/expr/assign.ergo:604:3*/ fnCons = append(fnCons, ergo__CloneSlice_94(ergo.SlicesConcat[compiler_scheck_sexpr__paramCons](slices.Clip[[]compiler_scheck_sexpr__paramCons, compiler_scheck_sexpr__paramCons](owner), v_9)))
 				} else {
 					/*line check/expr/assign.ergo:606:3*/ fnCons = append(fnCons, []compiler_scheck_sexpr__paramCons{})
 				}
@@ -89940,7 +89940,7 @@ func ergo__compiler_scheck_stypes__FunctionClaimFactsDropped(env *ergo__Env, s *
 			/*line check/types/function_claims.ergo:292:3*/ continue
 		}
 		/*line check/types/function_claims.ergo:294:2*/ merged := false
-		/*line check/types/function_claims.ergo:295:2*/ for i_1, g := range ergo__CloneSlice_145(groups) {
+		/*line check/types/function_claims.ergo:295:2*/ for i_1, g := range ergo__CloneSlice_148(groups) {
 			/*line check/types/function_claims.ergo:296:7*/ v_5 := compiler_scheck_stypes__sameFunctionGroup(env, s, g.head, h)
 			/*line check/types/function_claims.ergo:296:3*/ if !v_5 {
 				/*line check/types/function_claims.ergo:296:41*/ env.task.Check()
@@ -89966,7 +89966,7 @@ func ergo__compiler_scheck_stypes__FunctionClaimFactsDropped(env *ergo__Env, s *
 				/*line check/types/function_claims.ergo:305:19*/ p_1 := groups
 				/*line check/types/function_claims.ergo:305:26*/ p_2 := i_1
 				/*line check/types/function_claims.ergo:305:31*/ base_1 := ergo__ClonefunctionGroup(g)
-				/*line check/types/function_claims.ergo:305:19*/ p_1[p_2] = compiler_scheck_stypes__functionGroup{members: ergo__CloneSlice_146(append(slices.Clip[[]compiler_scheck_stypes__functionHead, compiler_scheck_stypes__functionHead](g.members), h)), head: base_1.head}
+				/*line check/types/function_claims.ergo:305:19*/ p_1[p_2] = compiler_scheck_stypes__functionGroup{members: ergo__CloneSlice_149(append(slices.Clip[[]compiler_scheck_stypes__functionHead, compiler_scheck_stypes__functionHead](g.members), h)), head: base_1.head}
 			}
 			/*line check/types/function_claims.ergo:306:3*/ merged = true
 			/*line check/types/function_claims.ergo:307:3*/ break
@@ -91377,7 +91377,7 @@ func (inp compiler_slint__Input) BuildProgramGraphWithIndexes(env *ergo__Env, fi
 			}
 		}
 	}
-	/*line lint/graph.ergo:2852:1*/ ctx := compiler_slint__edgeCtx{modByPkg: maps.Clone[map[string]string, string, string](b.modByPkg), units: inp.Units, unitByPkg: unitByPkg, pnodeNodes: ergo__CloneSlice_45(pnodeNodes), pnodeTypes: pnodeTypes, pnodeCalls: pnodeCalls, pnodeCaps: pnodeCaps}
+	/*line lint/graph.ergo:2852:1*/ ctx := compiler_slint__edgeCtx{modByPkg: maps.Clone[map[string]string, string, string](b.modByPkg), units: inp.Units, unitByPkg: unitByPkg, pnodeNodes: ergo__CloneSlice_48(pnodeNodes), pnodeTypes: pnodeTypes, pnodeCalls: pnodeCalls, pnodeCaps: pnodeCaps}
 	/*line lint/graph.ergo:2862:1*/ pc_6 := 1024
 	/*line lint/graph.ergo:2862:1*/ for uIdx_3, u_5 := range inp.Units {
 		/*line lint/graph.ergo:2863:14*/ var typed compiler_scheck_sload__Typed
@@ -91928,10 +91928,10 @@ func (conf compiler_slint__Configuration) runWith(env *ergo__Env, inp compiler_s
 	default:
 		/*line lint/run.ergo:543:1*/ panic("ergo: defect: no case of the match at 538:16 matched")
 	}
-	/*line lint/run.ergo:538:1*/ raw := ergo__CloneSlice_167(m10)
+	/*line lint/run.ergo:538:1*/ raw := ergo__CloneSlice_170(m10)
 	/*line lint/run.ergo:544:1*/ readings := []compiler_slint__MetricReading{}
 	/*line lint/run.ergo:545:1*/ if !inp.Checked {
-		/*line lint/run.ergo:546:22*/ p := compiler_slint__applySuppressions(env, statuses, inp, option__Option[compiler_slint__ProgramGraph]{}.of0(option__Some[compiler_slint__ProgramGraph]{Value: g}), ergo__CloneSlice_167(raw), wsNames)
+		/*line lint/run.ergo:546:22*/ p := compiler_slint__applySuppressions(env, statuses, inp, option__Option[compiler_slint__ProgramGraph]{}.of0(option__Some[compiler_slint__ProgramGraph]{Value: g}), ergo__CloneSlice_170(raw), wsNames)
 		/*line lint/run.ergo:546:2*/ kept := p.F0
 		/*line lint/run.ergo:546:2*/ supps := p.F1
 		/*line lint/run.ergo:550:34*/ v_2 := compiler_slint__SortFindings(env, kept)
@@ -103126,8 +103126,9 @@ func compiler_scheck_sbind__Collect(env *ergo__Env, path string, files []compile
 		/*line check/bind/collect.ergo:138:2*/ for _, d := range compiler_scheck_sbind__topDecls(file.Parsed) {
 			/*line check/bind/collect.ergo:139:3*/ var from int
 			/*line check/bind/collect.ergo:139:3*/ {
+				/*line check/bind/collect.ergo:139:29*/ p0_inl1 := s
 				/*line check/bind/collect.ergo:139:3*/ {
-					/*line check/store/store.ergo#ergo-inline-check/bind/collect.ergo@139.15:168:41*/ p0_inl2 := s.decls
+					/*line check/store/store.ergo#ergo-inline-check/bind/collect.ergo@139.15:168:41*/ p0_inl2 := p0_inl1.decls
 					/*line check/store/store.ergo#ergo-inline-check/bind/collect.ergo@139.15:168:29*/ from = len(p0_inl2.rows)
 					/*line check/store/store.ergo#ergo-inline-check/bind/collect.ergo@139.15:168:29*/ goto inl1
 				}
@@ -103170,8 +103171,9 @@ func compiler_scheck_sbind__Collect(env *ergo__Env, path string, files []compile
 						/*line check/bind/collect.ergo:153:5*/ pat := n_1.Value
 						/*line check/bind/collect.ergo:155:6*/ var from_1 int
 						/*line check/bind/collect.ergo:155:6*/ {
+							/*line check/bind/collect.ergo:155:32*/ p0_inl4 := s
 							/*line check/bind/collect.ergo:155:6*/ {
-								/*line check/store/store.ergo#ergo-inline-check/bind/collect.ergo@155.18:168:41*/ p0_inl5 := s.decls
+								/*line check/store/store.ergo#ergo-inline-check/bind/collect.ergo@155.18:168:41*/ p0_inl5 := p0_inl4.decls
 								/*line check/store/store.ergo#ergo-inline-check/bind/collect.ergo@155.18:168:29*/ from_1 = len(p0_inl5.rows)
 								/*line check/store/store.ergo#ergo-inline-check/bind/collect.ergo@155.18:168:29*/ goto inl4
 							}
@@ -105041,7 +105043,7 @@ func compiler_scheck_stypes__flattenRole(env *ergo__Env, s *compiler_scheck_ssto
 		}
 		/*line check/types/roles.ergo:259:1*/ env.task.Check()
 	}
-	/*line check/types/roles.ergo:310:1*/ role.Members = ergo.SlicesConcatOwned[compiler_scheck_stypes__RoleMember](members_1, ergo__CloneSlice_143(role.Members))
+	/*line check/types/roles.ergo:310:1*/ role.Members = ergo.SlicesConcatOwned[compiler_scheck_stypes__RoleMember](members_1, ergo__CloneSlice_146(role.Members))
 	/*line check/types/roles.ergo:311:1*/ role.Includes = includes
 	/*line check/types/roles.ergo:312:1*/ if !inherited && len(role.Members) == 0 {
 		/*line check/types/roles.ergo:313:2*/ role.Name = ""
@@ -105251,7 +105253,7 @@ func (s *compiler_scheck_sstore__Store) AddClaimLayout(env *ergo__Env, claimant 
 		/*line check/store/types_api.ergo:157:11*/ {
 		}
 	}
-	/*line check/store/types_api.ergo:158:1*/ old := ergo__CloneSlice_126(dense__SideSideOfMono_i3790158436(s.pool.layouts, key))
+	/*line check/store/types_api.ergo:158:1*/ old := ergo__CloneSlice_129(dense__SideSideOfMono_i3790158436(s.pool.layouts, key))
 	/*line check/store/types_api.ergo:159:1*/ for _, known := range old {
 		/*line check/store/types_api.ergo:160:2*/ if known.Op == layout.Op {
 			/*line check/store/types_api.ergo:161:3*/ return
@@ -122736,14 +122738,14 @@ func (inp compiler_slint__Input) CheckDuplicateShape(env *ergo__Env, g compiler_
 		}
 		/*line lint/shape.ergo:921:1*/ env.task.Check()
 	}
-	/*line lint/shape.ergo:992:7*/ v_2 := ergo.SlicesSortStableFunc[compiler_slint__unionShapeDecl](ergo__CloneSlice_184(all), func(p_2 compiler_slint__unionShapeDecl, p_3 compiler_slint__unionShapeDecl) int {
+	/*line lint/shape.ergo:992:7*/ v_2 := ergo.SlicesSortStableFunc[compiler_slint__unionShapeDecl](ergo__CloneSlice_187(all), func(p_2 compiler_slint__unionShapeDecl, p_3 compiler_slint__unionShapeDecl) int {
 		/*line lint/shape.ergo:992:7*/ r, err := func(env_1 *ergo__Env, p compiler_slint__unionShapeDecl, p_1 compiler_slint__unionShapeDecl) (int, error) {
 			/*line lint/shape.ergo:992:34*/ return p.cmpUnionShapeDecl(p_1), nil
 		}(env, p_2, p_3)
 		/*line lint/shape.ergo:992:7*/ _ = err
 		/*line lint/shape.ergo:992:7*/ return r
 	})
-	/*line lint/shape.ergo:992:1*/ all = ergo__CloneSlice_184(v_2)
+	/*line lint/shape.ergo:992:1*/ all = ergo__CloneSlice_187(v_2)
 	/*line lint/shape.ergo:993:1*/ kept := map[string]compiler_slint__unionShapeDecl{}
 	/*line lint/shape.ergo:994:1*/ pc_1 := 1024
 	/*line lint/shape.ergo:994:1*/ for _, rec := range all {
@@ -127318,9 +127320,10 @@ func (p *compiler_sformat__Printer) fieldList(l dense__ID[compiler_ssyntax__Node
 		}
 	}
 	/*line format/nodes.ergo:550:1*/ {
+		/*line format/nodes.ergo:550:30*/ p3_inl75 := indented
 		/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@550.2:466:1*/ p.ListIndented = saved
 		/*line format/nodes.ergo:550:1*/ if closePos >= 0 && p.breakBefore(closePos) {
-			/*line format/nodes.ergo:550:1*/ if !indented {
+			/*line format/nodes.ergo:550:1*/ if !p3_inl75 {
 				/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@550.2:469:3*/ p.indent(1)
 			}
 			/*line format/nodes.ergo:550:1*/ {
@@ -127435,7 +127438,7 @@ func (p *compiler_sformat__Printer) fieldList(l dense__ID[compiler_ssyntax__Node
 			}
 			/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@550.2:473:2*/ goto inl75
 		}
-		/*line format/nodes.ergo:550:1*/ if indented {
+		/*line format/nodes.ergo:550:1*/ if p3_inl75 {
 			/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@550.2:476:2*/ p.indent((-1))
 		}
 		/*line format/nodes.ergo:550:1*/ {
@@ -146769,7 +146772,7 @@ func compiler_scheck_sexpr__checkDeclCycles(env *ergo__Env, s *compiler_scheck_s
 	/*line check/expr/typer.ergo:979:1*/ k_Parsed := k.Parsed
 	/*line check/expr/typer.ergo:980:1*/ bodies := []compiler_scheck_stypes__BodyInst{}
 	/*line check/expr/typer.ergo:981:1*/ pc := 1024
-	/*line check/expr/typer.ergo:981:1*/ for _, inst := range ergo__CloneSlice_75(t.Insts) {
+	/*line check/expr/typer.ergo:981:1*/ for _, inst := range ergo__CloneSlice_78(t.Insts) {
 		/*line check/expr/typer.ergo:982:2*/ if inst.Fn < 0 || inst.Fn >= len(k_Fns) || !k_Fns[inst.Fn].IsOwn() || !inst.Callee.IsOwn() {
 			/*line check/expr/typer.ergo:983:3*/ {
 				/*line check/expr/typer.ergo:983:3*/ pc -= 1
@@ -146811,7 +146814,7 @@ func compiler_scheck_sexpr__checkDeclCycles(env *ergo__Env, s *compiler_scheck_s
 			}
 		}
 	}
-	/*line check/expr/typer.ergo:991:1*/ fks := ergo__CloneSlice_136(compiler_scheck_stypes__SolveFuncKinds(*s, k.Parsed, k.Ext, k.Kinds))
+	/*line check/expr/typer.ergo:991:1*/ fks := ergo__CloneSlice_139(compiler_scheck_stypes__SolveFuncKinds(*s, k.Parsed, k.Ext, k.Kinds))
 	/*line check/expr/typer.ergo:992:10*/ v := compiler_scheck_stypes__CyclesWith(env, ergo__CloneStore(*s), k.Parsed, k.Kinds, fks, k.Ext, k.Foreign, k.Ifaces, bodies)
 	/*line check/expr/typer.ergo:992:1*/ pc_1 := 1024
 	/*line check/expr/typer.ergo:992:1*/ for _, c := range v {
@@ -146857,7 +146860,7 @@ func compiler_scheck_sexpr__checkDieRules(env *ergo__Env, s *compiler_scheck_sst
 	/*line check/expr/die.ergo:25:1*/ k_Parsed := k.Parsed
 	/*line check/expr/die.ergo:26:1*/ charged := map[int]bool{}
 	/*line check/expr/die.ergo:27:1*/ pc := 1024
-	/*line check/expr/die.ergo:27:1*/ for _, c := range ergo__CloneSlice_69(t.Calls) {
+	/*line check/expr/die.ergo:27:1*/ for _, c := range ergo__CloneSlice_72(t.Calls) {
 		/*line check/expr/die.ergo:28:2*/ if (*s).SigDefects(c.Callee.Sig) {
 			/*line check/expr/die.ergo:29:3*/ charged[dense__IDIndexMono_i2382804285(c.Call)] = true
 		}
@@ -147037,7 +147040,7 @@ func compiler_scheck_sexpr__checkDieRules(env *ergo__Env, s *compiler_scheck_sst
 func compiler_scheck_sexpr__checkExternCRules(s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer) {
 	/*line check/expr/externc.ergo:313:1*/ k.externcDeclChecks(t)
 	/*line check/expr/externc.ergo:314:1*/ calls := map[int]compiler_scheck_sexpr__CallTo{}
-	/*line check/expr/externc.ergo:315:1*/ for _, c := range ergo__CloneSlice_69(t.Calls) {
+	/*line check/expr/externc.ergo:315:1*/ for _, c := range ergo__CloneSlice_72(t.Calls) {
 		/*line check/expr/externc.ergo:316:2*/ calls[dense__IDIndexMono_i2382804285(c.Call)] = ergo__CloneCallTo(c)
 	}
 	/*line check/expr/externc.ergo:318:1*/ handlers := map[int]bool{}
@@ -149837,7 +149840,7 @@ func compiler_slint__TableRowGroups(env *ergo__Env, copies []compiler_slint__Tes
 		/*line lint/testdups.ergo:73:14*/ {
 		}
 		/*line lint/testdups.ergo:73:14*/ _ = err_1
-		/*line lint/testdups.ergo:74:2*/ out = append(out, compiler_slint__TableRows{Members: ergo__CloneSlice_173(ms), Exact: exact})
+		/*line lint/testdups.ergo:74:2*/ out = append(out, compiler_slint__TableRows{Members: ergo__CloneSlice_176(ms), Exact: exact})
 	}
 	/*line lint/testdups.ergo:76:1*/ return out
 }
@@ -170975,11 +170978,12 @@ func compiler_scheck_stypes__DefinedBaseCheck(env *ergo__Env, s *compiler_scheck
 								}
 								/*line check/types/resolve.ergo:3865:23*/ known14_0:
 								/*line check/types/resolve.ergo:3865:23*/ {
-									/*line check/types/resolve.ergo:3865:17*/ bt = n_8_1.Value
-									/*line check/types/resolve.ergo:3867:9*/ if compiler_scheck_stypes__isInvalid(*s, bt) {
+									/*line check/types/resolve.ergo:3865:17*/ b_1 := n_8_1.Value
+									/*line check/types/resolve.ergo:3867:9*/ if compiler_scheck_stypes__isInvalid(*s, b_1) {
 										/*line check/types/resolve.ergo:3868:10*/ hitRefused = true
 										/*line check/types/resolve.ergo:3869:10*/ break loop1
 									}
+									/*line check/types/resolve.ergo:3871:9*/ bt = b_1
 								}
 								/*line check/types/resolve.ergo:3875:8*/ goto known14_end
 								/*line check/types/resolve.ergo:3875:8*/ known14_1:
@@ -171034,11 +171038,12 @@ func compiler_scheck_stypes__DefinedBaseCheck(env *ergo__Env, s *compiler_scheck
 								}
 								/*line check/types/resolve.ergo:3893:23*/ known15_0:
 								/*line check/types/resolve.ergo:3893:23*/ {
-									/*line check/types/resolve.ergo:3893:17*/ bt_1 = n_9_1.Value
-									/*line check/types/resolve.ergo:3895:9*/ if compiler_scheck_stypes__isInvalid(*s, bt_1) {
+									/*line check/types/resolve.ergo:3893:17*/ b_2 := n_9_1.Value
+									/*line check/types/resolve.ergo:3895:9*/ if compiler_scheck_stypes__isInvalid(*s, b_2) {
 										/*line check/types/resolve.ergo:3896:10*/ hitRefused = true
 										/*line check/types/resolve.ergo:3897:10*/ break loop1
 									}
+									/*line check/types/resolve.ergo:3899:9*/ bt_1 = b_2
 								}
 								/*line check/types/resolve.ergo:3903:8*/ goto known15_end
 								/*line check/types/resolve.ergo:3903:8*/ known15_1:
@@ -175107,7 +175112,7 @@ func compiler_scheck_stypes__CyclesWith(env *ergo__Env, s compiler_scheck_sstore
 	/*line check/types/cycles.ergo:486:1*/ {
 	}
 	/*line check/types/cycles.ergo:487:1*/ gens := compiler_scheck_stypes__gensOf(files)
-	/*line check/types/cycles.ergo:488:1*/ c := compiler_scheck_stypes__cyc{s: ergo__CloneStore(s), files: files, gens: ergo__CloneSlice_147(gens), kinds: kinds, ext: ext, foreign: ergo__CloneSlice_135(foreign), deps: ergo__CloneSlice_138(deps), ownMap: ownMap, m: compiler_scheck_stypes__mono{edges: []compiler_scheck_stypes__monoEdge{}, byFrom: [][]int{}, steps: 0}, heads: compiler_scheck_stypes__solve{s: ergo__CloneStore(s), gens: ergo__CloneSlice_147(gens), genAt: compiler_scheck_stypes__genSide(s, files, gens), ext: ergo__CloneSlice_134(ext), sv: compiler_scheck_stypes__solver{parent: []int{}, seen: []int{}, steps: 0}, ownMap: ownMap, fn: false, local: ergo__CloneKinds(kinds)}}
+	/*line check/types/cycles.ergo:488:1*/ c := compiler_scheck_stypes__cyc{s: ergo__CloneStore(s), files: files, gens: ergo__CloneSlice_150(gens), kinds: kinds, ext: ext, foreign: ergo__CloneSlice_138(foreign), deps: ergo__CloneSlice_141(deps), ownMap: ownMap, m: compiler_scheck_stypes__mono{edges: []compiler_scheck_stypes__monoEdge{}, byFrom: [][]int{}, steps: 0}, heads: compiler_scheck_stypes__solve{s: ergo__CloneStore(s), gens: ergo__CloneSlice_150(gens), genAt: compiler_scheck_stypes__genSide(s, files, gens), ext: ergo__CloneSlice_137(ext), sv: compiler_scheck_stypes__solver{parent: []int{}, seen: []int{}, steps: 0}, ownMap: ownMap, fn: false, local: ergo__CloneKinds(kinds)}}
 	/*line check/types/cycles.ergo:489:1*/ next := 0
 	/*line check/types/cycles.ergo:490:1*/ for i, g := range gens {
 		/*line check/types/cycles.ergo:491:2*/ verts := []int{}
@@ -175363,7 +175368,7 @@ func compiler_scheck_stypes__CyclesWith(env *ergo__Env, s compiler_scheck_sstore
 					}
 					/*line check/types/cycles.ergo:545:5*/ continue
 				}
-				/*line check/types/cycles.ergo:547:4*/ arg := compiler_scheck_stypes__Text_1(c.s, compiler_scheck_stypes__Names{Params: o_2.names, Foreign: ergo__CloneSlice_135(c.foreign), Pkg: "", Deps: ergo__CloneSlice_138(c.deps)}, a)
+				/*line check/types/cycles.ergo:547:4*/ arg := compiler_scheck_stypes__Text_1(c.s, compiler_scheck_stypes__Names{Params: o_2.names, Foreign: ergo__CloneSlice_138(c.foreign), Pkg: "", Deps: ergo__CloneSlice_141(c.deps)}, a)
 				/*line check/types/cycles.ergo:548:12*/ arg_3 := &c.m
 				/*line check/types/cycles.ergo:548:33*/ arg_1 := v
 				/*line check/types/cycles.ergo:548:40*/ arg_2 := owners[to].verts[i_1]
@@ -175559,8 +175564,9 @@ func ergo__compiler_scheck_stypes__ValueCyclesOwned(env *ergo__Env, s compiler_s
 	/*line check/types/cycles.ergo:1027:1*/ st := s
 	/*line check/types/cycles.ergo:1028:1*/ var nDecls int
 	/*line check/types/cycles.ergo:1028:1*/ {
+		/*line check/types/cycles.ergo:1028:29*/ p0_inl0 := st
 		/*line check/types/cycles.ergo:1028:1*/ {
-			/*line check/store/store.ergo#ergo-inline-check/types/cycles.ergo@1028.15:168:41*/ p0_inl1 := st.decls
+			/*line check/store/store.ergo#ergo-inline-check/types/cycles.ergo@1028.15:168:41*/ p0_inl1 := p0_inl0.decls
 			/*line check/store/store.ergo#ergo-inline-check/types/cycles.ergo@1028.15:168:29*/ nDecls = len(p0_inl1.rows)
 			/*line check/store/store.ergo#ergo-inline-check/types/cycles.ergo@1028.15:168:29*/ goto inl0
 		}
@@ -176574,11 +176580,11 @@ func ergo__compiler_scheck_stypes__ValueCyclesOwned(env *ergo__Env, s compiler_s
 										/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1270.4>check/store/types_api.ergo@95.2>check/store/pool.ergo@108.10:96:3*/ p0_inl54.xs = append(p0_inl54.xs, p1_inl54)
 									}
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1270.4>check/store/types_api.ergo@95.2>check/store/pool.ergo@108.10:98:2*/ var st124 dense__Opt[compiler_scheck_sstore__TKey]
+								/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1270.4>check/store/types_api.ergo@95.2>check/store/pool.ergo@108.10:98:2*/ var st125 dense__Opt[compiler_scheck_sstore__TKey]
 								/*line check/types/cycles.ergo:1270:3*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1270.4>check/store/types_api.ergo@95.2>check/store/pool.ergo@108.10:98:12*/ st124 = dense__Opt[compiler_scheck_sstore__TKey]{n: kt.n + uint32(1)}
+									/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1270.4>check/store/types_api.ergo@95.2>check/store/pool.ergo@108.10:98:12*/ st125 = dense__Opt[compiler_scheck_sstore__TKey]{n: kt.n + uint32(1)}
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1270.4>check/store/types_api.ergo@95.2>check/store/pool.ergo@108.10:98:2*/ p0_inl49.unset = st124
+								/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1270.4>check/store/types_api.ergo@95.2>check/store/pool.ergo@108.10:98:2*/ p0_inl49.unset = st125
 								/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1270.4>check/store/types_api.ergo@95.2>check/store/pool.ergo@108.10:99:2*/ goto inl48
 							}
 						}
@@ -176634,11 +176640,11 @@ func ergo__compiler_scheck_stypes__ValueCyclesOwned(env *ergo__Env, s compiler_s
 							}
 							/*line check/types/cycles.ergo:1270:3*/ fuse2_inl49:
 							/*line check/types/cycles.ergo:1270:3*/ {
-								/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1270.4>check/store/types_api.ergo@95.2:119:3*/ var st135 dense__Opt[compiler_scheck_sstore__TKey]
+								/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1270.4>check/store/types_api.ergo@95.2:119:3*/ var st136 dense__Opt[compiler_scheck_sstore__TKey]
 								/*line check/types/cycles.ergo:1270:3*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1270.4>check/store/types_api.ergo@95.2:119:13*/ st135 = dense__Opt[compiler_scheck_sstore__TKey]{n: kt.n + uint32(1)}
+									/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1270.4>check/store/types_api.ergo@95.2:119:13*/ st136 = dense__Opt[compiler_scheck_sstore__TKey]{n: kt.n + uint32(1)}
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1270.4>check/store/types_api.ergo@95.2:119:3*/ p0_inl49.unset = st135
+								/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1270.4>check/store/types_api.ergo@95.2:119:3*/ p0_inl49.unset = st136
 							}
 							/*line check/types/cycles.ergo:1270:3*/ fuse3_inl49:
 							/*line check/types/cycles.ergo:1270:3*/ {
@@ -176730,11 +176736,11 @@ func ergo__compiler_scheck_stypes__ValueCyclesOwned(env *ergo__Env, s compiler_s
 										/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1277.4>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:96:3*/ p0_inl67.xs = append(p0_inl67.xs, p1_inl67)
 									}
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1277.4>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ var st160 dense__Opt[compiler_scheck_sstore__TKey]
+								/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1277.4>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ var st161 dense__Opt[compiler_scheck_sstore__TKey]
 								/*line check/types/cycles.ergo:1277:3*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1277.4>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:12*/ st160 = dense__Opt[compiler_scheck_sstore__TKey]{n: kt.n + uint32(1)}
+									/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1277.4>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:12*/ st161 = dense__Opt[compiler_scheck_sstore__TKey]{n: kt.n + uint32(1)}
 								}
-								/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1277.4>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ p0_inl62.unset = st160
+								/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1277.4>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:98:2*/ p0_inl62.unset = st161
 								/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1277.4>check/store/types_api.ergo@108.77>check/store/pool.ergo@228.10:99:2*/ goto inl62
 							}
 						}
@@ -176812,11 +176818,11 @@ func ergo__compiler_scheck_stypes__ValueCyclesOwned(env *ergo__Env, s compiler_s
 								}
 								/*line check/types/cycles.ergo:1277:3*/ fuse2_inl69:
 								/*line check/types/cycles.ergo:1277:3*/ {
-									/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1277.4>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ var st181 dense__Opt[compiler_scheck_sstore__TKey]
+									/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1277.4>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ var st182 dense__Opt[compiler_scheck_sstore__TKey]
 									/*line check/types/cycles.ergo:1277:3*/ {
-										/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1277.4>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:13*/ st181 = dense__Opt[compiler_scheck_sstore__TKey]{n: kt.n + uint32(1)}
+										/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1277.4>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:13*/ st182 = dense__Opt[compiler_scheck_sstore__TKey]{n: kt.n + uint32(1)}
 									}
-									/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1277.4>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ p0_inl62.unset = st181
+									/*line check/store/pool.ergo#ergo-inline-check/types/cycles.ergo@1277.4>check/store/types_api.ergo@108.77>check/store/pool.ergo@230.11:119:3*/ p0_inl62.unset = st182
 								}
 								/*line check/types/cycles.ergo:1277:3*/ fuse3_inl69:
 								/*line check/types/cycles.ergo:1277:3*/ {
@@ -180371,7 +180377,7 @@ func (inp compiler_slint__Input) DuplicateGroups(env *ergo__Env, ws compiler_sli
 			/*line lint/duplicates.ergo:79:12*/ {
 			}
 			/*line lint/duplicates.ergo:79:12*/ _ = err
-			/*line lint/duplicates.ergo:80:51*/ arg := ergo__CloneSlice_178(ms)
+			/*line lint/duplicates.ergo:80:51*/ arg := ergo__CloneSlice_181(ms)
 			/*line lint/duplicates.ergo:80:61*/ v_3 := ws.destinationOf(env, ms)
 			/*line lint/duplicates.ergo:80:3*/ out = append(out, compiler_slint__Duplicate{Kind: kind, Members: arg, Dest: v_3})
 			/*line lint/duplicates.ergo:78:2*/ env.task.Check()
@@ -188407,9 +188413,10 @@ func (p *compiler_sformat__Printer) indexExpr(x dense__ID[compiler_ssyntax__Node
 	}
 	/*line format/nodes.ergo:1888:1*/ {
 		/*line format/nodes.ergo:1888:23*/ p2_inl40 := "]"
+		/*line format/nodes.ergo:1888:28*/ p3_inl40 := indented
 		/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1888.2:466:1*/ p.ListIndented = saved
 		/*line format/nodes.ergo:1888:1*/ if closePos >= 0 && p.breakBefore(closePos) {
-			/*line format/nodes.ergo:1888:1*/ if !indented {
+			/*line format/nodes.ergo:1888:1*/ if !p3_inl40 {
 				/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1888.2:469:3*/ p.indent(1)
 			}
 			/*line format/nodes.ergo:1888:1*/ {
@@ -188524,7 +188531,7 @@ func (p *compiler_sformat__Printer) indexExpr(x dense__ID[compiler_ssyntax__Node
 			}
 			/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1888.2:473:2*/ goto inl40
 		}
-		/*line format/nodes.ergo:1888:1*/ if indented {
+		/*line format/nodes.ergo:1888:1*/ if p3_inl40 {
 			/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1888.2:476:2*/ p.indent((-1))
 		}
 		/*line format/nodes.ergo:1888:1*/ {
@@ -189311,9 +189318,10 @@ func (p *compiler_sformat__Printer) call(x dense__ID[compiler_ssyntax__Node], de
 		}
 		/*line format/nodes.ergo:1999:2*/ {
 			/*line format/nodes.ergo:1999:24*/ p2_inl47 := ")"
+			/*line format/nodes.ergo:1999:29*/ p3_inl47 := indented
 			/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1999.3:466:1*/ p.ListIndented = saved
 			/*line format/nodes.ergo:1999:2*/ if closePos >= 0 && p.breakBefore(closePos) {
-				/*line format/nodes.ergo:1999:2*/ if !indented {
+				/*line format/nodes.ergo:1999:2*/ if !p3_inl47 {
 					/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1999.3:469:3*/ p.indent(1)
 				}
 				/*line format/nodes.ergo:1999:2*/ {
@@ -189428,7 +189436,7 @@ func (p *compiler_sformat__Printer) call(x dense__ID[compiler_ssyntax__Node], de
 				}
 				/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1999.3:473:2*/ goto inl47
 			}
-			/*line format/nodes.ergo:1999:2*/ if indented {
+			/*line format/nodes.ergo:1999:2*/ if p3_inl47 {
 				/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1999.3:476:2*/ p.indent((-1))
 			}
 			/*line format/nodes.ergo:1999:2*/ {
@@ -189877,9 +189885,10 @@ func (p *compiler_sformat__Printer) compositeLit(x dense__ID[compiler_ssyntax__N
 		}
 		/*line format/nodes.ergo:1912:2*/ {
 			/*line format/nodes.ergo:1912:24*/ p2_inl40 := "}"
+			/*line format/nodes.ergo:1912:29*/ p3_inl40 := indented
 			/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1912.3:466:1*/ p.ListIndented = saved
 			/*line format/nodes.ergo:1912:2*/ if closePos >= 0 && p.breakBefore(closePos) {
-				/*line format/nodes.ergo:1912:2*/ if !indented {
+				/*line format/nodes.ergo:1912:2*/ if !p3_inl40 {
 					/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1912.3:469:3*/ p.indent(1)
 				}
 				/*line format/nodes.ergo:1912:2*/ {
@@ -189994,7 +190003,7 @@ func (p *compiler_sformat__Printer) compositeLit(x dense__ID[compiler_ssyntax__N
 				}
 				/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1912.3:473:2*/ goto inl40
 			}
-			/*line format/nodes.ergo:1912:2*/ if indented {
+			/*line format/nodes.ergo:1912:2*/ if p3_inl40 {
 				/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1912.3:476:2*/ p.indent((-1))
 			}
 			/*line format/nodes.ergo:1912:2*/ {
@@ -190300,9 +190309,10 @@ func (p *compiler_sformat__Printer) compositeLit(x dense__ID[compiler_ssyntax__N
 	}
 	/*line format/nodes.ergo:1926:1*/ {
 		/*line format/nodes.ergo:1926:23*/ p2_inl86 := "}"
+		/*line format/nodes.ergo:1926:28*/ p3_inl86 := indented_1
 		/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1926.2:466:1*/ p.ListIndented = saved_1
 		/*line format/nodes.ergo:1926:1*/ if closePos >= 0 && p.breakBefore(closePos) {
-			/*line format/nodes.ergo:1926:1*/ if !indented_1 {
+			/*line format/nodes.ergo:1926:1*/ if !p3_inl86 {
 				/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1926.2:469:3*/ p.indent(1)
 			}
 			/*line format/nodes.ergo:1926:1*/ {
@@ -190402,7 +190412,7 @@ func (p *compiler_sformat__Printer) compositeLit(x dense__ID[compiler_ssyntax__N
 			}
 			/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1926.2:473:2*/ goto inl86
 		}
-		/*line format/nodes.ergo:1926:1*/ if indented_1 {
+		/*line format/nodes.ergo:1926:1*/ if p3_inl86 {
 			/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1926.2:476:2*/ p.indent((-1))
 		}
 		/*line format/nodes.ergo:1926:1*/ {
@@ -191892,9 +191902,10 @@ func (p *compiler_sformat__Printer) mapType(x dense__ID[compiler_ssyntax__Node])
 	/*line format/nodes.ergo:1944:1*/ {
 		/*line format/nodes.ergo:1944:13*/ p1_inl47 := p.tp(m.Rbrack)
 		/*line format/nodes.ergo:1944:29*/ p2_inl47 := "]"
+		/*line format/nodes.ergo:1944:34*/ p3_inl47 := indented
 		/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1944.2:466:1*/ p.ListIndented = saved
 		/*line format/nodes.ergo:1944:1*/ if p1_inl47 >= 0 && p.breakBefore(p1_inl47) {
-			/*line format/nodes.ergo:1944:1*/ if !indented {
+			/*line format/nodes.ergo:1944:1*/ if !p3_inl47 {
 				/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1944.2:469:3*/ p.indent(1)
 			}
 			/*line format/nodes.ergo:1944:1*/ {
@@ -191956,7 +191967,7 @@ func (p *compiler_sformat__Printer) mapType(x dense__ID[compiler_ssyntax__Node])
 			}
 			/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1944.2:473:2*/ goto inl47
 		}
-		/*line format/nodes.ergo:1944:1*/ if indented {
+		/*line format/nodes.ergo:1944:1*/ if p3_inl47 {
 			/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1944.2:476:2*/ p.indent((-1))
 		}
 		/*line format/nodes.ergo:1944:1*/ {
@@ -193439,9 +193450,10 @@ func (p *compiler_sformat__Printer) machineType(t dense__ID[compiler_ssyntax__No
 	/*line format/nodes.ergo:974:1*/ {
 		/*line format/nodes.ergo:974:13*/ p1_inl37 := p.tp(x.Rbrack)
 		/*line format/nodes.ergo:974:29*/ p2_inl37 := "]"
+		/*line format/nodes.ergo:974:34*/ p3_inl37 := indented
 		/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@974.2:466:1*/ p.ListIndented = saved
 		/*line format/nodes.ergo:974:1*/ if p1_inl37 >= 0 && p.breakBefore(p1_inl37) {
-			/*line format/nodes.ergo:974:1*/ if !indented {
+			/*line format/nodes.ergo:974:1*/ if !p3_inl37 {
 				/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@974.2:469:3*/ p.indent(1)
 			}
 			/*line format/nodes.ergo:974:1*/ {
@@ -193541,7 +193553,7 @@ func (p *compiler_sformat__Printer) machineType(t dense__ID[compiler_ssyntax__No
 			}
 			/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@974.2:473:2*/ goto inl37
 		}
-		/*line format/nodes.ergo:974:1*/ if indented {
+		/*line format/nodes.ergo:974:1*/ if p3_inl37 {
 			/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@974.2:476:2*/ p.indent((-1))
 		}
 		/*line format/nodes.ergo:974:1*/ {
@@ -194176,9 +194188,10 @@ func (p *compiler_sformat__Printer) tupleExpr(x dense__ID[compiler_ssyntax__Node
 	}
 	/*line format/nodes.ergo:1968:1*/ {
 		/*line format/nodes.ergo:1968:23*/ p2_inl40 := ")"
+		/*line format/nodes.ergo:1968:28*/ p3_inl40 := indented
 		/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1968.2:466:1*/ p.ListIndented = saved
 		/*line format/nodes.ergo:1968:1*/ if closePos >= 0 && p.breakBefore(closePos) {
-			/*line format/nodes.ergo:1968:1*/ if !indented {
+			/*line format/nodes.ergo:1968:1*/ if !p3_inl40 {
 				/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1968.2:469:3*/ p.indent(1)
 			}
 			/*line format/nodes.ergo:1968:1*/ {
@@ -194293,7 +194306,7 @@ func (p *compiler_sformat__Printer) tupleExpr(x dense__ID[compiler_ssyntax__Node
 			}
 			/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1968.2:473:2*/ goto inl40
 		}
-		/*line format/nodes.ergo:1968:1*/ if indented {
+		/*line format/nodes.ergo:1968:1*/ if p3_inl40 {
 			/*line format/nodes.ergo#ergo-inline-format/nodes.ergo@1968.2:476:2*/ p.indent((-1))
 		}
 		/*line format/nodes.ergo:1968:1*/ {
@@ -198923,7 +198936,7 @@ func (p *compiler_scheck_sstore__Pool) reapply(env *ergo__Env, recv dense__ID[co
 		/*line check/store/pool.ergo:296:12*/ inl9:
 		/*line check/store/pool.ergo:296:12*/ {
 		}
-		/*line check/store/pool.ergo:297:2*/ for _, lay := range ergo__CloneSlice_126(dense__SideSideOfMono_i3790158436(p.layouts, key)) {
+		/*line check/store/pool.ergo:297:2*/ for _, lay := range ergo__CloneSlice_129(dense__SideSideOfMono_i3790158436(p.layouts, key)) {
 			/*line check/store/pool.ergo:298:3*/ if lay.Op == (*p).OriginOf(op) {
 				/*line check/store/pool.ergo:299:11*/ v_2 := p.replaceAt(env, recv, args, lay.Positions)
 				/*line check/store/pool.ergo:299:4*/ return v_2
@@ -210391,7 +210404,7 @@ func compiler_scheck_stypes__monoBadGens(env *ergo__Env, s compiler_scheck_sstor
 	/*line check/types/cycles.ergo:751:1*/ {
 	}
 	/*line check/types/cycles.ergo:752:1*/ gens := compiler_scheck_stypes__gensOf(files)
-	/*line check/types/cycles.ergo:753:1*/ c := compiler_scheck_stypes__cyc{s: ergo__CloneStore(s), files: files, gens: ergo__CloneSlice_147(gens), kinds: kinds, ext: ext, foreign: foreign, deps: deps, ownMap: ownMap, m: compiler_scheck_stypes__mono{edges: []compiler_scheck_stypes__monoEdge{}, byFrom: [][]int{}, steps: 0}, heads: compiler_scheck_stypes__solve{s: ergo__CloneStore(s), gens: ergo__CloneSlice_147(gens), genAt: compiler_scheck_stypes__genSide(s, files, gens), ext: ergo__CloneSlice_134(ext), sv: compiler_scheck_stypes__solver{parent: []int{}, seen: []int{}, steps: 0}, ownMap: ownMap, fn: false, local: ergo__CloneKinds(kinds)}}
+	/*line check/types/cycles.ergo:753:1*/ c := compiler_scheck_stypes__cyc{s: ergo__CloneStore(s), files: files, gens: ergo__CloneSlice_150(gens), kinds: kinds, ext: ext, foreign: foreign, deps: deps, ownMap: ownMap, m: compiler_scheck_stypes__mono{edges: []compiler_scheck_stypes__monoEdge{}, byFrom: [][]int{}, steps: 0}, heads: compiler_scheck_stypes__solve{s: ergo__CloneStore(s), gens: ergo__CloneSlice_150(gens), genAt: compiler_scheck_stypes__genSide(s, files, gens), ext: ergo__CloneSlice_137(ext), sv: compiler_scheck_stypes__solver{parent: []int{}, seen: []int{}, steps: 0}, ownMap: ownMap, fn: false, local: ergo__CloneKinds(kinds)}}
 	/*line check/types/cycles.ergo:754:1*/ next := 0
 	/*line check/types/cycles.ergo:755:1*/ for i, g := range gens {
 		/*line check/types/cycles.ergo:756:2*/ verts := []int{}
@@ -214856,7 +214869,7 @@ func compiler_ssemhash__hashed(env *ergo__Env, files []compiler_scheck_sbind__Fi
 			}
 		}
 	}
-	/*line semhash/semhash.ergo:143:1*/ w := compiler_ssemhash__walker{s: ergo__CloneStore(s), u: u, ps: ergo__CloneParents(ps), files: ergo__CloneSlice_58(files), f: 0, x: []uint8{}, sh: []uint8{}, o: []uint8{}, spots: []compiler_ssemhash__Spot{}, names: slices.Clone[[]string, string](names), ordGen: slices__RepeatMono_i848563180([]uint32{uint32(0)}, nodes), ordVal: slices__RepeatMono_i848563180([]uint32{uint32(0)}, nodes), gen: uint32(0), next: 0, topOf: topOf, declOf: declOf, exact: slices__RepeatMono_i398550328([]string{""}, ntops), shape: slices__RepeatMono_i398550328([]string{""}, ntops), openOf: slices__RepeatMono_i398550328([]string{""}, ntops), spotsOf: slices__RepeatMono_i1117414347([][]compiler_ssemhash__Spot{[]compiler_ssemhash__Spot{}}, ntops), inPart: slices__RepeatMono_i3365180733([]bool{false}, ntops), self: 0, own: []string{}, imports: compiler_ssemhash__importsOf(files), visits: 0, takes: len(files)}
+	/*line semhash/semhash.ergo:143:1*/ w := compiler_ssemhash__walker{s: ergo__CloneStore(s), u: u, ps: ergo__CloneParents(ps), files: ergo__CloneSlice_61(files), f: 0, x: []uint8{}, sh: []uint8{}, o: []uint8{}, spots: []compiler_ssemhash__Spot{}, names: slices.Clone[[]string, string](names), ordGen: slices__RepeatMono_i848563180([]uint32{uint32(0)}, nodes), ordVal: slices__RepeatMono_i848563180([]uint32{uint32(0)}, nodes), gen: uint32(0), next: 0, topOf: topOf, declOf: declOf, exact: slices__RepeatMono_i398550328([]string{""}, ntops), shape: slices__RepeatMono_i398550328([]string{""}, ntops), openOf: slices__RepeatMono_i398550328([]string{""}, ntops), spotsOf: slices__RepeatMono_i1117414347([][]compiler_ssemhash__Spot{[]compiler_ssemhash__Spot{}}, ntops), inPart: slices__RepeatMono_i3365180733([]bool{false}, ntops), self: 0, own: []string{}, imports: compiler_ssemhash__importsOf(files), visits: 0, takes: len(files)}
 	/*line semhash/semhash.ergo:171:1*/ r := compiler_ssemhash__topRows{files: files, file: topFile, row: topRow}
 	/*line semhash/semhash.ergo:172:1*/ g := (&w).edgesOf(r)
 	/*line semhash/semhash.ergo:173:1*/ parts := (&w).partsOf(g, ntops)
@@ -219981,7 +219994,7 @@ func (unit compiler_slint__bareUnit) withholdLastImportUse(fIdx int, p compiler_
 		/*line lint/bare_call_on_type.ergo:394:2*/ return sites
 	}
 	/*line lint/bare_call_on_type.ergo:396:1*/ uses := unit.aliasUses(fIdx, p)
-	/*line lint/bare_call_on_type.ergo:397:1*/ out := ergo__CloneSlice_177(sites)
+	/*line lint/bare_call_on_type.ergo:397:1*/ out := ergo__CloneSlice_180(sites)
 	/*line lint/bare_call_on_type.ergo:398:1*/ for alias, n := range fixed {
 		/*line lint/bare_call_on_type.ergo:399:5*/ value_1, found_1 := uses[alias]
 		/*line lint/bare_call_on_type.ergo:399:5*/ entry_1 := option__Option[int]{}.of1(option__None{})
@@ -228458,7 +228471,7 @@ func compiler_scheck_sexpr__isComparableType(env *ergo__Env, s *compiler_scheck_
 	/*line check/expr/assign.ergo:4261:1*/ stack := append(slices.Grow[[]compiler_scheck_sexpr__eqWork, compiler_scheck_sexpr__eqWork]([]compiler_scheck_sexpr__eqWork{}, 4), compiler_scheck_sexpr__eqWork{ty: ty, seen: []compiler_scheck_sstore__XRef{}})
 	/*line check/expr/assign.ergo:4262:1*/ for len(stack) > 0 {
 		/*line check/expr/assign.ergo:4263:2*/ cur := ergo__CloneeqWork(stack[len(stack)-1])
-		/*line check/expr/assign.ergo:4264:2*/ stack = ergo__CloneSlice_83(ergo.SlicesSlice[compiler_scheck_sexpr__eqWork](stack, 0, len(stack)-1))
+		/*line check/expr/assign.ergo:4264:2*/ stack = ergo__CloneSlice_86(ergo.SlicesSlice[compiler_scheck_sexpr__eqWork](stack, 0, len(stack)-1))
 		/*line check/expr/assign.ergo:4265:2*/ var u dense__ID[compiler_scheck_sstore__TKey]
 		/*line check/expr/assign.ergo:4265:2*/ {
 			/*line check/expr/assign.ergo:4265:25*/ p0_inl0 := *s
@@ -230625,7 +230638,7 @@ func compiler_scheck_sexpr__bareGeneric(s *compiler_scheck_sstore__Store, k comp
 	/*line check/expr/assign.ergo:5550:1*/ if last < 0 {
 		/*line check/expr/assign.ergo:5551:2*/ return
 	}
-	/*line check/expr/assign.ergo:5553:1*/ files := ergo__CloneSlice_191(k.Parsed)
+	/*line check/expr/assign.ergo:5553:1*/ files := ergo__CloneSlice_194(k.Parsed)
 	/*line check/expr/assign.ergo:5554:1*/ if b.Ref.Import > uint32(0) {
 		/*line check/expr/assign.ergo:5555:2*/ paths := slices.Clone[[]string, string]((*s).ImportPaths())
 		/*line check/expr/assign.ergo:5556:2*/ i_1 := int(b.Ref.Import) - 1
@@ -230636,7 +230649,7 @@ func compiler_scheck_sexpr__bareGeneric(s *compiler_scheck_sstore__Store, k comp
 		/*line check/expr/assign.ergo:5561:2*/ if di < 0 {
 			/*line check/expr/assign.ergo:5562:3*/ return
 		}
-		/*line check/expr/assign.ergo:5564:2*/ files = ergo__CloneSlice_191(k.Deps[di].K.Parsed)
+		/*line check/expr/assign.ergo:5564:2*/ files = ergo__CloneSlice_194(k.Deps[di].K.Parsed)
 	}
 	/*line check/expr/assign.ergo:5566:1*/ names := compiler_scheck_stypes__TypeParamNames(files, name)
 	/*line check/expr/assign.ergo:5567:1*/ if len(names) <= last {
@@ -236632,7 +236645,7 @@ func compiler_scheck_sexpr__resolvePatternAlts(env *ergo__Env, s *compiler_schec
 			}
 			/*line check/expr/match_checks.ergo:3399:3*/ nextRows := [][]compiler_scheck_sexpr__mcCell{}
 			/*line check/expr/match_checks.ergo:3400:3*/ pc := 1024
-			/*line check/expr/match_checks.ergo:3400:3*/ for _, r := range ergo__CloneSlice_21(elemRows) {
+			/*line check/expr/match_checks.ergo:3400:3*/ for _, r := range ergo__CloneSlice_24(elemRows) {
 				/*line check/expr/match_checks.ergo:3401:4*/ for _, sb := range subs {
 					/*line check/expr/match_checks.ergo:3402:5*/ nr := slices.Clone[[]compiler_scheck_sexpr__mcCell, compiler_scheck_sexpr__mcCell](r)
 					/*line check/expr/match_checks.ergo:3403:5*/ if sb.has {
@@ -236788,7 +236801,7 @@ func compiler_scheck_sexpr__resolvePatternAlts(env *ergo__Env, s *compiler_schec
 				/*line check/expr/match_checks.ergo:3457:4*/ fieldsOk = false
 			} else {
 				/*line check/expr/match_checks.ergo:3459:4*/ fieldCols = append(fieldCols, cc_1)
-				/*line check/expr/match_checks.ergo:3460:4*/ fieldSubs = append(fieldSubs, ergo__CloneSlice_89(subs_1))
+				/*line check/expr/match_checks.ergo:3460:4*/ fieldSubs = append(fieldSubs, ergo__CloneSlice_92(subs_1))
 			}
 		} else {
 			/*line check/expr/match_checks.ergo:3463:3*/ r_3 := ergo__Range[int]{Start: 0, End: en_1}
@@ -236891,7 +236904,7 @@ func compiler_scheck_sexpr__resolvePatternAlts(env *ergo__Env, s *compiler_schec
 					/*line check/expr/match_checks.ergo:3490:5*/ continue
 				}
 				/*line check/expr/match_checks.ergo:3492:4*/ fieldCols = append(fieldCols, cc_2)
-				/*line check/expr/match_checks.ergo:3493:4*/ fieldSubs = append(fieldSubs, ergo__CloneSlice_89(subs_2))
+				/*line check/expr/match_checks.ergo:3493:4*/ fieldSubs = append(fieldSubs, ergo__CloneSlice_92(subs_2))
 			}
 		}
 		/*line check/expr/match_checks.ergo:3496:2*/ if !fieldsOk {
@@ -236906,7 +236919,7 @@ func compiler_scheck_sexpr__resolvePatternAlts(env *ergo__Env, s *compiler_schec
 		/*line check/expr/match_checks.ergo:3500:2*/ for fi_1 := r_4.Start; fi_1 < r_4.End; fi_1++ {
 			/*line check/expr/match_checks.ergo:3501:3*/ cc_3 := fieldCols[fi_1]
 			/*line check/expr/match_checks.ergo:3502:3*/ next := [][]compiler_scheck_sexpr__mcCell{}
-			/*line check/expr/match_checks.ergo:3503:3*/ for _, r_5 := range ergo__CloneSlice_21(frows) {
+			/*line check/expr/match_checks.ergo:3503:3*/ for _, r_5 := range ergo__CloneSlice_24(frows) {
 				/*line check/expr/match_checks.ergo:3504:4*/ for _, sb_1 := range fieldSubs[fi_1] {
 					/*line check/expr/match_checks.ergo:3505:5*/ nr_1 := slices.Clone[[]compiler_scheck_sexpr__mcCell, compiler_scheck_sexpr__mcCell](r_5)
 					/*line check/expr/match_checks.ergo:3506:5*/ if sb_1.has {
@@ -238291,7 +238304,7 @@ func compiler_scheck_sexpr__checkMatchNode(env *ergo__Env, s *compiler_scheck_ss
 				/*line check/expr/match_checks.ergo:3767:4*/ patternsOK = false
 				/*line check/expr/match_checks.ergo:3768:4*/ items = append(items, []compiler_scheck_sexpr__mcCaseItem{})
 			} else {
-				/*line check/expr/match_checks.ergo:3770:4*/ items = append(items, ergo__CloneSlice_85(citems))
+				/*line check/expr/match_checks.ergo:3770:4*/ items = append(items, ergo__CloneSlice_88(citems))
 				/*line check/expr/match_checks.ergo:3771:4*/ pc_1 := 1024
 				/*line check/expr/match_checks.ergo:3771:4*/ for _, cit := range citems {
 					/*line check/expr/match_checks.ergo:3772:5*/ allRows = append(allRows, slices.Clone[[]compiler_scheck_sexpr__mcCell, compiler_scheck_sexpr__mcCell](cit.row))
@@ -240938,7 +240951,7 @@ func (c *compiler_scheck_stypes__cyc) record(env *ergo__Env, o compiler_scheck_s
 				}
 				/*line check/types/cycles.ergo:125:4*/ continue
 			}
-			/*line check/types/cycles.ergo:128:3*/ arg := compiler_scheck_stypes__Text_1(c.s, compiler_scheck_stypes__Names{Params: o_names, Foreign: ergo__CloneSlice_135(c.foreign), Pkg: "", Deps: ergo__CloneSlice_138(c.deps)}, t)
+			/*line check/types/cycles.ergo:128:3*/ arg := compiler_scheck_stypes__Text_1(c.s, compiler_scheck_stypes__Names{Params: o_names, Foreign: ergo__CloneSlice_138(c.foreign), Pkg: "", Deps: ergo__CloneSlice_141(c.deps)}, t)
 			/*line check/types/cycles.ergo:129:11*/ arg_3 := &c.m
 			/*line check/types/cycles.ergo:129:32*/ arg_1 := v
 			/*line check/types/cycles.ergo:129:54*/ arg_2 := c.gens[g].base + i
@@ -267991,7 +268004,7 @@ func (sp *compiler_scheck_sexpr__mcPatSpace) rowSetSubsumer(m *compiler_scheck_s
 func (sp *compiler_scheck_sexpr__mcPatSpace) matchChecksProofMeets(m *compiler_scheck_sexpr__mcRowSet, q []compiler_scheck_sexpr__mcCell) []compiler_scheck_sexpr__matchChecksProofRow {
 	/*line check/expr/match_checks.ergo:1887:1*/ out := []compiler_scheck_sexpr__matchChecksProofRow{}
 	/*line check/expr/match_checks.ergo:1888:1*/ if len(q) == 0 {
-		/*line check/expr/match_checks.ergo:1889:2*/ rows := ergo__CloneSlice_84(sp.matchChecksProofAll(*m))
+		/*line check/expr/match_checks.ergo:1889:2*/ rows := ergo__CloneSlice_87(sp.matchChecksProofAll(*m))
 		/*line check/expr/match_checks.ergo:1890:10*/ sp.chargeStepsDropped(len(rows))
 		/*line check/expr/match_checks.ergo:1891:2*/ return rows
 	}
@@ -268038,7 +268051,7 @@ func (sp *compiler_scheck_sexpr__mcPatSpace) matchChecksProofMeets(m *compiler_s
 		/*line check/expr/match_checks.ergo:1919:2*/ if !sp.chargeCells(4 * free) {
 			/*line check/expr/match_checks.ergo:1920:3*/ return out
 		}
-		/*line check/expr/match_checks.ergo:1922:2*/ for i_2, r := range ergo__CloneSlice_84(m.rows) {
+		/*line check/expr/match_checks.ergo:1922:2*/ for i_2, r := range ergo__CloneSlice_87(m.rows) {
 			/*line check/expr/match_checks.ergo:1923:3*/ if !sp.chargeSteps(1 + compiler_scheck_sexpr__matchChecksProofBits(len(r.cells))) {
 				/*line check/expr/match_checks.ergo:1924:4*/ return out
 			}
@@ -268053,7 +268066,7 @@ func (sp *compiler_scheck_sexpr__mcPatSpace) matchChecksProofMeets(m *compiler_s
 	/*line check/expr/match_checks.ergo:1933:1*/ if !sp.chargeCells(13 * count) {
 		/*line check/expr/match_checks.ergo:1934:2*/ return out
 	}
-	/*line check/expr/match_checks.ergo:1936:1*/ for i_3, r_1 := range ergo__CloneSlice_84(m.rows) {
+	/*line check/expr/match_checks.ergo:1936:1*/ for i_3, r_1 := range ergo__CloneSlice_87(m.rows) {
 		/*line check/expr/match_checks.ergo:1937:13*/ value_2, found_2 := meets[i_3]
 		/*line check/expr/match_checks.ergo:1937:13*/ entry_2 := option__Option[bool]{}.of1(option__None{})
 		/*line check/expr/match_checks.ergo:1937:13*/ if found_2 {
@@ -268088,7 +268101,7 @@ func (sp *compiler_scheck_sexpr__mcPatSpace) ergo__compiler_scheck_sexpr__solver
 				/*line check/expr/match_checks.ergo:1764:4*/ return false
 			}
 			/*line check/expr/match_checks.ergo:1766:3*/ kept := []compiler_scheck_sexpr__matchChecksProofRow{}
-			/*line check/expr/match_checks.ergo:1767:3*/ for _, r := range ergo__CloneSlice_84(rows) {
+			/*line check/expr/match_checks.ergo:1767:3*/ for _, r := range ergo__CloneSlice_87(rows) {
 				/*line check/expr/match_checks.ergo:1768:4*/ if !sp.chargeSteps(len(r.cells) + len(q) + 1) {
 					/*line check/expr/match_checks.ergo:1769:5*/ return false
 				}
@@ -268131,7 +268144,7 @@ func (sp *compiler_scheck_sexpr__mcPatSpace) ergo__compiler_scheck_sexpr__solver
 		/*line check/expr/match_checks.ergo:1793:2*/ {
 		}
 		/*line check/expr/match_checks.ergo:1794:2*/ residual := []compiler_scheck_sexpr__matchChecksProofRow{}
-		/*line check/expr/match_checks.ergo:1795:2*/ for _, r_1 := range ergo__CloneSlice_84(rows) {
+		/*line check/expr/match_checks.ergo:1795:2*/ for _, r_1 := range ergo__CloneSlice_87(rows) {
 			/*line check/expr/match_checks.ergo:1796:3*/ if !sp.chargeSteps(len(r_1.cells)+1) || !sp.chargeCells(8*len(r_1.cells)) {
 				/*line check/expr/match_checks.ergo:1797:4*/ return false
 			}
@@ -268755,7 +268768,7 @@ func compiler_scheck_sexpr__resolveMatchItem(env *ergo__Env, s *compiler_scheck_
 			}
 			/*line check/expr/match_checks.ergo:3638:3*/ next := [][]compiler_scheck_sexpr__mcCell{}
 			/*line check/expr/match_checks.ergo:3639:3*/ pc_1 := 1024
-			/*line check/expr/match_checks.ergo:3639:3*/ for _, r := range ergo__CloneSlice_21(rows) {
+			/*line check/expr/match_checks.ergo:3639:3*/ for _, r := range ergo__CloneSlice_24(rows) {
 				/*line check/expr/match_checks.ergo:3640:4*/ for _, sb := range subs {
 					/*line check/expr/match_checks.ergo:3641:5*/ nr := slices.Clone[[]compiler_scheck_sexpr__mcCell, compiler_scheck_sexpr__mcCell](r)
 					/*line check/expr/match_checks.ergo:3642:5*/ if sb.has {
@@ -270699,10 +270712,11 @@ func (env compiler_slint__worthEnv) coveringLaw(env_1 *ergo__Env, fIdx int, stmt
 				/*line lint/worthless.ergo:900:70*/ b = false
 				/*line lint/worthless.ergo:900:70*/ var err error
 				/*line lint/worthless.ergo:900:70*/ {
+					/*line lint/worthless.ergo:900:81*/ p1_inl1 := bound
 					/*line lint/worthless.ergo:900:88*/ p2_inl1 := func(s string) bool {
 						/*line lint/worthless.ergo:900:110*/ return s != ""
 					}
-					/*line lint/worthless.ergo:900:70*/ for _, x_inl1 := range bound {
+					/*line lint/worthless.ergo:900:70*/ for _, x_inl1 := range p1_inl1 {
 						/*line lint/worthless.ergo:900:70*/ if !p2_inl1(x_inl1) {
 							/*line lint/worthless.ergo:900:70*/ b = false
 							/*line lint/worthless.ergo:900:70*/ goto inl1
@@ -286461,7 +286475,7 @@ func compiler_scheck_sexpr__callOpenArgRefuses(env *ergo__Env, s *compiler_schec
 	/*line check/expr/call.ergo:5891:127*/ inl22:
 	/*line check/expr/call.ergo:5891:127*/ {
 	}
-	/*line check/expr/call.ergo:5892:1*/ names := compiler_scheck_stypes__TypeParamNames(ergo__CloneSlice_191(compiler_scheck_sexpr__callOpenArgFiles(*s, k, b.Ref)), name)
+	/*line check/expr/call.ergo:5892:1*/ names := compiler_scheck_stypes__TypeParamNames(ergo__CloneSlice_194(compiler_scheck_sexpr__callOpenArgFiles(*s, k, b.Ref)), name)
 	/*line check/expr/call.ergo:5893:1*/ pc_3 := 1024
 	/*line check/expr/call.ergo:5893:1*/ for i_2, row := range b.Rows {
 		/*line check/expr/call.ergo:5894:2*/ if row || given[i_2] {
@@ -301508,7 +301522,7 @@ func ergo__compiler_scheck_sexpr__claimLookupSlot(env *ergo__Env, s *compiler_sc
 		/*line check/expr/claim_lookup.ergo:198:2*/ cand := compiler_scheck_sexpr__claimCandidate{fn: fn, key: key, label: label, pkgPath: pkgPath, usedImport: localName}
 		/*line check/expr/claim_lookup.ergo:199:2*/ found := (-1)
 		/*line check/expr/claim_lookup.ergo:200:2*/ pc_1 := 1024
-		/*line check/expr/claim_lookup.ergo:200:2*/ for idx_1, prev := range ergo__CloneSlice_81(cands) {
+		/*line check/expr/claim_lookup.ergo:200:2*/ for idx_1, prev := range ergo__CloneSlice_84(cands) {
 			/*line check/expr/claim_lookup.ergo:201:3*/ if prev.key == key {
 				/*line check/expr/claim_lookup.ergo:202:4*/ found = idx_1
 				/*line check/expr/claim_lookup.ergo:203:4*/ break
@@ -301831,7 +301845,7 @@ func compiler_scheck_sexpr__claimLookup(env *ergo__Env, s *compiler_scheck_sstor
 		/*line check/expr/claim_lookup.ergo:198:2*/ cand := compiler_scheck_sexpr__claimCandidate{fn: fn, key: key, label: label, pkgPath: pkgPath, usedImport: localName}
 		/*line check/expr/claim_lookup.ergo:199:2*/ found := (-1)
 		/*line check/expr/claim_lookup.ergo:200:2*/ pc_1 := 1024
-		/*line check/expr/claim_lookup.ergo:200:2*/ for idx_1, prev := range ergo__CloneSlice_81(cands) {
+		/*line check/expr/claim_lookup.ergo:200:2*/ for idx_1, prev := range ergo__CloneSlice_84(cands) {
 			/*line check/expr/claim_lookup.ergo:201:3*/ if prev.key == key {
 				/*line check/expr/claim_lookup.ergo:202:4*/ found = idx_1
 				/*line check/expr/claim_lookup.ergo:203:4*/ break
@@ -308373,7 +308387,7 @@ func compiler_scheck_sexpr__isEquatableType(env *ergo__Env, s *compiler_scheck_s
 	/*line check/expr/assign.ergo:4107:1*/ stack := append(slices.Grow[[]compiler_scheck_sexpr__eqWork, compiler_scheck_sexpr__eqWork]([]compiler_scheck_sexpr__eqWork{}, 4), compiler_scheck_sexpr__eqWork{ty: ty, seen: []compiler_scheck_sstore__XRef{}})
 	/*line check/expr/assign.ergo:4108:1*/ for len(stack) > 0 {
 		/*line check/expr/assign.ergo:4109:2*/ cur := ergo__CloneeqWork(stack[len(stack)-1])
-		/*line check/expr/assign.ergo:4110:2*/ stack = ergo__CloneSlice_83(ergo.SlicesSlice[compiler_scheck_sexpr__eqWork](stack, 0, len(stack)-1))
+		/*line check/expr/assign.ergo:4110:2*/ stack = ergo__CloneSlice_86(ergo.SlicesSlice[compiler_scheck_sexpr__eqWork](stack, 0, len(stack)-1))
 		/*line check/expr/assign.ergo:4111:2*/ var u dense__ID[compiler_scheck_sstore__TKey]
 		/*line check/expr/assign.ergo:4111:2*/ {
 			/*line check/expr/assign.ergo:4111:25*/ p0_inl0 := *s
@@ -312804,7 +312818,7 @@ func (a compiler_scheck_sexpr__claimCandidate) claimCandidateLess(b compiler_sch
 
 //line check/expr/claim_lookup.ergo:123:1
 func compiler_scheck_sexpr__sortClaimCandidates(xs []compiler_scheck_sexpr__claimCandidate) []compiler_scheck_sexpr__claimCandidate {
-	/*line check/expr/claim_lookup.ergo:124:1*/ out := ergo__CloneSlice_81(slices__CloneMono_1_i3954013656(xs))
+	/*line check/expr/claim_lookup.ergo:124:1*/ out := ergo__CloneSlice_84(slices__CloneMono_1_i3954013656(xs))
 	/*line check/expr/claim_lookup.ergo:125:1*/ r := ergo__Range[int]{Start: 1, End: len(out)}
 	/*line check/expr/claim_lookup.ergo:125:1*/ for i := r.Start; i < r.End; i++ {
 		/*line check/expr/claim_lookup.ergo:126:2*/ cur := ergo__CloneclaimCandidate(out[i])
