@@ -59,7 +59,7 @@ func funcRange(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, seq int) fails Refused
 		slotRefs = slotRefs.Append(retRef)
 	}
 	slotRefs = slotRefs.Concat(errRefs)
-	let key = pb.paths[fb.pkg] + "#range\(try pnodeIx(pb, fb, rs.Body))" + argKey(pb, fb.subst)
+	let key = pb.paths[fb.pkg] + "#range\(try pnodeIx(pb, fb, rs.Body))" + argKey(pb, fb.subst) + matchHeldKey(pb, fb, held)
 	let mut extraRefs = []int{}
 	let fi = match pb.byKey.Get(key) {
 	case option.Some as i:
