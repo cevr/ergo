@@ -1,0 +1,28 @@
+// saved-answer: one start that wants a catalogue. The first launch fetches it; the next one has the saved answer and fetches nothing. The argument is the file; it prints the answer and the number of fetches.
+
+import cache/saved
+import fs
+import io
+import os
+import time
+
+func main() fails os.Exit needs os.Ambient {
+	let disk = fs.NewHost()
+	with context { fs.Files: disk, fs.Writes: disk, io.Stdout: io.NewHost(), os.Process: os.NewHost(), time.Clock: time.NewHost() } {
+		let place = saved.Place{Path: os.Process.Args()[0], Key: "account 1, version 1"}
+		let mut fetches = 0
+		let answer = place.Get(func() string {
+			fetches += 1
+			"catalogue"
+		}) catch {
+		case saved.Unsaved as u:
+			return os.Exit{Code: 1, Message: "\(u.Path): \(u.Reason)"}
+		}
+		match answer {
+		case saved.Fresh as f:
+			io.Stdout.Print("fresh \(f.Value) \(fetches)\n")
+		case saved.Old as o:
+			io.Stdout.Print("old \(o.Value) \(fetches)\n")
+		}
+	}
+}

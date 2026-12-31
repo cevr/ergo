@@ -27,15 +27,8 @@ func emitCore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		e.MoveImm(t, uint64(c.P.Strs[ins.A].Len()))
 		storeFrom(*c, e, ins.D, 8, t, 8)
 	} else if op == mir.OZero {
-		let t = scratch(*c, 0)
-		let n = typeOf(*c, ins.D).Size
-		e.MoveImm(t, uint64(0))
-		let mut off = 0
-		for off < n {
-			let w = chunk(n - off)
-			storeFrom(*c, e, ins.D, off, t, w)
-			off = off + w
-		}
+		let k = c.P.Funcs[c.fn].Locals[ins.D]
+		aggZeroBytes(*c, e, ins.D, 0, c.P.Types.Types[k].Size)
 	} else if op == mir.OMove {
 		// A function value widened to another failset (touched for CALL).
 		if !moveKeepsFails(*c, ins) {

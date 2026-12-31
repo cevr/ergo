@@ -1,0 +1,39 @@
+import io
+import task
+
+// ovflet: a let holds a value, not a constant expression, so a sum, a
+// product or a negation over the names of package and local lets is
+// computed at run time and stops there, whatever a route folds (types.md,
+// Integer overflow 4).
+
+let limit int8 = 127
+let least int8 = -128
+
+// how is a task's end: the value it came to, or its defect's text.
+func how[E](e task.Exit[int8, E]) string {
+	match e {
+	case task.Done[int8] as d:
+		"\(d.Value)"
+	case task.Defected as d:
+		d.Reason
+	case task.Failed[E]:
+		"failed"
+	case task.Stopped:
+		"stopped"
+	}
+}
+
+func pastLocal() int8 {
+	let n int8 = 100
+	n + n
+}
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let a = how(task.ExitOf(task.Go() { limit + 1 }))
+		let b = how(task.ExitOf(task.Go() { limit * limit }))
+		let c = how(task.ExitOf(task.Go() { -least }))
+		let d = how(task.ExitOf(task.Go() { pastLocal() }))
+		io.Stdout.Print("\(limit - 1); \(a); \(b); \(c); \(d)\n")
+	}
+}

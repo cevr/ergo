@@ -1,0 +1,196 @@
+// Where a name that a pattern right of `is` binds may be read
+// (docs/specs/is-pattern.md, Where a bound name lives).
+//
+// One name is enough: another name's tests are plain tests to it. The
+// conditions are all those of three operands joined by `&&` and `||` in
+// both groupings, each group with and without a `!`.
+
+// Operand is one operand of a condition: a test that binds the name, the
+// same test under `!`, a test that binds nothing, or a condition that
+// reads the name.
+type Operand = Binds{} | BindsUnderNot{} | Plain{} | Reads{}
+
+// Joint is the operator between two operands.
+type Joint = AndAlso{} | OrElse{}
+
+// Condition is a condition; At is a leaf's place among the operands.
+type Condition = Leaf{Of Operand, At int} | Not{X Condition} | And{L Condition, R Condition} | Or{L Condition, R Condition}
+
+// Binder is the test that bound the name, by its place, or none.
+type Binder = Nobody{} | By{At int}
+
+// Outcomes are the answers of the three operands in one run.
+type Outcomes { One bool, Two bool, Three bool }
+
+// Run is a condition after it ran: its answer, who wrote the name last,
+// and whether a read met no value or another test's value.
+type Run { True bool, Last Binder, Wrong bool }
+
+// WhenTrue is who has bound the name once e is known true: the rule for an
+// if's block, a for's body and the right of `&&`.
+func WhenTrue(e Condition) Binder {
+	match e {
+	case Leaf{Of: Binds, At: at}:
+		By{At: at}
+	case Leaf | Not | Or:
+		Nobody
+	case And{L: l, R: r}:
+		inner(WhenTrue(l), WhenTrue(r))
+	}
+}
+
+// inner is the scope b opens in the scope a.
+func inner(a Binder, b Binder) Binder {
+	match b {
+	case Nobody:
+		a
+	case By:
+		b
+	}
+}
+
+// Admits reports whether the checker takes e where the name is bound by
+// outer: a read needs a binder, and a name in scope is bound by no second
+// test.
+func Admits(e Condition, outer Binder) bool {
+	match e {
+	case Leaf{Of: Reads}:
+		outer != Nobody
+	case Leaf{Of: Binds}:
+		outer == Nobody
+	case Leaf:
+		true
+	case Not{X: x}:
+		Admits(x, outer)
+	case And{L: l, R: r}:
+		Admits(l, outer) && Admits(r, inner(outer, WhenTrue(l)))
+	case Or{L: l, R: r}:
+		Admits(l, outer) && Admits(r, outer)
+	}
+}
+
+func outcome(o Outcomes, at int) bool { if at == 1 { o.One } else if at == 2 { o.Two } else { o.Three } }
+
+// readWrong reports whether a read is wrong where the scope says outer
+// bound the name and last wrote it.
+func readWrong(outer Binder, last Binder) bool { last == Nobody || outer != Nobody && outer != last }
+
+// evaluate runs e as the short circuits of today do: a test that passes
+// writes the name, and the write stays.
+func evaluate(e Condition, o Outcomes, outer Binder, last Binder) Run {
+	match e {
+	case Leaf{Of: of, At: at}:
+		let yes = outcome(o, at)
+		if of == Reads {
+			return Run{True: yes, Last: last, Wrong: readWrong(outer, last)}
+		}
+		if of == Binds && yes {
+			return Run{True: true, Last: By{At: at}, Wrong: false}
+		}
+		Run{True: yes, Last: last, Wrong: false}
+	case Not{X: x}:
+		let r = evaluate(x, o, outer, last)
+		Run{..r, True: !r.True}
+	case And{L: l, R: r}:
+		let first = evaluate(l, o, outer, last)
+		if first.Wrong || !first.True {
+			return first
+		}
+		evaluate(r, o, inner(outer, WhenTrue(l)), first.Last)
+	case Or{L: l, R: r}:
+		let first = evaluate(l, o, outer, last)
+		if first.Wrong || first.True {
+			return first
+		}
+		evaluate(r, o, outer, first.Last)
+	}
+}
+
+// scopeOf is who has bound the name in the block, or in the else, of an if
+// whose condition is e.
+func scopeOf(e Condition, inElse bool) Binder { if inElse { Nobody } else { WhenTrue(e) } }
+
+// Safe reports whether `if e { n } else { … }`, or with inElse
+// `if e { … } else { n }`, is refused or reads the name rightly in every
+// run.
+func Safe(e Condition, inElse bool) bool {
+	let scope = scopeOf(e, inElse)
+	if !Admits(e, Nobody) {
+		return true
+	}
+	for o in runs() {
+		let r = evaluate(e, o, Nobody, Nobody)
+		if r.Wrong {
+			return false
+		}
+		if scope != Nobody && r.True != inElse && readWrong(scope, r.Last) {
+			return false
+		}
+	}
+	true
+}
+
+// Needed reports whether the checker refuses no more than it must: where
+// only `&&` joins the operands and one test binds, a read is refused only
+// if the run in which every operand is true meets no value.
+func Needed(e Condition) bool {
+	if !onlyAnd(e) || binders(e) > 1 {
+		return true
+	}
+	let r = evaluate(e, Outcomes{One: true, Two: true, Three: true}, Nobody, Nobody)
+	Admits(e, Nobody) == !r.Wrong && (r.Wrong || WhenTrue(e) == r.Last)
+}
+
+func onlyAnd(e Condition) bool {
+	match e {
+	case Leaf:
+		true
+	case Not | Or:
+		false
+	case And{L: l, R: r}:
+		onlyAnd(l) && onlyAnd(r)
+	}
+}
+
+// binders is how many tests of e bind the name.
+func binders(e Condition) int {
+	match e {
+	case Leaf{Of: Binds}:
+		1
+	case Leaf:
+		0
+	case Not{X: x}:
+		binders(x)
+	case And{L: l, R: r} | Or{L: l, R: r}:
+		binders(l) + binders(r)
+	}
+}
+
+// runs are the eight outcomes of three operands.
+func runs() []Outcomes {
+	let mut out = []Outcomes{}
+	for a in []bool{false, true} {
+		for b in []bool{false, true} {
+			for c in []bool{false, true} {
+				out = out.Append(Outcomes{One: a, Two: b, Three: c})
+			}
+		}
+	}
+	out
+}
+
+func leaf(of Operand, at int) Condition { if of == BindsUnderNot { Not{X: Leaf{Of: Binds, At: at}} } else { Leaf{Of: of, At: at} } }
+
+func join(by Joint, l Condition, r Condition, not bool) Condition {
+	let e = if by == AndAlso { And{L: l, R: r} } else { Or{L: l, R: r} }
+	if not { Not{X: e} } else { e }
+}
+
+// ABoundNameIsNeverReadUnbound: over every condition of three operands, a
+// name the checker lets a program read, in the condition, the block or the
+// else, holds the value of the test that its scope names. Where only `&&`
+// joins them the checker also refuses no read that would be right.
+law ABoundNameIsNeverReadUnbound(a Operand, b Operand, c Operand, one Joint, two Joint, leftFirst bool, notInner bool, notOuter bool) {
+	let e = if leftFirst { join(two, join(one, leaf(a, 1), leaf(b, 2), notInner), leaf(c, 3), notOuter) } else { join(one, leaf(a, 1), join(two, leaf(b, 2), leaf(c, 3), notInner), notOuter) }
+	Safe(e, false) && Safe(e, true) && Needed(e)
+}

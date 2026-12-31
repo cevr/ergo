@@ -35,9 +35,47 @@ func copyLocalSlice[E objfmt.Emitter](c Ctx, e mut E, dst int, dstOff int, src i
 	}
 }
 
-func zeroRange[E objfmt.Emitter](c Ctx, e mut E, dst int, off int, n int) {
+let aggZeroBound = 128
+
+// aggZeroBytes writes n zero bytes starting at byte off of local dst. Up to
+// aggZeroBound bytes it emits inline chunk stores; past aggZeroBound on a stack
+// home it emits a fixed-size 4x-unrolled 32-byte counted loop plus a 32-byte
+// overlapping tail so emitted code size is invariant for all n > aggZeroBound.
+// Scratch registers: tmps[0] (pointer), tmps[1] (chunk count), and tmps[2]
+// where the target offers three (arm64: x11) else rets[0] (amd64: rax, which
+// is neither an argument nor a home register and is dead at every caller).
+func aggZeroBytes[E objfmt.Emitter](c Ctx, e mut E, dst int, off int, n int) {
 	if n <= 0 {
 		return
+	}
+	if n > aggZeroBound {
+		match c.homes[dst] {
+		case Stack as s:
+			let ptr = scratch(c, 0)
+			let cnt = scratch(c, 1)
+			let zero = if c.regs.tmps.Len() >= 3 { scratch(c, 2) } else { c.regs.rets[0] }
+			let chunks = (n - 1) / 32
+			let loop = e.Label()
+			e.AddrOf(ptr, c.regs.frame, off-s.Off)
+			e.MoveImm(cnt, uint64(chunks))
+			e.MoveImm(zero, uint64(0))
+			e.Place(loop)
+			e.Store(zero, ptr, 0, 8)
+			e.Store(zero, ptr, 8, 8)
+			e.Store(zero, ptr, 16, 8)
+			e.Store(zero, ptr, 24, 8)
+			e.ArithImm(objfmt.ArithAdd, ptr, 32)
+			e.ArithImm(objfmt.ArithSub, cnt, 1)
+			e.CompareImm(cnt, 0)
+			e.JumpIf(objfmt.CondGt, loop)
+			e.AddrOf(ptr, c.regs.frame, off+n-32-s.Off)
+			e.Store(zero, ptr, 0, 8)
+			e.Store(zero, ptr, 8, 8)
+			e.Store(zero, ptr, 16, 8)
+			e.Store(zero, ptr, 24, 8)
+			return
+		case Imm | Reg:
+		}
 	}
 	let t = scratch(c, 0)
 	e.MoveImm(t, uint64(0))
@@ -47,6 +85,77 @@ func zeroRange[E objfmt.Emitter](c Ctx, e mut E, dst int, off int, n int) {
 		storeFrom(c, e, dst, off+i, t, w)
 		i = i + w
 	}
+}
+
+func zeroRange[E objfmt.Emitter](c Ctx, e mut E, dst int, off int, n int) {
+	aggZeroBytes(c, e, dst, off, n)
+}
+
+func aggWideZeroProg(n int, withZero bool) mir.Program {
+	let mut t = mir.NewTable()
+	let boxT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "NBox", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "V", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "wz.NBox"})
+	let mut fs = []mir.Field{}
+	let mut xs = []int{}
+	for i in 0..n {
+		fs = fs.Append(mir.Field{Name: "F\(i)", T: mir.TInt, Off: 0})
+		xs = xs.Append(4)
+	}
+	let recT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "W\(n)", Size: 0, Align: 1, Width: 0, Fields: fs, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "wz.W\(n)"})
+	// Locals: 0=neighbour arg, 1=boxAbove, 2=wide rec, 3=boxBelow, 4=fill(17), 5=acc, 6=fld.
+	let mut code = []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 4, A: -1, B: -1, C: -1, K: 17, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORec, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: ""},
+		mir.Ins{Op: mir.ORec, D: 3, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: ""},
+		mir.Ins{Op: mir.ORec, D: 2, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: ""},
+	}
+	if withZero {
+		code = code.Append(mir.Ins{Op: mir.OZero, D: 2, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	}
+	code = code.Append(mir.Ins{Op: mir.OField, D: 5, A: 1, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	code = code.Append(mir.Ins{Op: mir.OField, D: 6, A: 3, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	code = code.Append(mir.Ins{Op: mir.OBin, D: 5, A: 5, B: 6, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	for i in 0..n {
+		code = code.Append(mir.Ins{Op: mir.OField, D: 6, A: 2, B: i, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		code = code.Append(mir.Ins{Op: mir.OBin, D: 5, A: 5, B: 6, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	}
+	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	let f = mir.Func{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, boxT, recT, boxT, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, code, 0),
+		MutArgs: []bool{false},
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+func aggWideZeroEmit(p mir.Program) (amd64model.ModelEmitter, int) fails NotEmitted | objfmt.UndefinedLabel | objfmt.Unencodable {
+	let (c0, _) = try initEmitCtx(p, false, false)
+	let mut c = c0
+	let mut m = amd64model.New()
+	c.regs = regsOf(m)
+	try emitFunc(&c, &m, 0)
+	let (code, _) = try m.Finish()
+	(m, code.Len())
+}
+
+func aggWideZeroNoCall(_ uint32, _ []uint64) (uint64, uint64) {
+	(uint64(0), uint64(0))
+}
+
+// AWideZeroIsCodeOfOneSize: zeroing a record of n words past aggZeroBound
+// (n in 20..40) zeroes every word without touching adjacent stack neighbours
+// and emits the same OZero op count for n and 2n words.
+law AWideZeroIsCodeOfOneSize(words uint8, neighbour int) {
+	let n = 20 + int(words)%21
+	let nv = 1 + (neighbour%100000+100000)%100000
+	let (mN, lenN) = aggWideZeroEmit(aggWideZeroProg(n, true)) catch { case _: return false }
+	let (_, baseN) = aggWideZeroEmit(aggWideZeroProg(n, false)) catch { case _: return false }
+	let (m2N, len2N) = aggWideZeroEmit(aggWideZeroProg(2*n, true)) catch { case _: return false }
+	let (_, base2N) = aggWideZeroEmit(aggWideZeroProg(2*n, false)) catch { case _: return false }
+	let outN = amd64model.RunCalling(mN, []uint64{uint64(nv)}, 100000, aggWideZeroNoCall) catch { case _: return false }
+	let out2N = amd64model.RunCalling(m2N, []uint64{uint64(nv)}, 100000, aggWideZeroNoCall) catch { case _: return false }
+	let want = uint64(2 * nv)
+	let dN = lenN - baseN
+	let d2N = len2N - base2N
+	outN.Ret0 == want && out2N.Ret0 == want && dN > 0 && dN == d2N
 }
 
 func copyLocalToPtr[E objfmt.Emitter](c Ctx, e mut E, ptrReg uint8, src int, n int) {

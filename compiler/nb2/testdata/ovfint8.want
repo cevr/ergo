@@ -1,0 +1,1 @@
+127 -128 -128; integer overflow at ovfint8.ergo:23:35; integer overflow at ovfint8.ergo:25:35; integer overflow at ovfint8.ergo:27:35; integer overflow at ovfint8.ergo:31:4; integer overflow at ovfint8.ergo:37:4; integer overflow at ovfint8.ergo:43:4

@@ -1,0 +1,27 @@
+// Alternatives right of `is` (docs/specs/is-pattern.md, The grammar).
+
+// PassesOneOf is `x is P | Q`: one test after another over the
+// alternatives of both, in the order written.
+func PassesOneOf(x Shown, p Pattern, q Pattern) bool {
+	for t in tests(p) {
+		if passes(x, t) {
+			return true
+		}
+	}
+	for t in tests(q) {
+		if passes(x, t) {
+			return true
+		}
+	}
+	false
+}
+
+// matches is `match x { case P: true case _: false }`.
+func matches(x Shown, p Pattern) bool {
+	let yes = Right{TT: true, TF: true, FT: true, FF: true}
+	ByMatch(x, p, yes) != InElse
+}
+
+// AlternativesAnswerAsTheOrOfTheirTests: `x is P | Q` answers as
+// `x is P || x is Q`, so `x is P | Q || c` has one reading.
+law AlternativesAnswerAsTheOrOfTheirTests(x Shown, p Pattern, q Pattern) { PassesOneOf(x, p, q) == (matches(x, p) || matches(x, q)) }

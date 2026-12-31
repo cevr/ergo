@@ -372,8 +372,10 @@ func extractDeclaresSet(sets []types.DeclSet, name string) bool {
 // appendFileDeclItems lists p's declarations an importer reads: the exported
 // ones, and every type set, as an exported function may have an unexported
 // one as its constraint (the prelude's are lowercase). reached is the
-// unexported types they name (extractReached).
-func appendFileDeclItems(items mut []declItem, f int, p syntax.Parsed, sets []types.DeclSet, reached []string) {
+// unexported types they name (extractReached), and wired the functions the
+// wire forms of those read (types.WiredFuncs): an importer's wired[T] of an
+// exported T that reaches one holds its failures.
+func appendFileDeclItems(items mut []declItem, f int, p syntax.Parsed, sets []types.DeclSet, reached []string, wired []types.WiredFunc) {
 	let decls = topDeclNodes(p)
 	for i in 0..decls.Len() {
 		let d = decls[i]
@@ -381,7 +383,7 @@ func appendFileDeclItems(items mut []declItem, f int, p syntax.Parsed, sets []ty
 		if k == syntax.KFuncDecl {
 			let fd = syntax.FuncDeclOf(p.Tree, d)
 			let nm = identNameText(p, fd.Name)
-			if isExportedName(nm) {
+			if isExportedName(nm) || slices.Contains(wired, types.WiredFunc{File: f, Decl: d}) {
 				let dir = extractDirectives(p, d)
 				*items = (*items).Append(declItem{Kind: DeclFunc, Name: nm, FileIdx: f, Node: d, DirText: dir, ParseIdx: -1})
 			}
@@ -586,6 +588,8 @@ func appendExportedFunc(st mut extractState, it declItem) uint32 {
 	let fd = syntax.FuncDeclOf(p.Tree, it.Node)
 	let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
 	let fnIdx = findExprFnIdx(st.unit.Pkg, it.FileIdx, it.Node)
+	// fnIdx is never -1: Load leaves no function out (check/expr's
+	// EveryFuncIsAPackageFunc, EveryExportedFunctionIsInTheSummary).
 	let f = st.unit.Pkg.Fns[fnIdx]
 	st.sec.FnNames = st.sec.FnNames.Append(InternSym(&st.sec.Syms, it.Name))
 
@@ -2194,8 +2198,9 @@ func extractWith(unit CheckedUnit, reached []string) Summary {
 	populateImports(&st)
 
 	let mut rawDecls = []declItem{}
+	let wired = types.WiredFuncs(unit.Parsed, reached)
 	for f in 0..unit.Parsed.Len() {
-		appendFileDeclItems(&rawDecls, f, unit.Parsed[f], unit.Iface.Sets, reached)
+		appendFileDeclItems(&rawDecls, f, unit.Parsed[f], unit.Iface.Sets, reached, wired)
 	}
 	for i in 0..unit.Pkg.Parses.Len() {
 		let pr = unit.Pkg.Parses[i]

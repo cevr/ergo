@@ -1,0 +1,1 @@
+9223372036854775807 -9223372036854775808 -9223372036854775808; integer overflow at ovfint64.ergo:23:38; integer overflow at ovfint64.ergo:25:38; integer overflow at ovfint64.ergo:27:38; integer overflow at ovfint64.ergo:31:4; integer overflow at ovfint64.ergo:37:4; integer overflow at ovfint64.ergo:43:4

@@ -1,0 +1,27 @@
+# The law programs of docs/spec/types.md, Integer overflow: one
+# NAME=PATH per line, the path from the repository root, sorted by name.
+# They are not in agree-programs.txt until a signed overflow stops on
+# every route. Each has its specified answer in
+# compiler/nb2/testdata/NAME.want, in one of three forms:
+#   a program that ends: its standard output, status 0 (the form of an
+#   oracle-wrong program's .want);
+#   ovfstops, which stops: the first line of its standard error, which
+#   starts "panic: ", status 2 (its standard output is "before");
+#   ovfconst, which is refused: each diagnostic, LINE:COL CODE MESSAGE.
+# docs/receipts/integer-overflow-red-today.md holds what each route
+# answers today.
+ovfconst=compiler/nb2/testdata/ovfconst.ergo
+ovfconv=compiler/nb2/testdata/ovfconv.ergo
+ovfdiv=compiler/nb2/testdata/ovfdiv.ergo
+ovfduration=compiler/nb2/testdata/ovfduration.ergo
+ovfint=compiler/nb2/testdata/ovfint.ergo
+ovfint16=compiler/nb2/testdata/ovfint16.ergo
+ovfint32=compiler/nb2/testdata/ovfint32.ergo
+ovfint64=compiler/nb2/testdata/ovfint64.ergo
+ovfint8=compiler/nb2/testdata/ovfint8.ergo
+ovflet=compiler/nb2/testdata/ovflet.ergo
+ovfneg=compiler/nb2/testdata/ovfneg.ergo
+ovfshift=compiler/nb2/testdata/ovfshift.ergo
+ovfstops=compiler/nb2/testdata/ovfstops.ergo
+ovfunsigned=compiler/nb2/testdata/ovfunsigned.ergo
+ovfwrapping=compiler/nb2/testdata/ovfwrapping.ergo

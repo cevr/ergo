@@ -620,6 +620,22 @@ How the compile-to-host languages declare and link a C function, for [interop.md
 
 Ergo takes Zig's direct call and link by name, Gleam's and ReScript's one written declaration per function, and Elixir's lesson that a C call on a scheduler thread must not block; it adds what none of them has, the authority row (`c.Foreign`) charged to every caller, and the refusal of every C type it cannot map.
 
+### Integer overflow, 2026-12-28
+
+What each language does when an integer result does not fit its type, for [types.md, Integer overflow](docs/spec/types.md#integer-overflow). Read at the pinned lines on 2026-12-28.
+
+| Source | What it does | Ergo |
+| --- | --- | --- |
+| Go `77aed06d`, [`doc/go_spec.html` L5113-L5133](https://github.com/golang/go/blob/77aed06d63d8b6e268343a852909b63ef328ab1a/doc/go_spec.html#L5113-L5133) | Unsigned is modulo 2^n. Signed "may legally overflow and the resulting value exists and is deterministically defined"; "Overflow does not cause a run-time panic". | Unsigned as Go. Signed differs on purpose: a wrong total that looks right becomes a defect with a position. |
+| Rust Reference `e88e8314`, [`operator-expr.md` L26-L41](https://github.com/rust-lang/reference/blob/e88e83147c199adbf35ebf3619278fb20d310037/src/expressions/operator-expr.md#L26-L41); [`int_macros.rs` L2281-L2298](https://github.com/rust-lang/rust/blob/80657933166edced1ec1cd5c24cb2a2cf63f595a/library/core/src/num/int_macros.rs#L2281-L2298) | `+`, `-`, `*`, and unary minus and `/` or `%` of the least value, panic in debug mode; a compiler flag decides in a release build, but the least value over -1 always panics. `wrapping_add` is the named wrap. | The names. Not the mode: one program has one meaning. Not `%`: the remainder is 0, which fits. |
+| Swift `6228f666`, [`Integers.swift` L787-L802](https://github.com/swiftlang/swift/blob/6228f6664b2322eb531f7f50b416650618600585/stdlib/public/core/Integers.swift#L787-L802); the Swift book, [Advanced Operators L11-L16](https://github.com/swiftlang/swift-book/blob/16a2a4caa408c86fc85bde1e1dfff4745b6e454c/TSPL.docc/LanguageGuide/AdvancedOperators.md?plain=1#L11-L16) | `+` traps on overflow, signed and unsigned, but for `-Ounchecked` builds; `&+`, `&-` and `&*` wrap. | The default for signed. Not the second set of operators: a name in `bits` can be searched for and adds no token. |
+| Zig `18ce961f`, [`langref.html.in` L1114-L1119](https://github.com/ziglang/zig/blob/18ce961fca33704095d3d09ddbc34703164812d0/doc/langref.html.in#L1114-L1119), [L6304-L6320](https://github.com/ziglang/zig/blob/18ce961fca33704095d3d09ddbc34703164812d0/doc/langref.html.in#L6304-L6320), [L6356-L6368](https://github.com/ziglang/zig/blob/18ce961fca33704095d3d09ddbc34703164812d0/doc/langref.html.in#L6356-L6368) | Overflow of `+`, `-`, `*`, negation and `/` is Illegal Behavior, signed and unsigned, refused at compile time where it is known; `+%` wraps. | The refusal of constants. Never undefined: every build stops. |
+| Elixir on Erlang/OTP `d00e4f8d`, [`secure_coding.md` L139-L142](https://github.com/erlang/otp/blob/d00e4f8db19b0d8c072969c449b52674f28551e6/system/doc/design_principles/secure_coding.md?plain=1#L139-L142) | Arbitrary precision; overflow occurs only at several megabits, and raises. | The same promise (never a silent wrong number) at a machine word's cost. |
+| Gleam `ef7d751d`, [`erlang.rs` L2815-L2817](https://github.com/gleam-lang/gleam/blob/ef7d751d1105bf264ede59c803aeb978263334e7/compiler-core/src/erlang.rs#L2815-L2817), [`javascript/expression.rs` L3173-L3175](https://github.com/gleam-lang/gleam/blob/ef7d751d1105bf264ede59c803aeb978263334e7/compiler-core/src/javascript/expression.rs#L3173-L3175) | An `Int` operator is the host's: a big integer on Erlang, a JavaScript number, inexact past 2^53, on JavaScript. | Rejected: two targets give two answers. All of Ergo's routes give one (rule 9). |
+| ReScript `6877e4e5`, [`js_exp_make.ml` L1651-L1662](https://github.com/rescript-lang/rescript/blob/6877e4e5dd4d88800b21ce4766bf1d87812f5e59/compiler/backend/js_exp_make.ml#L1651-L1662), [L1722-L1728](https://github.com/rescript-lang/rescript/blob/6877e4e5dd4d88800b21ce4766bf1d87812f5e59/compiler/backend/js_exp_make.ml#L1722-L1728) | `int` wraps at 32 bits: each operator is JavaScript's, narrowed by `\|0`, and two literals are folded with the wrap. | Its silent fold is what rule 4 refuses. |
+
+What the compile-to-host languages take for speed: Gleam emits the host's operator and pays no check; ReScript pays one `|0` an operator, folds literals and turns a product by a power of two into a shift. Ergo's native route has the processor's overflow flag, so a check is one jump that is not taken. A product by a power of two that becomes a shift must keep the check.
+
 ## Semantic tools
 
 SEMTOOLS ([code](docs/spec/code.md)): questions about code and changes to it, answered from the checker's fact tables. Read 2026-11-14 in the sources named; each row is what Ergo takes and what it does better.
@@ -762,6 +778,22 @@ For the test of a variant, `x is V` (the same document, The word `is`):
 | Swift | `x is T` for class types; for an enum's case, `if case .stale = x`, which is a condition and no expression | ([Patterns](https://github.com/swiftlang/swift-book/blob/16a2a4ca/TSPL.docc/ReferenceManual/Patterns.md)) |
 
 Taken: the word and its place from Kotlin and C#; the meaning from Elixir and Rust, where the test is its match and nothing more; the lowering from Gleam and ReScript, a tag test with no value built. Refused: patterns on the right (a second place to write `match`), `!is` (a second way to write `!(x is V)`), and narrowing.
+
+### Pattern tests in conditions, 2026-12-30
+
+Read for [a pattern right of `is`](docs/specs/is-pattern.md); its Prior art section shows each in source.
+
+| Source | What it binds, and where the name lives | What it becomes | Taken or refused |
+|---|---|---|---|
+| Java: [JEP 394](https://openjdk.org/jeps/394); [JLS 21, 6.3.1 and 6.3.2](https://docs.oracle.com/javase/specs/jls/se21/html/jls-6.html); javac `7d437136`, `comp/TransPatterns.java:205-220` | `e instanceof P`: "in scope where it has definitely matched": right of `&&`, the block; also through `!` and `\|\|` when false, and after an early return | a type test and a cast to a new local, joined by `&&` | taken: names given when true, and one name by both sides refused. Refused: names given when false |
+| C#: [the standard](https://github.com/dotnet/csharpstandard/tree/40711932) `40711932`, `variables.md`, `patterns.md`; csharplang `proposals/csharp-9.0/patterns3.md:200`; roslyn `3d56c95b`, `LocalRewriter_IsPatternOperator.cs:129` | `e is P`: declared for the statement, "definitely assigned when true" | the decision graph of a `switch` with a true and a false label | taken: one word, any pattern. Refused: a name in scope with no value |
+| Rust: [the Reference](https://github.com/rust-lang/reference/tree/e88e8314) `e88e8314`, `if-expr.md` | `if let P = e && c`: "available for the next condition operand and the consequent block" | nested `if let`, each a `match` | taken: the region, and the match as the meaning. Refused: no `\|\|` beside a pattern |
+| Swift: [the book](https://github.com/swiftlang/swift-book/tree/16a2a4ca) `16a2a4ca`, `Statements.md`, `Patterns.md:311` | `if case P = e, c`: the later conditions and the block; `guard case`: after it | a branch on the enum's case | refused: a condition list that is no expression |
+| Dart: [the feature specification](https://github.com/dart-lang/language/tree/34bb30f6) `34bb30f6`, `feature-specification.md:1424` | `if (e case P when c)`: the guard and the then branch, not the else | a match with one case | agrees on the region. Refused: a second word for `&&` |
+| Kotlin: [typecasts](https://github.com/JetBrains/kotlin-web-site/tree/08d2216f) `08d2216f` | nothing: `is` changes the subject's type where it cannot have changed | a type test, and casts at the reads | refused: one name with two types |
+| Gleam `eafbd0be`, `compiler-core/src/javascript/tests/snapshots` (`guard_variable_only_brought_into_scope_when_needed_1`) | `case` with a guard: the guard and the arm. No `if` | an `if` chain; the name is a `let` before the guard's `if` | taken: the lowering |
+| ReScript `2079b237`; [pattern matching](https://rescript-lang.org/docs/manual/pattern-matching-destructuring/) | `switch` with `\| P if c`: the guard and the arm | a tag comparison, then an `if` | taken: the lowering |
+| Elixir `7021d836`, `lib/elixir/lib/kernel.ex` | `match?(P when c, e)`: the guard only | a `case` with `true` and `_ -> false` | taken: outside a condition nothing leaves the test |
 
 ## To survey
 

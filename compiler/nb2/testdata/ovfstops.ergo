@@ -1,0 +1,26 @@
+import io
+
+// ovfstops: an overflow no task contains stops the program as a bounds
+// fault does: no catch takes it, standard error names it, the exit
+// status is 2 and nothing after it runs (types.md, Integer overflow 8;
+// every route gives the same line and status, Integer overflow 9).
+
+type Odd { N int }
+
+func half(x int) int fails Odd {
+	if x%2 == 1 {
+		fail Odd{N: x}
+	}
+	(x + 2) / 2
+}
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("before\n")
+		let n = half(9223372036854775806) catch {
+		case Odd as o:
+			o.N
+		}
+		io.Stdout.Print("after \(n)\n")
+	}
+}

@@ -1,0 +1,67 @@
+import io
+import task
+
+// ovfint: a sum, a difference or a product of two int values past
+// the type is a defect at the operator, in the plain and the assignment
+// form (types.md, Integer overflow 1); a result that is the greatest or
+// the least value itself is a value. The assignment
+// forms write a field, an element and a borrowed place.
+
+type Box { N int }
+
+// how is a task's end: the value it came to, or its defect's text.
+func how[E](e task.Exit[int, E]) string {
+	match e {
+	case task.Done[int] as d:
+		"\(d.Value)"
+	case task.Defected as d:
+		d.Reason
+	case task.Failed[E]:
+		"failed"
+	case task.Stopped:
+		"stopped"
+	}
+}
+
+func add(x int, y int) int { x + y }
+
+func sub(x int, y int) int { x - y }
+
+func mul(x int, y int) int { x * y }
+
+func addTo(x int, y int) int {
+	let mut b = Box{N: x}
+	b.N += y
+	b.N
+}
+
+func subFrom(x int, y int) int {
+	let mut xs = []int{x}
+	xs[0] -= y
+	xs[0]
+}
+
+func scale(n mut int, y int) {
+	*n *= y
+}
+
+func mulBy(x int, y int) int {
+	let mut n = x
+	scale(&n, y)
+	n
+}
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let top int = 9223372036854775807
+		let bottom int = -9223372036854775808
+		let fits = "\(add(top-1, 1)) \(sub(bottom+1, 1)) \(mul(-4611686018427387904, 2))"
+		let a = how(task.ExitOf(task.Go() { add(top, 1) }))
+		let b = how(task.ExitOf(task.Go() { sub(bottom, 1) }))
+		let c = how(task.ExitOf(task.Go() { mul(top, 2) }))
+		let d = how(task.ExitOf(task.Go() { addTo(bottom, -1) }))
+		let e = how(task.ExitOf(task.Go() { subFrom(top, -1) }))
+		let f = how(task.ExitOf(task.Go() { mulBy(bottom, -1) }))
+		io.Stdout.Print("\(fits); \(a); \(b); \(c); \(d); \(e); \(f)\n")
+	}
+}

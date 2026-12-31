@@ -28,6 +28,7 @@ docs/receipts/cmd-ergo-untwinned-tests.md	-	the classification of every Go test 
 docs/receipts/compile-speed.md	-	delete: DEL-DEAD
 docs/receipts/cutoff-count.md	-	delete: DEL-DEAD
 docs/receipts/dod-floor.md	-	the compiler's data-oriented floor: instructions per byte of fmt and parse per target, measured by internal/opcount
+docs/receipts/integer-overflow-red-today.md	-	what each law program of types.md, Integer overflow, prints today on each route beside its specified answer: the red the building rows turn green
 docs/receipts/opt-floor.md	-	the native route against Go: instructions and compile cost of the register allocator and the op forms
 docs/receipts/dod0.md	-	delete: DEL-DEAD
 docs/receipts/fixpoint-slowdown-647.md	-	the commit that doubled the fixpoint's stage 2 at landing 647: seconds and instructions at each bisected point, the scratch edit that takes it back, two profiles
@@ -173,6 +174,7 @@ docs/specs/crypto-tls.md	-	native crypto primitives and constant-time rules, TLS
 docs/specs/custom-lint.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/formatting.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/go-left-shards.md	-	the go-left and go-frozen ledgers as shards keyed by top tree and retiring unit: readers, invariants, the longest-glob owner rule, migration and units
+docs/specs/is-pattern.md	-	a pattern right of `is`: what it takes, where a bound name lives, the brace in a header, its meaning as a match, what ergo fix rewrites, and the units that build it
 docs/specs/laws/one-law-syntax.md	-	one syntax for every law: always and sometimes over what a law's place quantifies, the fold of reaches, which machine forms leave the machine, and the units that build it
 docs/specs/native-backend/actor-rows.md	-	std/actor's 27 extern ops and 35 laws mapped onto nativert actor.{h,c}: spec and state layout, the gaps, and units AR-1 to AR-12
 docs/specs/native-backend/architecture.md	-	native ELF64/Mach-O64/.wasm backend architecture, 16B Perceus RC ABI, arenas, actor heaps, fiber scheduler, C & TS FFI, and Stage-0 Go deletion criteria
