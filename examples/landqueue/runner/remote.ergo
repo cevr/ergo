@@ -9,7 +9,6 @@ import landqueue/queue
 import option
 import strconv
 import strings
-import sync
 
 // RemotePlace is one place of a remote box, and what reaches it.
 // Transport is the script that carries a tree to the box and runs a line
@@ -71,8 +70,7 @@ let timedOutStatus = 124
 func Run(r RemoteRunner, dir string, argv []string, bounds queue.Bounds) queue.RunResult fails queue.GitFailed {
 	try prepared(r, dir, argv, bounds)
 	let p = r.place
-	let c = exec.New("sh", []string{p.Transport, strconv.Itoa(p.Number), dir, "", p.Scratch}).WithEnvFrom(p.Env).WithEnv("VMRUN_KPRE", "b")
-	let run = r.programs.Start(c, exec.Streams{Stdout: exec.ToFile{Path: bounds.LogPath, Append: false}, Stderr: exec.ToStdout}) catch {
+	let run = r.programs.Start(transport(p, dir), exec.Streams{Stdout: exec.ToFile{Path: bounds.LogPath, Append: false}, Stderr: exec.ToStdout}) catch {
 	case exec.NotFound as n:
 		return queue.GitFailed{Reason: "no program " + n.Name}
 	case exec.Denied as d:
@@ -89,6 +87,12 @@ func Run(r RemoteRunner, dir string, argv []string, bounds queue.Bounds) queue.R
 		}
 	}
 	queue.RunResult{Status: status, TimedOut: status == timedOutStatus, LogPath: bounds.LogPath}
+}
+
+// transport is the command that carries dir to place p and runs there the
+// line of its scratch folder.
+func transport(p RemotePlace, dir string) exec.Command {
+	exec.New("sh", []string{p.Transport, strconv.Itoa(p.Number), dir, "", p.Scratch}).WithEnvFrom(p.Env).WithEnv("VMRUN_KPRE", "b")
 }
 
 // prepared writes the files the transport reads for argv in the place's
@@ -240,11 +244,11 @@ law ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict(status int) {
 	let pass = tripOf(line, passing)
 	let refused = tripOf(line, boxEnd{..passing, Refusal: "a torn bundle"})
 		sentAsAsked(pass) && gave(pass, 0) &&
-		stayed(tripOf(line, boxEnd{..passing, Carry: 1}), "it names a far folder", 1) &&
-		stayed(tripOf("cat bin/tools.dir", passing), "tools.dir", 0) &&
-		cut(tripOf(line, boxEnd{..passing, Status: cutStatus})) &&
-		cut(tripOf(line, boxEnd{..passing, Log: noLink})) &&
-		cut(tripOf(line, boxEnd{..passing, Status: 1, Log: noLink})) &&
+		failed(tripOf(line, boxEnd{..passing, Carry: 1}), "it names a far folder") &&
+		failed(tripOf("cat bin/tools.dir", boxEnd{..passing, Carry: 1}), "tools.dir") &&
+		failed(tripOf(line, boxEnd{..passing, Status: cutStatus}), "gave no result") &&
+		failed(tripOf(line, boxEnd{..passing, Log: noLink}), "no link") &&
+		failed(tripOf(line, boxEnd{..passing, Status: 1, Log: noLink}), "no link") &&
 		gave(tripOf(line, boxEnd{..passing, Status: timedOutStatus}), timedOutStatus) &&
 		gave(tripOf(line, boxEnd{..passing, Status: 1}), 1) &&
 		(status == cutStatus || gave(tripOf(line, boxEnd{..passing, Status: status}), status)) &&
@@ -261,52 +265,42 @@ type boxEnd { Carry int, Status int, Log string, Refusal string }
 // passing is a line that travels, passes and brings its bundle home.
 let passing = boxEnd{Carry: 0, Status: 0, Log: "ok\n", Refusal: ""}
 
-// fakeBox is an exec.Runner that answers by end and records each command;
-// a started one writes its log on disk.
-type fakeBox { end boxEnd, disk fstest.Memory, ran sync.Ref[[]exec.Command] } implements exec.Runner
-
-// Run is the carry script's answer.
-func Run(b fakeBox, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
-	b.ran.Set(b.ran.Get().Append(c))
-	exec.Result{Status: b.end.Carry, Stdout: if b.end.Carry == 0 { "" } else { "it names a far folder\n" }, Stderr: ""}
-}
-
-// Start is the transport's end, its log already written.
-func Start(b fakeBox, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
-	b.ran.Set(b.ran.Get().Append(c))
-	match s.Stdout {
-	case exec.ToFile as f:
-		b.disk.WriteFile(f.Path, b.end.Log) catch {
-		case _:
-			return exec.Failed{Name: c.Name, Reason: "no log at " + f.Path}
-		}
-	case _:
+// boxOf is a Runner that answers by end. It knows the carry script's
+// command, and the transport's only when the line may travel: one started
+// for a refused line fails for no program, not for the refusal.
+func boxOf(end boxEnd) exec.Script {
+	let carry = exec.New("python3", []string{"/t/carry.py", "check", "/s/cmd.txt", "/tree", "/s/carry.json"})
+	if end.Carry != 0 {
+		return exec.Script{Results: Map[string, exec.Result]{exec.Key(carry): exec.Result{Status: end.Carry, Stdout: "it names a far folder\n", Stderr: ""}}}
 	}
-	exec.Ended(exec.Result{Status: b.end.Status, Stdout: "", Stderr: ""}, s)
+	let sent = exec.New("sh", []string{"/t/remote.sh", "3", "/tree", "", "/s"})
+	exec.Script{Results: Map[string, exec.Result]{
+		exec.Key(carry): exec.Result{Status: 0, Stdout: "", Stderr: ""},
+		exec.Key(sent):  exec.Result{Status: end.Status, Stdout: "", Stderr: ""},
+	}}
 }
-
-// Env is empty.
-func Env(_ fakeBox) Map[string, string] { Map[string, string]{} }
 
 // trip is what a run left: its result or the reason it gave none, the
-// commands it ran, the bundles' calls, and the files.
-type trip { Result option.Option[queue.RunResult], Why string, Ran []exec.Command, Calls []string, Log string, Cmd string, Args string }
+// bundles' calls, and the files.
+type trip { Result option.Option[queue.RunResult], Why string, Calls []string, Log string, Cmd string, Args string }
 
 // lawPlace is the law's place.
 let lawPlace = RemotePlace{Transport: "/t/remote.sh", Carry: "/t/carry.py", Number: 3, User: "me", Host: "box", Port: 2222, Scratch: "/s", Bundle: "/tmp/opencode/b3", MemoryGB: 16, Env: Map[string, string]{"PATH": "/bin"}}
 
-// tripOf runs line on a fake box that answers by end.
+// tripOf runs line on a box that answers by end and wrote end's log.
 func tripOf(line string, end boxEnd) trip {
 	let disk = memoryDisk()
+	disk.WriteFile("/logs/a", end.Log) catch {
+	case _:
+	}
 	let bundles = memory.NewBundles()
 	memory.RefuseTakes(bundles, end.Refusal)
-	let box = fakeBox{end: end, disk: disk, ran: sync.NewRef([]exec.Command{})}
 	let bounds = queue.Bounds{MemoryMaxBytes: 8589934592, NoSwap: true, Deadline: 60s, Nice: 19, MaxProcs: 2, Slots: []int{}, LogPath: "/logs/a"}
-	let result = NewRemoteRunner(box, disk, disk, bundles, lawPlace).Run("/tree", []string{"sh", "-c", line}, bounds) catch {
+	let result = NewRemoteRunner(boxOf(end), disk, disk, bundles, lawPlace).Run("/tree", []string{"sh", "-c", line}, bounds) catch {
 	case queue.GitFailed as f:
-		return trip{Result: option.None, Why: f.Reason, Ran: box.ran.Get(), Calls: memory.Calls(bundles), Log: "", Cmd: "", Args: ""}
+		return trip{Result: option.None, Why: f.Reason, Calls: memory.Calls(bundles), Log: "", Cmd: "", Args: ""}
 	}
-	trip{Result: option.Some{Value: result}, Why: "", Ran: box.ran.Get(), Calls: memory.Calls(bundles), Log: textAt(disk, "/logs/a"), Cmd: textAt(disk, "/s/cmd.txt"), Args: textAt(disk, "/s/remote.args")}
+	trip{Result: option.Some{Value: result}, Why: "", Calls: memory.Calls(bundles), Log: textAt(disk, "/logs/a"), Cmd: textAt(disk, "/s/cmd.txt"), Args: textAt(disk, "/s/remote.args")}
 }
 
 // memoryDisk is an empty disk with a folder for the logs.
@@ -326,14 +320,11 @@ func textAt(disk fstest.Memory, path string) string {
 	}
 }
 
-// sentAsAsked is whether t asked the carry script, then started the
-// transport, with the files that one reads.
+// sentAsAsked is whether t left the files the transport reads as asked,
+// and the transport sees the place's environment and its slot prefix.
 func sentAsAsked(t trip) bool {
-		t.Ran.Len() == 2 &&
-		exec.Key(t.Ran[0]) == exec.Key(exec.New("python3", []string{"/t/carry.py", "check", "/s/cmd.txt", "/tree", "/s/carry.json"})) &&
-		exec.Key(t.Ran[1]) == exec.Key(exec.New("sh", []string{"/t/remote.sh", "3", "/tree", "", "/s"})) &&
-		t.Ran[1].Env == Map[string, string]{"PATH": "/bin", "VMRUN_KPRE": "b"} &&
-		t.Cmd == memory.NewBundles().Around(bareLine, "/tmp/opencode/b3")+"\n" && t.Args == "10 8 2 me@box 2222\n"
+		t.Cmd == memory.NewBundles().Around(bareLine, "/tmp/opencode/b3")+"\n" && t.Args == "10 8 2 me@box 2222\n" &&
+		transport(lawPlace, "/tree").Env == Map[string, string]{"PATH": "/bin", "VMRUN_KPRE": "b"}
 }
 
 // gave is whether t gave status as the line's own, and took the bundle
@@ -343,13 +334,9 @@ func gave(t trip, status int) bool {
 	t.Result == option.Some{Value: want} && takes(t) == (if status == 0 { 1 } else { 0 })
 }
 
-// cut is whether t started the transport, gave no result and took nothing.
-func cut(t trip) bool { t.Result == option.None && t.Ran.Len() == 2 && takes(t) == 0 }
-
-// stayed is whether t failed for why after asked commands, none of them
-// the transport, and took nothing.
-func stayed(t trip, why string, asked int) bool {
-	t.Result == option.None && strings.Contains(t.Why, why) && t.Ran.Len() == asked && takes(t) == 0
+// failed is whether t gave no result, for why, and took nothing.
+func failed(t trip, why string) bool {
+	t.Result == option.None && strings.Contains(t.Why, why) && takes(t) == 0
 }
 
 // takes is how many times t took the bundle home.
