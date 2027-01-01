@@ -651,6 +651,138 @@
       ]
     },
     {
+      "name": "lease-commit-ignores-epoch",
+      "origin": "LANDQUEUE-A-LOST-LEASE-IS-TAKEN-AGAIN-AND-ITS-LATE-REPORT-COUNTS-FOR-NOTHING-WHERE-TODAY-A-DEAD-DRAINERS-LINE-STAYS-IN-RUN",
+      "file": "examples/landqueue/queue/leases.ergo",
+      "decl": "DeliverReport",
+      "from": "\tif !inForce(e, lease) {",
+      "to": "\tif e.Held == option.None {",
+      "rule": "A report counts only under its own epoch: the late report of a swept lease does not count for the node's new holder (LostLeaseReclaimsAndStaleEpochNeverCommits).",
+      "killers": [
+        "examples/landqueue/queue:law:LostLeaseReclaimsAndStaleEpochNeverCommits"
+      ]
+    },
+    {
+      "name": "lq-lease-fences-by-worker-not-epoch",
+      "origin": "LANDQUEUE-A-LOST-LEASE-IS-TAKEN-AGAIN-AND-ITS-LATE-REPORT-COUNTS-FOR-NOTHING-WHERE-TODAY-A-DEAD-DRAINERS-LINE-STAYS-IN-RUN",
+      "file": "examples/landqueue/queue/leases.ergo",
+      "decl": "DeliverReport",
+      "from": "\tif !inForce(e, lease) {",
+      "to": "\tlet late = match e.Held {\n\tcase option.Some[Lease] as held:\n\t\theld.Value.Worker != lease.Worker\n\tcase option.None:\n\t\ttrue\n\t}\n\tif late {",
+      "rule": "A report is told from a late one by its epoch, not by its worker: a worker's late report does not count for its own new lease (LostLeaseReclaimsAndStaleEpochNeverCommits).",
+      "killers": [
+        "examples/landqueue/queue:law:LostLeaseReclaimsAndStaleEpochNeverCommits"
+      ]
+    },
+    {
+      "name": "lq-lease-counts-a-report-of-a-free-node",
+      "origin": "LANDQUEUE-A-LOST-LEASE-IS-TAKEN-AGAIN-AND-ITS-LATE-REPORT-COUNTS-FOR-NOTHING-WHERE-TODAY-A-DEAD-DRAINERS-LINE-STAYS-IN-RUN",
+      "file": "examples/landqueue/queue/leases.ergo",
+      "decl": "DeliverReport",
+      "from": "\tif !inForce(e, lease) {",
+      "to": "\tif e.Epoch != lease.Epoch {",
+      "rule": "A report counts only while its node is held: a swept or reported lease has the node's last epoch and still counts for nothing (LostLeaseReclaimsAndStaleEpochNeverCommits).",
+      "killers": [
+        "examples/landqueue/queue:law:LostLeaseReclaimsAndStaleEpochNeverCommits"
+      ]
+    },
+    {
+      "name": "lq-lease-takes-a-held-node",
+      "origin": "LANDQUEUE-A-LOST-LEASE-IS-TAKEN-AGAIN-AND-ITS-LATE-REPORT-COUNTS-FOR-NOTHING-WHERE-TODAY-A-DEAD-DRAINERS-LINE-STAYS-IN-RUN",
+      "file": "examples/landqueue/queue/leases.ergo",
+      "decl": "TakeLease",
+      "from": "\tif e.Held != option.None {",
+      "to": "\tif e.Held != option.None && e.Epoch < 0 {",
+      "rule": "A held node is not given, so a node has one lease at most (LostLeaseReclaimsAndStaleEpochNeverCommits).",
+      "killers": [
+        "examples/landqueue/queue:law:LostLeaseReclaimsAndStaleEpochNeverCommits"
+      ]
+    },
+    {
+      "name": "lq-lease-epoch-not-raised",
+      "origin": "LANDQUEUE-A-LOST-LEASE-IS-TAKEN-AGAIN-AND-ITS-LATE-REPORT-COUNTS-FOR-NOTHING-WHERE-TODAY-A-DEAD-DRAINERS-LINE-STAYS-IN-RUN",
+      "file": "examples/landqueue/queue/leases.ergo",
+      "decl": "TakeLease",
+      "from": "\tlet epoch = e.Epoch + 1",
+      "to": "\tlet epoch = e.Epoch",
+      "rule": "Each take of a node has an epoch above all its earlier ones (LostLeaseReclaimsAndStaleEpochNeverCommits).",
+      "killers": [
+        "examples/landqueue/queue:law:LostLeaseReclaimsAndStaleEpochNeverCommits"
+      ]
+    },
+    {
+      "name": "lq-lease-sweeps-a-lease-in-force",
+      "origin": "LANDQUEUE-A-LOST-LEASE-IS-TAKEN-AGAIN-AND-ITS-LATE-REPORT-COUNTS-FOR-NOTHING-WHERE-TODAY-A-DEAD-DRAINERS-LINE-STAYS-IN-RUN",
+      "file": "examples/landqueue/queue/leases.ergo",
+      "decl": "SweepLeases",
+      "from": "\t\t\tif held.Value.Until <= now {",
+      "to": "\t\t\tif held.Value.Until <= now || e.Epoch > 0 {",
+      "rule": "A lease is not swept before its Until (LostLeaseReclaimsAndStaleEpochNeverCommits).",
+      "killers": [
+        "examples/landqueue/queue:law:LostLeaseReclaimsAndStaleEpochNeverCommits"
+      ]
+    },
+    {
+      "name": "lq-lease-never-sweeps",
+      "origin": "LANDQUEUE-A-LOST-LEASE-IS-TAKEN-AGAIN-AND-ITS-LATE-REPORT-COUNTS-FOR-NOTHING-WHERE-TODAY-A-DEAD-DRAINERS-LINE-STAYS-IN-RUN",
+      "file": "examples/landqueue/queue/leases.ergo",
+      "decl": "SweepLeases",
+      "from": "\t\t\tif held.Value.Until <= now {",
+      "to": "\t\t\tif held.Value.Until <= now && e.Epoch < 0 {",
+      "rule": "A lease whose Until has passed is swept and its node can be taken again (LostLeaseReclaimsAndStaleEpochNeverCommits).",
+      "killers": [
+        "examples/landqueue/queue:law:LostLeaseReclaimsAndStaleEpochNeverCommits"
+      ]
+    },
+    {
+      "name": "lq-lease-renew-moves-nothing",
+      "origin": "LANDQUEUE-A-LOST-LEASE-IS-TAKEN-AGAIN-AND-ITS-LATE-REPORT-COUNTS-FOR-NOTHING-WHERE-TODAY-A-DEAD-DRAINERS-LINE-STAYS-IN-RUN",
+      "file": "examples/landqueue/queue/leases.ergo",
+      "decl": "RenewLease",
+      "from": "\tlet renewed = Lease{..lease, Until: now + seconds}",
+      "to": "\tlet renewed = Lease{..lease, Until: lease.Until}",
+      "rule": "A renewed lease lives until its new Until (LostLeaseReclaimsAndStaleEpochNeverCommits).",
+      "killers": [
+        "examples/landqueue/queue:law:LostLeaseReclaimsAndStaleEpochNeverCommits"
+      ]
+    },
+    {
+      "name": "lq-lease-renews-a-lost-lease",
+      "origin": "LANDQUEUE-A-LOST-LEASE-IS-TAKEN-AGAIN-AND-ITS-LATE-REPORT-COUNTS-FOR-NOTHING-WHERE-TODAY-A-DEAD-DRAINERS-LINE-STAYS-IN-RUN",
+      "file": "examples/landqueue/queue/leases.ergo",
+      "decl": "RenewLease",
+      "from": "\tif !inForce(e, lease) {",
+      "to": "\tif e.Held == option.None {",
+      "rule": "A renewal of a lost lease changes nothing, also when the node has a new holder (LostLeaseReclaimsAndStaleEpochNeverCommits).",
+      "killers": [
+        "examples/landqueue/queue:law:LostLeaseReclaimsAndStaleEpochNeverCommits"
+      ]
+    },
+    {
+      "name": "lq-memory-leases-save-without-the-lock",
+      "origin": "LANDQUEUE-A-LOST-LEASE-IS-TAKEN-AGAIN-AND-ITS-LATE-REPORT-COUNTS-FOR-NOTHING-WHERE-TODAY-A-DEAD-DRAINERS-LINE-STAYS-IN-RUN",
+      "file": "examples/landqueue/memory/leases.ergo",
+      "decl": "Save",
+      "from": "\tif token.Key != StoreKey || !holds(l.lock, token) {\n\t\treturn queue.Unlocked\n\t}\n",
+      "to": "\tif token.Key != StoreKey {\n\t\tl.table.Set(t)\n\t\treturn queue.Unlocked\n\t}\n\tif !holds(l.lock, token) {\n\t\treturn queue.Unlocked\n\t}\n",
+      "rule": "A save refused Unlocked changes nothing (queue.Leases.SavedTableIsLoadedOrNothingChanged, for memory.Leases).",
+      "killers": [
+        "examples/landqueue/memory:law:queue.Leases.SavedTableIsLoadedOrNothingChanged"
+      ]
+    },
+    {
+      "name": "lq-memory-leases-save-never-checks-the-lock",
+      "origin": "LANDQUEUE-A-LOST-LEASE-IS-TAKEN-AGAIN-AND-ITS-LATE-REPORT-COUNTS-FOR-NOTHING-WHERE-TODAY-A-DEAD-DRAINERS-LINE-STAYS-IN-RUN",
+      "file": "examples/landqueue/memory/leases.ergo",
+      "decl": "Save",
+      "from": "\tif token.Key != StoreKey || !holds(l.lock, token) {\n\t\treturn queue.Unlocked\n\t}\n",
+      "to": "",
+      "rule": "A save without the store's lock is refused (MemoryLeasesSaveOnlyUnderTheLock).",
+      "killers": [
+        "examples/landqueue/memory:law:MemoryLeasesSaveOnlyUnderTheLock"
+      ]
+    },
+    {
       "name": "lq-baseprobe-key-drops-the-base",
       "origin": "THE-BASE-ANSWERS-ONCE-FOR-A-NODE-AND-A-NAME-WHERE-TODAY-EVERY-BATCH-BUILDS-A-BASE-LANE-AND-RUNS-THE-WHOLE-LINE-AGAIN",
       "file": "examples/landqueue/batch/baseprobe.ergo",

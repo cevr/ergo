@@ -1,0 +1,420 @@
+import option
+import slices
+
+// HelRunner is a worker on hel: Linux, with the network.
+type HelRunner {}
+
+// ExeRunner is a worker on the exe box: Linux, without the network.
+type ExeRunner {}
+
+// MacRunner is a worker on the Mac.
+type MacRunner {}
+
+// RunnerClass is where a worker runs (models/tasklease's Runner).
+type RunnerClass = HelRunner | ExeRunner | MacRunner
+
+// EndedPass is a job that passed.
+type EndedPass {}
+
+// EndedFail is a job that failed.
+type EndedFail {}
+
+// EndedCut is a job that was stopped before it had an answer.
+type EndedCut {}
+
+// End is how a job ended. The lease table stores it and reads nothing
+// from it.
+type End = EndedPass | EndedFail | EndedCut
+
+// Lease is a node given to a worker until Until, in Unix seconds. Epoch
+// is the number of the take that made it, so no two leases of a node are
+// alike.
+type Lease { Node string, Worker string, Class RunnerClass, Epoch int, Until int64 }
+
+// Report is an end that counted, with the class and the epoch of the
+// lease it came under.
+type Report { Class RunnerClass, Epoch int, End End }
+
+// LeaseEntry is one node's leases: the epoch of its last take, the lease
+// that is in force, and the reports that counted, oldest first.
+type LeaseEntry { Epoch int, Held option.Option[Lease], Reports []Report }
+
+// LeaseTable is the leases of a batch's nodes by name. A node with no
+// entry was never taken. Its four functions are the queue's signals in
+// models/tasklease: TakeLease is Take, SweepLeases is Expire for each
+// lease that ran out, DeliverReport is Deliver, and RenewLease puts an
+// Expire off. A worker that crashed delivers nothing, and the sweep frees
+// its node.
+type LeaseTable { Entries Map[string, LeaseEntry] }
+
+// LeaseGrant is a lease given or renewed, and the table that holds it.
+type LeaseGrant { Table LeaseTable, Lease Lease }
+
+// LeaseEntryOf is node's entry: epoch 0, not held and no reports when it
+// was never taken.
+func LeaseEntryOf(t LeaseTable, node string) LeaseEntry {
+	match t.Entries.Get(node) {
+	case option.Some[LeaseEntry] as e:
+		e.Value
+	case option.None:
+		LeaseEntry{Epoch: 0, Held: option.None, Reports: []Report{}}
+	}
+}
+
+func withEntry(t LeaseTable, node string, e LeaseEntry) LeaseTable {
+	let mut entries = t.Entries
+	entries[node] = e
+	LeaseTable{Entries: entries}
+}
+
+// inForce is whether lease still holds its node: the node is held, and by
+// the lease of this epoch. The worker's name says nothing: a worker can
+// lose a node and take it again. Neither does the time: until a sweep
+// frees the node nobody else has it.
+func inForce(e LeaseEntry, lease Lease) bool {
+	match e.Held {
+	case option.Some[Lease] as held:
+		held.Value.Epoch == lease.Epoch
+	case option.None:
+		false
+	}
+}
+
+// TakeLease gives node to worker for seconds from now, under the node's
+// next epoch. It is None, and nothing changes, while the node is held,
+// also by a lease that ran out and was not swept.
+func TakeLease(t LeaseTable, node string, worker string, class RunnerClass, now int64, seconds int64) option.Option[LeaseGrant] {
+	let e = LeaseEntryOf(t, node)
+	if e.Held != option.None {
+		return option.None
+	}
+	let epoch = e.Epoch + 1
+	let lease = Lease{Node: node, Worker: worker, Class: class, Epoch: epoch, Until: now + seconds}
+	let taken = LeaseEntry{..e, Epoch: epoch, Held: option.Some{Value: lease}}
+	option.Some{Value: LeaseGrant{Table: withEntry(t, node, taken), Lease: lease}}
+}
+
+// RenewLease moves the end of a lease in force to seconds from now. It is
+// None, and nothing changes, for a lease that was swept or reported.
+func RenewLease(t LeaseTable, lease Lease, now int64, seconds int64) option.Option[LeaseGrant] {
+	let e = LeaseEntryOf(t, lease.Node)
+	if !inForce(e, lease) {
+		return option.None
+	}
+	let renewed = Lease{..lease, Until: now + seconds}
+	let kept = LeaseEntry{..e, Held: option.Some{Value: renewed}}
+	option.Some{Value: LeaseGrant{Table: withEntry(t, lease.Node, kept), Lease: renewed}}
+}
+
+// SweepLeases frees every node whose lease ends at or before now. The
+// node keeps its epoch and its reports.
+func SweepLeases(t LeaseTable, now int64) LeaseTable {
+	let mut entries = t.Entries
+	for node, e in t.Entries {
+		match e.Held {
+		case option.Some[Lease] as held:
+			if held.Value.Until <= now {
+				entries[node] = LeaseEntry{..e, Held: option.None}
+			}
+		case option.None:
+		}
+	}
+	LeaseTable{Entries: entries}
+}
+
+// DeliverReport records lease's end and frees its node. It is None, and
+// nothing changes, for a lease that is not in force: a late report
+// neither counts nor ends the lease that took its place. A report that
+// comes after Until and before a sweep counts.
+func DeliverReport(t LeaseTable, lease Lease, end End) option.Option[LeaseTable] {
+	let e = LeaseEntryOf(t, lease.Node)
+	if !inForce(e, lease) {
+		return option.None
+	}
+	let report = Report{Class: lease.Class, Epoch: lease.Epoch, End: end}
+	option.Some{Value: withEntry(t, lease.Node, LeaseEntry{..e, Held: option.None, Reports: e.Reports.Append(report)})}
+}
+
+// LostLeaseReclaimsAndStaleEpochNeverCommits: a run of the table is a run
+// of models/tasklease's machine. Two workers take, renew and report two
+// nodes while time passes and the queue sweeps, and after each step the
+// table is the reference's, which keeps the machine's nodes and desks. The
+// reference judges a late report by the machine's ghost, a token its
+// expiry voided, and never by an epoch. The machine's Ready and Leased are
+// the table's free and held: whether a node that ended is taken again is
+// not the table's to say. The last three lines are the machine's three
+// witnesses of a late report.
+law LostLeaseReclaimsAndStaleEpochNeverCommits(first []leaseStep, more []leaseStep) {
+	let mut w = leaseWorld{
+		Table:    LeaseTable{Entries: Map[string, LeaseEntry]{}},
+		Now:      int64(1000),
+		Nodes:    []leaseNode{freshNode("a"), freshNode("b")},
+		Desks:    []leaseDesk{emptyDesk(), emptyDesk()},
+		Agrees:   true,
+		LateFree: false, LateOther: false, LateOwn: false,
+	}
+	for drawn in first.Concat(more) {
+		for s in actsOf(drawn) {
+			w = leaseStepped(w, s)
+			always w.Agrees && w.Table == tableOf(w.Nodes)
+		}
+	}
+	sometimes w.LateFree
+	sometimes w.LateOther
+	sometimes w.LateOwn
+	true
+}
+
+// takeNode is a worker that asks for a node.
+type takeNode { Second bool, Node bool, For int }
+
+// renewJob is a worker that renews the lease of its job.
+type renewJob { Second bool, For int }
+
+// sweepAll is the queue that sweeps.
+type sweepAll {}
+
+// deliverEnd is the queue that reads a worker's report.
+type deliverEnd { Second bool, End End }
+
+// loseNode is a worker that takes a node and is silent past its lease's
+// end, and the worker that is given the node next: the start of every late
+// report, drawn as one act because its four parts seldom come in a row.
+type loseNode { Second bool, Node bool, NextSecond bool }
+
+type leaseAct = takeNode | renewJob | sweepAll | deliverEnd | loseNode
+
+// leaseStep is an act some seconds after the one before it.
+type leaseStep { Wait int, Act leaseAct }
+
+// leaseToken is a lease as its worker knows it. Void is the machine's
+// ghost: the lease was swept.
+type leaseToken { Lease Lease, Void bool }
+
+// leaseDesk is a worker's desk: the lease of the job it runs, and of the
+// report that is on its way.
+type leaseDesk { Job option.Option[leaseToken], Report option.Option[leaseToken] }
+
+// leaseNode is a node of the reference.
+type leaseNode { Name string, Takes int, Held option.Option[Lease], Reports []Report }
+
+// leaseWorld is the table under the law beside the reference. Agrees is
+// whether each answer was the reference's, and the last three are whether
+// a late report met a free node, another worker's lease and a new lease
+// of its own worker.
+type leaseWorld {
+	Table     LeaseTable,
+	Now       int64,
+	Nodes     []leaseNode,
+	Desks     []leaseDesk,
+	Agrees    bool,
+	LateFree  bool,
+	LateOther bool,
+	LateOwn   bool,
+}
+
+func freshNode(name string) leaseNode { leaseNode{Name: name, Takes: 0, Held: option.None, Reports: []Report{}} }
+
+func emptyDesk() leaseDesk { leaseDesk{Job: option.None, Report: option.None} }
+
+func tableOf(nodes []leaseNode) LeaseTable {
+	let mut entries = Map[string, LeaseEntry]{}
+	for n in nodes {
+		if n.Takes > 0 {
+			entries[n.Name] = LeaseEntry{Epoch: n.Takes, Held: n.Held, Reports: n.Reports}
+		}
+	}
+	LeaseTable{Entries: entries}
+}
+
+// fewSeconds is a drawn number as 0 to 3 seconds.
+func fewSeconds(n int) int64 { int64(((n % 4) + 4) % 4) }
+
+func indexOf(second bool) int { if second { 1 } else { 0 } }
+
+func nodeIndex(name string) int { indexOf(name == "b") }
+
+// actsOf is s as the acts of the machine.
+func actsOf(s leaseStep) []leaseStep {
+	match s.Act {
+	case loseNode as l:
+		[]leaseStep{
+			leaseStep{Wait: s.Wait, Act: takeNode{Second: l.Second, Node: l.Node, For: 2}},
+			leaseStep{Wait: 2, Act: sweepAll},
+			leaseStep{Wait: 0, Act: takeNode{Second: l.NextSecond, Node: l.Node, For: 3}},
+		}
+	case takeNode, renewJob, sweepAll, deliverEnd:
+		[]leaseStep{s}
+	}
+}
+
+func leaseStepped(before leaseWorld, s leaseStep) leaseWorld {
+	let w = leaseWorld{..before, Now: before.Now + fewSeconds(s.Wait)}
+	match s.Act {
+	case takeNode as a:
+		tookNode(w, indexOf(a.Second), indexOf(a.Node), fewSeconds(a.For))
+	case renewJob as a:
+		renewedJob(w, indexOf(a.Second), fewSeconds(a.For))
+	case sweepAll:
+		sweptAll(w)
+	case deliverEnd as a:
+		deliveredEnd(w, indexOf(a.Second), a.End)
+	case loseNode:
+		w
+	}
+}
+
+// clearedDesk is d ready for a new job: the job it had has finished, or
+// crashed when a report is still on its way.
+func clearedDesk(d leaseDesk) leaseDesk {
+	leaseDesk{Job: option.None, Report: if d.Report == option.None { d.Job } else { d.Report }}
+}
+
+func tookNode(w leaseWorld, worker int, node int, seconds int64) leaseWorld {
+	let n = w.Nodes[node]
+	let name = if worker == 0 { "hel-1" } else { "exe-1" }
+	let class RunnerClass = if worker == 0 { HelRunner } else { ExeRunner }
+	match TakeLease(w.Table, n.Name, name, class, w.Now, seconds) {
+	case option.None:
+		leaseWorld{..w, Agrees: n.Held != option.None}
+	case option.Some[LeaseGrant] as g:
+		let lease = Lease{Node: n.Name, Worker: name, Class: class, Epoch: n.Takes + 1, Until: w.Now + seconds}
+		let job = option.Some{Value: leaseToken{Lease: lease, Void: false}}
+		let held = leaseNode{..n, Takes: n.Takes + 1, Held: option.Some{Value: lease}}
+		leaseWorld{
+			..w,
+			Table:  g.Value.Table,
+			Nodes:  slices.With(w.Nodes, node, held),
+			Desks:  slices.With(w.Desks, worker, leaseDesk{..clearedDesk(w.Desks[worker]), Job: job}),
+			Agrees: n.Held == option.None && g.Value.Lease == lease,
+		}
+	}
+}
+
+func renewedJob(w leaseWorld, worker int, seconds int64) leaseWorld {
+	let desk = w.Desks[worker]
+	match desk.Job {
+	case option.None:
+		w
+	case option.Some[leaseToken] as job:
+		match RenewLease(w.Table, job.Value.Lease, w.Now, seconds) {
+		case option.None:
+			leaseWorld{..w, Agrees: job.Value.Void}
+		case option.Some[LeaseGrant] as g:
+			let lease = Lease{..job.Value.Lease, Until: w.Now + seconds}
+			let node = nodeIndex(lease.Node)
+			let held = leaseNode{..w.Nodes[node], Held: option.Some{Value: lease}}
+			let kept = option.Some{Value: leaseToken{Lease: lease, Void: false}}
+			leaseWorld{
+				..w,
+				Table:  g.Value.Table,
+				Nodes:  slices.With(w.Nodes, node, held),
+				Desks:  slices.With(w.Desks, worker, leaseDesk{..desk, Job: kept}),
+				Agrees: !job.Value.Void && g.Value.Lease == lease,
+			}
+		}
+	}
+}
+
+// sweptAll is an Expire of each node whose lease ran out.
+func sweptAll(w leaseWorld) leaseWorld {
+	let mut nodes = w.Nodes
+	let mut desks = w.Desks
+	for i, n in w.Nodes {
+		match n.Held {
+		case option.None:
+		case option.Some[Lease] as held:
+			if held.Value.Until <= w.Now {
+				nodes[i] = leaseNode{..n, Held: option.None}
+				for k, d in desks {
+					desks[k] = leaseDesk{Job: voidedToken(d.Job, held.Value), Report: voidedToken(d.Report, held.Value)}
+				}
+			}
+		}
+	}
+	leaseWorld{..w, Table: SweepLeases(w.Table, w.Now), Nodes: nodes, Desks: desks}
+}
+
+func voidedToken(t option.Option[leaseToken], swept Lease) option.Option[leaseToken] {
+	match t {
+	case option.None:
+		t
+	case option.Some[leaseToken] as s:
+		option.Some{Value: leaseToken{..s.Value, Void: s.Value.Void || s.Value.Lease == swept}}
+	}
+}
+
+// deliveredEnd reads the report on its way, or else ends the worker's job
+// and reads that one. A report is then sent a second time, which must
+// count for nothing.
+func deliveredEnd(w leaseWorld, worker int, end End) leaseWorld {
+	let desk = w.Desks[worker]
+	let sent = if desk.Report == option.None { desk.Job } else { desk.Report }
+	let left = if desk.Report == option.None { emptyDesk() } else { leaseDesk{..desk, Report: option.None} }
+	match sent {
+	case option.None:
+		w
+	case option.Some[leaseToken] as token:
+		let lease = token.Value.Lease
+		let read = leaseWorld{..w, Desks: slices.With(w.Desks, worker, left)}
+		let node = nodeIndex(lease.Node)
+		let n = w.Nodes[node]
+		match DeliverReport(w.Table, lease, end) {
+		case option.None:
+			metLate(leaseWorld{..read, Agrees: token.Value.Void}, n, lease.Worker)
+		case option.Some[LeaseTable] as t:
+			let report = Report{Class: lease.Class, Epoch: lease.Epoch, End: end}
+			let ended = leaseNode{..n, Held: option.None, Reports: n.Reports.Append(report)}
+			leaseWorld{
+				..read,
+				Table:  t.Value,
+				Nodes:  slices.With(w.Nodes, node, ended),
+				Agrees: !token.Value.Void && DeliverReport(t.Value, lease, end) == option.None,
+			}
+		}
+	}
+}
+
+func metLate(w leaseWorld, n leaseNode, worker string) leaseWorld {
+	match n.Held {
+	case option.None:
+		leaseWorld{..w, LateFree: true}
+	case option.Some[Lease] as held:
+		if held.Value.Worker == worker { leaseWorld{..w, LateOwn: true} } else { leaseWorld{..w, LateOther: true} }
+	}
+}
+
+// Leases is the table's store. A caller loads, changes and saves it under
+// one hold of the store's lock (StoreKey), so no lease is given on an old
+// table. Save without that lock fails Unlocked; a table it cannot read or
+// write fails StoreFailed, never an empty or partial answer.
+type Leases {
+	// Load is the last table saved.
+	Load() LeaseTable fails StoreFailed,
+	// Save replaces the table under the store's lock.
+	Save(token LockToken, t LeaseTable) fails Unlocked | StoreFailed,
+
+	// SavedTableIsLoadedOrNothingChanged: Load after a save is its table;
+	// after a save refused Unlocked, what it was.
+	law SavedTableIsLoadedOrNothingChanged(token LockToken, t LeaseTable) {
+		let before = Load() catch {
+		case StoreFailed:
+			return true
+		}
+		Save(token, t) catch {
+		case Unlocked:
+			let kept = Load() catch {
+			case StoreFailed:
+				return false
+			}
+			return kept == before
+		case StoreFailed:
+			return true
+		}
+		let after = Load() catch {
+		case StoreFailed:
+			return false
+		}
+		after == t
+	},
+}
