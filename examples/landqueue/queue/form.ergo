@@ -1,0 +1,175 @@
+import math
+
+// GroupGreen is a group whose every head passed.
+type GroupGreen {}
+
+// GroupRed is a group with a head at fault.
+type GroupRed {}
+
+// GroupCut is a group stopped before its verdict: it says nothing about its heads.
+type GroupCut {}
+
+// GroupEnd is how a group ended, as the window reads it.
+type GroupEnd = GroupGreen | GroupRed | GroupCut
+
+// WaitingHead is a head that waits for a group, and whether a red group held it before.
+type WaitingHead { Commit string, WasRed bool }
+
+// FormedGroup is the next group's heads and the heads it leaves waiting, each in the order they waited.
+type FormedGroup { Heads []WaitingHead, Left []WaitingHead }
+
+// BadCounts is counts of past heads GroupSize does not read: more than
+// PastHeads judged, or passes that are negative or more than the judged.
+type BadCounts { Passed int, Judged int }
+
+// FirstWidth is how many groups run at once before any group has ended.
+let FirstWidth = 2
+
+// PastHeads is the most judged heads GroupSize reads: 64^8 * 2 is 2^49, so no power overflows an int.
+let PastHeads = 64
+
+let widest = 3
+let smallest = 4
+let largest = 8
+
+// WidthAfter is how many groups run at once after a group ended: one more
+// after a green one, at most three; half after a red one, at least one; the
+// same after a cut one.
+func WidthAfter(width int, end GroupEnd) int {
+	match end {
+	case GroupGreen:
+		math.Min(width+1, widest)
+	case GroupRed:
+		math.Max(width/2, 1)
+	case GroupCut:
+		width
+	}
+}
+
+// GroupSize is how many heads the next group takes: the largest n from four
+// to eight for which n heads all pass at least every second time, by the
+// share of the past heads that passed (passed^n * 2 >= judged^n). It is four
+// with no past head, and where even four are too many.
+func GroupSize(passed int, judged int) int fails BadCounts {
+	if judged > PastHeads || passed < 0 || passed > judged {
+		return BadCounts{Passed: passed, Judged: judged}
+	}
+	if judged == 0 {
+		return smallest
+	}
+	let mut size = smallest
+	let mut p = 1
+	let mut j = 1
+	for n in 1..largest+1 {
+		p = p * passed
+		j = j * judged
+		if n > smallest && p*2 >= j {
+			size = n
+		}
+	}
+	size
+}
+
+// FormGroup is the next group of the waiting heads. The first is always
+// taken, alone if it was in a red group before; else the next ones follow in
+// order until the group has its size, and one with a red behind it is passed
+// over and keeps its place. It waits for no more heads than there are.
+func FormGroup(waiting []WaitingHead, size int) FormedGroup {
+	let mut heads = []WaitingHead{}
+	let mut left = []WaitingHead{}
+	for w in waiting {
+		if heads.Len() == 0 || !heads[0].WasRed && !w.WasRed && heads.Len() < size {
+			heads = heads.Append(w)
+		} else {
+			left = left.Append(w)
+		}
+	}
+	FormedGroup{Heads: heads, Left: left}
+}
+
+// GroupSizeAndWindowFollowThePastEnds: from two, over any ends, the width
+// moves by the table of its three values; the size is from four to eight and
+// the largest whose heads all pass at least every second time, four with no
+// past head, and counts it cannot read are refused; the first waiting head
+// is taken, a head with a red behind it shares no group, the group is at most
+// its size and leaves a clean head only when it is full or its first head
+// goes alone; the heads taken and left, in order, are the waiting ones.
+law GroupSizeAndWindowFollowThePastEnds(ends []GroupEnd, far int, missed int, reds []bool, room int) {
+	let mut width = FirstWidth
+	let mut moves = width == 2
+	for end in ends {
+		let next = WidthAfter(width, end)
+		let want = match (width, end) {
+		case (1, GroupGreen):
+			2
+		case (2 | 3, GroupGreen):
+			3
+		case (1 | 2 | 3, GroupRed):
+			1
+		case (_, GroupCut):
+			width
+		case _:
+			0
+		}
+		moves = moves && next == want
+		width = next
+	}
+
+	// The judged are 0 to 66, often about the bound; the passed are from one
+	// more than the judged to thirteen fewer, where the size moves.
+	let judged = if drawn(far, 3) == 0 { 62 + drawn(far/3, 5) } else { drawn(far/3, 67) }
+	let passed = judged + 1 - drawn(missed, 15)
+	let readable = 0 <= passed && passed <= judged && judged <= 64
+	let size = GroupSize(passed, judged) catch {
+	case BadCounts:
+		-1
+	}
+	let fresh = GroupSize(0, 0) catch {
+	case BadCounts:
+		-1
+	}
+	let mut fits = 4
+	for n in 5..9 {
+		let mut all = 2
+		let mut of = 1
+		for _ in 0..n {
+			all = all * passed
+			of = of * judged
+		}
+		if judged > 0 && all >= of {
+			fits = n
+		}
+	}
+	let sized = if readable { size == fits } else { size == -1 }
+
+	let most = 4 + drawn(room, 5)
+	let mut waiting = []WaitingHead{}
+	for i in 0..reds.Len() {
+		waiting = waiting.Append(WaitingHead{Commit: "h\(i)", WasRed: reds[i]})
+	}
+	let g = FormGroup(waiting, most)
+	let first = waiting.Len() == 0 || g.Heads.Len() > 0 && g.Heads[0] == waiting[0]
+	let alone = waiting.Len() > 0 && waiting[0].WasRed
+	let mut clean = true
+	for h in g.Heads {
+		clean = clean && (g.Heads.Len() == 1 || !h.WasRed)
+	}
+	let mut taken = 0
+	let mut left = 0
+	let mut whole = true
+	let mut filled = g.Heads.Len() <= most
+	for w in waiting {
+		if taken < g.Heads.Len() && g.Heads[taken] == w {
+			taken = taken + 1
+		} else {
+			whole = whole && left < g.Left.Len() && g.Left[left] == w
+			left = left + 1
+			filled = filled && (w.WasRed || alone || taken == most)
+		}
+	}
+	whole = whole && taken == g.Heads.Len() && left == g.Left.Len()
+	moves && fresh == 4 && sized && first && clean && filled && whole
+}
+
+// drawn is n as one of 0 to m-1.
+func drawn(n int, m int) int { (n%m + m) % m }
