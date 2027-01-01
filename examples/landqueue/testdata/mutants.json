@@ -649,6 +649,114 @@
       "killers": [
         "examples/landqueue/git:MergeCandidateRegeneratesDerivedOrRefusesUnstagedByName"
       ]
+    },
+    {
+      "name": "lq-baseprobe-key-drops-the-base",
+      "origin": "THE-BASE-ANSWERS-ONCE-FOR-A-NODE-AND-A-NAME-WHERE-TODAY-EVERY-BATCH-BUILDS-A-BASE-LANE-AND-RUNS-THE-WHOLE-LINE-AGAIN",
+      "file": "examples/landqueue/batch/baseprobe.ergo",
+      "decl": "AtBase",
+      "from": "queue.BaseAnswers.Get(q.Base, q.Node, name) {\n\t\tcase option.Some[queue.BaseAnswer] as kept:\n\t\t\tif kept.Value == queue.FailsAtBase {\n\t\t\t\tfailing = failing.Append(name)\n\t\t\t}\n\t\tcase option.None:\n\t\t\tunknown = unknown.Append(name)\n\t\t}\n\t}\n\tif unknown.Len() > 0 {\n\t\tmatch queue.BaseRun.Ask(q, unknown) {\n\t\tcase queue.BaseRan as r:\n\t\t\tfor name in unknown {\n\t\t\t\tlet red = slices.Contains(r.Failing, name)\n\t\t\t\tif red {\n\t\t\t\t\tfailing = failing.Append(name)\n\t\t\t\t}\n\t\t\t\tkeepAnswer(q, name,",
+      "to": "queue.BaseAnswers.Get(\"\", q.Node, name) {\n\t\tcase option.Some[queue.BaseAnswer] as kept:\n\t\t\tif kept.Value == queue.FailsAtBase {\n\t\t\t\tfailing = failing.Append(name)\n\t\t\t}\n\t\tcase option.None:\n\t\t\tunknown = unknown.Append(name)\n\t\t}\n\t}\n\tif unknown.Len() > 0 {\n\t\tmatch queue.BaseRun.Ask(q, unknown) {\n\t\tcase queue.BaseRan as r:\n\t\t\tfor name in unknown {\n\t\t\t\tlet red = slices.Contains(r.Failing, name)\n\t\t\t\tif red {\n\t\t\t\t\tfailing = failing.Append(name)\n\t\t\t\t}\n\t\t\t\tkeepAnswer(queue.BaseQuestion{Base: \"\", Node: q.Node, Command: q.Command}, name,",
+      "rule": "An answer is kept for the base commit it was asked at: another base runs again (BaseAnswerIsAskedOncePerBaseNodeAndName).",
+      "killers": [
+        "examples/landqueue/batch:law:BaseAnswerIsAskedOncePerBaseNodeAndName"
+      ]
+    },
+    {
+      "name": "lq-baseprobe-key-drops-the-node",
+      "origin": "THE-BASE-ANSWERS-ONCE-FOR-A-NODE-AND-A-NAME-WHERE-TODAY-EVERY-BATCH-BUILDS-A-BASE-LANE-AND-RUNS-THE-WHOLE-LINE-AGAIN",
+      "file": "examples/landqueue/batch/baseprobe.ergo",
+      "decl": "AtBase",
+      "from": "queue.BaseAnswers.Get(q.Base, q.Node, name) {\n\t\tcase option.Some[queue.BaseAnswer] as kept:\n\t\t\tif kept.Value == queue.FailsAtBase {\n\t\t\t\tfailing = failing.Append(name)\n\t\t\t}\n\t\tcase option.None:\n\t\t\tunknown = unknown.Append(name)\n\t\t}\n\t}\n\tif unknown.Len() > 0 {\n\t\tmatch queue.BaseRun.Ask(q, unknown) {\n\t\tcase queue.BaseRan as r:\n\t\t\tfor name in unknown {\n\t\t\t\tlet red = slices.Contains(r.Failing, name)\n\t\t\t\tif red {\n\t\t\t\t\tfailing = failing.Append(name)\n\t\t\t\t}\n\t\t\t\tkeepAnswer(q, name,",
+      "to": "queue.BaseAnswers.Get(q.Base, \"\", name) {\n\t\tcase option.Some[queue.BaseAnswer] as kept:\n\t\t\tif kept.Value == queue.FailsAtBase {\n\t\t\t\tfailing = failing.Append(name)\n\t\t\t}\n\t\tcase option.None:\n\t\t\tunknown = unknown.Append(name)\n\t\t}\n\t}\n\tif unknown.Len() > 0 {\n\t\tmatch queue.BaseRun.Ask(q, unknown) {\n\t\tcase queue.BaseRan as r:\n\t\t\tfor name in unknown {\n\t\t\t\tlet red = slices.Contains(r.Failing, name)\n\t\t\t\tif red {\n\t\t\t\t\tfailing = failing.Append(name)\n\t\t\t\t}\n\t\t\t\tkeepAnswer(queue.BaseQuestion{Base: q.Base, Node: \"\", Command: q.Command}, name,",
+      "rule": "An answer is kept for the node it was asked of: another node key runs again (BaseAnswerIsAskedOncePerBaseNodeAndName).",
+      "killers": [
+        "examples/landqueue/batch:law:BaseAnswerIsAskedOncePerBaseNodeAndName"
+      ]
+    },
+    {
+      "name": "lq-baseprobe-asks-known-names-again",
+      "origin": "THE-BASE-ANSWERS-ONCE-FOR-A-NODE-AND-A-NAME-WHERE-TODAY-EVERY-BATCH-BUILDS-A-BASE-LANE-AND-RUNS-THE-WHOLE-LINE-AGAIN",
+      "file": "examples/landqueue/batch/baseprobe.ergo",
+      "decl": "AtBase",
+      "from": "queue.BaseRun.Ask(q, unknown)",
+      "to": "queue.BaseRun.Ask(q, asked)",
+      "rule": "A run at the base is asked only the names nothing is kept for (BaseAnswerIsAskedOncePerBaseNodeAndName).",
+      "killers": [
+        "examples/landqueue/batch:law:BaseAnswerIsAskedOncePerBaseNodeAndName"
+      ]
+    },
+    {
+      "name": "lq-baseprobe-runs-with-no-names",
+      "origin": "THE-BASE-ANSWERS-ONCE-FOR-A-NODE-AND-A-NAME-WHERE-TODAY-EVERY-BATCH-BUILDS-A-BASE-LANE-AND-RUNS-THE-WHOLE-LINE-AGAIN",
+      "file": "examples/landqueue/batch/baseprobe.ergo",
+      "decl": "AtBase",
+      "from": "if unknown.Len() > 0 {",
+      "to": "if unknown.Len() >= 0 {",
+      "rule": "No run starts at the base when every name's answer is kept (BaseAnswerIsAskedOncePerBaseNodeAndName).",
+      "killers": [
+        "examples/landqueue/batch:law:BaseAnswerIsAskedOncePerBaseNodeAndName"
+      ]
+    },
+    {
+      "name": "lq-baseprobe-keeps-only-failures",
+      "origin": "THE-BASE-ANSWERS-ONCE-FOR-A-NODE-AND-A-NAME-WHERE-TODAY-EVERY-BATCH-BUILDS-A-BASE-LANE-AND-RUNS-THE-WHOLE-LINE-AGAIN",
+      "file": "examples/landqueue/batch/baseprobe.ergo",
+      "decl": "AtBase",
+      "from": "keepAnswer(q, name, if red { queue.FailsAtBase } else { queue.PassesAtBase })",
+      "to": "if red {\n\t\t\t\t\tkeepAnswer(q, name, queue.FailsAtBase)\n\t\t\t\t}",
+      "rule": "A name that passes at the base is kept as passing, so it is not run again (BaseAnswerIsAskedOncePerBaseNodeAndName).",
+      "killers": [
+        "examples/landqueue/batch:law:BaseAnswerIsAskedOncePerBaseNodeAndName"
+      ]
+    },
+    {
+      "name": "lq-baseprobe-keeps-a-cut-run",
+      "origin": "THE-BASE-ANSWERS-ONCE-FOR-A-NODE-AND-A-NAME-WHERE-TODAY-EVERY-BATCH-BUILDS-A-BASE-LANE-AND-RUNS-THE-WHOLE-LINE-AGAIN",
+      "file": "examples/landqueue/batch/baseprobe.ergo",
+      "decl": "AtBase",
+      "from": "\t\t\treturn NotAnswered{Why: c.Why}",
+      "to": "\t\t\tfor name in unknown {\n\t\t\t\tkeepAnswer(q, name, queue.PassesAtBase)\n\t\t\t}\n\t\t\treturn NotAnswered{Why: c.Why}",
+      "rule": "A cut run at the base keeps no answer, so the next question runs again (BaseAnswerIsAskedOncePerBaseNodeAndName).",
+      "killers": [
+        "examples/landqueue/batch:law:BaseAnswerIsAskedOncePerBaseNodeAndName"
+      ]
+    },
+    {
+      "name": "lq-baseprobe-cut-is-a-pass",
+      "origin": "THE-BASE-ANSWERS-ONCE-FOR-A-NODE-AND-A-NAME-WHERE-TODAY-EVERY-BATCH-BUILDS-A-BASE-LANE-AND-RUNS-THE-WHOLE-LINE-AGAIN",
+      "file": "examples/landqueue/batch/baseprobe.ergo",
+      "decl": "AtBase",
+      "from": "\t\tcase queue.BaseCut as c:\n\t\t\treturn NotAnswered{Why: c.Why}",
+      "to": "\t\tcase queue.BaseCut:\n\t\t\treturn []string{}",
+      "rule": "A cut run at the base is not answered, never an answer that no name fails (BaseAnswerIsAskedOncePerBaseNodeAndName).",
+      "killers": [
+        "examples/landqueue/batch:law:BaseAnswerIsAskedOncePerBaseNodeAndName"
+      ]
+    },
+    {
+      "name": "lq-baseanswers-get-ignores-the-name",
+      "origin": "THE-BASE-ANSWERS-ONCE-FOR-A-NODE-AND-A-NAME-WHERE-TODAY-EVERY-BATCH-BUILDS-A-BASE-LANE-AND-RUNS-THE-WHOLE-LINE-AGAIN",
+      "file": "examples/landqueue/memory/baseanswers.ergo",
+      "decl": "Get",
+      "from": " && k.Name == name {",
+      "to": " {",
+      "rule": "What is kept for one name is not given for another name (queue.BaseAnswers.KeptAnswerIsItsOwnNamesOnly).",
+      "killers": [
+        "examples/landqueue/memory:law:queue.BaseAnswers.KeptAnswerIsItsOwnNamesOnly"
+      ]
+    },
+    {
+      "name": "lq-baserun-names-what-was-not-asked",
+      "origin": "THE-BASE-ANSWERS-ONCE-FOR-A-NODE-AND-A-NAME-WHERE-TODAY-EVERY-BATCH-BUILDS-A-BASE-LANE-AND-RUNS-THE-WHOLE-LINE-AGAIN",
+      "file": "examples/landqueue/memory/baseanswers.ergo",
+      "decl": "Ask",
+      "from": "\t\tqueue.BaseRan{Failing: slices.Filter(r.Failing, func(n string) bool { slices.Contains(names, n) })}",
+      "to": "\t\tqueue.BaseRan{Failing: slices.Clone(r.Failing)}",
+      "rule": "A run at the base names as failing only names it was asked about (queue.BaseRun.RunNamesOnlyWhatItWasAsked).",
+      "killers": [
+        "examples/landqueue/memory:law:queue.BaseRun.RunNamesOnlyWhatItWasAsked"
+      ]
     }
   ]
 }
