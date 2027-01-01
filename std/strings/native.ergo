@@ -1309,6 +1309,42 @@ type nativeAllocs {
 		answersOk && aPreHit == 0 && aPreMiss == 0 && aSufHit == 0 && aSufMiss == 0 && aLoad == 0 && aIdxHit == 0 && aIdxMiss == 0 && aCnt == 0
 	},
 
+	// ATailThatIsOnlySearchedAllocatesNothing: a scan that searches the
+	// rest of a text from where it stands, text[at:] or text.Slice(at, n),
+	// and one that compares a part, make no heap block, on any text.
+	law ATailThatIsOnlySearchedAllocatesNothing(s string, k uint8) {
+		let text = Repeat(s+"0123456789abcde\n", 1+int(k%uint8(4)))
+		let mut lines = 0
+		let mut again = 0
+		let mut same = 0
+		let aTail = nativePerRun(10, func() {
+			let mut at = 0
+			lines = 0
+			for at < text.Len() {
+				at = at + Index(text[at:], "\n") + 1
+				lines = lines + 1
+			}
+		})
+		let aSlice = nativePerRun(10, func() {
+			let mut at = 0
+			again = 0
+			for at < text.Len() {
+				at = at + Index(text.Slice(at, text.Len()), "\n") + 1
+				again = again + 1
+			}
+		})
+		let aPart = nativePerRun(10, func() {
+			same = 0
+			for i in 0..text.Len() {
+				if text[i:i+1] == "\n" {
+					same = same + 1
+				}
+			}
+		})
+		let want = Count(text, "\n")
+		"\(lines) \(again) \(same) \(aTail) \(aSlice) \(aPart)" == "\(want) \(want) \(want) 0 0 0"
+	},
+
 	// FieldsAndTrimsAllocateNothingARune: fields allocates what its result
 	// needs (each field's text and the list's growth, counted by building the
 	// same list from known offsets), and the trims from the left allocate the

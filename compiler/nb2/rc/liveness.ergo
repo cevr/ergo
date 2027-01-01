@@ -266,6 +266,9 @@ func livenessBorrowRoots(f mir.Func, counted []bool) []int {
 			if ins.Op == mir.OField || ins.Op == mir.OIndex || ins.Op == mir.OPayload || ins.Op == mir.OMove || ins.Op == mir.OBytesText {
 				parent[d] = ins.A
 			}
+			if ins.Op == mir.OSub {
+				parent[d] = ins.A
+			}
 		}
 	}
 	let mut roots = []int{}

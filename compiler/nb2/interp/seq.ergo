@@ -807,15 +807,18 @@ func strOfRC(h mut rcHeap, v rv, ctx string) string {
 		return ""
 	}
 	let c = h.cells[v.cell]
+	// A lent OBytesText is the first slen elements of its []byte's cell; a
+	// lent OSub is slen bytes from n of whichever cell its source stands in.
 	if c.kind == rcKindSlice {
-		let n = if v.slen < c.elems.Len() { v.slen } else { c.elems.Len() }
-		let mut raw = MakeSlice[uint8](n)
-		for i in 0..n {
-			raw = raw.Append(uint8(c.elems[i].n))
+		let mut raw = MakeSlice[uint8](v.slen)
+		for i in v.n..v.n+v.slen {
+			if i < c.elems.Len() {
+				raw = raw.Append(uint8(c.elems[i].n))
+			}
 		}
 		return raw.Text()
 	}
-	c.str
+	if v.slen > 0 { c.str[v.n : v.n+v.slen] } else { c.str }
 }
 
 func deepEqRC(h mut rcHeap, ty int, a rv, b rv) bool {
@@ -2846,6 +2849,10 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 				let hi = if ins.C >= 0 { ls[ins.C].n } else { n }
 				if lo < 0 || hi > n || lo > hi {
 					return rcDefect(boundsText(lo, hi, n, true))
+				}
+				if mir.LentLocal(f, ins.D) {
+					ls[ins.D] = if lo == hi { rvZero() } else { rv{..rvZero(), cell: x.cell, n: x.n + lo, slen: hi - lo} }
+					continue
 				}
 				if counted[ins.D] && lrefs[ins.D] > 0 {
 					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
