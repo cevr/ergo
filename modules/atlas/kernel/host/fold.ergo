@@ -29,8 +29,10 @@ import strings
 // the globals that stored frame kept, the names the worker has bound,
 // whether the open cell has begun (its started frame came), the worker's
 // call number at its last stored frame (Base) and the highest it has named
-// (Named), and the names the last restart could not bring back (Lost).
-type HostState { Seq int, Session string, Ready bool, Cell string, Cutting string, Output []string, Calls Map[string, HostCall], Killed string, WaitLeft int, Automation bool, Unsettled int, Log []Logged, Stored []worker.Binding, Bound []string, Begun bool, Base int, Named int, Lost []string }
+// (Named), and the names the last restart could not bring back (Lost);
+// and whether the turn handed the open cell off (Handed): it runs on with no
+// waiting clock.
+type HostState { Seq int, Session string, Ready bool, Cell string, Cutting string, Output []string, Calls Map[string, HostCall], Killed string, WaitLeft int, Automation bool, Unsettled int, Log []Logged, Stored []worker.Binding, Bound []string, Begun bool, Base int, Named int, Lost []string, Handed bool }
 
 // Logged is one frame of the host's log and the cell it belongs to.
 type Logged { Cell string, Frame worker.HostFrame }
@@ -50,7 +52,7 @@ type HeldCall { Call string, Tool string, Handle string }
 
 // NewHostState is the host before its worker's first frame.
 func NewHostState() HostState {
-	HostState{Seq: 0, Session: "", Ready: false, Cell: "", Cutting: "", Output: []string{}, Calls: Map[string, HostCall]{}, Killed: "", WaitLeft: 0, Automation: false, Unsettled: 0, Log: []Logged{}, Stored: []worker.Binding{}, Bound: []string{}, Begun: false, Base: 0, Named: 0, Lost: []string{}}
+	HostState{Seq: 0, Session: "", Ready: false, Cell: "", Cutting: "", Output: []string{}, Calls: Map[string, HostCall]{}, Killed: "", WaitLeft: 0, Automation: false, Unsettled: 0, Log: []Logged{}, Stored: []worker.Binding{}, Bound: []string{}, Begun: false, Base: 0, Named: 0, Lost: []string{}, Handed: false}
 }
 
 // Evaluating is s with cell open and nothing printed or cut yet: the host
@@ -66,7 +68,7 @@ func Evaluating(s HostState, cell string) HostState {
 		case option.None:
 		}
 	}
-	HostState{..s, Cell: cell, Cutting: "", Output: []string{}, Calls: calls, Begun: false}
+	HostState{..s, Cell: cell, Cutting: "", Output: []string{}, Calls: calls, Begun: false, Handed: false}
 }
 
 // heldOf is every call of cell that goes on as its handle, by call ID.
@@ -303,8 +305,12 @@ func within(s HostState, waitMs int, automation bool) HostState {
 	HostState{..s, WaitLeft: kernel.ClampWaitMs(waitMs, kernel.DefaultWaitMs()), Automation: automation}
 }
 
-// waiting is whether the open cell's waiting clock runs: the host has not
-// decided to cut it and a call of it is in flight.
+// clocked is whether the open cell's waiting clock runs: it waits on a call
+// (waiting) and the turn has not handed it off.
+func clocked(s HostState) bool { !s.Handed && waiting(s) }
+
+// waiting is whether the open cell waits: the host has not decided to cut
+// it and a call of it is in flight.
 func waiting(s HostState) bool {
 	if s.Killed != "" || s.Cell == "" || s.Cutting != "" {
 		return false
@@ -344,15 +350,52 @@ func spent(s HostState, ms int) HostState {
 // onWaitSpent is the host's decision when the open cell's waiting clock is
 // spent with a call in flight: it cuts the cell for "waiting" (OnCut), or,
 // for an automation's cell, which is never cut, it kills the worker.
-// Nothing while the clock does not run or has time left.
-func onWaitSpent(s HostState) (HostState, []Act) {
-	if !waiting(s) || s.WaitLeft > 0 {
+// A host whose cells outlive their turn (handsOff) hands the cell off
+// instead: the cell stays open and its call in flight, no frame leaves, and
+// its clock runs no more. Nothing while the clock does not run or has time
+// left.
+func onWaitSpent(s HostState, handsOff bool) (HostState, []Act) {
+	if !clocked(s) || s.WaitLeft > 0 {
 		return (s, []Act{})
 	}
 	if s.Automation {
 		return kill(s, "the waiting clock of automation cell "+s.Cell+" is spent")
 	}
+	if handsOff {
+		return (HostState{..s, Handed: true}, []Act{})
+	}
 	OnCut(s, s.Cell, "waiting")
+}
+
+// taskCalls is every call of cell in the order the cell made them, as a
+// task's report gives them: each with the JSON of the result the host sent
+// for it (its error's text as a string when it failed), "" while it has none.
+func taskCalls(s HostState, cell string) []kernel.TaskCall {
+	let mut results = Map[string, string]{}
+	for l in s.Log {
+		match l.Frame {
+		case worker.ResultFrame as r:
+			if l.Cell == cell {
+				results = results.Put(r.Call, if r.Ok { worker.Raw(r.Value) } else { worker.Quote(r.Error) })
+			}
+		case worker.OpenFrame, worker.EvalFrame, worker.CutFrame, worker.ReplayFrame, worker.SnapshotFrame, worker.RestoreFrame, worker.CloseFrame, worker.BadFrame:
+		}
+	}
+	let mut numbers = []int{}
+	for id in maps.Keys(s.Calls) {
+		numbers = numbers.Append(callNumber(id))
+	}
+	let mut out = []kernel.TaskCall{}
+	for n in slices.Sorted(slices.Values(numbers)) {
+		match s.Calls.Get("k" + strconv.Itoa(n)) {
+		case option.Some[HostCall] as c:
+			if c.Value.Cell == cell {
+				out = out.Append(kernel.TaskCall{Seq: out.Len(), Tool: c.Value.Tool, Settled: !isPending(c.Value.State), ResultJSON: maps.GetOr(results, "k"+strconv.Itoa(n-s.Base), "")})
+			}
+		case option.None:
+		}
+	}
+	out
 }
 
 // onGraceSpent is the host's decision when the cut's grace
@@ -390,7 +433,7 @@ func kill(s HostState, why string) (HostState, []Act) {
 }
 
 func done(s HostState, end CellEnd) (HostState, []Act) {
-	(HostState{..s, Cell: "", Cutting: "", Output: []string{}}, []Act{CellDone{End: end}})
+	(HostState{..s, Cell: "", Cutting: "", Output: []string{}, Handed: false}, []Act{CellDone{end}})
 }
 
 func textOf(v json.Value) string {

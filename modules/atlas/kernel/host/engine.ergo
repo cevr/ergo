@@ -28,20 +28,37 @@ import timeout
 // a fresh one that it rebuilds the session in (Restart: the globals of the
 // last stored frame, then the log since it), never blind between cells. A
 // snapshot is the worker's stored frame and the host's log
-// (Snapshot, Restore). It hosts no external cut or task yet: those fail as
-// an EngineFailure that names them.
+// (Snapshot, Restore). A cell of one NewContinuingEngine made outlives its
+// turn: when its clock is spent it is handed off, and runs on to its last
+// line as a task (Advance, Deliveries). It hosts no external cut yet, and
+// the other engines no task: those fail as an EngineFailure that names them.
 type Engine {
 	workers kernel.WorkerStarter,
 	link    sync.Ref[option.Option[kernel.WorkerLink]],
 	answers answering,
 	state   sync.Ref[HostState],
+	// life counts the workers started: what is heard of an earlier one is
+	// not the worker's.
+	life sync.Ref[int],
 } implements kernel.KernelEngine
 
 // answering is how an engine has its cells' calls answered: inline, each
 // answer awaited as its call leaves, or over a wire, where the answers come
 // in beside the worker's frames, under a deadline on the Scheduler (the
 // waiting clock, then the cut's grace) and a clock in milliseconds.
-type answering = answerInline{calls kernel.CallHost} | answerWired{wire Wire, deadline timeout.Deadline, now func() int64}
+type answering = answerInline{calls kernel.CallHost} | answerWired{wire Wire, deadline timeout.Deadline, now func() int64, spent onSpent}
+
+// onSpent is what an engine does with a cell whose waiting clock is spent:
+// it cuts the cell, or hands it off to run on. An engine that hands cells
+// off keeps each it handed, by cell ID, and a turn one Advance at a time
+// takes. An automation's cell is killed under either.
+type onSpent = cutsCell{} | runsOn{tasks sync.Ref[Map[string, handedCell]], turn sync.Semaphore}
+
+// handedCell is a cell its turn handed off: its request and its reading,
+// where it stands, its value's JSON once it ended (a failed cell's is
+// {"error":{"kind","message"}}), its calls as they stood when it ended, and
+// whether its end was told (Deliveries).
+type handedCell { req kernel.EvalRequest, pass pass, state kernel.TaskState, value string, calls []kernel.TaskCall, told bool }
 
 // NewEngine is the engine of the worker at the other end of link, whose
 // cells' calls calls answers inline, before its session is open. It keeps
@@ -54,7 +71,7 @@ func NewEngine(link kernel.WorkerLink, calls kernel.CallHost) Engine {
 // newRestarting is the engine of the workers workers starts, whose cells'
 // calls calls answers inline, before its first worker is started.
 func newRestarting(workers kernel.WorkerStarter, calls kernel.CallHost) Engine {
-	Engine{workers: workers, link: sync.NewRef[option.Option[kernel.WorkerLink]](option.None), answers: answerInline{calls: calls}, state: sync.NewRef(NewHostState())}
+	Engine{workers: workers, link: sync.NewRef[option.Option[kernel.WorkerLink]](option.None), answers: answerInline{calls}, state: sync.NewRef(NewHostState()), life: sync.NewRef(0)}
 }
 
 // NewWiredEngine is the engine of the workers workers starts, whose cells' calls the task that serves wire answers (ServeCalls), before
@@ -64,7 +81,26 @@ func newRestarting(workers kernel.WorkerStarter, calls kernel.CallHost) Engine {
 // does not answer the cut within kernel.DefaultCutGraceMs() is killed. An
 // automation's cell is never cut: its spent clock kills the worker.
 func NewWiredEngine(workers kernel.WorkerStarter, wire Wire, now own func() int64) Engine needs time.Scheduler {
-	Engine{workers: workers, link: sync.NewRef[option.Option[kernel.WorkerLink]](option.None), answers: answerWired{wire: wire, deadline: timeout.NewDeadline(), now: now}, state: sync.NewRef(NewHostState())}
+	newWired(workers, wire, now, cutsCell)
+}
+
+// NewContinuingEngine is NewWiredEngine's engine but for a cell whose
+// waiting clock is spent: it is never cut. Eval gives it back handed
+// (kernel.EvalHanded, with what it printed so far and the handle of the
+// whole cell, kernel.TaskHandleID), and it runs on in its worker, to its
+// last line, as the task Advance runs and Deliveries tells the end of. The
+// worker runs one cell at a time: until that end, Eval refuses another. Its
+// frames are read by the task that serves wire too (ServeCalls), so a read
+// outlives the turn that asked it: Close the engine before waiting for that
+// task to end.
+func NewContinuingEngine(workers kernel.WorkerStarter, wire Wire, now own func() int64) Engine needs time.Scheduler {
+	newWired(workers, wire, now, runsOn{tasks: sync.NewRef(Map[string, handedCell]{}), turn: sync.NewSemaphore(1)})
+}
+
+// newWired is the wired engine that does spent with a cell whose waiting
+// clock is spent.
+func newWired(workers kernel.WorkerStarter, wire Wire, now own func() int64, spent onSpent) Engine needs time.Scheduler {
+	Engine{workers: workers, link: sync.NewRef[option.Option[kernel.WorkerLink]](option.None), answers: answerWired{wire: wire, deadline: timeout.NewDeadline(), now: now, spent: spent}, state: sync.NewRef(NewHostState()), life: sync.NewRef(0)}
 }
 
 // Killed is whether the host killed the engine's worker or saw it end
@@ -87,7 +123,15 @@ func HeldCalls(e Engine, cell string) []HeldCall { heldOf(e.state.Get(), cell) }
 // the standard error it was given), unless no frame of the cell came: then
 // a fresh worker takes the cell once more. A cell after a restart that
 // lost globals says so first in its logs (kernel.FormatLostBindingsNotice).
+// While a cell handed off runs on, any other is refused and nothing is sent.
+// That refusal is a stand-in until a worker runs a cell beside those that
+// run on.
 func Eval(e Engine, req kernel.EvalRequest) kernel.EvalResult fails kernel.KernelError {
+	match runningOn(e) {
+	case option.Some[string] as on:
+		return kernel.EngineFailure{Message: "this worker holds cell " + on.Value + ", which runs on as task " + on.Value + ", not " + req.CellID}
+	case option.None:
+	}
 	let notice = try revive(e)
 	let res = evalOnce(e, req) catch {
 	case err:
@@ -132,6 +176,7 @@ func revive(e Engine) string fails kernel.KernelError {
 		return kernel.EngineFailure{Message: "the worker did not start: " + n.Reason}
 	}
 	e.link.Set(option.Some[kernel.WorkerLink]{Value: link})
+	e.life.Update(func(n int) int { n + 1 })
 	if s.Session == "" {
 		e.state.Set(NewHostState())
 		return ""
@@ -302,32 +347,40 @@ func resultOf(c CellEnd) kernel.EvalResult {
 // calls: the calls the engine asks, and the events it hears (each frame
 // its worker wrote, the worker's end, each call's answer), in the order
 // they came.
-type Wire { asks queue.Queue[asked], events queue.Queue[heard] }
+type Wire { asks queue.Queue[asking], events queue.Queue[heard] }
 
-// asked is one call the engine asks its call host to answer.
-type asked { req kernel.EvalRequest, call string, name string, args json.Value }
+// asking is what an engine asks of the task that serves its wire: a call for
+// its call host to answer, or (an engine whose cells run on) the next frame
+// of its life-th worker, read from link.
+type asking = asked{req kernel.EvalRequest, call string, name string, args json.Value} | wanted{link kernel.WorkerLink, life int}
 
-// heard is what a wired engine hears: a frame its worker wrote, its
+// heard is what a wired engine hears: a frame its life-th worker wrote, that
 // worker's end, or the call host's answer to a call.
-type heard = heardFrame{frame worker.Frame} | heardEnd{} | heardAnswer{call string, answer kernel.CallAnswer}
+type heard = heardFrame{frame worker.Frame, life int} | heardEnd{life int} | heardAnswer{call string, answer kernel.CallAnswer}
 
 // NewWire is a wire with no call asked and nothing heard.
 func NewWire() Wire {
-	Wire{asks: queue.New[asked](4096), events: queue.New[heard](4096)}
+	Wire{asks: queue.New[asking](4096), events: queue.New[heard](4096)}
 }
 
 // ServeCalls answers each call asked on w through calls, on a task of its
 // own (a call that outlives its cell's waiting clock goes on, as its
 // handle), and gives each answer back on w; it returns when the asks end
-// (EndCalls) and every call it started has been answered.
+// (EndCalls) and every call it started has been answered. It reads each
+// frame asked on w the same way.
 func ServeCalls(w Wire, calls kernel.CallHost) {
 	let set = tasks.NewSet[queue.Closed](tasks.LogFailures)
 	let events = w.events
 	for a in w.asks.Values() {
 		let one = a
 		tasks.Go(set) {
-			let answer = calls.Answer(one.req, one.call, one.name, one.args)
-			events.Push(heardAnswer{call: one.call, answer: answer}) catch {
+			let told = match one {
+			case asked as q:
+				heardAnswer{call: q.call, answer: calls.Answer(q.req, q.call, q.name, q.args)}
+			case wanted as r:
+				readOne(r.link, r.life)
+			}
+			events.Push(told) catch {
 			case queue.Closed:
 			}
 		} catch {
@@ -352,10 +405,23 @@ type pass { wants queue.Queue[int], reading sync.Ref[bool], clocked sync.Ref[boo
 // waiting clock and the cut's grace.
 func evalWired(e Engine, w answerWired, req kernel.EvalRequest) kernel.EvalResult fails kernel.KernelError {
 	let p = pass{wants: queue.New[int](1), reading: sync.NewRef(false), clocked: sync.NewRef(false), mark: sync.NewRef(int64(0))}
+	match w.spent {
+	case runsOn:
+		// The task that serves the wire reads: a read may outlive this call.
+		let res = wiredCell(e, w, p, req) catch {
+		case err:
+			w.deadline.Stop()
+			return err
+		}
+		w.deadline.Stop()
+		return res
+	case cutsCell:
+	}
 	let link = linkOf(e)
+	let life = e.life.Get()
 	let wants = p.wants
 	let events = w.wire.events
-	let reader = task.Go() { readOnWant(link, wants, events) }
+	let reader = task.Go() { readOnWant(link, life, wants, events) }
 	let res = wiredCell(e, w, p, req) catch {
 	case err:
 		w.deadline.Stop()
@@ -369,27 +435,45 @@ func evalWired(e Engine, w answerWired, req kernel.EvalRequest) kernel.EvalResul
 	res
 }
 
-// readOnWant reads one frame of link onto events for each want, and the
-// worker's end when it has ended.
-func readOnWant(link kernel.WorkerLink, wants queue.Queue[int], events queue.Queue[heard]) {
+// readOnWant reads one frame of link, the life-th worker's, onto events for
+// each want, or the worker's end when it has ended.
+func readOnWant(link kernel.WorkerLink, life int, wants queue.Queue[int], events queue.Queue[heard]) {
 	for _ in wants.Values() {
-		match link.Next() {
-		case option.Some[worker.Frame] as f:
-			events.Push(heardFrame{frame: f.Value}) catch {
-			case queue.Closed:
-				return
-			}
-		case option.None:
-			events.Push(heardEnd) catch {
-			case queue.Closed:
-			}
+		events.Push(readOne(link, life)) catch {
+		case queue.Closed:
 			return
 		}
 	}
 }
 
+// readOne is the next frame of link, the life-th worker's, or its end.
+func readOne(link kernel.WorkerLink, life int) heard {
+	match link.Next() {
+	case option.Some[worker.Frame] as f:
+		heardFrame{frame: f.Value, life: life}
+	case option.None:
+		heardEnd{life}
+	}
+}
+
+// wantFrame asks for the worker's next frame: of the pass's own reader, or,
+// on an engine whose cells run on, of the task that serves the wire.
+func wantFrame(e Engine, w answerWired, p pass) {
+	match w.spent {
+	case cutsCell:
+		p.wants.Push(1) catch {
+		case queue.Closed:
+		}
+	case runsOn:
+		w.wire.asks.Push(wanted{link: linkOf(e), life: e.life.Get()}) catch {
+		case queue.Closed:
+		}
+	}
+}
+
 // wiredCell opens the session when it is not, sends req's eval with its
-// waiting clock set, and hears until the cell ends.
+// waiting clock set, and hears until the cell ends, or, on an engine whose
+// cells run on, until it is handed off (handOff).
 func wiredCell(e Engine, w answerWired, p pass, req kernel.EvalRequest) kernel.EvalResult fails kernel.KernelError {
 	try open(e, req, func() fails kernel.KernelError { let _ = try wiredStep(e, w, p, req) })
 	e.state.Set(within(Evaluating(e.state.Get(), req.CellID), req.WaitMs, req.IsAutomation))
@@ -407,6 +491,13 @@ func wiredCell(e Engine, w answerWired, p pass, req kernel.EvalRequest) kernel.E
 			case SendFrame, AskHost, KillWorker:
 			}
 		}
+		match w.spent {
+		case runsOn as on:
+			if e.state.Get().Handed {
+				return handOff(e, on, p, req)
+			}
+		case cutsCell:
+		}
 	}
 	match end {
 	case option.Some[CellEnd] as c:
@@ -416,21 +507,33 @@ func wiredCell(e Engine, w answerWired, p pass, req kernel.EvalRequest) kernel.E
 	}
 }
 
+// handOff keeps req's cell as a task that runs on, read through p, and is
+// the turn's result of it: handed, with what the cell printed so far, and
+// the cell pending as its handle.
+func handOff(e Engine, on runsOn, p pass, req kernel.EvalRequest) kernel.EvalResult {
+	on.tasks.Update(func(ts Map[string, handedCell]) Map[string, handedCell] {
+		ts.Put(req.CellID, handedCell{req: req, pass: p, state: kernel.TaskAwaiting, value: "null", calls: []kernel.TaskCall{}, told: false})
+	})
+	let words = "the cell runs on as task " + req.CellID
+	let whole = kernel.CallJournalEntry{HandleID: kernel.TaskHandleID(req.CellID), Tool: "", Action: req.CellID, Status: kernel.CallPending, Summary: words}
+	let report = kernel.BuildCutReport(kernel.CutJournalInput{Started: true, Reason: kernel.CutWaiting, Calls: []kernel.CallJournalEntry{whole}, Maps: option.None, Sleeps: []kernel.SleepCutEntry{}, LostBindings: []string{}})
+	kernel.EvalResult{Status: kernel.EvalHanded, ValueJSON: "null", Logs: strings.Join(e.state.Get().Output, ""), ErrorKind: "", ErrorMessage: words, BindingsJSON: "{}", SnapshotBytes: 2, HeldSteps: 0, Cut: option.Some[kernel.CutReport]{report}, PostCutExecuted: false}
+}
+
 // wiredStep asks the reader for a frame when the worker owes one, runs the
 // waiting clock while a call of the open cell is in flight (charging what
 // it spent when the last call is answered), and takes the next thing
 // heard: a frame (OnWorker), an answer (OnAnswer), the worker's end, or the
 // deadline: the spent waiting clock (onWaitSpent) or the cut's spent grace
-// (onGraceSpent). It does the acts and gives the cell ends.
+// (onGraceSpent). It does the acts and gives the cell ends. What it hears of
+// a worker before the one the engine has is dropped.
 func wiredStep(e Engine, w answerWired, p pass, req kernel.EvalRequest) []Act fails kernel.KernelError {
 	let s = e.state.Get()
 	if !p.reading.Get() && hearing(s) {
-		p.wants.Push(1) catch {
-		case queue.Closed:
-		}
+		wantFrame(e, w, p)
 		p.reading.Set(true)
 	}
-	let runs = waiting(s)
+	let runs = clocked(s)
 	if runs && !p.clocked.Get() {
 		p.mark.Set(w.now())
 		w.deadline.Arm(time.Times(1ms, s.WaitLeft))
@@ -448,23 +551,35 @@ func wiredStep(e Engine, w answerWired, p pass, req kernel.EvalRequest) []Act fa
 			let (n, acts) = onGraceSpent(cur)
 			return try wiredAct(e, w, req, cur, n, acts)
 		}
-		let (n, acts) = onWaitSpent(spent(cur, cur.WaitLeft))
+		let handsOff = match w.spent {
+		case runsOn:
+			true
+		case cutsCell:
+			false
+		}
+		let (n, acts) = onWaitSpent(spent(cur, cur.WaitLeft), handsOff)
 		return try wiredAct(e, w, req, cur, n, acts)
 	case queue.Closed:
-		heardEnd
+		heardEnd{e.life.Get()}
 	}
 	let cur = e.state.Get()
 	match ev {
 	case heardFrame as h:
+		if h.life != e.life.Get() {
+			return []Act{}
+		}
 		p.reading.Set(false)
 		let (n, acts) = OnWorker(cur, h.frame)
 		try wiredAct(e, w, req, cur, n, acts)
 	case heardAnswer as a:
 		let (n, acts) = OnAnswer(cur, a.call, a.answer)
 		try wiredAct(e, w, req, cur, n, acts)
-	case heardEnd:
+	case heardEnd as h:
+		if h.life != e.life.Get() {
+			return []Act{}
+		}
 		p.reading.Set(false)
-		let why = "the worker ended"
+		let why = if cur.Killed != "" { cur.Killed } else { "the worker ended" }
 		e.state.Set(HostState{..cur, Killed: why})
 		linkOf(e).Close()
 		kernel.EngineFailure{Message: why}
@@ -682,6 +797,222 @@ law WaitClockCutsOnce(w int, split int) {
 	}
 }
 
+// AHandedCellRunsToItsLastLine: a continuing engine on a manual Scheduler
+// runs a cell that prints and starts drawn calls its call host does not
+// answer yet, under a waiting clock moved in two drawn steps. Before the
+// wait has passed the turn waits; once it has, the turn has the cell handed,
+// with what it printed and the handle of the whole cell. The cell runs on:
+// a snapshot and a second cell (refused) send its worker nothing, its end is
+// not told, and once its calls are answered, however few steps each Advance
+// takes, it reaches the value of its last line, which three askers at once
+// are told once, and nobody after. The call host saw each call once, no cut
+// frame left, the worker was never closed, and it runs the next cell.
+law AHandedCellRunsToItsLastLine(w int, split int, k int where 1 <= k && k <= 3, steps int where 1 <= steps && steps <= 4) {
+	let wait = 1 + ((w%40)+40)%40
+	let first = ((split % wait) + wait) % wait
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let line = NewWire()
+		let link = newLawLink(line, false)
+		let calls = countedCalls{gate: queue.New[int](3), asks: sync.NewRef([]string{})}
+		let e = NewContinuingEngine(onlyWorker(printingLink{inner: link, print: sync.NewRef(0)}), line, func() int64 { time.Milliseconds(m.Now()) })
+		let dl = deadlineOf(e)
+		let serving = task.Go() { ServeCalls(line, calls) }
+		let over = sync.NewRef(false)
+		let run = task.Go() {
+			let yes = lawHandsOff(e, kernel.EvalRequest{..lawReq("c", "start t "+strconv.Itoa(k)), ToolNames: []string{"t"}, WaitMs: wait})
+			over.Set(true)
+			yes
+		}
+		for !dl.Armed() && !over.Get() {
+		}
+		m.Advance(time.Times(1ms, first))
+		let waits = dl.Armed()
+		m.Advance(time.Times(1ms, wait-first))
+		let handed = run.Wait()
+		let right = handed && lawRunsOn(e, link, calls, k, steps)
+		calls.gate.End()
+		try e.Close()
+		EndCalls(line)
+		serving.Wait()
+		waits && right
+	}
+}
+
+// lawRunsOn is whether e's cell c, handed off with its k calls unanswered,
+// runs on as AHandedCellRunsToItsLastLine says.
+func lawRunsOn(e Engine, link lawLink, calls countedCalls, k int, steps int) bool {
+	lawRanOn(e, link, calls, k, steps) catch {
+	case _:
+		false
+	}
+}
+
+func lawRanOn(e Engine, link lawLink, calls countedCalls, k int, steps int) bool fails kernel.KernelError | queue.Closed {
+	let before = link.sent.Get().Len()
+	let refused = lawFailure(e, lawReq("c2", "set x 1")) == "this worker holds cell c, which runs on as task c, not c2"
+	let _ = try e.Snapshot("s")
+	let quiet = link.sent.Get().Len() == before && lawTold(e, "s") == 0
+	if !refused || !quiet {
+		return false
+	}
+	let open = try e.Advance("c", 0)
+	let awaits = open.State == kernel.TaskAwaiting && open.Steps == 0 && open.Calls.Len() >= 1
+	let mut names = []string{}
+	for i in 0..k {
+		names = names.Append("k" + strconv.Itoa(i+1))
+		try calls.gate.Push(i)
+	}
+	let mut last = open
+	for !kernel.TaskIsDone(last.State) {
+		last = try e.Advance("c", steps)
+	}
+	let settled = slices.Filter(last.Calls, func(c kernel.TaskCall) bool { c.Settled && c.ResultJSON == "\"t\"" }).Len()
+	// The scripted worker ends a cell of one call with its answer, and one of
+	// more with their count.
+	let value = if k == 1 { "\"t\"" } else { strconv.Itoa(k) }
+	let ended = last.State == kernel.TaskEnded && last.ValueJSON == value && last.HostCalls == k && settled == k
+	let other = lawTold(e, "other")
+	let a = task.Go() { lawTold(e, "s") }
+	let b = task.Go() { lawTold(e, "s") }
+	let told = lawTold(e, "s") + a.Wait() + b.Wait()
+	let once = other == 0 && told == 1 && lawTold(e, "s") == 0 && (try e.Advance("c", steps)).ValueJSON == last.ValueJSON
+	let next = try e.Eval(lawReq("c3", "set x 1"))
+	let alive = completed(next) && link.closes.Get() == 0 && cutsIn(link.sent.Get()) == 0
+	awaits && ended && once && alive && sameNames(calls.asks.Get(), names)
+}
+
+// AKilledHandedCellIsToldCancelled: a cell handed off and then killed, with
+// an Advance that may wait on it, ends cancelled: that Advance returns, the
+// end is told once as cancelled, and the next cell runs in a fresh worker,
+// which nothing heard of the dead one touches. An automation's cell is never
+// handed off: its spent clock kills the worker.
+law AKilledHandedCellIsToldCancelled(w int, automation bool) {
+	let wait = 1 + ((w%40)+40)%40
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let line = NewWire()
+		let calls = countedCalls{gate: queue.New[int](3), asks: sync.NewRef([]string{})}
+		let e = NewContinuingEngine(NewScriptedWorkers(), line, func() int64 { time.Milliseconds(m.Now()) })
+		let dl = deadlineOf(e)
+		let serving = task.Go() { ServeCalls(line, calls) }
+		let req = kernel.EvalRequest{..lawReq("c", "call t"), ToolNames: []string{"t"}, WaitMs: wait, IsAutomation: automation}
+		let over = sync.NewRef(false)
+		let run = task.Go() {
+			let why = lawFailure(e, req)
+			over.Set(true)
+			why
+		}
+		for !dl.Armed() && !over.Get() {
+		}
+		m.Advance(time.Times(1ms, wait))
+		let failure = run.Wait()
+		let right = if automation {
+			strings.Contains(failure, "automation") && lawTold(e, "s") == 0
+		} else {
+			let going = task.Go() { (try e.Advance("c", 9)).State }
+			try e.Kill("c")
+			let state = try going.Wait()
+			let ends = try e.Deliveries("s")
+			failure == "" && state == kernel.TaskCancelled && ends.Len() == 1 && ends[0].State == kernel.TaskCancelled && lawTold(e, "s") == 0
+		}
+		let next = try e.Eval(lawReq("c2", "set x 1"))
+		calls.gate.End()
+		try e.Close()
+		EndCalls(line)
+		serving.Wait()
+		right && completed(next)
+	}
+}
+
+// lawHandsOff is whether e hands req's cell off whole, with the line it
+// printed.
+func lawHandsOff(e Engine, req kernel.EvalRequest) bool {
+	let r = e.Eval(req) catch {
+	case kernel.KernelError:
+		return false
+	}
+	handedWhole(r, req.CellID) && r.Logs == "before\n"
+}
+
+// handedWhole is whether r hands cell off whole: its one pending entry is
+// the handle of the cell's task.
+func handedWhole(r kernel.EvalResult, cell string) bool {
+	match r.Cut {
+	case option.Some[kernel.CutReport] as c:
+		r.Status == kernel.EvalHanded && c.Value.Calls.Len() == 1 && c.Value.Calls[0].HandleID == kernel.TaskHandleID(cell) && c.Value.Calls[0].Status == kernel.CallPending
+	case option.None:
+		false
+	}
+}
+
+// lawFailure is why e refused or failed req; "" when it gave a result.
+func lawFailure(e Engine, req kernel.EvalRequest) string {
+	let _ = e.Eval(req) catch {
+	case kernel.EngineFailure as f:
+		return f.Message
+	case kernel.KernelBoundExceeded, kernel.RootWaitForbidden, kernel.QuestionPolicyError, kernel.UnfinishedCellError, kernel.SlotWaitExpired, kernel.SnapshotTooLarge, kernel.HandleBridgeFailure, kernel.StoreFailure:
+		return "another kernel error"
+	}
+	""
+}
+
+// lawTold is how many ends e tells session now.
+func lawTold(e Engine, session string) int {
+	let ends = e.Deliveries(handle.SessionID(session)) catch {
+	case kernel.KernelError:
+		return -1
+	}
+	ends.Len()
+}
+
+// countedCalls is the laws' call host that notes each call it is asked and
+// answers one with its tool's name for each value its gate gets.
+type countedCalls { gate queue.Queue[int], asks sync.Ref[[]string] } implements kernel.CallHost
+
+// Answer notes call, waits for its turn at the gate, then answers.
+func Answer(h countedCalls, _ kernel.EvalRequest, call string, name string, _ json.Value) kernel.CallAnswer {
+	h.asks.Update(func(xs []string) []string { xs.Append(call) })
+	let _ = h.gate.Pop() catch {
+	case queue.Closed:
+		return kernel.Failed{Message: "the gate ended before " + call + " was answered"}
+	}
+	kernel.Answered{Value: json.Str{name}}
+}
+
+// printingLink is inner's worker with one line, "before", printed by its
+// first cell as it starts: the frame is put after the cell's started frame
+// and the later ones are numbered after it. print is that frame's seq, or 0
+// before it, or minus it once it was given.
+type printingLink { inner lawLink, print sync.Ref[int] } implements kernel.WorkerLink
+
+// Send sends f to the worker.
+func Send(l printingLink, f worker.HostFrame) { l.inner.Send(f) }
+
+// Next is the worker's next frame, or the printed line.
+func Next(l printingLink) option.Option[worker.Frame] {
+	let at = l.print.Get()
+	if at > 0 {
+		l.print.Set(-at)
+		return option.Some[worker.Frame]{worker.Frame{Seq: at, Cell: "c", Event: worker.Output{Text: "before\n", Omitted: 0}}}
+	}
+	match l.inner.Next() {
+	case option.Some[worker.Frame] as f:
+		if at < 0 {
+			return option.Some[worker.Frame]{worker.Frame{..f.Value, Seq: f.Value.Seq + 1}}
+		}
+		if f.Value.Cell == "c" {
+			l.print.Set(f.Value.Seq + 1)
+		}
+		option.Some[worker.Frame]{Value: f.Value}
+	case option.None:
+		option.None
+	}
+}
+
+// Close ends the worker.
+func Close(l printingLink) { l.inner.Close() }
+
 // UnansweredCutKills: a worker that does not answer the cut its spent
 // waiting clock gave (it drops the cut frame) is killed when the cut's
 // grace, kernel.DefaultCutGraceMs(), has passed, not a millisecond before:
@@ -876,7 +1207,7 @@ type lawSeen { early int, cuts int, afterCut int, armedAtCut bool, closesBeforeG
 // a millisecond before the grace and past it.
 func lawCut(m time.Manual, deaf bool, automation bool, wait int, first int) lawSeen needs time.Scheduler {
 	let line = NewWire()
-	let link = lawLink{inner: NewInProcess(worker.NewScripted()), wire: line, deaf: deaf, sent: sync.NewRef([]worker.HostFrame{}), mute: queue.New[int](1), closes: sync.NewRef(0)}
+	let link = newLawLink(line, deaf)
 	let e = NewWiredEngine(onlyWorker(link), line, func() int64 { time.Milliseconds(m.Now()) })
 	let dl = deadlineOf(e)
 	let gate = queue.New[int](1)
@@ -984,6 +1315,11 @@ type lawLink {
 	closes sync.Ref[int],
 } implements kernel.WorkerLink
 
+// newLawLink is the laws' link to a fresh scripted worker on line.
+func newLawLink(line Wire, deaf bool) lawLink {
+	lawLink{inner: NewInProcess(worker.NewScripted()), wire: line, deaf: deaf, sent: sync.NewRef([]worker.HostFrame{}), mute: queue.New[int](1), closes: sync.NewRef(0)}
+}
+
 // Send records f and sends it to the worker, as the laws' link does.
 func Send(l lawLink, f worker.HostFrame) {
 	l.sent.Update(func(sent []worker.HostFrame) []worker.HostFrame { sent.Append(f) })
@@ -1054,11 +1390,19 @@ func lawReq(cell string, code string) kernel.EvalRequest {
 // could not keep (a function, a live value) as lost; and the host's log
 // since that frame, in the blob's engine bytes, so a restore rebuilds the
 // same session. A worker that is gone is not asked: the blob is the last
-// stored frame and the log since it.
+// stored frame and the log since it. Nor is one a cell handed off runs on
+// in: the blob is that too, without the frames of that cell, whose globals
+// are the session's once it ends.
 func Snapshot(e Engine, session handle.SessionID) kernel.SnapshotBlob fails kernel.KernelError {
 	let s = e.state.Get()
 	if s.Session != "" && s.Session != string(session) {
 		return kernel.EngineFailure{Message: "this worker holds session " + s.Session + ", not " + string(session)}
+	}
+	match runningOn(e) {
+	case option.Some[string]:
+		let (rest, _) = Restart(s)
+		return try blobOf(rest, []string{})
+	case option.None:
 	}
 	let live = match e.link.Get() {
 	case option.Some[kernel.WorkerLink]:
@@ -1164,6 +1508,7 @@ func Restore(e Engine, session handle.SessionID, blob kernel.SnapshotBlob) kerne
 		names = names.Append(b.Name)
 	}
 	e.state.Set(HostState{..NewHostState(), Session: string(session), Log: log, Stored: stored, Bound: names, Named: named, Killed: "restored from a snapshot"})
+	cancelHanded(e)
 	kernel.RestoreResult{Restored: true, LostBindings: blob.LostBindings, Notice: kernel.FormatLostBindingsNotice(blob.LostBindings)}
 }
 
@@ -1172,10 +1517,11 @@ func Cut(_ Engine, _ string, _ kernel.CutReason) kernel.CutReport fails kernel.K
 	kernel.EngineFailure{Message: notHosted("cut")}
 }
 
-// Kill ends the worker, and every cell in it.
+// Kill ends the worker, and every cell in it: one that ran on is cancelled.
 func Kill(e Engine, _ string) fails kernel.KernelError {
 	e.state.Set(HostState{..e.state.Get(), Killed: "killed by the host"})
 	linkOf(e).Close()
+	cancelHanded(e)
 }
 
 // Close lets the worker go: a close frame, then the link's end. No worker
@@ -1186,20 +1532,175 @@ func Close(e Engine) fails kernel.KernelError {
 	}
 	e.state.Set(HostState{..e.state.Get(), Killed: letGo()})
 	linkOf(e).Close()
+	cancelHanded(e)
 }
 
-// Advance is not hosted yet: a cell of this engine is never a task.
-func Advance(_ Engine, taskID string, _ int) kernel.TaskReport fails kernel.KernelError {
+// Advance runs the cell handed off as taskID for at most steps steps, until
+// it ends: each step waits for one thing, a frame of its worker or an answer
+// to a call of it, and folds it. No steps only reports. One Advance hears at
+// a time; Kill, Close and Restore end one that waits. A cell that failed, or
+// whose worker did, has ended, its value the error. An engine that hands off
+// no cell has no task.
+func Advance(e Engine, taskID string, steps int) kernel.TaskReport fails kernel.KernelError {
+	match e.answers {
+	case answerWired as w:
+		match w.spent {
+		case runsOn as on:
+			let c = try handedOf(on, taskID)
+			let used = if steps > 0 { sync.With(on.turn) { runOn(e, w, on, c, steps) } } else { 0 }
+			return reportOf(e, try handedOf(on, taskID), used)
+		case cutsCell:
+		}
+	case answerInline:
+	}
 	kernel.EngineFailure{Message: notHosted("task " + taskID)}
+}
+
+// handedOf is the cell on handed off as taskID.
+func handedOf(on runsOn, taskID string) handedCell fails kernel.KernelError {
+	match on.tasks.Get().Get(taskID) {
+	case option.Some[handedCell] as c:
+		c.Value
+	case option.None:
+		kernel.EngineFailure{Message: "no task " + taskID}
+	}
+}
+
+// runOn hears at most steps things for c while it runs on, and gives how
+// many it heard.
+func runOn(e Engine, w answerWired, on runsOn, c handedCell, steps int) int {
+	let id = c.req.CellID
+	let mut used = 0
+	for used < steps && runningOn(e) == (option.Some[string]{id}) {
+		used = used + 1
+		let acts = wiredStep(e, w, c.pass, c.req) catch {
+		case err:
+			let why = match err {
+			case kernel.EngineFailure as f:
+				f.Message
+			case kernel.KernelBoundExceeded, kernel.RootWaitForbidden, kernel.QuestionPolicyError, kernel.UnfinishedCellError, kernel.SlotWaitExpired, kernel.SnapshotTooLarge, kernel.HandleBridgeFailure, kernel.StoreFailure:
+				"the engine failed"
+			}
+			endHanded(e, on, id, kernel.TaskEnded, errorJSON("engine", why))
+			return used
+		}
+		for a in acts {
+			match a {
+			case CellDone as d:
+				if d.End.Cell == id {
+					endHanded(e, on, id, kernel.TaskEnded, if d.End.Ok { worker.Raw(d.End.Value) } else { errorJSON(d.End.Kind, d.End.Message) })
+				}
+			case SendFrame, AskHost, KillWorker:
+			}
+		}
+	}
+	used
+}
+
+// errorJSON is the value of a task that failed.
+func errorJSON(kind string, message string) string {
+	"{\"error\":{\"kind\":" + worker.Quote(kind) + ",\"message\":" + worker.Quote(message) + "}}"
+}
+
+// runningOn is the cell handed off that has not ended, if any.
+func runningOn(e Engine) option.Option[string] {
+	match e.answers {
+	case answerWired as w:
+		match w.spent {
+		case runsOn as on:
+			for id, c in on.tasks.Get() {
+				if !kernel.TaskIsDone(c.state) {
+					return option.Some[string]{id}
+				}
+			}
+		case cutsCell:
+		}
+	case answerInline:
+	}
+	option.None
+}
+
+// endHanded ends the cell handed off as id with state and value; one that
+// had ended stays as it ended.
+func endHanded(e Engine, on runsOn, id string, state kernel.TaskState, value string) {
+	let calls = taskCalls(e.state.Get(), id)
+	on.tasks.Update(func(ts Map[string, handedCell]) Map[string, handedCell] {
+		match ts.Get(id) {
+		case option.Some[handedCell] as c:
+			if kernel.TaskIsDone(c.Value.state) { ts } else { ts.Put(id, handedCell{..c.Value, state: state, value: value, calls: calls}) }
+		case option.None:
+			ts
+		}
+	})
+}
+
+// cancelHanded cancels the cell that ran on in the worker the host just let
+// go, if any, and wakes the Advance that waits on it.
+func cancelHanded(e Engine) {
+	match e.answers {
+	case answerWired as w:
+		match w.spent {
+		case runsOn as on:
+			match runningOn(e) {
+			case option.Some[string] as id:
+				endHanded(e, on, id.Value, kernel.TaskCancelled, "null")
+				w.wire.events.Push(heardEnd{e.life.Get()}) catch {
+				case queue.Closed:
+				}
+			case option.None:
+			}
+		case cutsCell:
+		}
+	case answerInline:
+	}
+}
+
+// reportOf is c as it stands after an Advance of steps steps.
+func reportOf(e Engine, c handedCell, steps int) kernel.TaskReport {
+	let s = e.state.Get()
+	let done = kernel.TaskIsDone(c.state)
+	let calls = if done { c.calls } else { taskCalls(s, c.req.CellID) }
+	let state = if done { c.state } else if waiting(s) { kernel.TaskAwaiting } else { kernel.TaskRunning }
+	kernel.TaskReport{TaskID: c.req.CellID, State: state, ValueJSON: c.value, Steps: steps, HostCalls: calls.Len(), Calls: calls, Children: []string{}}
 }
 
 // Render is program in the scripted cell language: the worker does not run
 // it yet (worker.Scripted's Start runs one statement a cell).
 func Render(_ Engine, program kernel.CellProgram) string { kernel.ScriptedText(program) }
 
-// Deliveries is empty: no cell of this engine is a task.
-func Deliveries(_ Engine, _ handle.SessionID) []kernel.TaskDelivery fails kernel.KernelError {
+// Deliveries is the end of each cell of session handed off that ended and
+// was not told: one step takes and marks them, so each is told once whoever
+// asks. An engine that hands off no cell has none.
+func Deliveries(e Engine, session handle.SessionID) []kernel.TaskDelivery fails kernel.KernelError {
+	match e.answers {
+	case answerWired as w:
+		match w.spent {
+		case runsOn as on:
+			return sync.Modify(on.tasks, func(ts Map[string, handedCell]) ([]kernel.TaskDelivery, Map[string, handedCell]) { tell(ts, session) })
+		case cutsCell:
+		}
+	case answerInline:
+	}
 	[]kernel.TaskDelivery{}
+}
+
+// tell is the ends of session's cells in ts not told yet, and ts with them
+// told.
+func tell(ts Map[string, handedCell], session handle.SessionID) ([]kernel.TaskDelivery, Map[string, handedCell]) {
+	let mut out = []kernel.TaskDelivery{}
+	let mut next = ts
+	for id in slices.Sorted(maps.Keys(ts)) {
+		match ts.Get(id) {
+		case option.Some[handedCell] as found:
+			let c = found.Value
+			if c.req.SessionID == session && kernel.TaskIsDone(c.state) && !c.told {
+				out = out.Append(kernel.TaskDelivery{TaskID: id, SessionID: session, State: c.state, ValueJSON: c.value})
+				next = next.Put(id, handedCell{..c, told: true})
+			}
+		case option.None:
+		}
+	}
+	(out, next)
 }
 
 func notHosted(what string) string { "the hosted worker has no " + what + " yet" }

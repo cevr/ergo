@@ -10917,6 +10917,72 @@
       ]
     },
     {
+      "name": "atlas-host-continuing-engine-cuts",
+      "origin": "ATLAS-A-HOSTED-KERNEL-CELL-RUNS-TO-ITS-LAST-LINE-PAST-THE-TURNS-HOLD-WHERE-A-SPENT-WAIT-CLOCK-CUTS-IT",
+      "file": "modules/atlas/kernel/host/engine.ergo",
+      "from": "onWaitSpent(spent(cur, cur.WaitLeft), handsOff)",
+      "to": "onWaitSpent(spent(cur, cur.WaitLeft), handsOff && false)",
+      "rule": "A continuing engine hands a cell whose waiting clock is spent off to run on; it never cuts it.",
+      "killers": [
+        "modules/atlas/kernel/host:law:AHandedCellRunsToItsLastLine"
+      ]
+    },
+    {
+      "name": "atlas-host-handed-end-told-again",
+      "origin": "ATLAS-A-HOSTED-KERNEL-CELL-RUNS-TO-ITS-LAST-LINE-PAST-THE-TURNS-HOLD-WHERE-A-SPENT-WAIT-CLOCK-CUTS-IT",
+      "file": "modules/atlas/kernel/host/engine.ergo",
+      "from": "handedCell{..c, told: true}",
+      "to": "handedCell{..c, told: false}",
+      "rule": "The end of a cell handed off is told once, whoever asks.",
+      "killers": [
+        "modules/atlas/kernel/host:law:AHandedCellRunsToItsLastLine"
+      ]
+    },
+    {
+      "name": "atlas-host-second-cell-beside-a-handed-one",
+      "origin": "ATLAS-A-HOSTED-KERNEL-CELL-RUNS-TO-ITS-LAST-LINE-PAST-THE-TURNS-HOLD-WHERE-A-SPENT-WAIT-CLOCK-CUTS-IT",
+      "file": "modules/atlas/kernel/host/engine.ergo",
+      "from": "\tmatch runningOn(e) {\n\tcase option.Some[string] as on:\n\t\treturn kernel.EngineFailure{Message: \"this worker holds cell \" + on.Value + \", which runs on as task \" + on.Value + \", not \" + req.CellID}\n\tcase option.None:\n\t}\n",
+      "to": "",
+      "rule": "A second cell is refused while one handed off runs on, before any frame leaves.",
+      "killers": [
+        "modules/atlas/kernel/host:law:AHandedCellRunsToItsLastLine"
+      ]
+    },
+    {
+      "name": "atlas-host-snapshot-asks-under-a-handed-cell",
+      "origin": "ATLAS-A-HOSTED-KERNEL-CELL-RUNS-TO-ITS-LAST-LINE-PAST-THE-TURNS-HOLD-WHERE-A-SPENT-WAIT-CLOCK-CUTS-IT",
+      "file": "modules/atlas/kernel/host/engine.ergo",
+      "from": "\tmatch runningOn(e) {\n\tcase option.Some[string]:\n\t\tlet (rest, _) = Restart(s)\n\t\treturn try blobOf(rest, []string{})\n\tcase option.None:\n\t}\n",
+      "to": "",
+      "rule": "A snapshot sends nothing to a worker a cell handed off runs on in.",
+      "killers": [
+        "modules/atlas/kernel/host:law:AHandedCellRunsToItsLastLine"
+      ]
+    },
+    {
+      "name": "atlas-host-killed-handed-cell-ends-as-its-own",
+      "origin": "ATLAS-A-HOSTED-KERNEL-CELL-RUNS-TO-ITS-LAST-LINE-PAST-THE-TURNS-HOLD-WHERE-A-SPENT-WAIT-CLOCK-CUTS-IT",
+      "file": "modules/atlas/kernel/host/engine.ergo",
+      "from": "id.Value, kernel.TaskCancelled, \"null\"",
+      "to": "id.Value, kernel.TaskEnded, \"null\"",
+      "rule": "A kill ends the cell that ran on as cancelled, told once.",
+      "killers": [
+        "modules/atlas/kernel/host:law:AKilledHandedCellIsToldCancelled"
+      ]
+    },
+    {
+      "name": "atlas-host-automation-handed-off",
+      "origin": "ATLAS-A-HOSTED-KERNEL-CELL-RUNS-TO-ITS-LAST-LINE-PAST-THE-TURNS-HOLD-WHERE-A-SPENT-WAIT-CLOCK-CUTS-IT",
+      "file": "modules/atlas/kernel/host/fold.ergo",
+      "from": "\tif s.Automation {\n",
+      "to": "\tif s.Automation && !handsOff {\n",
+      "rule": "An automation's cell is killed at its spent clock, never handed off.",
+      "killers": [
+        "modules/atlas/kernel/host:law:AKilledHandedCellIsToldCancelled"
+      ]
+    },
+    {
       "name": "atlas-tools-kernel-calls-share-one-cell-id",
       "origin": "ATLAS-THE-KERNEL-TOOL-TAKES-CODE-DESCRIPTION-AND-RESET-WHERE-IT-REQUIRES-AN-ACTION-AND-SHARES-ONE-CELL-ID",
       "file": "modules/atlas/tools/ops_runtime.ergo",
