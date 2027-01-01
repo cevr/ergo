@@ -7758,9 +7758,9 @@
       "name": "atlas-ruling-asked-past-the-rounds",
       "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
       "file": "modules/atlas/unitrun/questions.ergo",
-      "from": "\t\tif t.Round >= RoundsOf(b) {\n",
-      "to": "\t\tif t.Round > RoundsOf(b) {\n",
-      "rule": "No ruling is asked once the verifier used the brief's rounds.",
+      "from": "\t\tif t.Round >= VerifierRoundsOf(b) {\n",
+      "to": "\t\tif t.Round > VerifierRoundsOf(b) {\n",
+      "rule": "No ruling is asked once the verifier used its rounds.",
       "anchor": {
         "tests": [
           "modules/atlas/unitrun:law:ARulingGivesTheVerifierOneMoreRound"
@@ -10914,6 +10914,30 @@
       "rule": "A variable that may not reach a script has no known value there.",
       "killers": [
         "modules/atlas/guard:law:WhatTheGuardCannotEvaluateIsUnknown"
+      ]
+    },
+    {
+      "name": "atlas-unitrun-verifier-rounds-follow-the-implementors",
+      "origin": "ATLAS-A-UNIT-RUN-GIVES-ITS-VERIFIER-TWO-ROUNDS-AT-MOST-WHERE-IT-GIVES-AS-MANY-AS-THE-IMPLEMENTOR-HAS",
+      "file": "modules/atlas/unitrun/brief.ergo",
+      "decl": "VerifierRoundsOf",
+      "from": "{ if RoundsOf(b) < 2 { RoundsOf(b) } else { 2 } }",
+      "to": "{ RoundsOf(b) }",
+      "rule": "A run gives its verifier two rounds at most, whatever the implementor has.",
+      "killers": [
+        "modules/atlas/unitrun:law:ABlockedRunHasTwoVerifierRoundsAtMost"
+      ]
+    },
+    {
+      "name": "atlas-unitrun-verifier-rounds-two-where-the-brief-allows-one",
+      "origin": "ATLAS-A-UNIT-RUN-GIVES-ITS-VERIFIER-TWO-ROUNDS-AT-MOST-WHERE-IT-GIVES-AS-MANY-AS-THE-IMPLEMENTOR-HAS",
+      "file": "modules/atlas/unitrun/brief.ergo",
+      "decl": "VerifierRoundsOf",
+      "from": "{ if RoundsOf(b) < 2 { RoundsOf(b) } else { 2 } }",
+      "to": "{ 2 }",
+      "rule": "A brief that allows one round gives its verifier one.",
+      "killers": [
+        "modules/atlas/unitrun:law:ABlockedRunHasTwoVerifierRoundsAtMost"
       ]
     },
     {

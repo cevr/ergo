@@ -122,6 +122,9 @@ func RunOf(b Brief) string { "unit-" + b.Unit }
 // RoundsOf is how many implementor rounds b allows.
 func RoundsOf(b Brief) int { if b.MaxRounds > 0 { b.MaxRounds } else { 3 } }
 
+// VerifierRoundsOf is how many verifier rounds b allows: two at most, however many rounds the implementor has, and one where b allows one.
+func VerifierRoundsOf(b Brief) int { if RoundsOf(b) < 2 { RoundsOf(b) } else { 2 } }
+
 // DriverOf is the direct driver a thread brief names, and its provider family.
 func DriverOf(name string) (adapter.DriverKind, string) {
 	match name {

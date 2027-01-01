@@ -112,11 +112,11 @@ func roleOf(role string) subagent.AgentRole { if role == "verifier" { subagent.R
 // RulingHeader is the header of a run's ruling question (RulingsOf).
 func RulingHeader() string { "ruling on a blocked verify" }
 
-// RulingsOf are the questions run of b asks its orchestrator on its own: one for each verifier round whose verdict blocked the run while b's rounds leave the verifier another. The answer is the orchestrator's ruling: memory.RulingStands (the question's assumption) closes it; any other ruling sends the same head to the verifier once more, with the ruling (NextStepWith), and the ledger admits that one round (memory's rulingAdmits).
+// RulingsOf are the questions run of b asks its orchestrator on its own: one for each verifier round whose verdict blocked the run while b leaves the verifier another (VerifierRoundsOf), so one at most. The answer is the orchestrator's ruling: memory.RulingStands (the question's assumption) closes it; any other ruling sends the same head to the verifier once more, with the ruling (NextStepWith), and the ledger admits that one round (memory's rulingAdmits).
 func RulingsOf(b Brief, run string, steps []memory.UnitStep) []memory.UnitQuestion {
 	let mut out = []memory.UnitQuestion{}
 	for _, t in verifierTurn(steps) {
-		if t.Round >= RoundsOf(b) {
+		if t.Round >= VerifierRoundsOf(b) {
 			continue
 		}
 		match Verdict(b, t.Head, t.Text) {
@@ -230,7 +230,7 @@ func revising(answers []Answer, steps []memory.UnitStep, role string) []Answer {
 	out
 }
 
-// NextStepWith is NextStep with the run's answers: a run its verifier blocked whose last verifier round's ruling came back other than that the hand-back stands gives the verifier one more round on the same head (up to b's rounds), with the ruling; where the run would go on to its verifier or hand back ready, a revising answer not yet given to the implementor (or the verifier) gives it another round (or, its rounds spent, blocks the run with the revision), and a question only the owner answers holds the ready hand-back until the owner does.
+// NextStepWith is NextStep with the run's answers: a run its verifier blocked whose last verifier round's ruling came back other than that the hand-back stands gives the verifier one more round on the same head (up to b's verifier rounds: VerifierRoundsOf), with the ruling; where the run would go on to its verifier or hand back ready, a revising answer not yet given to the implementor (or the verifier) gives it another round (or, its rounds spent, blocks the run with the revision), and a question only the owner answers holds the ready hand-back until the owner does.
 func NextStepWith(b Brief, steps []memory.UnitStep, answers []Answer) Next {
 	let next = NextStep(b, steps)
 	match next {
@@ -238,7 +238,7 @@ func NextStepWith(b Brief, steps []memory.UnitStep, answers []Answer) Next {
 		match f.Outcome {
 		case memory.UnitBlocked:
 			let said = verifierTurn(steps)
-			if said.Len() > 0 && said.Len() < RoundsOf(b) && b.Verifier.Len() > 0 {
+			if said.Len() > 0 && said.Len() < VerifierRoundsOf(b) && b.Verifier.Len() > 0 {
 				let last = said[said.Len()-1]
 				for _, a in Pending(answers, steps, "verifier") {
 					if a.Q.Header == RulingHeader() && a.Q.Round == last.Round && a.Revise {
@@ -448,7 +448,7 @@ type rRun {
 	ruled   int,
 }
 
-// rDrive runs the ruling law's unit to its hand-back, stopping after each of stops steps; then the orchestrator answers the ruling question of the verifier's round 1 with ruling, and a process takes up every run RuledRuns lists (as a daemon's work pass does) until none is left.
+// rDrive runs the ruling law's unit to its hand-back, stopping after each of stops steps; then the orchestrator answers the ruling question of each verifier round that has one, in order, with ruling, and after each answer a process takes up every run RuledRuns lists (as a daemon's work pass does) until none is left.
 func rDrive(rounds int, second string, ruling string, stops []int) rRun fails UnitFailed {
 	let mem = fstest.NewMemory()
 	rRepo(mem, rounds, second) catch {
@@ -478,23 +478,27 @@ func rDrive(rounds int, second string, ruling string, stops []int) rRun fails Un
 		for _, k in stops {
 			state = try Drive(store, ws, hands, "/briefs/b.json", int64(1), k)
 		}
-		let id = memory.RulingQuestionId("unit-greet", 1)
-		let _ = store.Execute(memory.Envelope{ID: memory.CommandID("rule-\(id)"), Actor: "orchestrator", AtMs: int64(3), LeaseFence: option.None, Command: memory.CmdAnswerAsyncQuestion{ID: turn.RequestID(id), Answer: ruling, By: turn.ResponderPrimary}}) catch {
-		case memory.StoreFailed as f:
-			return UnitFailed{Reason: f.Reason}
-		case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
-			return UnitFailed{Reason: "the ruling was refused"}
-		}
-		let mut passes = 0
-		for passes < 6 {
-			passes = passes + 1
-			let runs = try RuledRuns(store)
-			if runs.Len() == 0 {
-				break
+		for round in 1..4 {
+			let id = memory.RulingQuestionId("unit-greet", round)
+			let _ = store.Execute(memory.Envelope{ID: memory.CommandID("rule-\(id)"), Actor: "orchestrator", AtMs: int64(3), LeaseFence: option.None, Command: memory.CmdAnswerAsyncQuestion{ID: turn.RequestID(id), Answer: ruling, By: turn.ResponderPrimary}}) catch {
+			case memory.StoreFailed as f:
+				return UnitFailed{Reason: f.Reason}
+			case memory.NotFound:
+				continue
+			case memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
+				return UnitFailed{Reason: "the ruling was refused"}
 			}
-			ruled = ruled + 1
-			for _, r in runs {
-				state = try Drive(store, ws, hands, r.Path, int64(4), 1)
+			let mut passes = 0
+			for passes < 6 {
+				passes = passes + 1
+				let runs = try RuledRuns(store)
+				if runs.Len() == 0 {
+					break
+				}
+				ruled = ruled + 1
+				for _, r in runs {
+					state = try Drive(store, ws, hands, r.Path, int64(4), 1)
+				}
 			}
 		}
 	}
@@ -527,7 +531,7 @@ func endedBlocked(s RunState) bool {
 	}
 }
 
-// ARulingGivesTheVerifierOneMoreRound: a run its verifier blocked asks its orchestrator for a ruling (once, however often a process stops and resumes it); the ruling that the hand-back stands keeps it blocked and runs nothing; any other ruling gives the verifier one more round on the same head (no implementor round), with the ruling in its prompt once, and the run hands back that round's verdict; past the brief's rounds no ruling is asked.
+// ARulingGivesTheVerifierOneMoreRound: a run its verifier blocked asks its orchestrator for a ruling (once, however often a process stops and resumes it); the ruling that the hand-back stands keeps it blocked and runs nothing; any other ruling gives the verifier one more round on the same head (no implementor round), with the ruling in its prompt once, and the run hands back that round's verdict; past the verifier's rounds no ruling is asked.
 law ARulingGivesTheVerifierOneMoreRound(seed int) {
 	let x = ((seed % 1000000) + 1000000) % 1000000
 	let a = 1 + x%4
@@ -565,6 +569,17 @@ law ARulingGivesTheVerifierOneMoreRound(seed int) {
 		false
 	}
 	heads && r.posted == []string{id} && countHaving(r.prompts, line) == 1 && countHaving(r.prompts, "verifier 2: ") == 1 && countHaving(r.prompts, "implementor 2: ") == 0
+}
+
+// ABlockedRunHasTwoVerifierRoundsAtMost: a run whose verifier blocks every round, each ruling asked answered with another round, has two verifier rounds at most, whatever rounds its brief gives the implementor (0: the default), and one where the brief allows one; it asks for one ruling, after round 1 (none where the brief allows one round), and ends blocked.
+law ABlockedRunHasTwoVerifierRoundsAtMost(rounds int where 0 <= rounds && rounds <= 5, stop int where 1 <= stop && stop <= 4) {
+	let r = rDrive(rounds, "blocked: still", "judge it again", []int{stop, 1000}) catch {
+	case UnitFailed:
+		return false
+	}
+	let turns = if rounds == 1 { 1 } else { 2 }
+	let asked = if rounds == 1 { []string{} } else { []string{memory.RulingQuestionId("unit-greet", 1)} }
+	endedBlocked(r.state) && r.posted == asked && verifierTurn(r.steps).Len() == turns
 }
 
 // AQuestionNeitherBlocksNorRepeats: a thread that asks the orchestrator goes on with its assumption (unanswered, the run still hands back ready); an answer given while the run goes on reaches the asker's next turn once (as "revise: …" with what it assumed when it differs, as the confirming answer otherwise), however often a process stops and resumes the run, and the ledger lists the question once.
