@@ -1,16 +1,34 @@
-// ClonefileRequiresAPFSAndPassesCloneFlag proves the two host decisions
-// without a Mac: on APFS Clone runs cp with -c and -pPR; off APFS it is
-// Unsupported and never runs cp.
+// Laws of clonefile without a Mac:
+// - ACloneOfAFolderIsOneCall: on APFS a tree of N files clones in one
+//   fs.FolderCloner call and zero cp runs; off APFS it is Unsupported
+//   and starts neither.
+// - AFolderCloneThatIsRefusedLeavesNothingAndCopies: on APFS an
+//   Unsupported answer from the folder clone deletes any partial staging
+//   folder before running cp -c -pPR once; NotSameVolume, NoSpace,
+//   Exists and Missing are reported without retrying cp.
+// - ClonefileRequiresAPFSAndPassesCloneFlag: on APFS fallback cp gets
+//   exactly ["-c", "-pPR", from, to]; off APFS Clone is work.Unsupported
+//   and runs neither the folder clone nor cp.
 
 import exec
-import strings
-import sync
+import fs
 import github.com/cevr/ergo/modules/work/system
 import github.com/cevr/ergo/modules/work/work
+import option
+import slices
+import strings
+import sync
 
 // cloneRunner answers the commands system.Trees runs for a clone from a
-// folder on fs, and records each command tried.
-type cloneRunner { fs string, runs sync.Ref[[]string] } implements exec.Runner
+// folder on fs, tracks a partial folder left at the target (dirty), and
+// records each command tried and whether cp ran while a partial folder
+// was still present.
+type cloneRunner {
+	fs           string,
+	runs         sync.Ref[[]string],
+	dirty        sync.Ref[bool],
+	sawDirtyAtCP sync.Ref[bool],
+} implements exec.Runner
 
 func Env(_ cloneRunner) Map[string, string] { Map[string, string]{} }
 
@@ -27,10 +45,17 @@ func Run(r cloneRunner, c exec.Command) exec.Result fails exec.NotFound {
 	if c.Name == "mkdir" && c.Args.Len() == 2 && c.Args[0] == "-p" {
 		return exec.Result{Status: 0, Stdout: "", Stderr: ""}
 	}
+	if c.Name == "rm" && c.Args.Len() == 3 && c.Args[0] == "-rf" && c.Args[1] == "--" {
+		r.dirty.Set(false)
+		return exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	}
 	if c.Name == "sh" && c.Args.Len() == 4 && c.Args[0] == "-c" && c.Args[1] == system.FileSystemScript && c.Args[2] == "work-fs" {
 		return exec.Result{Status: 0, Stdout: r.fs + "\n", Stderr: ""}
 	}
 	if c.Name == "cp" {
+		if r.dirty.Get() {
+			r.sawDirtyAtCP.Set(true)
+		}
 		return exec.Result{Status: 0, Stdout: "", Stderr: ""}
 	}
 	exec.NotFound{Name: c.Name}
@@ -38,18 +63,222 @@ func Run(r cloneRunner, c exec.Command) exec.Result fails exec.NotFound {
 
 func Start(r cloneRunner, c exec.Command, streams exec.Streams) exec.Running fails exec.NotFound { exec.Ended(try r.Run(c), streams) }
 
+// cloneApfsFolders is a fake fs.FolderCloner holding trees of N files in
+// memory, counting calls, and optionally injecting a fault (and a
+// partial folder left at to on Unsupported).
+type cloneApfsFolders {
+	trees     sync.Ref[Map[string, []string]],
+	calls     sync.Ref[int],
+	fault     string,
+	leavePart bool,
+	dirty     sync.Ref[bool],
+} implements fs.FolderCloner
+
+func newCloneApfsFolders() cloneApfsFolders {
+	cloneApfsFolders{
+		trees:     sync.NewRef(Map[string, []string]{"/": []string{"a"}}),
+		calls:     sync.NewRef(0),
+		fault:     "",
+		leavePart: false,
+		dirty:     sync.NewRef(false),
+	}
+}
+
+func CloneFolder(f cloneApfsFolders, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice | fs.Exists | fs.Unsupported {
+	let trees = f.trees.Get()
+	let src = match trees.Get(from) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return fs.NotFound{Path: from}
+	}
+	if trees.Get(to) != option.None {
+		return fs.Exists{Path: to}
+	}
+	f.calls.Set(f.calls.Get() + 1)
+	match f.fault {
+	case "":
+		f.trees.Set(trees.Put(to, src))
+	case "unsupported":
+		if f.leavePart {
+			f.dirty.Set(true)
+		}
+		return fs.Unsupported{Path: to, Reason: "operation not supported"}
+	case "crossdevice":
+		return fs.CrossDevice{From: from, To: to}
+	case "nospace":
+		return fs.Failed{Path: to, Reason: "no space left on device"}
+	case "exists":
+		return fs.Exists{Path: to}
+	case "missing":
+		return fs.NotFound{Path: from}
+	case _:
+		return fs.Failed{Path: to, Reason: f.fault}
+	}
+}
+
+func cloneApfsFiles(n int) []string {
+	let mut out = []string{}
+	for i in 0..n {
+		out = out.Append("file-\(i)")
+	}
+	out
+}
+
+func cloneApfsCountPrefix(runs []string, prefix string) int {
+	let mut n = 0
+	for cmd in runs {
+		if strings.HasPrefix(cmd, prefix) {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// ACloneOfAFolderIsOneCall: on APFS a base folder of n files clones in
+// one fs.FolderCloner call with zero cp runs, leaving all n files at to;
+// off APFS (ext4, hfs) Clone is work.Unsupported and runs neither.
+law ACloneOfAFolderIsOneCall(n int where 1 <= n && n <= 32) {
+	let files = cloneApfsFiles(n)
+	let from = "/vol\(n)/base"
+	let to = "/vol\(n)/clone"
+	let dirty = sync.NewRef(false)
+	let runner = cloneRunner{fs: "apfs", runs: sync.NewRef([]string{}), dirty: dirty, sawDirtyAtCP: sync.NewRef(false)}
+	let folders = cloneApfsFolders{
+		trees:     sync.NewRef(Map[string, []string]{from: files}),
+		calls:     sync.NewRef(0),
+		fault:     "",
+		leavePart: false,
+		dirty:     dirty,
+	}
+	let cl = New(system.New(runner, func(name string) string { "/bin/" + name }), folders)
+	cl.Clone(from, to) catch {
+	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed:
+		return false
+	}
+	let cloned = match folders.trees.Get().Get(to) {
+	case option.Some as got:
+		slices.Equal(got.Value, files)
+	case option.None:
+		false
+	}
+	let offFs = if n%2 == 0 { "ext4" } else { "hfs" }
+	let offDirty = sync.NewRef(false)
+	let offRunner = cloneRunner{fs: offFs, runs: sync.NewRef([]string{}), dirty: offDirty, sawDirtyAtCP: sync.NewRef(false)}
+	let offFolders = cloneApfsFolders{
+		trees:     sync.NewRef(Map[string, []string]{from: files}),
+		calls:     sync.NewRef(0),
+		fault:     "",
+		leavePart: false,
+		dirty:     offDirty,
+	}
+	let offCl = New(system.New(offRunner, func(name string) string { "/bin/" + name }), offFolders)
+	let mut offUnsup = false
+	offCl.Clone(from, to) catch {
+	case work.Unsupported:
+		offUnsup = true
+	case work.NotSameVolume | work.Exists | work.Missing | work.NoSpace | work.CloneFailed:
+		return false
+	}
+		folders.calls.Get() == 1 &&
+		cloneApfsCountPrefix(runner.runs.Get(), "cp\x00") == 0 &&
+		cloned &&
+		offUnsup &&
+		offFolders.calls.Get() == 0 &&
+		cloneApfsCountPrefix(offRunner.runs.Get(), "cp\x00") == 0
+}
+
+// AFolderCloneThatIsRefusedLeavesNothingAndCopies: on APFS when
+// CloneFolder leaves a partial folder at to and answers Unsupported,
+// Clone deletes to before invoking cp -c -pPR once; NotSameVolume,
+// NoSpace, Exists and Missing are reported directly and never retried
+// with cp.
+law AFolderCloneThatIsRefusedLeavesNothingAndCopies(n int where 1 <= n && n <= 12) {
+	let files = cloneApfsFiles(n)
+	let from = "/vol\(n)/base"
+	let to = "/vol\(n)/staging"
+	let dirty = sync.NewRef(false)
+	let runner = cloneRunner{fs: "apfs", runs: sync.NewRef([]string{}), dirty: dirty, sawDirtyAtCP: sync.NewRef(false)}
+	let folders = cloneApfsFolders{
+		trees:     sync.NewRef(Map[string, []string]{from: files}),
+		calls:     sync.NewRef(0),
+		fault:     "unsupported",
+		leavePart: true,
+		dirty:     dirty,
+	}
+	let cl = New(system.New(runner, func(name string) string { "/bin/" + name }), folders)
+	cl.Clone(from, to) catch {
+	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed:
+		return false
+	}
+	let wantCP = exec.Key(exec.New("cp", []string{"-c", "-pPR", from, to}))
+	let mut sawWantCP = false
+	for cmd in runner.runs.Get() {
+		if cmd == wantCP {
+			sawWantCP = true
+		}
+	}
+	if !(folders.calls.Get() == 1 &&
+		cloneApfsCountPrefix(runner.runs.Get(), "cp\x00") == 1 &&
+		sawWantCP &&
+		!runner.sawDirtyAtCP.Get() &&
+		!dirty.Get()) {
+		return false
+	}
+	for fault in []string{"crossdevice", "nospace", "exists", "missing"} {
+		let d = sync.NewRef(false)
+		let r = cloneRunner{fs: "apfs", runs: sync.NewRef([]string{}), dirty: d, sawDirtyAtCP: sync.NewRef(false)}
+		let f = cloneApfsFolders{
+			trees:     sync.NewRef(Map[string, []string]{from: files}),
+			calls:     sync.NewRef(0),
+			fault:     fault,
+			leavePart: false,
+			dirty:     d,
+		}
+		let c = New(system.New(r, func(name string) string { "/bin/" + name }), f)
+		let mut got = "ok"
+		c.Clone(from, to) catch {
+		case work.NotSameVolume:
+			got = "crossdevice"
+		case work.NoSpace:
+			got = "nospace"
+		case work.Exists:
+			got = "exists"
+		case work.Missing:
+			got = "missing"
+		case work.Unsupported | work.CloneFailed:
+			got = "other"
+		}
+		if got != fault || f.calls.Get() != 1 || cloneApfsCountPrefix(r.runs.Get(), "cp\x00") != 0 {
+			return false
+		}
+		if fault == "exists" && cloneApfsCountPrefix(r.runs.Get(), "rm\x00") != 0 {
+			return false
+		}
+	}
+	true
+}
+
 // ClonefileRequiresAPFSAndPassesCloneFlag: k picks APFS, ext4 or hfs; on
-// APFS cp must get exactly ["-c", "-pPR", from, to], and on the other two
-// Clone must be work.Unsupported and never try cp (U1: cp -c would copy
-// each file and exit 0).
+// APFS a fallback cp must get exactly ["-c", "-pPR", from, to], and on
+// the other two Clone must be work.Unsupported and run neither the folder
+// clone nor cp (U1: cp -c would copy each file and exit 0).
 law ClonefileRequiresAPFSAndPassesCloneFlag(k int where 0 <= k && k <= 5) {
-	let fs = if k%3 == 0 { "apfs" } else if k%3 == 1 { "ext4" } else { "hfs" }
+	let fsName = if k%3 == 0 { "apfs" } else if k%3 == 1 { "ext4" } else { "hfs" }
 	let from = "/vol\(k)/base"
 	let to = "/vol\(k)/clone"
-	let runner = cloneRunner{fs: fs, runs: sync.NewRef([]string{})}
-	let cl = New(system.New(runner, func(name string) string { "/bin/" + name }))
+	let dirty = sync.NewRef(false)
+	let runner = cloneRunner{fs: fsName, runs: sync.NewRef([]string{}), dirty: dirty, sawDirtyAtCP: sync.NewRef(false)}
+	let folders = cloneApfsFolders{
+		trees:     sync.NewRef(Map[string, []string]{from: []string{"a"}}),
+		calls:     sync.NewRef(0),
+		fault:     "unsupported",
+		leavePart: false,
+		dirty:     dirty,
+	}
+	let cl = New(system.New(runner, func(name string) string { "/bin/" + name }), folders)
 	let mut failed = false
-	Clone(cl, from, to) catch {
+	cl.Clone(from, to) catch {
 	case work.Unsupported:
 		failed = true
 	case work.NotSameVolume | work.Exists | work.Missing | work.NoSpace | work.CloneFailed:
@@ -66,9 +295,9 @@ law ClonefileRequiresAPFSAndPassesCloneFlag(k int where 0 <= k && k <= 5) {
 			sawWant = true
 		}
 	}
-	if fs == "apfs" {
-		!failed && sawCP == 1 && sawWant
+	if fsName == "apfs" {
+		!failed && folders.calls.Get() == 1 && sawCP == 1 && sawWant
 	} else {
-		failed && sawCP == 0
+		failed && folders.calls.Get() == 0 && sawCP == 0
 	}
 }
