@@ -63,7 +63,7 @@ func main() fails os.Exit needs os.Ambient | io.Console {
 	let trees = system.New(run, resolve)
 	let stamp = strings.TrimSpace(BuildStamp)
 	let p = work.Providers{
-		Cloners:  []work.Cloner{btrfs.New(trees), reflink.New(trees), clonefile.New(trees)},
+		Cloners:  []work.Cloner{btrfs.New(trees), reflink.New(trees), clonefile.New(trees, files)},
 		Copier:   copy.New(trees),
 		Registry: journal.Open(files, files, work.RegistryFile(place.Home), stamp),
 		Lock:     journal.NewLock(files, place.Home, 10s),

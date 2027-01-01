@@ -1,18 +1,25 @@
-// Package clonefile is a work.Cloner by clonefile(2) on APFS, through
-// macOS cp -c, which clones each file. Off macOS (a cp with no -c) and
-// off APFS it is Unsupported. APFS does not report the blocks a tree
-// shares, so Usage is Unsupported.
+// Package clonefile is a work.Cloner by clonefile(2) on APFS: one
+// folder clone call (fs.FolderCloner) clones the whole tree, with macOS
+// cp -c -pPR as a fallback only when the folder call answers
+// Unsupported. Off macOS and off APFS it is Unsupported and starts
+// neither. APFS does not report the blocks a tree shares, so Usage is
+// Unsupported.
 //
 // Go control: Rift's clonefile path on darwin.
 
+import fs
 import github.com/cevr/ergo/modules/work/system
 import github.com/cevr/ergo/modules/work/work
+import strings
 
-// Cloner clones through cp -c.
-type Cloner { trees system.Trees } implements work.Cloner
+// Cloner clones a folder in one clonefile(2) call on APFS through
+// folders, falling back to cp -c -pPR only when the folder call answers
+// Unsupported.
+type Cloner { trees system.Trees, folders fs.FolderCloner } implements work.Cloner
 
-// New is the Cloner over the host tree operations.
-func New(trees system.Trees) Cloner { Cloner{trees: trees} }
+// New is the Cloner over the host tree operations and folder cloner
+// (fs.Host on the host).
+func New(trees system.Trees, folders fs.FolderCloner) Cloner { Cloner{trees: trees, folders: folders} }
 
 // unsupported are the errors of a cp with no -c, and of clonefile off
 // APFS.
@@ -28,6 +35,31 @@ func KeepsInodes(_ Cloner) bool { false }
 func Clone(c Cloner, from string, to string) fails work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed {
 	try system.Prepare(c.trees, "clonefile", from, to)
 	try OnAPFS(system.FileSystemOf(c.trees, from), from)
+	let mut fallBack = false
+	c.folders.CloneFolder(from, to) catch {
+	case fs.Unsupported:
+		fallBack = true
+	case fs.CrossDevice:
+		system.Leave(c.trees, to)
+		return work.NotSameVolume{From: from, To: to}
+	case fs.Exists:
+		return work.Exists{Path: to}
+	case fs.NotFound as e:
+		return work.Missing{Path: e.Path}
+	case fs.Denied as e:
+		system.Leave(c.trees, to)
+		return work.CloneFailed{Cloner: "clonefile", Reason: "clonefile \(system.Between(from, to)): permission denied: \(e.Path)"}
+	case fs.Failed as e:
+		system.Leave(c.trees, to)
+		if strings.Contains(strings.ToLower(e.Reason), "no space left") {
+			return work.NoSpace{Path: to, Need: -1, Free: -1}
+		}
+		return work.CloneFailed{Cloner: "clonefile", Reason: "clonefile \(system.Between(from, to)): \(e.Reason)"}
+	}
+	if !fallBack {
+		return
+	}
+	system.Leave(c.trees, to)
 	let r = try system.Invoke(c.trees, "clonefile", "cp", []string{"-c", "-pPR", from, to}, system.Between(from, to))
 	if r.Status != 0 {
 		system.Leave(c.trees, to)
