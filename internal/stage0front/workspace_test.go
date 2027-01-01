@@ -292,7 +292,7 @@ func TestWorkspaceDiscoveryAgrees(t *testing.T) {
 // stage0-reads-of-a-task-land-on-the-first-gen and
 // stage0-reads-of-a-task-leave-the-root. An Ergo test cannot do this: the
 // subject is the Go parser, parseWorkFile, which no Ergo program can call
-// (the Ergo parser's rule has its law in compiler/driver). The cases are
+// (the Ergo parser is compiler/driver's ParseWorkFile). The cases are
 // concrete rows because the subject is whether a diagnostic is there. It is
 // deleted with stage 0.
 func TestWorkFileReadsNamesATask(t *testing.T) {
