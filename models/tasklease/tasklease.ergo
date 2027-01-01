@@ -1,0 +1,504 @@
+// The package tasklease is the design model of the runners that share a
+// batch's work: how hel, the exe box and the Mac take the nodes of a task
+// graph under leases, and when a runner's report counts. Checked by "ergo
+// test <this folder>": a search of every state in the scope below. No file,
+// process or clock is in it. It is the specification the merge queue's
+// leased runners are written against.
+//
+// The world: a plan of two nodes, and three runners that each run one job
+// at a time.
+//
+//   - HelRunner: Linux, has the network; its pass and its fail both count.
+//   - ExeRunner: Linux, no network, less memory than a Large node needs
+//     (this model's choice, not a measure of the box); only its pass counts.
+//   - MacRunner: darwin/arm64, has the network; its pass and its fail both
+//     count.
+//
+// The signals:
+//
+//	Plan:    the two nodes get their kinds (once, first).
+//	Take:    a runner with no job takes a Ready node under a new lease.
+//	Finish:  a job ends and its report is on its way.
+//	Crash:   a runner loses its job and no report comes; it can take again.
+//	Expire:  the queue takes a lease back, at any moment while it is held.
+//	Deliver: the queue reads a runner's report.
+//
+// The rules, each with the law that holds it:
+//
+//   - A runner takes a node only when the node is Ready and the runner has
+//     the node's platform, its memory and its network
+//     (AtMostOneAuthoritativeVerdictPerNodeAndStaleEpochRejected, c).
+//   - Each take of a node raises the node's epoch by one, and a job and its
+//     report carry the epoch of their take. A report counts only while its
+//     own lease is in force: the node is leased, and the two epochs are
+//     equal (the same law, a and b).
+//   - An expired lease makes its node Ready, and the node is run again to an
+//     end (ExpiredLeaseReturnsNodeToReadyAndCompletes).
+//   - An end on the exe box that is not a pass is no verdict: the node is
+//     Ready, and the exe box never takes it again
+//     (PassOnlyRunnerNeverCommitsRedAndRequeuesForHel).
+//   - A node declares its Retries, 0 or 1 here. A fail on hel or the Mac
+//     makes a node with Retries 1 Ready once more; any other fail is Red. A
+//     pass after a fail is Flaky, which has no entry in verdicts/. A cut is
+//     no verdict and no fail
+//     (SameKeyFailThenPassIsFlakyAndNeverCachedAsCleanPass).
+//
+// The laws read ghosts, fields that no rule reads, so that no law trusts
+// the guard it checks.
+//
+// The scope: every pair of kinds, NodeA with Retries 1 and NodeB with
+// Retries 0, and two losses in a run. A loss is a crash, a cut on hel or the
+// Mac, or the expiry of a lease whose job still runs or whose report is on
+// its way. The budget is what makes the liveness law true: with crashes or
+// cuts without end no design ends. The expiry of a lease whose runner
+// crashed costs nothing. An end on the exe box that is not a pass costs
+// nothing either: it happens once a node.
+//
+// A node is taken at most five times (two losses, one bounce from the exe
+// box, one first fail, the last run), and a take past LastEpoch is ignored.
+// If the design ever met that bound, a node would wait forever and the
+// liveness law would fail.
+//
+// What the scope leaves out:
+//
+//   - The renewal of a lease: Expire may come at any moment, so the laws
+//     hold for every length of lease and every way to renew one.
+//   - A Mac that never comes back: a Darwin node then waits forever, and no
+//     design helps.
+//   - A report delivered twice: the first delivery ends the lease, so the
+//     second meets the same guard as a late report.
+//   - Two reports of one runner on their way at once: a job ends only when
+//     the queue has read the runner's report before it.
+//   - Which Ready node goes first: any may.
+//   - Whether a red is the base's own: a probe of the base answers that, not
+//     a retry.
+
+import slices
+
+// Runner is a host that runs nodes.
+type Runner = HelRunner{} | ExeRunner{} | MacRunner{}
+
+// Kind is what a node asks of its runner. Every kind but Darwin is Linux's.
+type Kind = Plain{} | NeedsNetwork{} | Large{} | Darwin{}
+
+// NodeId names a node of the plan.
+type NodeId = NodeA{} | NodeB{}
+
+// End is how a job ended, as its runner says it. EndedCut is a bound that
+// was met or a host that was lost.
+type End = EndedPass{} | EndedFail{} | EndedCut{}
+
+type Signal = Plan{A Kind, B Kind} | Take{Runner Runner, Node NodeId} | Finish{Runner Runner, End End} | Crash{Runner Runner} | Expire{Node NodeId} | Deliver{Runner Runner}
+
+// NodeState is where a node is. Passed, Red and Flaky are its ends, and
+// Passed is the only one with an entry in verdicts/.
+type NodeState = Ready{} | Leased{Runner Runner, Epoch int} | Passed{} | Red{} | Flaky{}
+
+// Token is the lease a job and its report carry. Void is a ghost: the lease
+// expired.
+type Token { Node NodeId, Runner Runner, Epoch int, Void bool }
+
+type Job = Idle{} | Working{Token Token}
+
+type Report = NoReport{} | OnItsWay{Token Token, End End}
+
+// Desk is a runner's job, and its report that the queue has not read yet.
+type Desk { Job Job, Report Report }
+
+// Seen is a node's ghosts, set from the signals: its final verdicts and the
+// runner of the last one, whether a Void report changed it, whether the exe
+// box ended it without a pass under a lease in force, whether a fail from
+// the exe box was kept, and the fails hel and the Mac reported under a lease
+// in force.
+type Seen { Verdicts int, EndedBy Option[Runner], ChangedByVoid bool, ExeEnded bool, ExeFailKept bool, Fails int }
+
+// Node is one node. Epoch is the number of its last take. BouncedFromExe is
+// whether the exe box ended it without a pass, and FailedOnce whether it
+// failed and was made Ready again.
+type Node {
+	Kind           Kind,
+	Retries        int,
+	State          NodeState,
+	Epoch          int,
+	BouncedFromExe bool,
+	FailedOnce     bool,
+	Seen           Seen,
+}
+
+// World is the queue's nodes (none before the plan), the runners' desks, the
+// losses that may still come, and a ghost: a lease has expired.
+type World { Nodes []Node, Desks []Desk, LossesLeft int, Expired bool }
+
+let LastEpoch = 6
+
+func first() World {
+	let free = Desk{Job: Idle, Report: NoReport}
+	World{Nodes: []Node{}, Desks: []Desk{free, free, free}, LossesLeft: 2, Expired: false}
+}
+
+func planned(k Kind, retries int) Node {
+	let seen = Seen{Verdicts: 0, EndedBy: None, ChangedByVoid: false, ExeEnded: false, ExeFailKept: false, Fails: 0}
+	Node{Kind: k, Retries: retries, State: Ready, Epoch: 0, BouncedFromExe: false, FailedOnce: false, Seen: seen}
+}
+
+func nodeAt(n NodeId) int {
+	match n {
+	case NodeA:
+		0
+	case NodeB:
+		1
+	}
+}
+
+func deskAt(r Runner) int {
+	match r {
+	case HelRunner:
+		0
+	case ExeRunner:
+		1
+	case MacRunner:
+		2
+	}
+}
+
+func setNode(w World, n NodeId, node Node) World { World{..w, Nodes: slices.With(w.Nodes, nodeAt(n), node)} }
+
+func setDesk(w World, r Runner, d Desk) World { World{..w, Desks: slices.With(w.Desks, deskAt(r), d)} }
+
+func isReady(n Node) bool { n.State == Ready }
+
+func isLeased(n Node) bool {
+	match n.State {
+	case Leased:
+		true
+	case Ready, Passed, Red, Flaky:
+		false
+	}
+}
+
+func leasedTo(n Node, r Runner) bool {
+	match n.State {
+	case Leased as l:
+		l.Runner == r
+	case Ready, Passed, Red, Flaky:
+		false
+	}
+}
+
+func hasEnd(n Node) bool { !isReady(n) && !isLeased(n) }
+
+// samePlatform, enoughMemory and networkServed are the three needs of a
+// node that its runner must meet.
+func samePlatform(r Runner, k Kind) bool { (r == MacRunner) == (k == Darwin) }
+
+func enoughMemory(r Runner, k Kind) bool { r != ExeRunner || k != Large }
+
+func networkServed(r Runner, k Kind) bool { r != ExeRunner || k != NeedsNetwork }
+
+// mayTake is the rule of a take: whether the queue leases node n to r.
+func mayTake(n Node, r Runner) bool {
+	if !isReady(n) {
+		return false
+	}
+	if !samePlatform(r, n.Kind) {
+		return false
+	}
+	if !enoughMemory(r, n.Kind) {
+		return false
+	}
+	if !networkServed(r, n.Kind) {
+		return false
+	}
+	if r == ExeRunner && n.BouncedFromExe {
+		return false
+	}
+	n.Epoch < LastEpoch
+}
+
+func take(w World, r Runner, id NodeId) Option[World] {
+	let desk = w.Desks[deskAt(r)]
+	let n = w.Nodes[nodeAt(id)]
+	if desk.Job != Idle || !mayTake(n, r) {
+		return None
+	}
+	let epoch = n.Epoch + 1
+	let job = Working{Token: Token{Node: id, Runner: r, Epoch: epoch, Void: false}}
+	let leased = setNode(w, id, Node{..n, State: Leased{Runner: r, Epoch: epoch}, Epoch: epoch})
+	Some[World]{Value: setDesk(leased, r, Desk{..desk, Job: job})}
+}
+
+// lose is w with one loss fewer to come, None when none may come.
+func lose(w World) Option[World] {
+	if w.LossesLeft == 0 {
+		return None
+	}
+	Some[World]{Value: World{..w, LossesLeft: w.LossesLeft - 1}}
+}
+
+func finish(w World, r Runner, end End) Option[World] {
+	let desk = w.Desks[deskAt(r)]
+	if desk.Report != NoReport {
+		return None
+	}
+	match desk.Job {
+	case Idle:
+		None
+	case Working as job:
+		let sent = setDesk(w, r, Desk{Job: Idle, Report: OnItsWay{Token: job.Token, End: end}})
+		if end == EndedCut && r != ExeRunner { lose(sent) } else { Some[World]{Value: sent} }
+	}
+}
+
+func crash(w World, r Runner) Option[World] {
+	let desk = w.Desks[deskAt(r)]
+	if desk.Job == Idle {
+		return None
+	}
+	lose(setDesk(w, r, Desk{..desk, Job: Idle}))
+}
+
+// voided is t with Void set when it is the lease of node id at epoch.
+func voided(t Token, id NodeId, epoch int) Token { Token{..t, Void: t.Void || (t.Node == id && t.Epoch == epoch)} }
+
+func voidedDesk(d Desk, id NodeId, epoch int) Desk {
+	let job = match d.Job {
+	case Idle:
+		d.Job
+	case Working as j:
+		Working{Token: voided(j.Token, id, epoch)}
+	}
+	let report = match d.Report {
+	case NoReport:
+		d.Report
+	case OnItsWay as o:
+		OnItsWay{..o, Token: voided(o.Token, id, epoch)}
+	}
+	Desk{Job: job, Report: report}
+}
+
+func expire(w World, id NodeId) Option[World] {
+	let n = w.Nodes[nodeAt(id)]
+	match n.State {
+	case Ready, Passed, Red, Flaky:
+		None
+	case Leased as l:
+		let desk = w.Desks[deskAt(l.Runner)]
+		let void = voidedDesk(desk, id, l.Epoch)
+		let freed = Node{..n, State: Ready}
+		let back = World{..setNode(setDesk(w, l.Runner, void), id, freed), Expired: true}
+		// The runner crashed: nothing is left to void, and it costs nothing.
+		if void == desk { Some[World]{Value: back} } else { lose(back) }
+	}
+}
+
+// inForce is the rule of a report: whether the lease it carries still holds.
+func inForce(n Node, t Token) bool { isLeased(n) && n.Epoch == t.Epoch }
+
+// failed is n after a fail that counts.
+func failed(n Node) Node {
+	if n.Retries == 0 {
+		return Node{..n, State: Red}
+	}
+	if n.FailedOnce {
+		return Node{..n, State: Red}
+	}
+	Node{..n, State: Ready, FailedOnce: true}
+}
+
+// judged is n after a report that counts.
+func judged(n Node, r Runner, end End) Node {
+	if r == ExeRunner && end != EndedPass {
+		return Node{..n, State: Ready, BouncedFromExe: true}
+	}
+	match end {
+	case EndedPass:
+		Node{..n, State: if n.FailedOnce { Flaky } else { Passed }}
+	case EndedFail:
+		failed(n)
+	case EndedCut:
+		Node{..n, State: Ready}
+	}
+}
+
+// witnessed is after with its ghosts set from the report that made it from
+// before.
+func witnessed(before Node, after Node, t Token, end End) Node {
+	let old = before.Seen
+	let exe = t.Runner == ExeRunner
+	let verdict = hasEnd(after)
+	let kept = after.State == Red || (after.FailedOnce && !before.FailedOnce)
+	Node{..after, Seen: Seen{
+		Verdicts:      old.Verdicts + if verdict { 1 } else { 0 },
+		EndedBy:       if verdict { Some[Runner]{Value: t.Runner} } else { old.EndedBy },
+		ChangedByVoid: old.ChangedByVoid || (t.Void && after != before),
+		ExeEnded:      old.ExeEnded || (exe && !t.Void && end != EndedPass),
+		ExeFailKept:   old.ExeFailKept || (exe && kept),
+		Fails:         old.Fails + if !exe && !t.Void && end == EndedFail { 1 } else { 0 },
+	}}
+}
+
+func deliver(w World, r Runner) Option[World] {
+	let desk = w.Desks[deskAt(r)]
+	match desk.Report {
+	case NoReport:
+		None
+	case OnItsWay as o:
+		let read = setDesk(w, r, Desk{..desk, Report: NoReport})
+		let n = w.Nodes[nodeAt(o.Token.Node)]
+		if !inForce(n, o.Token) {
+			return Some[World]{Value: read}
+		}
+		Some[World]{Value: setNode(read, o.Token.Node, witnessed(n, judged(n, r, o.End), o.Token, o.End))}
+	}
+}
+
+func next(w World, sig Signal) Option[World] {
+	if len(w.Nodes) == 0 {
+		return match sig {
+		case Plan as p:
+			Some[World]{Value: World{..w, Nodes: []Node{planned(p.A, 1), planned(p.B, 0)}}}
+		case Take, Finish, Crash, Expire, Deliver:
+			None
+		}
+	}
+	match sig {
+	case Plan:
+		None
+	case Take as t:
+		take(w, t.Runner, t.Node)
+	case Finish as f:
+		finish(w, f.Runner, f.End)
+	case Crash as c:
+		crash(w, c.Runner)
+	case Expire as e:
+		expire(w, e.Node)
+	case Deliver as d:
+		deliver(w, d.Runner)
+	}
+}
+
+func step(w World, sig Signal) Decision[World, string] {
+	match next(w, sig) {
+	case None:
+		Ignore
+	case Some[World] as n:
+		Enter[World]{Next: n.Value}
+	}
+}
+
+func everyNode(w World, holds func(Node) bool) bool {
+	for n in w.Nodes {
+		if !holds(n) {
+			return false
+		}
+	}
+	true
+}
+
+func someNode(w World, holds func(Node) bool) bool { !everyNode(w, func(n Node) bool { !holds(n) }) }
+
+// fits is which runner may end a node of a kind, written as a table of its
+// own: it does not read the guards of mayTake.
+func fits(r Runner, k Kind) bool {
+	match k {
+	case Plain:
+		r == HelRunner || r == ExeRunner
+	case NeedsNetwork, Large:
+		r == HelRunner
+	case Darwin:
+		r == MacRunner
+	}
+}
+
+func verdictStands(n Node) bool {
+	let fitting = match n.Seen.EndedBy {
+	case None:
+		true
+	case Some[Runner] as by:
+		fits(by.Value, n.Kind)
+	}
+	n.Seen.Verdicts <= 1 && !n.Seen.ChangedByVoid && fitting
+}
+
+func passOnly(n Node) bool { !n.Seen.ExeFailKept && !(n.Seen.ExeEnded && leasedTo(n, ExeRunner)) }
+
+// retriedByPolicy is whether the fails that hel and the Mac reported explain
+// where n is.
+func retriedByPolicy(n Node) bool {
+	match n.State {
+	case Ready, Leased:
+		n.Seen.Fails <= n.Retries
+	case Passed:
+		n.Seen.Fails == 0
+	case Flaky:
+		n.Seen.Fails > 0
+	case Red:
+		n.Seen.Fails == n.Retries+1
+	}
+}
+
+func oneVerdictEach(w World) bool { everyNode(w, verdictStands) }
+
+func exeNeverFailsANode(w World) bool { everyNode(w, passOnly) }
+
+func failsAreKept(w World) bool { everyNode(w, retriedByPolicy) }
+
+func expiredAndOpen(w World) bool { w.Expired && !everyNode(w, hasEnd) }
+
+func allEnded(w World) bool { len(w.Nodes) > 0 && everyNode(w, hasEnd) }
+
+// someLate is whether a report of an expired lease is on its way and holds
+// is true of its node.
+func someLate(w World, holds func(Node, Token) bool) bool {
+	for d in w.Desks {
+		match d.Report {
+		case NoReport:
+		case OnItsWay as o:
+			if o.Token.Void && holds(w.Nodes[nodeAt(o.Token.Node)], o.Token) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+func lateMeetsLease(w World) bool { someLate(w, func(n Node, _ Token) bool { isLeased(n) }) }
+
+func lateMeetsOwnLease(w World) bool { someLate(w, func(n Node, t Token) bool { leasedTo(n, t.Runner) }) }
+
+func lateMeetsReady(w World) bool { someLate(w, func(n Node, t Token) bool { isReady(n) && n.Epoch == t.Epoch }) }
+
+func passedBy(n Node, r Runner) bool { n.State == Passed && n.Seen.EndedBy == Some[Runner]{Value: r} }
+
+func helPassesBounced(w World) bool { someNode(w, func(n Node) bool { n.Seen.ExeEnded && passedBy(n, HelRunner) }) }
+
+func macPassesDarwin(w World) bool { someNode(w, func(n Node) bool { n.Kind == Darwin && passedBy(n, MacRunner) }) }
+
+func endsFlaky(w World) bool { someNode(w, func(n Node) bool { n.State == Flaky }) }
+
+func endsRed(w World) bool { someNode(w, func(n Node) bool { n.State == Red }) }
+
+func endsRedAfterRetry(w World) bool { someNode(w, func(n Node) bool { n.State == Red && n.Retries > 0 }) }
+
+// LeaseMachine is the design.
+type LeaseMachine machine[World, Signal] {
+	initial: first(),
+	step:    step,
+	fair weak Take,
+	fair weak Finish,
+	fair weak Deliver,
+	fair weak Expire,
+
+	law AtMostOneAuthoritativeVerdictPerNodeAndStaleEpochRejected always oneVerdictEach,
+	law ExpiredLeaseReturnsNodeToReadyAndCompletes leadsto expiredAndOpen allEnded,
+	law PassOnlyRunnerNeverCommitsRedAndRequeuesForHel always exeNeverFailsANode,
+	law SameKeyFailThenPassIsFlakyAndNeverCachedAsCleanPass always failsAreKept,
+	law LateReportMeetsANewLease sometimes lateMeetsLease,
+	law LateReportMeetsItsOwnRunnersNewLease sometimes lateMeetsOwnLease,
+	law LateReportMeetsAReadyNode sometimes lateMeetsReady,
+	law HelPassesABouncedNode sometimes helPassesBounced,
+	law MacPassesADarwinNode sometimes macPassesDarwin,
+	law ANodeEndsFlaky sometimes endsFlaky,
+	law ANodeEndsRed sometimes endsRed,
+	law ARetriedNodeEndsRed sometimes endsRedAfterRetry,
+}
