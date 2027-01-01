@@ -358,6 +358,12 @@ func Keep(s Store, key string, text string) {
 	if text == "" || IsFailureText(text) {
 		return
 	}
+	let _ = keepEntry(s, key, text)
+}
+
+// keepEntry holds text under key in memory, writes its file when s has a
+// disk, and says whether the whole file is there.
+func keepEntry(s Store, key string, text string) bool {
 	let (name, seq) = sync.Modify(s.state, func(st storeState) ((string, uint32), storeState) {
 		let mut u = st
 		let name = entryNameInto(&u, s.compiler, key)
@@ -371,16 +377,18 @@ func Keep(s Store, key string, text string) {
 		((name, curSeq), u)
 	})
 	if !s.hasDisk {
-		return
+		return false
 	}
 	let path = filepath.Join([]string{s.dir, name[0:2], name})
-	if writeAtomic(s, path, text, seq) {
-		s.state.Update(func(st storeState) storeState {
-			let mut u = st
-			u.wrote = u.wrote + uint32(1)
-			u
-		})
+	if !writeAtomic(s, path, text, seq) {
+		return false
 	}
+	s.state.Update(func(st storeState) storeState {
+		let mut u = st
+		u.wrote = u.wrote + uint32(1)
+		u
+	})
+	true
 }
 
 // PutLabeled stores verdict v under (label, digest, key), evicting stale digests and preserving stronger verdicts.
@@ -719,6 +727,180 @@ law VerdictSupersedeAndStaleDigestEviction(cases uint32) {
 	let reader = WithDisk(Memory("sha256:evict-1"), mem, mem, "/cache")
 	let diskEvicted = Get(reader, k1) == option.None && Get(reader, k2) != option.None
 	keptProved && evictedOld && diskEvicted
+}
+
+// EndedReach is what an obligation may read beside the inputs its key
+// names: nothing of the host, or anything of it.
+type EndedReach = NoHost{} | MayReachHost{}
+
+// EndedKeeping is what KeepEnded did: EndedKept, the verdict's whole entry
+// is on the disk; EndedNotAPass and EndedReachesHost, nothing is written;
+// EndedNotWritten, the store has no disk or the write failed, and only
+// this Store holds the verdict.
+type EndedKeeping = EndedKept{} | EndedNotAPass{} | EndedReachesHost{} | EndedNotWritten{}
+
+// endedFormat is the first word of an ended verdict's entry.
+let endedFormat = "ergo-ended/1"
+
+// endedEntry is the file text holds as an ended verdict: the format's word
+// and the SHA-256 of text on a line, then text.
+func endedEntry(text string) string {
+	endedFormat + " " + hex.Encode(sha256.Sum(text)) + "\n" + text
+}
+
+// endedText is the text an entry holds, or None for a file that is not,
+// byte for byte, the entry of the text under its header.
+func endedText(data string) option.Option[string] {
+	let header = endedEntry("").Len()
+	if data.Len() < header {
+		return option.None
+	}
+	let text = data[header:data.Len()]
+	if data != endedEntry(text) {
+		return option.None
+	}
+	option.Some[string]{Value: text}
+}
+
+// KeepEnded keeps the verdict text of an obligation that has just ended:
+// when it returns EndedKept the whole entry is on the disk, and a later
+// process reads it with ReplayEnded. Only a pass is kept, and only one
+// that reaches nothing of the host, since its key does not name what it
+// read there.
+func KeepEnded(s Store, spec EndedSpec, reach EndedReach, text string) EndedKeeping {
+	if reach == MayReachHost {
+		return EndedReachesHost
+	}
+	if !strings.HasPrefix(text, "ok ") {
+		return EndedNotAPass
+	}
+	if IsFailureText(text) {
+		return EndedNotAPass
+	}
+	if !keepEntry(s, EndedKey(spec), endedEntry(text)) {
+		return EndedNotWritten
+	}
+	EndedKept
+}
+
+// ReplayEnded reads back the text KeepEnded kept for spec, whole. A file
+// that is cut short, altered or of another form is a miss, and so is every
+// entry from before Fresh.
+func ReplayEnded(s Store, spec EndedSpec) option.Option[string] {
+	match Get(s, EndedKey(spec)) {
+	case option.Some{Value: data}:
+		endedText(data)
+	case option.None:
+		option.None
+	}
+}
+
+// endedTierAt is the tier numbered n, modulo the three.
+func endedTierAt(n uint8) EndedTier {
+	match n % uint8(3) {
+	case 0:
+		EvaluatorTier
+	case 1:
+		InterpreterTier
+	case _:
+		NativeTier
+	}
+}
+
+// AnEndedVerdictIsReadBackOnlyUnderItsWholeKey: each KeepEnded alone makes
+// its verdict one that a later process (a new Store over the same files)
+// reads back, and no verdict of an obligation that has not ended; one part
+// of the key changed, a cut file, an altered byte or a fresh Store is a
+// miss, which the next KeepEnded mends; and a text that is no pass, or an
+// obligation that may reach the host, leaves no file.
+law AnEndedVerdictIsReadBackOnlyUnderItsWholeKey(pkg string, name string, inputs string, witness string, tier uint8, at uint32, flip uint8) {
+	let mem = fstest.NewMemory()
+	let root = "/cache"
+	let compiler = "sha256:" + inputs
+	let spec = EndedSpec{
+		Tier:    endedTierAt(tier),
+		OS:      "linux",
+		Arch:    "amd64",
+		Package: pkg,
+		Name:    name,
+		Inputs:  inputs,
+	}
+	let later = func() Store { WithDisk(Memory(compiler), mem, mem, root) }
+	let text = "ok law L (100 cases)\n\t" + strings.ReplaceAll(witness, "\n", "\n\t") + "\n"
+	let hit = option.Some[string]{Value: text}
+
+	let run = later()
+	let second = EndedSpec{..spec, Name: name + "2"}
+	let noneYet = ReplayEnded(later(), spec) == option.None
+	let keptFirst = KeepEnded(run, spec, NoHost, text) == EndedKept
+	let firstOnly = ReplayEnded(later(), spec) == hit && ReplayEnded(later(), second) == option.None
+	let keptSecond = KeepEnded(run, second, NoHost, text+"\t2\n") == EndedKept
+	let both = ReplayEnded(later(), spec) == hit && ReplayEnded(later(), second) == (option.Some[string]{Value: text + "\t2\n"})
+	if !(noneYet && keptFirst && firstOnly && keptSecond && both) {
+		return false
+	}
+
+	let others = []EndedSpec{
+		EndedSpec{..spec, Tier: endedTierAt(tier%uint8(3) + uint8(1))},
+		EndedSpec{..spec, Tier: endedTierAt(tier%uint8(3) + uint8(2))},
+		EndedSpec{..spec, OS: "darwin"},
+		EndedSpec{..spec, Arch: "arm64"},
+		EndedSpec{..spec, Package: pkg + "x"},
+		EndedSpec{..spec, Name: name + "x"},
+		EndedSpec{..spec, Inputs: inputs + "x"},
+	}
+	for other in others {
+		if ReplayEnded(later(), other) != option.None {
+			return false
+		}
+	}
+	if ReplayEnded(WithDisk(Memory(compiler+"x"), mem, mem, root), spec) != option.None {
+		return false
+	}
+
+	let path = EntryPath(run, EndedKey(spec))
+	let whole = mem.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let i = int(at % uint32(whole.Len()))
+	let altered = whole[0:i] + strings.FromByte(whole[i]^(byte(1)+flip%byte(255))) + whole[i+1:whole.Len()]
+	for damaged in []string{whole[0:i], altered} {
+		mem.WriteFile(path, damaged) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let reader = later()
+		let missed = ReplayEnded(reader, spec) == option.None
+		let mended = KeepEnded(reader, spec, NoHost, text) == EndedKept
+		if !(missed && mended && ReplayEnded(reader, spec) == hit && ReplayEnded(later(), spec) == hit) {
+			return false
+		}
+	}
+
+	let fresh = later()
+	Fresh(fresh)
+	let freshMiss = ReplayEnded(fresh, spec) == option.None
+	let freshKept = KeepEnded(fresh, spec, NoHost, text+"\tagain\n") == EndedKept
+	if !(freshMiss && freshKept && ReplayEnded(later(), spec) == (option.Some[string]{Value: text + "\tagain\n"})) {
+		return false
+	}
+
+	let empty = fstest.NewMemory()
+	let refusing = WithDisk(Memory(compiler), empty, empty, root)
+	for failed in []string{"", "REFUSED law L: " + witness, "DISAGREE law L: " + witness, text + "FAIL law M\n"} {
+		if KeepEnded(refusing, spec, NoHost, failed) != EndedNotAPass {
+			return false
+		}
+	}
+	let reached = KeepEnded(refusing, spec, MayReachHost, text) == EndedReachesHost
+	let wroteNothing = empty.ReadDir(root) catch {
+	case fs.NotFound:
+		return reached
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	reached && wroteNothing.Len() == 0
 }
 
 type diskAtomicProbe {

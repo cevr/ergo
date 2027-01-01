@@ -78,6 +78,45 @@ func ActionVerdictKey(pkgActionKey string, verb string, target string) string {
 	Key([]string{"action-verdict/1", pkgActionKey, verb, target})
 }
 
+// EndedTier is what ran an obligation to its end: the evaluator, the
+// interpreter of compiler/nb2, or a native build of it.
+type EndedTier = EvaluatorTier{} | InterpreterTier{} | NativeTier{}
+
+// EndedSpec names one ended law or test: what ran it and where, its
+// package's import path, its name as its verdict line prints it, and the
+// digest of its inputs, which the caller computes. No part holds the path
+// of a checkout.
+type EndedSpec {
+	Tier    EndedTier,
+	OS      string,
+	Arch    string,
+	Package string,
+	Name    string,
+	Inputs  string,
+}
+
+// EndedKey computes the store key of an ended verdict. Its first part is
+// a word no other kind of key begins with.
+func EndedKey(spec EndedSpec) string {
+	let tier = match spec.Tier {
+	case EvaluatorTier:
+		"evaluator"
+	case InterpreterTier:
+		"interpreter"
+	case NativeTier:
+		"native"
+	}
+	Key([]string{
+		"ended-verdict/1",
+		tier,
+		spec.OS,
+		spec.Arch,
+		spec.Package,
+		spec.Name,
+		spec.Inputs,
+	})
+}
+
 // Within rewrites path relative to module root as "@" or "@/rel", leaving outside paths unchanged.
 func Within(root string, path string) string {
 	if root == "" {
