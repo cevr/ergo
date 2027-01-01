@@ -566,7 +566,37 @@ func emitSub[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	let loArg = if ins.B >= 0 { ArgWord{V: ins.B, Off: 0, Width: 8, Signed: true} } else { ArgK{K: 0} }
 	let hiArg = if ins.C >= 0 { ArgWord{V: ins.C, Off: 0, Width: 8, Signed: true} } else { ArgWord{V: ins.A, Off: 8, Width: 8, Signed: false} }
 	if at.Kind == mir.KString {
+		let done = e.Label()
+		if mir.LentLocal(c.P.Funcs[c.fn], ins.D) {
+			// A lent part is a pointer into its source and a length: no
+			// block, no copy. Bounds that do not hold (0 <= lo <= hi <= len,
+			// compared unsigned) go to ergo_str_sub, which reports them.
+			let bad = e.Label()
+			let empty = e.Label()
+			let ptr = c.regs.args[0]
+			let lo = c.regs.args[1]
+			let hi = c.regs.args[2]
+			loadTo(*c, e, ptr, ins.A, 8, 8, false)
+			if ins.B >= 0 { loadTo(*c, e, lo, ins.B, 0, 8, true) } else { e.MoveImm(lo, uint64(0)) }
+			if ins.C >= 0 { loadTo(*c, e, hi, ins.C, 0, 8, true) } else { e.Move(hi, ptr) }
+			e.Compare(hi, ptr)
+			e.JumpIf(objfmt.CondHi, bad)
+			e.Compare(lo, hi)
+			e.JumpIf(objfmt.CondHi, bad)
+			e.Arith(objfmt.ArithSub, hi, lo)
+			e.MoveImm(ptr, uint64(0))
+			e.CompareImm(hi, 0)
+			e.JumpIf(objfmt.CondEq, empty)
+			loadTo(*c, e, ptr, ins.A, 0, 8, false)
+			e.Arith(objfmt.ArithAdd, ptr, lo)
+			e.Place(empty)
+			storeFrom(*c, e, ins.D, 0, ptr, 8)
+			storeFrom(*c, e, ins.D, 8, hi, 8)
+			e.Jump(done)
+			e.Place(bad)
+		}
 		try callC(c, e, rtSym(c, "ergo_str_sub"), []CArg{ArgWord{V: ins.A, Off: 0, Width: 8, Signed: false}, ArgWord{V: ins.A, Off: 8, Width: 8, Signed: false}, loArg, hiArg}, InRegs{D: ins.D})
+		e.Place(done)
 		return
 	}
 	if at.Kind == mir.KSlice {

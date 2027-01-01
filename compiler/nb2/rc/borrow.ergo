@@ -1,7 +1,10 @@
+import compiler/nativeabi/externs
 import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/perceus
+import fs
 import option
+import os
 import slices
 
 // Borrows is p's functions, each with its read-only parameters marked in
@@ -282,7 +285,7 @@ func takenAt(funcs []mir.Func, f mir.Func, idx int, ins mir.Ins) []int {
 // borrowUseKind classifies how a MIR instruction uses a candidate borrowed
 // projection local. Exhaustively matched with no wildcard arm so every new
 // MIR op must be classified explicitly before admission.
-type borrowUseKind = borrowRead{} | borrowMove{} | borrowBytesText{} | borrowCall{} | borrowSlotB{} | borrowSlotBC{} | borrowForbid{}
+type borrowUseKind = borrowRead{} | borrowMove{} | borrowBytesText{} | borrowCall{} | borrowSlotB{} | borrowSlotBC{} | borrowExt{} | borrowForbid{}
 
 // borrowUseMap classifies every mir.Named op for borrowed projection uses.
 // Any op whose result may share an operand's RC block without its own count
@@ -301,7 +304,7 @@ let borrowUseMap = Map[uint8, string]{
 	mir.OSliceTakeAt: "slotB", mir.OBytesAppendStr: "slotB", mir.OBytesAppendFrom: "slotBC", mir.OSliceGrow: "slotB",
 	mir.OSetField:    "forbid", mir.OSetIndex: "forbid", mir.OSetGlobal: "forbid", mir.OMapPut: "forbid",
 	mir.OLocalRef:    "forbid", mir.ORefField: "forbid", mir.ORefLoad: "forbid", mir.ORefStore: "forbid",
-	mir.OCall:        "call", mir.OCallValue: "forbid", mir.OCallClo: "forbid", mir.OIfaceCall: "forbid", mir.OExt: "forbid", mir.OCCall: "forbid",
+	mir.OCall:        "call", mir.OCallValue: "forbid", mir.OCallClo: "forbid", mir.OIfaceCall: "forbid", mir.OExt: "ext", mir.OCCall: "forbid",
 	mir.ORet:         "forbid", mir.OFail: "forbid",
 	mir.ODup:         "forbid", mir.ODrop: "forbid", mir.OShare: "forbid", mir.OIsUnique: "forbid",
 }
@@ -331,6 +334,9 @@ func borrowUseKindOf(op uint8) borrowUseKind {
 	if tag == "slotBC" {
 		return borrowSlotBC
 	}
+	if tag == "ext" {
+		return borrowExt
+	}
 	borrowForbid
 }
 
@@ -357,13 +363,133 @@ func borrowUseAllowed(funcs []mir.Func, mayPark []bool, f mir.Func, ins mir.Ins,
 		ins.A != d && ins.B == d
 	case borrowSlotBC:
 		ins.A != d && (ins.B == d || ins.C == d)
+	case borrowExt:
+		borrowReads(ins)
 	case borrowForbid:
 		false
 	}
 }
 
+// borrowReadingExterns is the closed set of runtime symbols (c rows of
+// std's native.externs) a lent value may be passed to. A symbol is here
+// only if its C body
+//   1. only reads its arguments: it writes no byte and moves no count;
+//   2. neither parks the task nor calls back into Ergo;
+//   3. keeps nothing: no argument is reachable from it once it returns,
+//      by its result or by a place it wrote.
+// ReadingExternsCarryNoArgumentOut refuses a name that is no c row, or
+// whose result could hold an argument. The bodies, in
+// compiler/nativert/ergo_std.c:
+//   ergo_std_find_substring     line 691
+//   ergo_std_count_substring    line 777
+//   ergo_std_ones_count64       line 451
+//   ergo_std_trailing_zeros64   line 458
+//   ergo_std_leading_zeros64    line 460
+let borrowReadingExterns = Map[string, bool]{
+	"ergo_std_find_substring":   true,
+	"ergo_std_count_substring":  true,
+	"ergo_std_ones_count64":     true,
+	"ergo_std_trailing_zeros64": true,
+	"ergo_std_leading_zeros64":  true,
+}
+
+// borrowReads reports whether ins calls a symbol of borrowReadingExterns.
+func borrowReads(ins mir.Ins) bool {
+	if ins.Op != mir.OExt {
+		return false
+	}
+	match borrowReadingExterns.Get(ins.S) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+}
+
+// borrowViewUse reports whether ins may read q when q is a view: a string
+// whose pointer stands inside its source's block, with no count in front
+// of it. It is narrower than borrowUseMap: an op that may count the block
+// its operand points at (a string OConv shares it) is refused, and a
+// callee takes a view only at a slot of viewArgs.
+func borrowViewUse(funcs []mir.Func, viewArgs [][]bool, ins mir.Ins, q int) bool {
+	let op = ins.Op
+	if op == mir.OLen || op == mir.OIndex || op == mir.OSub || op == mir.OStringBytes || op == mir.OBin || op == mir.OMove {
+		return true
+	}
+	if op == mir.OMapHas || op == mir.OMapGet || op == mir.OMapDelete || op == mir.OBytesAppendStr {
+		return ins.A != q
+	}
+	if op == mir.OCall {
+		for i, x in ins.Xs {
+			if x == q && !(mir.LentAt(funcs, ins, i) && i < viewArgs[ins.A].Len() && viewArgs[ins.A][i]) {
+				return false
+			}
+		}
+		return true
+	}
+	borrowReads(ins)
+}
+
+// borrowViewArgs is, for each function, which of its lent string
+// parameters may be given a view: a greatest fixpoint over the direct
+// calls, as Borrows is, of the parameters every instruction reads as
+// borrowViewUse allows. A parameter a function moves is none of these:
+// the move consumes it, so Borrows does not lend it.
+func borrowViewArgs(t mir.Table, funcs []mir.Func) [][]bool {
+	let n = funcs.Len()
+	let mut out = [][]bool{}
+	let mut callers = [][]int{}
+	for f in funcs {
+		let mut may = []bool{}
+		for q in 0..f.Params {
+			may = may.Append(mir.LentParam(f, q) && t.Types[f.Locals[q]].Kind == mir.KString)
+		}
+		out = out.Append(may)
+		callers = callers.Append([]int{})
+	}
+	let mut work = []int{}
+	for i, f in funcs {
+		for ins in f.Code {
+			if ins.Op == mir.OCall && ins.A >= 0 && ins.A < n && !endsWith(callers[ins.A], i) {
+				callers[ins.A] = callers[ins.A].Append(i)
+			}
+		}
+		if slices.Contains(out[i], true) {
+			work = work.Append(i)
+		}
+	}
+	let mut at = 0
+	for at < work.Len() {
+		let i = work[at]
+		at = at + 1
+		let mut dropped = false
+		for ins in funcs[i].Code {
+			for q in insUses(ins) {
+				if q >= 0 && q < out[i].Len() && out[i][q] && !borrowViewUse(funcs, out, ins, q) {
+					out[i][q] = false
+					dropped = true
+				}
+			}
+		}
+		if dropped {
+			for c in callers[i] {
+				if slices.Contains(out[c], true) {
+					work = work.Append(c)
+				}
+			}
+		}
+	}
+	out
+}
+
+// borrowDirectOpMayPark reports whether ins runs code that may park the
+// task: any extern but those of borrowReadingExterns, C, and a call
+// through a value.
 func borrowDirectOpMayPark(ins mir.Ins) bool {
 	let op = ins.Op
+	if borrowReads(ins) {
+		return false
+	}
 	op == mir.OExt || op == mir.OCCall || op == mir.OCallClo || op == mir.OCallValue || op == mir.OIfaceCall
 }
 
@@ -613,12 +739,13 @@ func borrowWrittenAt(funcs []mir.Func, f mir.Func, idx int, ins mir.Ins, candMas
 
 func borrowInferProgram(t mir.Table, funcs []mir.Func) []mir.Func {
 	let (mayPark, mayRefStore) = borrowCallSummaries(funcs)
+	let viewArgs = borrowViewArgs(t, funcs)
 	slices.Transform(funcs, func(f mir.Func) mir.Func {
-		mir.Func{..f, BorrowedLocals: borrowInferFunc(t, funcs, mayPark, mayRefStore, f)}
+		mir.Func{..f, BorrowedLocals: borrowInferFunc(t, funcs, mayPark, mayRefStore, viewArgs, f)}
 	})
 }
 
-func borrowInferFunc(t mir.Table, funcs []mir.Func, mayPark []bool, mayRefStore []bool, f mir.Func) []bool {
+func borrowInferFunc(t mir.Table, funcs []mir.Func, mayPark []bool, mayRefStore []bool, viewArgs [][]bool, f mir.Func) []bool {
 	let nl = f.Locals.Len()
 	if f.Code.Len() == 0 || nl <= f.Params {
 		return []bool{}
@@ -748,6 +875,9 @@ func borrowInferFunc(t mir.Table, funcs []mir.Func, mayPark []bool, mayRefStore 
 	}
 	let mut isRefLoad = newBoolVec(nl)
 	let mut isMove = newBoolVec(nl)
+	// isView[d]: d's pointer stands inside its source's block (a string's
+	// OSub, or a move of one).
+	let mut isView = newBoolVec(nl)
 	let mut anyCand = false
 	for d in f.Params..nl {
 		if !isCounted(t, f, d) || disq[d] || edgeUsed[d] || defCount[d] != 1 {
@@ -773,6 +903,13 @@ func borrowInferFunc(t mir.Table, funcs []mir.Func, mayPark []bool, mayRefStore 
 					src[d] = ins.A
 					anyCand = true
 				}
+			}
+		} else if op == mir.OSub {
+			if ins.A >= 0 && ins.A < nl && ins.A != d && t.Types[f.Locals[ins.A]].Kind == mir.KString {
+				cand[d] = true
+				src[d] = ins.A
+				isView[d] = true
+				anyCand = true
 			}
 		} else if op == mir.ORefLoad {
 			if ins.A >= 0 && ins.A < nl {
@@ -821,6 +958,13 @@ func borrowInferFunc(t mir.Table, funcs []mir.Func, mayPark []bool, mayRefStore 
 		if steps > nl {
 			cand[d] = false
 		}
+	}
+	for d in f.Params..nl {
+		let mut from = d
+		for cand[from] && isMove[from] && src[from] >= f.Params {
+			from = src[from]
+		}
+		isView[d] = cand[from] && isView[from]
 	}
 
 	let candMask = slices.Clone(cand)
@@ -951,6 +1095,9 @@ func borrowInferFunc(t mir.Table, funcs []mir.Func, mayPark []bool, mayRefStore 
 				if u >= 0 && u < nl && candMask[u] {
 					if !slices.Contains(usedCands, u) {
 						usedCands = usedCands.Append(u)
+					}
+					if isView[u] && !borrowViewUse(funcs, viewArgs, ins, u) {
+						candBadUse[u] = true
 					}
 					if ins.Op == mir.OMove {
 						if ins.D >= 0 && ins.D < nl && candMask[ins.D] && ins.D != u && f.Locals[ins.D] == f.Locals[u] {
@@ -2823,4 +2970,214 @@ law BytesTextBorrowsReadOnlyAndTakesForMove(seed uint8) {
 		assert rB.V.S == ""
 	}
 	true
+}
+
+// --- String part laws (AStringPartIsLentOnlyWhileItsSourceLives) ---
+
+// borrowPartTypes is the types of borrowPartFunc's locals from the first:
+// 0 a, 1 b, 2 s = a + b (the source), 3 lo = 1, 4 part = s[lo:], 5 n.
+let borrowPartTypes = []int{mir.TString, mir.TString, mir.TString, mir.TInt, mir.TString, mir.TInt}
+
+// borrowPartFunc is a function that makes the text s in a block of its
+// own, takes part = s[1:] and goes on as rest, over the locals more.
+func borrowPartFunc(more []int, rest []mir.Ins) mir.Func {
+	let head = []mir.Ins{
+		rcIns(mir.OStr, 0, 0, -1, -1),
+		rcIns(mir.OStr, 1, 1, -1, -1),
+		rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+		constIns(3, 1),
+		rcIns(mir.OSub, 4, 2, 3, -1),
+	}
+	mir.NewFunc("part.main", 0, borrowPartTypes.Concat(more), mir.TInt, []int{}, head.Concat(rest), 0)
+}
+
+func borrowPartProg(t mir.Table, funcs []mir.Func) mir.Program {
+	mir.Program{Types: t, Funcs: funcs, Strs: []string{"key", "=value", "a"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+func borrowPartRead(name string, locals []int, code []mir.Ins) mir.Func {
+	mir.Func{..mir.NewFunc(name, 1, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
+}
+
+func borrowPartFind(d int, s int, sub int) mir.Ins {
+	mir.Ins{..rcIns(mir.OExt, d, -1, -1, -1), Xs: []int{s, sub}, S: "ergo_std_find_substring"}
+}
+
+// borrowPartLent is a program whose main makes parts that are only read,
+// and those parts' locals:
+//   0: measured
+//   1: searched by a callee (strings.Index over its c row), and read by it
+//      through one more call
+//   2: sliced again, moved, and joined to another text
+//   3: part of a text a record holds, the record not named again
+//   4: part of a []byte lent as text (OBytesText), its first byte read
+func borrowPartLent(kind int) (mir.Program, []int) {
+	let mut t = mir.NewTable()
+	let ret = rcIns(mir.ORet, -1, 5, -1, -1)
+	if kind == 0 {
+		return (borrowPartProg(t, []mir.Func{borrowPartFunc([]int{}, []mir.Ins{rcIns(mir.OLen, 5, 4, -1, -1), ret})}), []int{4})
+	}
+	if kind == 1 {
+		let find = borrowPartRead("part.find", []int{mir.TString, mir.TString, mir.TInt, mir.TInt}, []mir.Ins{
+			rcIns(mir.OStr, 1, 2, -1, -1),
+			borrowPartFind(2, 0, 1),
+			callIns(3, 2, []int{0}),
+			rcIns(mir.OBin, 2, 2, 3, mir.BAdd),
+			rcIns(mir.ORet, -1, 2, -1, -1),
+		})
+		let size = borrowPartRead("part.size", []int{mir.TString, mir.TInt}, []mir.Ins{rcIns(mir.OLen, 1, 0, -1, -1), rcIns(mir.ORet, -1, 1, -1, -1)})
+		return (borrowPartProg(t, []mir.Func{borrowPartFunc([]int{}, []mir.Ins{callIns(5, 1, []int{4}), ret}), find, size}), []int{4})
+	}
+	if kind == 2 {
+		return (borrowPartProg(t, []mir.Func{borrowPartFunc([]int{mir.TString, mir.TString, mir.TString}, []mir.Ins{
+			rcIns(mir.OSub, 6, 4, 3, -1),
+			mkMove(7, 6),
+			rcIns(mir.OBin, 8, 7, 4, mir.BAdd),
+			rcIns(mir.OLen, 5, 8, -1, -1),
+			ret,
+		})}), []int{4, 6, 7})
+	}
+	if kind == 4 {
+		let u8 = mir.Int(&t, 1, false)
+		let bytes = mir.SliceOf(&t, u8)
+		return (borrowPartProg(t, []mir.Func{borrowPartFunc([]int{bytes, mir.TString, mir.TString, mir.TInt, u8}, []mir.Ins{
+			rcIns(mir.OStringBytes, 6, 4, -1, -1),
+			rcIns(mir.OBytesText, 7, 6, -1, -1),
+			rcIns(mir.OSub, 8, 7, 3, -1),
+			constIns(9, 0),
+			rcIns(mir.OIndex, 10, 8, 9, -1),
+			rcIns(mir.OConv, 5, 10, -1, -1),
+			ret,
+		})}), []int{4, 7, 8})
+	}
+	let rec = borrowRecType(&t, "PartRec", []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}})
+	(borrowPartProg(t, []mir.Func{borrowPartFunc([]int{rec, mir.TString, mir.TString}, []mir.Ins{
+		rcIns(mir.OLen, 5, 4, -1, -1),
+		mir.Ins{..rcIns(mir.ORec, 6, -1, -1, -1), Xs: []int{2}},
+		rcIns(mir.OField, 7, 6, 0, -1),
+		rcIns(mir.OSub, 8, 7, 3, -1),
+		rcIns(mir.OLen, 5, 8, -1, -1),
+		ret,
+	})}), []int{4, 7, 8})
+}
+
+let borrowPartOwnedKinds = 9
+
+// borrowPartOwned is a program whose main's part (local 4) must be a copy:
+//   0: stored in a record          1: put in a slice
+//   2: captured by a closure       3: given to a callee that returns it
+//   4: read after its source is written
+//   5: alive across an extern that may park
+//   6: lent to a callee that converts it, which counts the block a text's
+//      pointer stands at
+//   7: lent to a callee that lends it to 6's
+//   8: read by an extern that is not in borrowReadingExterns
+// The callees of 6 and 7 convert a text to a text: the emitted code
+// counts the block again, and interp's convertRC does not, so those runs
+// do not balance in interp and only what is lent is checked.
+func borrowPartOwned(kind int) mir.Program {
+	let mut t = mir.NewTable()
+	let ret = rcIns(mir.ORet, -1, 5, -1, -1)
+	let size = rcIns(mir.OLen, 5, 4, -1, -1)
+	if kind == 0 {
+		let rec = borrowRecType(&t, "PartRec", []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}})
+		return borrowPartProg(t, []mir.Func{borrowPartFunc([]int{rec}, []mir.Ins{size, mir.Ins{..rcIns(mir.ORec, 6, -1, -1, -1), Xs: []int{4}}, ret})})
+	}
+	if kind == 1 {
+		let strs = mir.SliceOf(&t, mir.TString)
+		return borrowPartProg(t, []mir.Func{borrowPartFunc([]int{strs}, []mir.Ins{mir.Ins{..rcIns(mir.OSlice, 6, -1, -1, -1), Xs: []int{4}}, rcIns(mir.OLen, 5, 6, -1, -1), ret})})
+	}
+	let read = borrowPartRead("part.size", []int{mir.TString, mir.TInt}, []mir.Ins{rcIns(mir.OLen, 1, 0, -1, -1), rcIns(mir.ORet, -1, 1, -1, -1)})
+	if kind == 2 {
+		let clo = mir.FuncOf(&t, []int{}, mir.TInt, false)
+		return borrowPartProg(t, []mir.Func{borrowPartFunc([]int{clo}, []mir.Ins{mir.Ins{..rcIns(mir.OClosure, 6, 1, -1, -1), Xs: []int{4}}, rcIns(mir.OCallClo, 5, 6, -1, -1), ret}), read})
+	}
+	if kind == 3 {
+		let id = mir.Func{..mir.NewFunc("part.id", 1, []int{mir.TString}, mir.TString, []int{}, []mir.Ins{rcIns(mir.ORet, -1, 0, -1, -1)}, 0), MutArgs: []bool{false}}
+		return borrowPartProg(t, []mir.Func{borrowPartFunc([]int{mir.TString}, []mir.Ins{callIns(6, 1, []int{4}), rcIns(mir.OLen, 5, 6, -1, -1), ret}), id})
+	}
+	if kind == 4 {
+		return borrowPartProg(t, []mir.Func{borrowPartFunc([]int{}, []mir.Ins{rcIns(mir.OStr, 2, 2, -1, -1), size, ret})})
+	}
+	if kind == 5 {
+		return borrowPartProg(t, []mir.Func{borrowPartFunc([]int{}, []mir.Ins{
+			mir.Ins{..rcIns(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_enter"},
+			mir.Ins{..rcIns(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_leave"},
+			size,
+			ret,
+		})})
+	}
+	let conv = borrowPartRead("part.conv", []int{mir.TString, mir.TString, mir.TInt}, []mir.Ins{rcIns(mir.OConv, 1, 0, -1, -1), rcIns(mir.OLen, 2, 1, -1, -1), rcIns(mir.ORet, -1, 2, -1, -1)})
+	if kind == 6 {
+		return borrowPartProg(t, []mir.Func{borrowPartFunc([]int{}, []mir.Ins{callIns(5, 1, []int{4}), ret}), conv})
+	}
+	if kind == 7 {
+		let pass = borrowPartRead("part.pass", []int{mir.TString, mir.TInt}, []mir.Ins{callIns(1, 2, []int{0}), rcIns(mir.ORet, -1, 1, -1, -1)})
+		return borrowPartProg(t, []mir.Func{borrowPartFunc([]int{}, []mir.Ins{callIns(5, 1, []int{4}), ret}), pass, conv})
+	}
+	borrowPartProg(t, []mir.Func{borrowPartFunc([]int{}, []mir.Ins{mir.Ins{..rcIns(mir.OExt, -1, -1, -1, -1), Xs: []int{4}, S: "ergo_io_print"}, size, ret})})
+}
+
+// AStringPartIsLentOnlyWhileItsSourceLives: a part of a text (OSub) that
+// is only read is a view: it is lent, nothing counts it, and its source
+// stays held through its last use, so the run keeps its value and
+// balances in both forms. A part that is kept, that outlives a write of
+// its source or a park, or that reaches a place that counts the block its
+// pointer stands at, is a copy.
+law AStringPartIsLentOnlyWhileItsSourceLives() {
+	for kind in 0..5 {
+		let (p, parts) = borrowPartLent(kind)
+		assert "\(kind): "+lentReport(p, []interp.V{}) == "\(kind): "
+		let out = Insert(p)
+		for q in parts {
+			assert "\(kind): \(q) \(mir.LentLocal(out.Funcs[0], q))" == "\(kind): \(q) true"
+			assert !slices.Contains(out.Funcs[0].UnwindSlots, q)
+		}
+	}
+	for kind in 0..borrowPartOwnedKinds {
+		let p = borrowPartOwned(kind)
+		if kind != 6 && kind != 7 {
+			assert "\(kind): "+lentReport(p, []interp.V{}) == "\(kind): "
+		}
+		assert "\(kind): \(mir.LentLocal(Insert(p).Funcs[0], 4))" == "\(kind): false"
+	}
+	true
+}
+
+// borrowStdRows is std's source folder, read only.
+let borrowStdRows = context needs os.TestAmbient { fs.Files: fs.NewTestStd() }
+
+// borrowScalarResults is the IR's types a result may have and hold no
+// argument: numbers and truth values.
+let borrowScalarResults = []string{"int", "uint64", "float64", "bool"}
+
+// ReadingExternsCarryNoArgumentOut: every symbol of borrowReadingExterns
+// is a c row of std's native.externs (one that leaves or is renamed fails
+// here), and no result of it is a text, a slice or any other type an
+// argument could leave in.
+test ReadingExternsCarryNoArgumentOut {
+	let text = with borrowStdRows {
+		fs.Files.ReadFile(externs.File) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+	}
+	let rows = externs.Parse(text) catch {
+	case externs.Malformed as m:
+		assert "line \(m.Line): \(m.Why)" == ""
+		return
+	}
+	for symbol, _ in borrowReadingExterns {
+		let mut found = false
+		for r in rows {
+			match r.Shape {
+			case externs.CRow as c:
+				if c.Symbol == symbol {
+					found = true
+					for x in c.Results {
+						assert "\(symbol) \(x) \(slices.Contains(borrowScalarResults, x))" == "\(symbol) \(x) true"
+					}
+				}
+			case _:
+			}
+		}
+		assert "\(symbol) \(found)" == "\(symbol) true"
+	}
 }
