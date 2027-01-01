@@ -285,6 +285,45 @@ func TestWorkspaceDiscoveryAgrees(t *testing.T) {
 	}
 }
 
+// TestWorkFileReadsNamesATask: a reads line may name a task that a task line
+// above it declares, as it names a gen. Stage 0 checks the line and drops
+// its paths; a gen's Reads hold its own lines' paths alone. It catches
+// stage0-reads-refuses-a-task, stage0-reads-takes-an-undeclared-name,
+// stage0-reads-of-a-task-land-on-the-first-gen and
+// stage0-reads-of-a-task-leave-the-root. An Ergo test cannot do this: the
+// subject is the Go parser, parseWorkFile, which no Ergo program can call
+// (the Ergo parser's rule has its law in compiler/driver). The cases are
+// concrete rows because the subject is whether a diagnostic is there. It is
+// deleted with stage 0.
+func TestWorkFileReadsNamesATask(t *testing.T) {
+	for _, c := range []struct{ text, gens string }{
+		{"version 3\ntask vet go vet ./...\nreads vet cmd go.mod\nreads vet internal\n", "[]"},
+		{"version 3\ntask vet go vet ./...\nreads vet .\n", "[]"},
+		{"version 3\ngen a go run ./x\ntask vet go vet ./...\nreads a d/e\nreads vet cmd\nreads a f\n", "[a[d/e f]]"},
+	} {
+		wf, err := parseWorkFile(c.text)
+		gens := []string{}
+		for _, g := range wf.gens {
+			gens = append(gens, fmt.Sprint(g.Name, g.Reads))
+		}
+		if err != nil || fmt.Sprint(gens) != c.gens {
+			t.Errorf("parseWorkFile(%q): gens and their reads %v, %v, want %s", c.text, gens, err, c.gens)
+		}
+	}
+	for _, c := range []struct{ text, want string }{
+		{"version 3\ntask vet go vet ./...\nreads ghost m\n", "ergo.work:3: reads ghost names no gen or task above it"},
+		// An env line above names the task; only a task line declares it.
+		{"version 3\nenv vet HOME\nreads vet m\ntask vet go vet ./...\n", "ergo.work:3: reads vet names no gen or task above it"},
+		{"version 3\nreads gate m\n", "ergo.work:2: reads gate names no gen or task above it"},
+		{"version 3\ntask vet go vet ./...\nreads vet\n", "ergo.work:3: reads takes a gen or task name and paths"},
+		{"version 3\ntask vet go vet ./...\nreads vet ../y\n", "ergo.work:3: reads ../y is not a clean slash-separated path below the workspace root"},
+	} {
+		if _, err := parseWorkFile(c.text); err == nil || err.Error() != c.want {
+			t.Errorf("parseWorkFile(%q): %v, want %q", c.text, err, c.want)
+		}
+	}
+}
+
 // TestWorkFileRefusesWhatItCannotRead is ergo.work's rule (build.md,
 // Workspace): an unknown key, a newer version, a missing version line and
 // a skip that is not a clean folder below the root fail, naming the line,
@@ -314,7 +353,7 @@ func TestWorkFileRefusesWhatItCannotRead(t *testing.T) {
 		{"version 3\ntask a a\n", "ergo.work:2: task a waits for a, which waits for it"},
 		{"version 1\ngen a go run ./x\n", "ergo.work:2: unknown key gen; version 1 knows skip"},
 		{"version 2\ngen a go run ./x\nenv a X\n", "ergo.work:3: unknown key env"},
-		{"version 2\nreads a x\ngen a go run ./x\n", "ergo.work:2: reads a names no gen above it"},
+		{"version 2\nreads a x\ngen a go run ./x\n", "ergo.work:2: reads a names no gen or task above it"},
 		{"version 2\ngen a go run ./x\ngen a go run ./y\n", "ergo.work:3: gen a is named twice"},
 		{"version 2\ngen A go run ./x\n", "ergo.work:2: gen takes a name"},
 		{"version 2\ngen a go run ./x\nreads a ../y\n", "ergo.work:3: reads ../y is not a clean"},
