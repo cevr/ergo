@@ -233,7 +233,7 @@ func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s
 	let sp = stackOf(*e)
 	let (slots, area) = planOf(c.P.Types, ps, if clo { 1 } else { 0 }, c.regs.args.Len())
 	let (moffs, wb) = if clo { (noMuts(ps), 0) } else { mutPlan(c.P.Types, c.P.Funcs[ins.A]) }
-	let dests = if wb > 0 { try callMutDests(*c, ins, moffs, at) } else { ins.Xs }
+	let dests = if wb > 0 { try callMutDests(c, ins, moffs, at) } else { ins.Xs }
 	let back = area + bufBytes(s)
 	let total = back + wb
 	subArea(*c, e, total)
@@ -408,13 +408,13 @@ func callMutFinals(c Ctx, moffs []int, xs []int) []int fails NotEmitted {
 // itself in the plain form, where the call writes the place it passed;
 // in the SSA form the call's new name for it, Outs[at] in order (mir's
 // mutLocals), the argument's old name left as it was.
-func callMutDests(c Ctx, ins mir.Ins, moffs []int, at int) []int fails NotEmitted {
+func callMutDests(c mut Ctx, ins mir.Ins, moffs []int, at int) []int fails NotEmitted {
 	let f = c.P.Funcs[c.fn]
 	if !f.SSA {
 		return ins.Xs
 	}
 	if at < 0 || at >= f.Outs.Len() {
-		return refuse(c, "call", "an SSA call of a function with mut parameters has no Outs")
+		return refuse(*c, "call", "an SSA call of a function with mut parameters has no Outs")
 	}
 	let outs = f.Outs[at]
 	let mut out = []int{}
@@ -422,7 +422,7 @@ func callMutDests(c Ctx, ins mir.Ins, moffs []int, at int) []int fails NotEmitte
 	for i, x in ins.Xs {
 		if i < moffs.Len() && moffs[i] >= 0 {
 			if k >= outs.Len() {
-				return refuse(c, "call", "an SSA call names \(outs.Len()) new names for its mut arguments")
+				return refuse(*c, "call", "an SSA call names \(outs.Len()) new names for its mut arguments")
 			}
 			out = out.Append(outs[k])
 			k = k + 1
@@ -431,7 +431,7 @@ func callMutDests(c Ctx, ins mir.Ins, moffs []int, at int) []int fails NotEmitte
 		}
 	}
 	if k != outs.Len() {
-		return refuse(c, "call", "an SSA call names \(outs.Len()) new names for \(k) mut arguments")
+		return refuse(*c, "call", "an SSA call names \(outs.Len()) new names for \(k) mut arguments")
 	}
 	out
 }
