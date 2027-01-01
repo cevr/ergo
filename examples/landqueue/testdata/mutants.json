@@ -649,6 +649,210 @@
       "killers": [
         "examples/landqueue/git:MergeCandidateRegeneratesDerivedOrRefusesUnstagedByName"
       ]
+    },
+    {
+      "name": "form-width-grows-without-a-bound",
+      "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
+      "file": "examples/landqueue/queue/form.ergo",
+      "decl": "WidthAfter",
+      "from": "math.Min(width+1, widest)",
+      "to": "width + 1",
+      "rule": "At most three groups run at once (GroupSizeAndWindowFollowThePastEnds).",
+      "killers": [
+        "examples/landqueue/queue:law:GroupSizeAndWindowFollowThePastEnds"
+      ]
+    },
+    {
+      "name": "form-red-takes-one-from-the-width",
+      "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
+      "file": "examples/landqueue/queue/form.ergo",
+      "decl": "WidthAfter",
+      "from": "math.Max(width/2, 1)",
+      "to": "math.Max(width-1, 1)",
+      "rule": "A red group halves the width: three becomes one (GroupSizeAndWindowFollowThePastEnds).",
+      "killers": [
+        "examples/landqueue/queue:law:GroupSizeAndWindowFollowThePastEnds"
+      ]
+    },
+    {
+      "name": "form-width-reaches-zero",
+      "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
+      "file": "examples/landqueue/queue/form.ergo",
+      "decl": "WidthAfter",
+      "from": "math.Max(width/2, 1)",
+      "to": "width / 2",
+      "rule": "At least one group runs (GroupSizeAndWindowFollowThePastEnds).",
+      "killers": [
+        "examples/landqueue/queue:law:GroupSizeAndWindowFollowThePastEnds"
+      ]
+    },
+    {
+      "name": "form-a-cut-halves-the-width",
+      "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
+      "file": "examples/landqueue/queue/form.ergo",
+      "decl": "WidthAfter",
+      "from": "\tcase GroupCut:\n\t\twidth",
+      "to": "\tcase GroupCut:\n\t\tmath.Max(width/2, 1)",
+      "rule": "A cut group says nothing about its heads and leaves the width (GroupSizeAndWindowFollowThePastEnds).",
+      "killers": [
+        "examples/landqueue/queue:law:GroupSizeAndWindowFollowThePastEnds"
+      ]
+    },
+    {
+      "name": "form-size-ignores-the-pass-rate",
+      "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
+      "file": "examples/landqueue/queue/form.ergo",
+      "decl": "GroupSize",
+      "from": "if n > smallest && p*2 >= j {",
+      "to": "if n > smallest {",
+      "rule": "The size falls with the share of past heads that passed (GroupSizeAndWindowFollowThePastEnds).",
+      "killers": [
+        "examples/landqueue/queue:law:GroupSizeAndWindowFollowThePastEnds"
+      ]
+    },
+    {
+      "name": "form-size-is-the-smallest-that-fits",
+      "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
+      "file": "examples/landqueue/queue/form.ergo",
+      "decl": "GroupSize",
+      "from": "\t\t\tsize = n",
+      "to": "\t\t\tsize = smallest",
+      "rule": "The size is the largest that fits, not the smallest (GroupSizeAndWindowFollowThePastEnds).",
+      "killers": [
+        "examples/landqueue/queue:law:GroupSizeAndWindowFollowThePastEnds"
+      ]
+    },
+    {
+      "name": "form-puts-a-once-red-head-among-others",
+      "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
+      "file": "examples/landqueue/queue/form.ergo",
+      "decl": "FormGroup",
+      "from": "!heads[0].WasRed && !w.WasRed",
+      "to": "!heads[0].WasRed",
+      "rule": "A head with a red behind it is passed over where it is not the first (GroupSizeAndWindowFollowThePastEnds).",
+      "killers": [
+        "examples/landqueue/queue:law:GroupSizeAndWindowFollowThePastEnds"
+      ]
+    },
+    {
+      "name": "form-a-once-red-first-head-takes-others",
+      "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
+      "file": "examples/landqueue/queue/form.ergo",
+      "decl": "FormGroup",
+      "from": "!heads[0].WasRed && !w.WasRed",
+      "to": "!w.WasRed",
+      "rule": "A first head with a red behind it goes alone (GroupSizeAndWindowFollowThePastEnds).",
+      "killers": [
+        "examples/landqueue/queue:law:GroupSizeAndWindowFollowThePastEnds"
+      ]
+    },
+    {
+      "name": "form-starves-a-once-red-head",
+      "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
+      "file": "examples/landqueue/queue/form.ergo",
+      "decl": "FormGroup",
+      "from": "if heads.Len() == 0 || !heads[0].WasRed && !w.WasRed && heads.Len() < size {",
+      "to": "if !w.WasRed && heads.Len() < size {",
+      "rule": "The first waiting head is always taken, so nobody starves (GroupSizeAndWindowFollowThePastEnds).",
+      "killers": [
+        "examples/landqueue/queue:law:GroupSizeAndWindowFollowThePastEnds"
+      ]
+    },
+    {
+      "name": "form-size-of-no-past-is-the-largest",
+      "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
+      "file": "examples/landqueue/queue/form.ergo",
+      "decl": "GroupSize",
+      "from": "\t\treturn smallest",
+      "to": "\t\treturn largest",
+      "rule": "With no past head the size is four (GroupSizeAndWindowFollowThePastEnds).",
+      "killers": [
+        "examples/landqueue/queue:law:GroupSizeAndWindowFollowThePastEnds"
+      ]
+    },
+    {
+      "name": "form-size-reads-more-heads-than-its-bound",
+      "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
+      "file": "examples/landqueue/queue/form.ergo",
+      "decl": "GroupSize",
+      "from": "judged > PastHeads || passed < 0",
+      "to": "passed < 0",
+      "rule": "More than 64 judged heads are refused, so no power overflows (GroupSizeAndWindowFollowThePastEnds).",
+      "killers": [
+        "examples/landqueue/queue:law:GroupSizeAndWindowFollowThePastEnds"
+      ]
+    },
+    {
+      "name": "form-size-reads-negative-passes",
+      "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
+      "file": "examples/landqueue/queue/form.ergo",
+      "decl": "GroupSize",
+      "from": "passed < 0 || passed > judged",
+      "to": "passed > judged",
+      "rule": "Negative passes are refused: their even powers would read as passes (GroupSizeAndWindowFollowThePastEnds).",
+      "killers": [
+        "examples/landqueue/queue:law:GroupSizeAndWindowFollowThePastEnds"
+      ]
+    },
+    {
+      "name": "form-size-reads-more-passes-than-judged",
+      "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
+      "file": "examples/landqueue/queue/form.ergo",
+      "decl": "GroupSize",
+      "from": "passed < 0 || passed > judged",
+      "to": "passed < 0",
+      "rule": "More passes than judged heads are refused (GroupSizeAndWindowFollowThePastEnds).",
+      "killers": [
+        "examples/landqueue/queue:law:GroupSizeAndWindowFollowThePastEnds"
+      ]
+    },
+    {
+      "name": "form-group-goes-past-its-size",
+      "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
+      "file": "examples/landqueue/queue/form.ergo",
+      "decl": "FormGroup",
+      "from": " && heads.Len() < size",
+      "to": "",
+      "rule": "A group holds at most its size (GroupSizeAndWindowFollowThePastEnds).",
+      "killers": [
+        "examples/landqueue/queue:law:GroupSizeAndWindowFollowThePastEnds"
+      ]
+    },
+    {
+      "name": "form-group-leaves-a-place-empty",
+      "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
+      "file": "examples/landqueue/queue/form.ergo",
+      "decl": "FormGroup",
+      "from": "heads.Len() < size",
+      "to": "heads.Len() < size-1",
+      "rule": "A group leaves a clean head only when it is full (GroupSizeAndWindowFollowThePastEnds).",
+      "killers": [
+        "examples/landqueue/queue:law:GroupSizeAndWindowFollowThePastEnds"
+      ]
+    },
+    {
+      "name": "form-loses-a-passed-over-head",
+      "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
+      "file": "examples/landqueue/queue/form.ergo",
+      "decl": "FormGroup",
+      "from": "\t\t\tleft = left.Append(w)",
+      "to": "\t\t\tif !w.WasRed {\n\t\t\t\tleft = left.Append(w)\n\t\t\t}",
+      "rule": "A head passed over keeps its place among the heads left (GroupSizeAndWindowFollowThePastEnds).",
+      "killers": [
+        "examples/landqueue/queue:law:GroupSizeAndWindowFollowThePastEnds"
+      ]
+    },
+    {
+      "name": "form-width-starts-at-three",
+      "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
+      "file": "examples/landqueue/queue/form.ergo",
+      "decl": "FirstWidth",
+      "from": "let FirstWidth = 2",
+      "to": "let FirstWidth = 3",
+      "rule": "The window starts at two groups (GroupSizeAndWindowFollowThePastEnds).",
+      "killers": [
+        "examples/landqueue/queue:law:GroupSizeAndWindowFollowThePastEnds"
+      ]
     }
   ]
 }
