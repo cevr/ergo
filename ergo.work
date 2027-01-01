@@ -108,6 +108,7 @@ after gate-full gate-model-runner
 after gate-full gate-model-sched
 after gate-full gate-model-scopes
 after gate-full gate-model-supervise
+after gate-full gate-model-tasklease
 after gate-full gate-model-uiboundary
 after gate-full gate-model-uiloop
 after gate-full gate-model-waiters
@@ -193,6 +194,7 @@ task gate-model-runner ./bin/ergo test models/runner --states 1200000 --skip-law
 task gate-model-sched ./bin/ergo test models/sched
 task gate-model-scopes ./bin/ergo test models/scopes
 task gate-model-supervise ./bin/ergo test models/supervise
+task gate-model-tasklease ./bin/ergo test models/tasklease
 task gate-model-uiboundary ./bin/ergo test models/uiboundary
 task gate-model-uiloop ./bin/ergo test models/uiloop
 task gate-model-waiters ./bin/ergo test models/waiters
@@ -231,6 +233,7 @@ memory gate-model-runner 16G
 memory gate-model-sched 16G
 memory gate-model-scopes 16G
 memory gate-model-supervise 16G
+memory gate-model-tasklease 16G
 memory gate-model-uiboundary 16G
 memory gate-model-uiloop 16G
 memory gate-model-waiters 16G
