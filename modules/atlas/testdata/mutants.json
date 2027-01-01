@@ -9135,9 +9135,45 @@
       "origin": "ATLAS-ONE-PROGRAM-DRAWS-THE-TUIS-DOCK-AND-STATUS-FROM-A-SERVED-DAEMON-AS-ITS-MODEL-SAYS-AT-40-80-AND-120-COLUMNS",
       "file": "modules/atlas/termstatus/frame.ergo",
       "decl": "ViewAt",
-      "from": "let room = cmp.Max(0, w.Rows-2)",
-      "to": "let room = if FrameCompact(w) { 5 } else { cmp.Max(0, w.Rows-2) }",
+      "from": "let room = cmp.Max(0, w.Rows-around)",
+      "to": "let room = if FrameCompact(w) { 5 } else { cmp.Max(0, w.Rows-around) }",
       "rule": "The opened compact dock shows the rows of the wide one, under the same cap of six.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDrawnDockIsTheModelsViewAtEveryWidth"
+      ]
+    },
+    {
+      "name": "atlas-dock-frame-session-hidden-when-nothing-counts",
+      "origin": "ATLAS-CONTINUE-AND-SESSION-OPEN-THE-TUI-ON-THE-LAST-OR-THE-NAMED-SESSION-OF-ITS-STORE-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "modules/atlas/termstatus/frame.ergo",
+      "decl": "DrawView",
+      "from": "\tif v.Count == 0 {\n\t\treturn head\n",
+      "to": "\tif v.Count == 0 {\n\t\treturn []string{}\n",
+      "rule": "The session's line is drawn when nothing counts too.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDrawnDockIsTheModelsViewAtEveryWidth"
+      ]
+    },
+    {
+      "name": "atlas-dock-frame-session-takes-no-room",
+      "origin": "ATLAS-CONTINUE-AND-SESSION-OPEN-THE-TUI-ON-THE-LAST-OR-THE-NAMED-SESSION-OF-ITS-STORE-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "modules/atlas/termstatus/frame.ergo",
+      "decl": "ViewAt",
+      "from": "let around = if d.Session == \"\" { 2 } else { 3 }",
+      "to": "let around = 2",
+      "rule": "The session's line takes a row's room on a low terminal, so no frame is higher than it.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDrawnDockIsTheModelsViewAtEveryWidth"
+      ]
+    },
+    {
+      "name": "atlas-dock-frame-session-line-not-cut",
+      "origin": "ATLAS-CONTINUE-AND-SESSION-OPEN-THE-TUI-ON-THE-LAST-OR-THE-NAMED-SESSION-OF-ITS-STORE-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "modules/atlas/termstatus/frame.ergo",
+      "decl": "DrawView",
+      "from": "[]string{text.Truncate(\"session \\(frameClean(v.Session))\", cols, \"…\")}",
+      "to": "[]string{\"session \\(frameClean(v.Session))\"}",
+      "rule": "The session's line is whole where it fits, else cut at the terminal's width.",
       "killers": [
         "modules/atlas/termstatus:law:TheDrawnDockIsTheModelsViewAtEveryWidth"
       ]

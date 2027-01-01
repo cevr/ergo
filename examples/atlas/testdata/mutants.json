@@ -105,8 +105,8 @@
       "name": "atlas-entry-server-starts-a-daemon",
       "origin": "ATLAS-WITH-NO-SUBCOMMAND-OPENS-THE-TUI-ON-A-DAEMON-IT-ATTACHES-TO-OR-STARTS-AS-OPENCODES-COMMAND-LINE-DOES",
       "file": "examples/atlas/cmd/atlas/entry.ergo",
-      "from": "\tentryAttach{URL: server}\n}\n\n// entryPiece",
-      "to": "\tentryOwn{Dir: \"\", StorePath: \"\", HasStoreFlag: false}\n}\n\n// entryPiece",
+      "from": "\tentryAttach{URL: server, Session: session}\n}\n\n// entryPiece",
+      "to": "\tentryOwn{Session: session, Dir: \"\", StorePath: \"\", HasStoreFlag: false}\n}\n\n// entryPiece",
       "rule": "--server URL attaches to that daemon and starts none (law NoSubcommandOpensTheTui).",
       "killers": [
         "examples/atlas/cmd/atlas:law:NoSubcommandOpensTheTui"
@@ -275,6 +275,116 @@
       "rule": "service status tells a store another daemon serves (exit 3) from one with no service (exit 1) (case service-tui).",
       "killers": [
         "examples/atlas:case:service-tui"
+      ]
+    },
+    {
+      "name": "atlas-continue-opens-an-archived-session",
+      "origin": "ATLAS-CONTINUE-AND-SESSION-OPEN-THE-TUI-ON-THE-LAST-OR-THE-NAMED-SESSION-OF-ITS-STORE-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/tui.ergo",
+      "from": "if !s.Archived && !s.Child {",
+      "to": "if !s.Child {",
+      "rule": "--continue skips an archived session (law AtlasOpensTheSessionItIsToldToContinue).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:AtlasOpensTheSessionItIsToldToContinue"
+      ]
+    },
+    {
+      "name": "atlas-continue-opens-a-child-session",
+      "origin": "ATLAS-CONTINUE-AND-SESSION-OPEN-THE-TUI-ON-THE-LAST-OR-THE-NAMED-SESSION-OF-ITS-STORE-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/tui.ergo",
+      "from": "if !s.Archived && !s.Child {",
+      "to": "if !s.Archived {",
+      "rule": "--continue skips a session that has a parent (law AtlasOpensTheSessionItIsToldToContinue).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:AtlasOpensTheSessionItIsToldToContinue"
+      ]
+    },
+    {
+      "name": "atlas-continue-opens-the-first-session",
+      "origin": "ATLAS-CONTINUE-AND-SESSION-OPEN-THE-TUI-ON-THE-LAST-OR-THE-NAMED-SESSION-OF-ITS-STORE-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/tui.ergo",
+      "from": "match try book.Read(made[i]) {",
+      "to": "match try book.Read(made[made.Len()-1-i]) {",
+      "rule": "--continue opens the session made last (law AtlasOpensTheSessionItIsToldToContinue).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:AtlasOpensTheSessionItIsToldToContinue"
+      ]
+    },
+    {
+      "name": "atlas-session-not-held-opens-the-tui",
+      "origin": "ATLAS-CONTINUE-AND-SESSION-OPEN-THE-TUI-ON-THE-LAST-OR-THE-NAMED-SESSION-OF-ITS-STORE-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/tui.ergo",
+      "from": "\t\t\tcase option.None:\n\t\t\t\treturn failExit(1, \"atlas: --session \\(n.ID): \\(read.Name) has no such session\")\n",
+      "to": "\t\t\tcase option.None:\n\t\t\t\tn.ID\n",
+      "rule": "A --session the store does not hold is refused before a daemon starts or a screen is drawn (law AtlasOpensTheSessionItIsToldToContinue).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:AtlasOpensTheSessionItIsToldToContinue"
+      ]
+    },
+    {
+      "name": "atlas-own-daemon-drops-the-session",
+      "origin": "ATLAS-CONTINUE-AND-SESSION-OPEN-THE-TUI-ON-THE-LAST-OR-THE-NAMED-SESSION-OF-ITS-STORE-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/tui.ergo",
+      "from": "{ try own(o, try tuiChosen(o.Session, fileBook)) }",
+      "to": "{ try own(o, try tuiChosen(entryNoSession, fileBook)) }",
+      "rule": "The session is chosen on the road to the TUI's own daemon too (law AtlasOpensTheSessionItIsToldToContinue).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:AtlasOpensTheSessionItIsToldToContinue"
+      ]
+    },
+    {
+      "name": "atlas-entry-takes-both-session-flags",
+      "origin": "ATLAS-CONTINUE-AND-SESSION-OPEN-THE-TUI-ON-THE-LAST-OR-THE-NAMED-SESSION-OF-ITS-STORE-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/entry.ergo",
+      "from": "\tif last && named != \"\" {\n",
+      "to": "\tif last && named != \"\" && server == \"none\" {\n",
+      "rule": "--continue beside --session is refused, both named (law NoSubcommandOpensTheTui).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:NoSubcommandOpensTheTui"
+      ]
+    },
+    {
+      "name": "atlas-entry-a-command-runs-past-a-session-flag",
+      "origin": "ATLAS-CONTINUE-AND-SESSION-OPEN-THE-TUI-ON-THE-LAST-OR-THE-NAMED-SESSION-OF-ITS-STORE-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/entry.ergo",
+      "from": "\tif rest[0] == \"remote\" {\n",
+      "to": "\tif rest[0] != \"\" {\n",
+      "rule": "A command that takes no session refuses the flag that chooses one, by name (law NoSubcommandOpensTheTui).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:NoSubcommandOpensTheTui"
+      ]
+    },
+    {
+      "name": "atlas-session-refused-leaves-a-store",
+      "origin": "ATLAS-CONTINUE-AND-SESSION-OPEN-THE-TUI-ON-THE-LAST-OR-THE-NAMED-SESSION-OF-ITS-STORE-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/tui.ergo",
+      "from": "fs.NewHost().Stat(path) catch {",
+      "to": "fs.NewHost().Stat(\"/\") catch {",
+      "rule": "A refused --session does not make a store that is not there (case continue-tui).",
+      "killers": [
+        "examples/atlas:case:continue-tui"
+      ]
+    },
+    {
+      "name": "atlas-daemon-calls-a-child-a-root",
+      "origin": "ATLAS-CONTINUE-AND-SESSION-OPEN-THE-TUI-ON-THE-LAST-OR-THE-NAMED-SESSION-OF-ITS-STORE-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/tui.ergo",
+      "from": "Child: t.ParentThreadID != json.Absent}",
+      "to": "Child: false}",
+      "rule": "--continue skips a child on a daemon's store as on a file (case continue-tui).",
+      "killers": [
+        "examples/atlas:case:continue-tui"
+      ]
+    },
+    {
+      "name": "atlas-tui-draws-no-chosen-session",
+      "origin": "ATLAS-CONTINUE-AND-SESSION-OPEN-THE-TUI-ON-THE-LAST-OR-THE-NAMED-SESSION-OF-ITS-STORE-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/tui.ergo",
+      "from": "termstatus.DrawSession(now, session)",
+      "to": "termstatus.DrawSession(now, \"\")",
+      "rule": "The TUI draws the session that was chosen (case continue-tui).",
+      "killers": [
+        "examples/atlas:case:continue-tui"
       ]
     }
   ]

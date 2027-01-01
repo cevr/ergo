@@ -63,3 +63,13 @@ Full text: hel wf10/research/ATLAS-REPORT-1223/report.md. Four of its facts were
   - The bound is checked between turns only; no budget per round; a raised bound resumes nothing.
   - Missing rows unchanged since Dec 18: logins other than OpenCode Go, keep-warm pings, reading and searching earlier sessions.
 - Fixed on Atlas's main since the last update: reasoning kept between tool turns; a blocked verdict can be answered; back-off on rate limits; a bound that stops finished work says so; cache reads not counted as fresh tokens; meter lines on live turns.
+- The command line's gaps after the background service and the session flags (Dec 24; [cli.md](../cli.md)):
+  - A bare `atlas` does not start a background service when none runs; OpenCode does. The user runs `atlas service start` first.
+  - The service has no configuration (`service get|set|unset`: hostname, port, env, disabled).
+  - `service restart` ends the service's shells; OpenCode hands them to the next server.
+  - A dock whose daemon has ended keeps its last frame and does not say that it cannot read it (read in the code of DrawDock, not run).
+  - A TUI opened on a session shows only the session's ID: no transcript, no composer. OpenCode opens the session itself.
+  - `atlas --continue` opens the session made last, not the one used last: the store keeps no time of a session's last change. OpenCode orders by it.
+  - `atlas --session ID` refuses an ID the store does not hold; OpenCode makes the session at the first prompt.
+  - No `--fork`: OpenCode's `run` and `mini` fork the session they continue.
+  - A unit's turns are no sessions of the store, so `--continue` never opens a unit's work.
