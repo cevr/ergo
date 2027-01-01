@@ -432,9 +432,10 @@ func JudgeOnHost(h LawHost, prog load.Program, root string, externs string, name
 
 // runnerJudgeCounted runs NativeRunner's test and law tiers with filter and
 // returns the judged cases along with the total obligations lowered and judged
-// (asserts.Judged + laws.Judged).
+// (asserts.Judged + laws.Judged). NativeRunner has no native tier behind it,
+// so the shared law step budget stays off (0).
 func runnerJudgeCounted(prog load.Program, root string, externs string, filter string) ([]backend.TestCase, int) fails backend.Refused {
-	let (cases, judged, _) = try runnerJudgeOn(prog, root, externs, filter, []string{}, option.None)
+	let (cases, judged, _, _) = try runnerJudgeOnBudgets(prog, root, externs, filter, []string{}, option.None, 0, 0)
 	(cases, judged)
 }
 
@@ -448,10 +449,17 @@ func runnerJudgeOn(prog load.Program, root string, externs string, filter string
 	(cases, judged, handOn)
 }
 
-// runnerJudgeOnBudget is runnerJudgeOn with an explicit interpreter step budget
-// (0 uses DefaultStepBudget) and work counts for collectCandidates and
-// judgeInterp.
+// runnerJudgeOnBudget is runnerJudgeOn with an explicit per-case interpreter
+// step budget (0 uses DefaultStepBudget), the second tier's shared law step
+// budget (defaultLawStepBudget), and work counts for collectCandidates,
+// judgeInterp, and interpreter steps.
 func runnerJudgeOnBudget(prog load.Program, root string, externs string, filter string, names []string, host option.Option[LawHost], stepBudget int) ([]backend.TestCase, int, HandedOn, lawsWorkCounts) fails backend.Refused {
+	try runnerJudgeOnBudgets(prog, root, externs, filter, names, host, stepBudget, defaultLawStepBudget)
+}
+
+// runnerJudgeOnBudgets is runnerJudgeOnBudget with explicit per-case and
+// shared per-law interpreter step budgets (0 disables the shared law budget).
+func runnerJudgeOnBudgets(prog load.Program, root string, externs string, filter string, names []string, host option.Option[LawHost], stepBudget int, lawStepBudget int) ([]backend.TestCase, int, HandedOn, lawsWorkCounts) fails backend.Refused {
 	let _ = testplan.CompileRegex("-k", filter) catch {
 	case testplan.PatternError as e:
 		return backend.Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
@@ -466,7 +474,7 @@ func runnerJudgeOnBudget(prog load.Program, root string, externs string, filter 
 	}
 	let loaded = Loaded{Program: prog, Targets: []string{root}, Rows: rows, StdDir: ""}
 	let budget = if stepBudget > 0 { stepBudget } else { DefaultStepBudget }
-	let opts = Options{..DefaultOptions(""), StepBudget: budget, RunNative: false, Filter: filter, Names: names, Host: host}
+	let opts = Options{..DefaultOptions(""), StepBudget: budget, LawStepBudget: lawStepBudget, RunNative: false, Filter: filter, Names: names, Host: host}
 	let scratch = fstest.NewMemory()
 	let asserts = with context { fs.Files: scratch, fs.Writes: scratch } {
 		RunAsserts(loaded, opts)
@@ -493,7 +501,7 @@ func runnerJudgeOnBudget(prog load.Program, root string, externs string, filter 
 		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Label, Outcome: runnerLawOutcome(r)})
 	}
 	out = out.Concat(runnerUnlistedCases(lawSum))
-	(out, asserts.Judged + lawSum.Judged, HandedOn{..handOn, Names: spent.Concat(handOn.Names)}, lawsWorkCounts{collectCandidates: lawSum.lawsCollectRuns, judgeInterp: lawSum.lawsInterpRuns})
+	(out, asserts.Judged + lawSum.Judged, HandedOn{..handOn, Names: spent.Concat(handOn.Names)}, lawsWorkCounts{collectCandidates: lawSum.lawsCollectRuns, judgeInterp: lawSum.lawsInterpRuns, interpSteps: lawSum.lawsInterpSteps})
 }
 
 // runnerHandOnTests is the name of each test of results the interpreter
@@ -724,7 +732,7 @@ func JudgeHandedOnNative(n NativeImageRunner, prog load.Program, root string, ha
 // counts for collectCandidates and judgeInterp.
 func runnerJudgeHandedOnCounted(n NativeImageRunner, prog load.Program, root string, handed HandedOn) ([]backend.TestCase, lawsWorkCounts) needs fs.Files | fs.Writes | exec.Runner {
 	if handed.entries.Len() == 0 {
-		return ([]backend.TestCase{}, lawsWorkCounts{collectCandidates: 0, judgeInterp: 0})
+		return ([]backend.TestCase{}, lawsWorkCounts{collectCandidates: 0, judgeInterp: 0, interpSteps: 0})
 	}
 	let loaded = Loaded{Program: prog, Targets: []string{root}, Rows: []nativert.Row{}, StdDir: ""}
 	let opts = n.runnerNativeOptions(handed.Names)
@@ -733,7 +741,7 @@ func runnerJudgeHandedOnCounted(n NativeImageRunner, prog load.Program, root str
 	for r in lawSum.Results {
 		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Label, Outcome: runnerLawNativeOutcome(r)})
 	}
-	(out.Concat(runnerUnlistedCases(lawSum)), lawsWorkCounts{collectCandidates: lawSum.lawsCollectRuns, judgeInterp: lawSum.lawsInterpRuns})
+	(out.Concat(runnerUnlistedCases(lawSum)), lawsWorkCounts{collectCandidates: lawSum.lawsCollectRuns, judgeInterp: lawSum.lawsInterpRuns, interpSteps: lawSum.lawsInterpSteps})
 }
 
 // runnerNativeOptions is the options JudgeNative judges the obligations
@@ -989,4 +997,181 @@ law HandedOnLawSkipsSecondCollectAndInterp(holds bool) {
 	case backend.CaseRefused | backend.CaseDisagree | backend.CaseUnlisted:
 		false
 	}
+}
+
+// runnerBudgetLoopProg builds a checked package p with one law Loop whose
+// domain has numCases cases (0..numCases-1), each executing iters loop
+// iterations and holding.
+func runnerBudgetLoopProg(iters int, numCases int) load.Program {
+	let src = "law Loop(x int where 0 <= x && x < \(numCases)) {\n\tlet mut s = 0\n\tfor i in 0..\(iters) {\n\t\ts = s + i\n\t}\n\ts >= 0 && x >= 0\n}\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+}
+
+// ALawsCasesShareOneStepBudget: over a drawn loop length, a drawn number of
+// cases and a small drawn law budget, the counted interpreter steps
+// (lawsWorkCounts.interpSteps) are at most the law's budget plus one case's
+// cost on both machines; a law that spends less is not handed on; a law whose
+// cases pass the budget with cases left is handed on; and with the law's
+// budget off, every case runs. It counts steps at small sizes and times nothing.
+// Mutant: laws-shared-budget-starts-again-each-case.
+law ALawsCasesShareOneStepBudget(iters int where 2 <= iters && iters <= 4, numCases int where 3 <= numCases && numCases <= 5, budgetPick int where 1 <= budgetPick && budgetPick <= 6) {
+	let oneProg = runnerBudgetLoopProg(iters, 1)
+	let (oneCases, _, oneHanded, oneWork) = runnerJudgeOnBudgets(oneProg, "p", "", "", []string{"Loop"}, option.None, 0, 0) catch {
+	case backend.Refused:
+		return false
+	}
+	let oneCase = oneWork.interpSteps
+	if oneCases.Len() != 1 || oneHanded.Names.Len() != 0 || oneCase <= 0 {
+		return false
+	}
+	let prog = runnerBudgetLoopProg(iters, numCases)
+	let (offCases, _, offHanded, offWork) = runnerJudgeOnBudgets(prog, "p", "", "", []string{"Loop"}, option.None, 0, 0) catch {
+	case backend.Refused:
+		return false
+	}
+	let fullSteps = offWork.interpSteps
+	let offHeld = offCases.Len() == 1 && offHanded.Names.Len() == 0 && match offCases[0].Outcome {
+	case backend.CasePass as p:
+		p.Note == "proved: all \(numCases) cases"
+	case _:
+		false
+	}
+	if !offHeld || fullSteps < numCases*oneCase {
+		return false
+	}
+	let lawBudget = if budgetPick == 1 {
+		oneCase / 2
+	} else if budgetPick == 2 {
+		oneCase
+	} else if budgetPick == 3 {
+		oneCase + oneCase/2
+	} else if budgetPick == 4 {
+		2 * oneCase
+	} else if budgetPick == 5 {
+		fullSteps - oneCase/2
+	} else {
+		fullSteps + oneCase
+	}
+	let (limCases, _, limHanded, limWork) = runnerJudgeOnBudgets(prog, "p", "", "", []string{"Loop"}, option.None, 0, lawBudget) catch {
+	case backend.Refused:
+		return false
+	}
+	if limCases.Len() != 1 || limWork.interpSteps > lawBudget+oneCase {
+		return false
+	}
+	if fullSteps <= lawBudget {
+		let held = match limCases[0].Outcome {
+		case backend.CasePass as p:
+			p.Note == "proved: all \(numCases) cases"
+		case _:
+			false
+		}
+		return limHanded.Names.Len() == 0 && held && limWork.interpSteps == fullSteps
+	}
+	if fullSteps-oneCase > lawBudget {
+		return limHanded.Names.Len() == 1 && limHanded.Names[0] == "Loop" && limWork.interpSteps > lawBudget
+	}
+	limHanded.Names.Len() == 0 && limWork.interpSteps == fullSteps
+}
+
+// runnerSameOutcome reports whether two TestCase outcomes match in kind, note,
+// reason, and counterexample input.
+func runnerSameOutcome(a backend.CaseOutcome, b backend.CaseOutcome) bool {
+	match a {
+	case backend.CasePass as pa:
+		match b {
+		case backend.CasePass as pb:
+			pa.Note == pb.Note
+		case _:
+			false
+		}
+	case backend.CaseFail as fa:
+		match b {
+		case backend.CaseFail as fb:
+			fa.Why == fb.Why && fa.At == fb.At
+		case _:
+			false
+		}
+	case backend.CaseRefused as ra:
+		match b {
+		case backend.CaseRefused as rb:
+			ra.Why == rb.Why
+		case _:
+			false
+		}
+	case backend.CaseDisagree as da:
+		match b {
+		case backend.CaseDisagree as db:
+			da.Why == db.Why
+		case _:
+			false
+		}
+	case backend.CaseUnlisted as ua:
+		match b {
+		case backend.CaseUnlisted as ub:
+			ua.Why == ub.Why
+		case _:
+			false
+		}
+	}
+}
+
+// AnEarlyHandOnKeepsTheInterpretersVerdict: with the scripted exec.Runner of
+// HandedOnLawSkipsSecondCollectAndInterp, over a law that holds or not and a
+// native run that answers held (0), false (1) or refused (2), the final
+// outcome equals the one with the law's budget off: a holding native run ends
+// the law without re-running judgeInterp, while any other native answer falls
+// back to judgeInterp with no law budget.
+// Mutant: laws-early-hand-on-takes-any-native-answer.
+law AnEarlyHandOnKeepsTheInterpretersVerdict(holds bool, nativeAnswer int where 0 <= nativeAnswer && nativeAnswer <= 2) {
+	let cond = if holds {
+		"s == 28"
+	} else if nativeAnswer == 0 {
+		"s == 28 && x != 0"
+	} else {
+		"s == 28 && x < 3"
+	}
+	let src = "law Check(x int where 0 <= x && x < 6) {\n\tlet mut s = 0\n\tfor i in 0..8 {\n\t\ts = s + i\n\t}\n\t" + cond + "\n}\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let (offCases, _, offHanded, _) = runnerJudgeOnBudgets(prog, "p", "", "", []string{"Check"}, option.None, 0, 0) catch {
+	case backend.Refused:
+		return false
+	}
+	if offCases.Len() != 1 || offHanded.Names.Len() != 0 {
+		return false
+	}
+	let (tier2Cases, _, handed, _) = runnerJudgeOnBudgets(prog, "p", "", "", []string{"Check"}, option.None, 0, 1) catch {
+	case backend.Refused:
+		return false
+	}
+	if tier2Cases.Len() != 1 {
+		return false
+	}
+	if !holds && nativeAnswer == 0 {
+		return handed.Names.Len() == 0 && runnerSameOutcome(tier2Cases[0].Outcome, offCases[0].Outcome)
+	}
+	if handed.Names.Len() != 1 || handed.Names[0] != "Check" {
+		return false
+	}
+	let scratch = fstest.NewMemory()
+	let cmd = nativeDefaultBound.nodeCommand("/native/law_0", 1, 6)
+	let script = if nativeAnswer == 0 {
+		exec.Script{Results: Map[string, exec.Result]{}.Put(exec.Key(cmd), exec.Result{Status: 0, Stdout: "0\n", Stderr: ""})}
+	} else if nativeAnswer == 1 {
+		exec.Script{Results: Map[string, exec.Result]{}.Put(exec.Key(cmd), exec.Result{Status: 0, Stdout: "6\n", Stderr: ""})}
+	} else {
+		exec.Script{Results: Map[string, exec.Result]{}}
+	}
+	let runner = NativeImageRunner{NativeDir: "/native", RuntimeObjs: [][]byte{}, Seed: uint64(1), Host: option.None, Links: []driver.CLink{}}
+	let (tier3Cases, tier3Work) = with context { fs.Files: scratch, fs.Writes: scratch, exec.Runner: script } {
+		runner.runnerJudgeHandedOnCounted(prog, "p", handed)
+	}
+	if tier3Cases.Len() != 1 {
+		return false
+	}
+	let wantFallback = nativeAnswer != 0
+	let fallbackOk = if wantFallback { tier3Work.judgeInterp == 1 } else { tier3Work.judgeInterp == 0 }
+	fallbackOk && runnerSameOutcome(tier3Cases[0].Outcome, offCases[0].Outcome)
 }

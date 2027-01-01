@@ -36,6 +36,20 @@ let VCrash = 4
 // DefaultStepBudget is the interpreter instruction cap per law case.
 let DefaultStepBudget = 2000000
 
+// defaultLawStepBudget is the interpreter instruction cap shared across all
+// cases of one law on both machines together (pre-SSA and SSA), set when the
+// second tier runs with a native tier behind it. Chosen at 8,000,000 (~144B–159B
+// CPU instructions at ~18–20K instr/step) so it stays above the compile+link
+// cost of a law image on check packages and avoids regressing cheap Tier-2
+// laws while still cutting multi-hundred-million-step laws ~9–11x. After a
+// case whose cumulative steps pass this budget with cases remaining (and with
+// no host tape entries and no ambient folder), the law is handed on early to
+// its native run. What is given up: the comparison of the SSA machine with the
+// pre-SSA machine stops after the budget for the cases left (that comparison
+// looks for a compiler defect; the native run judges the law itself over every
+// case, and oracle runs with LawStepBudget == 0 keep the comparison whole).
+let defaultLawStepBudget = 8000000
+
 // lawsBudgetMsg is the interpreter's defect of a case that spent its step
 // budget (interp.Run's and the counted run's).
 let lawsBudgetMsg = "nb2 interp: step budget spent"
@@ -216,23 +230,34 @@ type Options {
 	// the package under test): a law's image is linked by the plan they make
 	// with the program's closure (lawsImagePlan), as ergo build links it.
 	Links []driver.CLink,
+	// LawStepBudget, when positive, caps the total interpreter steps across
+	// all cases of one law on both machines together (pre-SSA and SSA),
+	// beside StepBudget per case. Off (0) by default so RunLoadedInterp and
+	// the package's own oracles keep the full SSA vs pre-SSA comparison;
+	// set where the second tier starts (runnerJudgeOnBudget). Past this
+	// budget with cases left (when no host tape entries were recorded and
+	// no ambient folder is taken), the law is handed on early to its native
+	// run, stopping the SSA vs pre-SSA comparison for the remaining cases
+	// while the native run judges the law over every case.
+	LawStepBudget int,
 }
 
 // DefaultOptions returns the standard deterministic law oracle options.
 func DefaultOptions(nativeDir string) Options {
 	Options{
-		Seed:        uint64(1),
-		SeededCases: DefaultSeededCases,
-		StepBudget:  DefaultStepBudget,
-		NativeDir:   nativeDir,
-		RuntimeObjs: [][]byte{},
-		RunNative:   true,
-		Store:       option.None,
-		Fresh:       false,
-		Filter:      "",
-		Names:       []string{},
-		Host:        option.None,
-		Links:       []driver.CLink{},
+		Seed:          uint64(1),
+		SeededCases:   DefaultSeededCases,
+		StepBudget:    DefaultStepBudget,
+		NativeDir:     nativeDir,
+		RuntimeObjs:   [][]byte{},
+		RunNative:     true,
+		Store:         option.None,
+		Fresh:         false,
+		Filter:        "",
+		Names:         []string{},
+		Host:          option.None,
+		Links:         []driver.CLink{},
+		LawStepBudget: 0,
 	}
 }
 
@@ -301,6 +326,9 @@ type Summary {
 	lawsCollectRuns int,
 	// lawsInterpRuns counts judgeInterp executions made by this run.
 	lawsInterpRuns int,
+	// lawsInterpSteps counts interpreter steps spent across both machines
+	// (pre-SSA and SSA) by judgeInterp during this run.
+	lawsInterpSteps int,
 }
 
 // UnlistedRun is a run of package Pkg, by its name and label, that the Go
@@ -2342,9 +2370,27 @@ func planLaw(lp loweredLaw, refs Map[string, RefinedType], cand candidate, opts 
 	(option.Some[InputPlan]{Value: plan}, base)
 }
 
+// lawsStepsSpent is the interpreter steps a run with budget steps spent when
+// left remains on the machine (negative left means the step budget was spent).
+func lawsStepsSpent(steps int, left int) int {
+	if left < 0 {
+		return steps
+	}
+	if left > steps {
+		return 0
+	}
+	steps - left
+}
+
 // judgeInterp judges one planned law on mir-interp (pre-SSA and verified
-// SSA), returning the judged program its native tiers share when it holds.
-func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[string, RefinedType], cand candidate, opts Options) (LawResult, option.Option[judgedProgram]) {
+// SSA), returning the judged program its native tiers share when it holds,
+// the interpreter steps spent across both machines, and whether the law was
+// handed on early by its shared step budget (LawStepBudget). When an early
+// hand-on fires, comparison of the SSA machine with the pre-SSA machine stops
+// for the remaining cases (that comparison looks for a compiler defect; the
+// native run judges the law itself over every case, and oracle runs with
+// LawStepBudget == 0 keep the comparison whole).
+func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[string, RefinedType], cand candidate, opts Options) (LawResult, option.Option[judgedProgram], int, bool) {
 	let base = lawBase(cand)
 	let (judged, folders) = casefolderProgram(prog)
 	let probed = caseProbeProg(judged)
@@ -2352,10 +2398,12 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 	for fi in 0..ssa.Funcs.Len() {
 		let errs = mir.Verify(ssa, fi)
 		if errs.Len() > 0 {
-			return (LawResult{..base, InterpStatus: VDisagree, InterpWhy: "ssa invalid: " + errs[0], NativeWhy: "ssa invalid", NativeLane: LaneOfCause("ssa invalid"), RCWhy: "ssa invalid", RCLane: LaneOfCause("ssa invalid")}, option.None)
+			return (LawResult{..base, InterpStatus: VDisagree, InterpWhy: "ssa invalid: " + errs[0], NativeWhy: "ssa invalid", NativeLane: LaneOfCause("ssa invalid"), RCWhy: "ssa invalid", RCLane: LaneOfCause("ssa invalid")}, option.None, 0, false)
 		}
 	}
 	let steps = if opts.StepBudget <= 0 { DefaultStepBudget } else { opts.StepBudget }
+	let lawBudget = opts.LawStepBudget
+	let mut lawSteps = 0
 	let mut ran = 0
 	let mut preSometimes = NewSometimesTracker(cand.sometimesSites)
 	let mut ssaSometimes = NewSometimesTracker(cand.sometimesSites)
@@ -2373,15 +2421,16 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 		// has removed the case's folder before it returns, a run that spent
 		// the budget included.
 		let r = folders.casefolderRun(&mPre, &preInited, reuseInits, args, steps, opts.Host, &folder)
+		lawSteps = lawSteps + lawsStepsSpent(steps, mPre.Steps)
 		match lawsHandOnOf(r) {
 		case option.Some as h:
-			return (lawsHandOnResult(base, plan, ran, r.Msg, h.Value), option.Some{Value: judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}})
+			return (lawsHandOnResult(base, plan, ran, r.Msg, h.Value), option.Some{Value: judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}}, lawSteps, false)
 		case option.None:
 		}
 		if isInterpRefusal(r) {
 			let k = CauseKey(r.Msg)
 			let ln = LaneOfCause(r.Msg)
-			return (LawResult{..base, Exhaustive: plan.Exhaustive, CasesRun: ran, InterpStatus: VRefused, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln}, option.None)
+			return (LawResult{..base, Exhaustive: plan.Exhaustive, CasesRun: ran, InterpStatus: VRefused, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln}, option.None, lawSteps, false)
 		}
 		if isInterpDisagree(r) {
 			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
@@ -2402,6 +2451,8 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 					RCLane:       LaneOfCause("interp disagreed"),
 				},
 				option.None,
+				lawSteps,
+				false,
 			)
 		}
 		RecordSometimesHits(&preSometimes, mPre.SometimesHits)
@@ -2428,17 +2479,20 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 					RCLane:       LaneOfCause("interp disagreed"),
 				},
 				option.None,
+				lawSteps,
+				false,
 			)
 		}
 		// The SSA machine replays the pre-SSA machine's tape: the host
 		// operations of this case are asked once, by the pre-SSA run.
 		let _ = lawsSyncTape(&mSsa.Tape, &mPre.Tape)
 		let rs = runInterpCase(&mSsa, &ssaInited, reuseInits, folders.casefolderArgs(args, folder), steps)
+		lawSteps = lawSteps + lawsStepsSpent(steps, mSsa.Steps)
 		// An SSA run that spent the budget where the pre-SSA run ended has
 		// no answer to differ by: the law is refused with the budget.
 		match lawsHandOnOf(rs) {
 		case option.Some as h:
-			return (lawsHandOnResult(base, plan, ran, rs.Msg, h.Value), option.Some{Value: judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}})
+			return (lawsHandOnResult(base, plan, ran, rs.Msg, h.Value), option.Some{Value: judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}}, lawSteps, false)
 		case option.None:
 		}
 		if isInterpDisagree(rs) || isInterpRefusal(rs) {
@@ -2460,6 +2514,8 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 					RCLane:       LaneOfCause("ssa disagreed"),
 				},
 				option.None,
+				lawSteps,
+				false,
 			)
 		}
 		RecordSometimesHits(&ssaSometimes, mSsa.SometimesHits)
@@ -2486,7 +2542,12 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 					RCLane:       LaneOfCause("ssa disagreed"),
 				},
 				option.None,
+				lawSteps,
+				false,
 			)
+		}
+		if lawBudget > 0 && lawSteps > lawBudget && ran < plan.Cases.Len() && mPre.Tape.Len() == 0 && !folders.casefolderTakesAmbient() {
+			return (lawsHandOnResult(base, plan, ran, lawsBudgetMsg, HandOnStepBudget), option.Some{Value: judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}}, lawSteps, true)
 		}
 	}
 	let (preSomeMsg, preSomeOk) = CheckSometimes(preSometimes, ran)
@@ -2504,6 +2565,8 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 				RCLane:       LaneOfCause("interp disagreed"),
 			},
 			option.None,
+			lawSteps,
+			false,
 		)
 	}
 	let (ssaSomeMsg, ssaSomeOk) = CheckSometimes(ssaSometimes, ran)
@@ -2521,11 +2584,13 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 				RCLane:       LaneOfCause("ssa disagreed"),
 			},
 			option.None,
+			lawSteps,
+			false,
 		)
 	}
 	if folders.casefolderTakesAmbient() {
 		let w = casefolderNativeWhy
-		return (LawResult{..base, Exhaustive: plan.Exhaustive, CasesRun: ran, InterpStatus: VHolds, NativeWhy: w, NativeLane: LaneOfCause(w), RCWhy: w, RCLane: LaneOfCause(w)}, option.None)
+		return (LawResult{..base, Exhaustive: plan.Exhaustive, CasesRun: ran, InterpStatus: VHolds, NativeWhy: w, NativeLane: LaneOfCause(w), RCWhy: w, RCLane: LaneOfCause(w)}, option.None, lawSteps, false)
 	}
 	(
 		LawResult{
@@ -2535,6 +2600,8 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 			InterpStatus: VHolds,
 		},
 		option.Some{Value: judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}},
+		lawSteps,
+		false,
 	)
 }
 
@@ -2661,6 +2728,7 @@ func summarize(results []LawResult) Summary {
 		Unlisted:          []UnlistedRun{},
 		lawsCollectRuns:   0,
 		lawsInterpRuns:    0,
+		lawsInterpSteps:   0,
 	}
 }
 
@@ -2883,12 +2951,20 @@ func judgeCached(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.P
 // when lowering, planning, or the verdict cache ended the law before
 // interpretation.
 func lawsJudgeCached(loaded mut Loaded, pbCache mut fromcheck.Pb, memberCache mut selflawsMemberCache, memberPb mut fromcheck.Pb, refs mut Map[string, RefinedType], cand candidate, opts Options, full bool) (LawResult, option.Option[judgedProgram], int) {
+	let (r, jp, ranInterp, _, _) = lawsJudgeCachedBudgeted(&loaded, &pbCache, &memberCache, &memberPb, &refs, cand, opts, full)
+	(r, jp, ranInterp)
+}
+
+// lawsJudgeCachedBudgeted is lawsJudgeCached that also returns the interpreter
+// steps spent across both machines and whether judgeInterp handed the law on
+// early via its shared LawStepBudget.
+func lawsJudgeCachedBudgeted(loaded mut Loaded, pbCache mut fromcheck.Pb, memberCache mut selflawsMemberCache, memberPb mut fromcheck.Pb, refs mut Map[string, RefinedType], cand candidate, opts Options, full bool) (LawResult, option.Option[judgedProgram], int, int, bool) {
 	let (r0, lpOpt) = lowerLaw(&loaded, &pbCache, &memberCache, &memberPb, cand)
 	let lp = match lpOpt {
 	case option.Some as lpv:
 		lpv.Value
 	case option.None:
-		return (r0, option.None, 0)
+		return (r0, option.None, 0, 0, false)
 	}
 	let (planOpt, pr0) = match lawsPatternWhere(loaded.Program, *refs, cand) {
 	case option.Some as pw:
@@ -2900,19 +2976,19 @@ func lawsJudgeCached(loaded mut Loaded, pbCache mut fromcheck.Pb, memberCache mu
 	case option.Some as pv:
 		pv.Value
 	case option.None:
-		return (pr0, option.None, 0)
+		return (pr0, option.None, 0, 0, false)
 	}
 	match lawCacheVerdict(opts, lp.prog, plan, cand, full) {
 	case option.Some as cv:
 		if full {
-			return (cachedFullResult(r0, cv.Value), option.None, 0)
+			return (cachedFullResult(r0, cv.Value), option.None, 0, 0, false)
 		}
-		return (cachedInterpResult(r0, cv.Value), option.None, 0)
+		return (cachedInterpResult(r0, cv.Value), option.None, 0, 0, false)
 	case option.None:
 	}
-	let (r, jp) = judgeInterp(lp.prog, plan, lp.paramTypes, *refs, cand, opts)
+	let (r, jp, spentSteps, early) = judgeInterp(lp.prog, plan, lp.paramTypes, *refs, cand, opts)
 	recordLawVerdict(opts, lp.prog, plan, cand, "interp", r)
-	(r, jp, 1)
+	(r, jp, 1, spentSteps, early)
 }
 
 // judgeNative fills r's native and rc verdicts by running the counted native
@@ -2957,18 +3033,25 @@ func judgeNative(r0 LawResult, jp judgedProgram, cand candidate, opts Options, t
 	r
 }
 
-// lawsBudgetNative is r0, a law the interpreter handed on (HandOn), judged by its native run over the planned cases: held, false at a case
-// (or a panic), or refused with the native refusal or a death by the run's
-// bound. The rc tier is not run: it checks the native route against a held
-// interpreter verdict, and there is none. A law whose cases take a test folder
-// runs confined to one (casefolderNative).
-func lawsBudgetNative(r0 LawResult, jp judgedProgram, cand candidate, opts Options, plan backend.HostedPlan, tag string) LawResult needs fs.Writes | exec.Runner {
-	let nr = if casefolderAmbientAt(jp.prog) >= 0 {
+// lawsBudgetNativeRun executes the native image of a handed-on law over its
+// planned cases, confining a law whose cases take a test folder to one
+// (casefolderNative).
+func lawsBudgetNativeRun(jp judgedProgram, cand candidate, opts Options, plan backend.HostedPlan, tag string) NativeResult needs fs.Writes | exec.Runner {
+	if casefolderAmbientAt(jp.prog) >= 0 {
 		casefolderNative(jp, cand.sometimesSites, opts, plan, tag)
 	} else {
 		RunNativeLinked(jp.prog, jp.prog.Entry, jp.plan.Cases, cand.sometimesSites, plan, opts.RuntimeObjs, opts.NativeDir, tag, func() string { "" })
 	}
-	lawsBudgetVerdict(r0, nr, jp, cand)
+}
+
+// lawsBudgetNative is r0, a law the interpreter handed on (HandOn), judged by
+// its native run over the planned cases: held, false at a case (or a panic), or
+// refused with the native refusal or a death by the run's bound. The rc tier is
+// not run: it checks the native route against a held interpreter verdict, and
+// there is none. A law whose cases take a test folder runs confined to one
+// (casefolderNative).
+func lawsBudgetNative(r0 LawResult, jp judgedProgram, cand candidate, opts Options, plan backend.HostedPlan, tag string) LawResult needs fs.Writes | exec.Runner {
+	lawsBudgetVerdict(r0, lawsBudgetNativeRun(jp, cand, opts, plan, tag), jp, cand)
 }
 
 // lawsBudgetVerdict is r0, a law the interpreter handed on, with the verdict
@@ -3105,6 +3188,7 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 	let mut unlisted = []UnlistedRun{}
 	let mut judged = 0
 	let mut interpRuns = 0
+	let mut interpSteps = 0
 	if selected.Len() > 0 {
 		let mut loadedMut = loaded
 		let mut refs = refs0
@@ -3115,8 +3199,9 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 		let imagePlan = lawsImagePlan(loaded, opts)
 		for i, c in selected {
 			judged = judged + 1
-			let (r1, jpOpt, ranInterp) = lawsJudgeCached(&loadedMut, &pbCache, &memberCache, &memberPb, &refs, c, opts, opts.RunNative)
+			let (r1, jpOpt, ranInterp, spentSteps, _) = lawsJudgeCachedBudgeted(&loadedMut, &pbCache, &memberCache, &memberPb, &refs, c, opts, opts.RunNative)
 			interpRuns = interpRuns + ranInterp
+			interpSteps = interpSteps + spentSteps
 			let mut r = r1
 			if opts.RunNative && !r.Cached && r.InterpStatus == VRefused {
 				// A law whose case spent the step budget is judged by its
@@ -3147,22 +3232,28 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 		}
 		results = results.Append(refusedResult(lo))
 	}
-	Summary{..summarize(results), Judged: judged, Unlisted: unlisted, lawsCollectRuns: 1, lawsInterpRuns: interpRuns}
+	Summary{..summarize(results), Judged: judged, Unlisted: unlisted, lawsCollectRuns: 1, lawsInterpRuns: interpRuns, lawsInterpSteps: interpSteps}
 }
 
-// lawsWorkCounts counts collectCandidates and judgeInterp executions across
-// Tier-2 hand-on and Tier-3 native judging (HandedOnLawSkipsSecondCollectAndInterp).
+// lawsWorkCounts counts collectCandidates executions, judgeInterp executions,
+// and interpreter steps spent across both machines (pre-SSA and SSA) during
+// Tier-2 hand-on and Tier-3 native judging.
 type lawsWorkCounts {
 	collectCandidates int,
 	judgeInterp       int,
+	interpSteps       int,
 }
 
 // lawsHandedOnEntry holds the already-lowered program, candidate, and
 // interpreter result of one law the interpreter handed on to the compiled tier.
+// early is true when the hand-on came from the law's shared step budget
+// (LawStepBudget) rather than a single case spending its own budget or needing
+// a compiled run.
 type lawsHandedOnEntry {
-	res  LawResult,
-	jp   judgedProgram,
-	cand candidate,
+	res   LawResult,
+	jp    judgedProgram,
+	cand  candidate,
+	early bool,
 }
 
 // HandedOn is the batch of laws the interpreter handed on to the compiled tier
@@ -3188,9 +3279,11 @@ func lawsRunLoadedInterp(loaded Loaded, opts Options) (Summary, HandedOn) {
 	let (selected, keep) = sel.selflawsSelect(cands)
 	let mut results = []LawResult{}
 	let mut jps = []option.Option[judgedProgram]{}
+	let mut earlies = []bool{}
 	let mut unlisted = []UnlistedRun{}
 	let mut judged = 0
 	let mut interpRuns = 0
+	let mut interpSteps = 0
 	let mut handedNames = []string{}
 	let mut handedEntries = []lawsHandedOnEntry{}
 	let mut refs = refs0
@@ -3202,10 +3295,12 @@ func lawsRunLoadedInterp(loaded Loaded, opts Options) (Summary, HandedOn) {
 		let mut memberPb = fromcheck.NewPb(load.EmptyProgram(), true)
 		for c in selected {
 			judged = judged + 1
-			let (r, jpOpt, ranInterp) = lawsJudgeCached(&loadedMut, &pbCache, &memberCache, &memberPb, &refs, c, opts, false)
+			let (r, jpOpt, ranInterp, spentSteps, early) = lawsJudgeCachedBudgeted(&loadedMut, &pbCache, &memberCache, &memberPb, &refs, c, opts, false)
 			interpRuns = interpRuns + ranInterp
+			interpSteps = interpSteps + spentSteps
 			results = results.Append(r)
 			jps = jps.Append(jpOpt)
+			earlies = earlies.Append(early)
 		}
 		for i, r in results {
 			if i >= keep {
@@ -3221,7 +3316,7 @@ func lawsRunLoadedInterp(loaded Loaded, opts Options) (Summary, HandedOn) {
 				match jps[i] {
 				case option.Some as jp:
 					handedNames = handedNames.Append(r.Name)
-					handedEntries = handedEntries.Append(lawsHandedOnEntry{res: r, jp: jp.Value, cand: selected[i]})
+					handedEntries = handedEntries.Append(lawsHandedOnEntry{res: r, jp: jp.Value, cand: selected[i], early: earlies[i]})
 				case option.None:
 				}
 			case option.None:
@@ -3240,15 +3335,20 @@ func lawsRunLoadedInterp(loaded Loaded, opts Options) (Summary, HandedOn) {
 	let seed = if opts.Seed == uint64(0) { uint64(1) } else { opts.Seed }
 	let handedRefs = if handedEntries.Len() > 0 { refs } else { Map[string, RefinedType]{} }
 	let handed = HandedOn{Names: handedNames, entries: handedEntries, refs: handedRefs, seed: seed, stepBudget: opts.StepBudget}
-	(Summary{..summarize(results), Judged: judged, Unlisted: unlisted, lawsCollectRuns: 1, lawsInterpRuns: interpRuns}, handed)
+	(Summary{..summarize(results), Judged: judged, Unlisted: unlisted, lawsCollectRuns: 1, lawsInterpRuns: interpRuns, lawsInterpSteps: interpSteps}, handed)
 }
 
 // lawsRunHandedOnNative judges handed's already-lowered laws directly on the
-// native route via lawsBudgetNative, skipping collectCandidates, lowerLaw, and
-// judgeInterp. When opts.Seed differs from the seed that planned a
-// non-exhaustive law's cases, it replans only that law's inputs.
+// native route via lawsBudgetNativeRun, skipping collectCandidates, lowerLaw,
+// and judgeInterp. An early hand-on from the law's shared step budget is final
+// only when the native run holds; for any other native answer (false, defect,
+// crash, refusal), the law is judged by judgeInterp with no law budget so no
+// verdict or counterexample changes. When opts.Seed differs from the seed that
+// planned a non-exhaustive law's cases, it replans only that law's inputs.
 func lawsRunHandedOnNative(loaded Loaded, handed HandedOn, opts Options) Summary needs fs.Writes | exec.Runner {
 	let mut results = []LawResult{}
+	let mut interpRuns = 0
+	let mut interpSteps = 0
 	if handed.entries.Len() > 0 {
 		let imagePlan = lawsImagePlan(loaded, opts)
 		let wantSeed = if opts.Seed == uint64(0) { uint64(1) } else { opts.Seed }
@@ -3270,11 +3370,26 @@ func lawsRunHandedOnNative(loaded Loaded, handed HandedOn, opts Options) Summary
 					continue
 				}
 			}
-			let r = lawsBudgetNative(e.res, jp, e.cand, opts, imagePlan, "law_\(i)")
+			let nr = lawsBudgetNativeRun(jp, e.cand, opts, imagePlan, "law_\(i)")
+			if e.early && nr.Status != NativeHolds {
+				let fbOpts = Options{..opts, StepBudget: handed.stepBudget, LawStepBudget: 0}
+				let (fbRes, _, fbSteps, _) = judgeInterp(jp.prog, jp.plan, jp.paramTypes, handed.refs, e.cand, fbOpts)
+				interpRuns = interpRuns + 1
+				interpSteps = interpSteps + fbSteps
+				let r = match fbRes.HandOn {
+				case option.Some:
+					lawsBudgetVerdict(fbRes, nr, jp, e.cand)
+				case option.None:
+					fbRes
+				}
+				results = results.Append(r)
+				continue
+			}
+			let r = lawsBudgetVerdict(e.res, nr, jp, e.cand)
 			results = results.Append(r)
 		}
 	}
-	Summary{..summarize(results), Judged: handed.entries.Len(), Unlisted: []UnlistedRun{}, lawsCollectRuns: 0, lawsInterpRuns: 0}
+	Summary{..summarize(results), Judged: handed.entries.Len(), Unlisted: []UnlistedRun{}, lawsCollectRuns: 0, lawsInterpRuns: interpRuns, lawsInterpSteps: interpSteps}
 }
 
 // RunLoadedInterp judges every eligible top-level law matching opts.Filter (""
@@ -4143,19 +4258,19 @@ type lawsTapeAllocs {
 		let mut excess = 1000000
 		for _ in 0..3 {
 			let a4 = lawsTapePerRun(3, func() {
-				let (r, _) = judgeInterp(prog, plan4, paramTypes, refs, cand, opts)
+				let (r, _, _, _) = judgeInterp(prog, plan4, paramTypes, refs, cand, opts)
 				if r.InterpStatus != VHolds || r.CasesRun != 4 {
 					ok = false
 				}
 			})
 			let a8 = lawsTapePerRun(3, func() {
-				let (r, _) = judgeInterp(prog, plan8, paramTypes, refs, cand, opts)
+				let (r, _, _, _) = judgeInterp(prog, plan8, paramTypes, refs, cand, opts)
 				if r.InterpStatus != VHolds || r.CasesRun != 8 {
 					ok = false
 				}
 			})
 			let a16 = lawsTapePerRun(3, func() {
-				let (r, _) = judgeInterp(prog, plan16, paramTypes, refs, cand, opts)
+				let (r, _, _, _) = judgeInterp(prog, plan16, paramTypes, refs, cand, opts)
 				if r.InterpStatus != VHolds || r.CasesRun != 16 {
 					ok = false
 				}
