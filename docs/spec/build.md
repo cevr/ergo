@@ -515,7 +515,7 @@ workspace at `DIR` (default `.`; `cmd/ergo/task.go`, `taskgate.go`,
   generator runs, writing), `gen` (every generator runs, writing), or
   another task's name (that task's steps); any other words are a
   command step, its words its argv, which `bin/ergo-self task` runs in a
-  copy of the tree. In a copy of a tree with a `.git`, the child's git
+  copy of the tree, or of its declared reads alone. In a copy of a tree with a `.git`, the child's git
   reads the tree's history through `GIT_DIR` (the tree's `.git`) and
   `GIT_WORK_TREE` (the copy), with its index a private copy inside the
   copy (`GIT_INDEX_FILE`) when the tree has one and `GIT_OPTIONAL_LOCKS=0`,
@@ -529,6 +529,24 @@ workspace at `DIR` (default `.`; `cmd/ergo/task.go`, `taskgate.go`,
 - `env NAME VAR...` names host variables `NAME`'s steps read; their
   values are in each of its steps' keys, and its generators' children get
   them.
+- `reads NAME PATH...`, where `NAME` is a task, declares what its command
+  step reads: files, folders (with everything below them), `*` patterns
+  (the files they match) and `.` (the tree without its `.git`), each
+  inside the tree. `bin/ergo-self task` reads the line; `bin/ergo` refuses
+  it. The step then runs in a folder that holds only copies of those paths
+  and, when its first word names a file of the tree (`bin/ergo-self`), of
+  that program; a program its shell script starts is a read to declare. A
+  relative read of any other path fails in the child. The folder lies
+  inside the tree, so a tool that searches its parent folders finds the
+  tree's root: five files there, `ergo.work`, `ergo.mod`, `go.mod`,
+  `go.sum` and `go.work`, are in the step's key without a declaration. An
+  absolute path into the tree, or a climb to any other file of it, is not
+  caught and not in the key.
+  The child has an empty `HOME` and `TMPDIR` of its own, so a cache a tool
+  keeps under `HOME` starts empty unless a variable names its folder: the
+  `GO*` variables pass, and the task's `env` line names any other
+  (`ERGO_CACHE`). It gets the tree's `.git` only when `.git` is declared;
+  else its git finds no repository.
 - `memory NAME SIZE` is the most memory `NAME`'s steps take: one size,
   digits and `K`, `M`, `G` or `T` (`16G`); a task has at most one.
 
@@ -562,7 +580,19 @@ it reaches.
   law-verdict store, under `internal/task`'s identity) replays it and
   does not run; a failed or flaky verdict is never kept. A verdict is kept
   under the key as the run left the tree when only the law ledger moved
-  (`test` writes it, `check` and `lint` read it). `gen --check`
+  (`test` writes it, `check` and `lint` read it). A command step with no
+  declared reads is keyed by its command, its environment and every file of
+  the tree but `.git`. One with declared reads is keyed by its command, its
+  environment, the system and processor of the host, the program of the
+  tree its first word names, and those reads: a file by its bytes and its
+  executable bit, a symbolic link by its target as written, a folder by its
+  listing and what is below it, and the five root files a tool climbs to,
+  an absent one as absent. They are digested again when the child
+  exits, and a pass is kept only if none moved. `--jobs` is in no command
+  step's key. A step that declares outputs passes only when the run left
+  each one in its folder; the kept pass holds their digests and replays only
+  while the tree holds the same files (`ergo.work` has no line for a command
+  step's outputs). `gen --check`
   keeps no verdict of its own: the generators' store replays each
   generator whose inputs hold. Each miss names the first input that moved
   (`--why` prints it), never none.
@@ -593,8 +623,9 @@ it reaches.
   and `TMPDIR`, the variables of the task's `env` lines, and the
   budget's `GOMAXPROCS` and lent grant. Every entry is in the key of the
   generator that starts the child (the lent grant by its presence: its
-  value is this run's lease, not an input); a host variable no line names
-  never reaches a child. The program is looked up on the host's `PATH`,
+  value is this run's lease, not an input); a command step's key leaves out
+  `GOMAXPROCS` and, for a step with declared reads, `HOME` and `TMPDIR`,
+  which are its own. A host variable no line names never reaches a child. The program is looked up on the host's `PATH`,
   which the stated `PATH` repeats, until std exec's lookup on the
   child's own `PATH` replaces it (STD-EXEC-ENV; row TASK-GATE-EXEC-POINT).
   Built-in steps run in the `ergo` process, not as children.
