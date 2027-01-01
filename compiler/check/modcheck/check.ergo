@@ -361,7 +361,7 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 		units = units.Append(u)
 		known[u.Path] = true
 	}
-	let gaps = checkLockGaps(units, bootstrapCount, pkgs.Len(), outsideFrom, known, stdDir, locks)
+	let gaps = LockGaps(units, bootstrapCount, pkgs.Len(), outsideFrom, known, stdDir, locks)
 	if whole {
 		let held = slices.Transform(units, func(u load.Unit) string { u.Path })
 		let (_, implicit) = load.OutsideUnitsOne(LoweringPackages(), stdDir, load.Tables{Ext: pext, Foreign: pforeign, PkgName: "", PkgPath: ""}, held, stdDir)
@@ -1123,7 +1123,7 @@ law DerivedPairIsReadByThePackageAndAnImporter(n int) {
 	}
 }
 
-// checkLockGaps is, for each of the n checked units of units after the
+// LockGaps is, for each of the n checked units of units after the
 // first from, by import path, why the ergo.lock of its module (locks)
 // gives the import no package: the import's own reason, or that of the
 // first package below it, read through the units after outside (the
@@ -1131,7 +1131,7 @@ law DerivedPairIsReadByThePackageAndAnImporter(n int) {
 // package would type against a dependency that is not there and pass.
 // Every map is empty for a module with no lock, and with no std, where no
 // import is loaded at all.
-func checkLockGaps(units []load.Unit, from int, n int, outside int, known Map[string, bool], std string, locks front.LockedModules) []Map[string, string] needs fs.Files {
+func LockGaps(units []load.Unit, from int, n int, outside int, known Map[string, bool], std string, locks front.LockedModules) []Map[string, string] needs fs.Files {
 	let mut out = slices.Repeat([]Map[string, string]{Map[string, string]{}}, n)
 	if std == "" || locks.ByDir.Len() == 0 {
 		return out
@@ -1343,11 +1343,11 @@ func mapAssets(pkgs []Pkg, workDir string, stdDir string, tab load.Tables, rows 
 }
 
 // AssetUnits is the package each file asset an import of units names maps
-// to (mapAssets), with the texts srcs[i] of units[i]'s files, for a
-// program that reads the units and reports no finding of a mapper: an
-// asset that is absent or that its mapper refuses has no unit, so its
-// import stays an unknown package.
-func AssetUnits(units []load.Unit, srcs [][]string, workDir string, stdDir string, tab load.Tables) []load.Unit needs fs.Files | Expander {
+// to (mapAssets), with the texts srcs[i] of units[i]'s files and the
+// modules locks finds for a mapper, for a program that reads the units
+// and reports no finding of a mapper: an asset that is absent or that its
+// mapper refuses has no unit, so its import stays an unknown package.
+func AssetUnits(units []load.Unit, srcs [][]string, workDir string, stdDir string, tab load.Tables, locks front.LockedModules) []load.Unit needs fs.Files | Expander {
 	let mut pkgs = slices.WithCapacity[Pkg](units.Len())
 	for i, u in units {
 		let mut files = slices.WithCapacity[Source](u.Files.Len())
@@ -1357,7 +1357,7 @@ func AssetUnits(units []load.Unit, srcs [][]string, workDir string, stdDir strin
 		pkgs = pkgs.Append(Pkg{Path: u.Path, Dir: u.Dir, Files: files})
 	}
 	let (rows, _) = checkStdRows(workDir, stdDir)
-	mapAssets(pkgs, workDir, stdDir, tab, rows, front.NoLocks()).units
+	mapAssets(pkgs, workDir, stdDir, tab, rows, locks).units
 }
 
 let unknownCode = "S104"

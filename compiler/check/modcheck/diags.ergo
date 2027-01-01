@@ -192,7 +192,7 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 }
 
 // DiagsLocked is Diags, where why says of an import why the program's
-// ergo.lock gives it no package (checkLockGaps), and std whether the
+// ergo.lock gives it no package (LockGaps), and std whether the
 // package is std's: any other's "import go" is refused (diag.GoImports).
 // Diags is told no std folder, so it refuses none.
 func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string], deps Map[string, Map[string, bool]], std bool) []diag.Diag {

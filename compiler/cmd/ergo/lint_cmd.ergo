@@ -7,6 +7,7 @@ import compiler/cmd/ergo/stdroot
 import compiler/contentmap
 import compiler/driver
 import compiler/evict
+import compiler/front
 import compiler/gen
 import compiler/lint
 import compiler/lint/copystore
@@ -843,7 +844,8 @@ func loadLintWorkspace(
 	let typesProgram = needsProgram && !anyParseErr && nUser > 0
 	// The units the program loads: the checked ones, then the packages
 	// outside them they import.
-	let outside = if typesProgram { load.OutsideUnits(checkedUnits, stdDir) } else { []load.Unit{} }
+	let locks = if typesProgram { try LockedModulesOf(store, environ) } else { front.NoLocks() }
+	let outside = if typesProgram { load.OutsideUnitsIn(checkedUnits, stdDir, locks) } else { []load.Unit{} }
 	let units = slices.Concat(checkedUnits, outside)
 	let typedOf = if !typesProgram {
 		slices.Repeat([]option.Option[load.Typed]{option.None}, nUser)
@@ -852,10 +854,10 @@ func loadLintWorkspace(
 		// The packages the imported data files map to, as ergo check maps
 		// them, and the packages those import: loaded, and not linted.
 		let assets = with context { modcheck.Expander: contentmap.Expanding } {
-			modcheck.AssetUnits(userUnits, slices.Transform(built, func(b lintPackageBuilt) []string { b.srcs }), workDir, stdDir, load.Tables{Ext: pext, Foreign: pforeign, PkgName: "", PkgPath: ""})
+			modcheck.AssetUnits(userUnits, slices.Transform(built, func(b lintPackageBuilt) []string { b.srcs }), workDir, stdDir, load.Tables{Ext: pext, Foreign: pforeign, PkgName: "", PkgPath: ""}, locks)
 		}
 		let mapped = slices.Concat(units, assets)
-		let whole = if assets.Len() > 0 { slices.Concat(mapped, load.OutsideUnits(mapped, stdDir)) } else { mapped }
+		let whole = if assets.Len() > 0 { slices.Concat(mapped, load.OutsideUnitsIn(mapped, stdDir, locks)) } else { mapped }
 		let mut known = Map[string, bool]{}
 		for u in whole {
 			known = known.Put(u.Path, true)
@@ -879,6 +881,7 @@ func loadLintWorkspace(
 			at = at.Append(li)
 		}
 		let typings = lint.TypedOnce(prog, at)
+		let gaps = modcheck.LockGaps(units, bootstrapCount, nUser, checkedEnd, known, stdDir, locks)
 		let mut refused = slices.Repeat([]bool{false}, units.Len())
 		for k, li in at {
 			let uIdx = prog.Units[li]
@@ -895,7 +898,7 @@ func loadLintWorkspace(
 			// check, which expands them, makes. Those two codes are not
 			// this check's here; every other diagnostic is.
 			let unexpandedDerive = modcheck.HasInlineDerive(units[uIdx].Files)
-			let ds = modcheck.Diags(typed, modcheck.Unexpanded(units[uIdx], allSrcs[uIdx]), miss, deps)
+			let ds = modcheck.DiagsLocked(typed, modcheck.Unexpanded(units[uIdx], allSrcs[uIdx]), miss, gaps[uIdx-bootstrapCount], deps, true)
 			let mut lines = []syntax.Lines{}
 			for s in allSrcs[uIdx] {
 				lines = lines.Append(syntax.LinesOf(s))
@@ -963,6 +966,28 @@ func loadLintWorkspace(
 		AnyParseErr: anyParseErr,
 		Parses:      slices.Fold(read, 0, func(n int, r lintPackageRead) int { n + r.Parses }),
 	}
+}
+
+// LintReadsTheLock: over a module whose only record of a dependency is
+// its ergo.lock, ergo lint with a rule that reads the typed program
+// prints the errors ergo check prints and exits 0 exactly when there is
+// none, whether the store holds the locked module and the one below it or
+// lacks either.
+law LintReadsTheLock() {
+	let types = Selection{Format: false, Lint: false, Types: true}
+	for state in 0..8 {
+		let want = checkallLockState(state, MemoryCheckStore(), types)
+		let mem = checkallLockMemory(state)
+		let out = io.NewRecorder()
+		let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: out, io.Stderr: io.NewRecorder() } {
+			RunLint([]string{}, "/ws", checkallLockEnv, MemoryTooling("process:lint"))
+		}
+		let got = slices.Filter(strings.Split(out.Text(), "\n"), func(l string) bool { strings.Contains(l, ": error ") })
+		if got != want || (code == 0) != (want.Len() == 0) {
+			return false
+		}
+	}
+	true
 }
 
 // lintMapperText is a mapper of any file to func Size.
