@@ -70,6 +70,7 @@ fstally=compiler/nb2/testdata/fstally.ergo
 fuint64=compiler/nb2/emit/testdata/fuint64.ergo
 genopval=compiler/nb2/testdata/genopval.ergo
 globalsinit=compiler/nb2/emit/testdata/globalsinit.ergo
+handdefect=compiler/nb2/testdata/handdefect.ergo
 hello=examples/native-hello/hello/hello.ergo
 interporder=compiler/nb2/testdata/interporder.ergo
 hexrt=compiler/nb2/testdata/hexrt.ergo

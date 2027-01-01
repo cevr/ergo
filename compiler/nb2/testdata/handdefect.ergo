@@ -1,0 +1,36 @@
+// handdefect: a field given to a call that is assigned back to it,
+// s.Out = pick(s.Out, i), is whole to an exit action that runs after a
+// defect in the call: "seen 2" where pick dies, "seen 3" where it returns,
+// for a local the action shares and through a mut parameter.
+import io
+import scope
+
+type Buf { Out []int, N int }
+
+func pick(out []int, i int) []int { out.Append(out[i]) }
+
+func push(t mut Buf, i int) { t.Out = pick(t.Out, i) }
+
+func lent(i int) int needs io.Stdout {
+	let mut s = Buf{Out: []int{7, 8}, N: 0}
+	scope.OnExit() { io.Stdout.Print("lent seen \(s.Out.Len())\n") }
+	push(&s, i)
+	s.Out[2]
+}
+
+func shared(i int) int needs io.Stdout {
+	let mut s = Buf{Out: []int{7, 8}, N: 0}
+	scope.OnExit() { io.Stdout.Print("shared seen \(s.Out.Len())\n") }
+	scope.OnExit() {
+		let _ = lent(i)
+	}
+	s.Out = pick(s.Out, i)
+	s.Out[2]
+}
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("\(shared(1))\n")
+		io.Stdout.Print("\(shared(9))\n")
+	}
+}
