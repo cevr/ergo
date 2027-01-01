@@ -572,7 +572,10 @@ func cleanBelow(p string) bool {
 // and its arguments. Version 1 knows one key, `skip DIR`, a folder below
 // the root, slash-separated; version 2 adds `gen NAME COMMAND...` and
 // `reads NAME PATH...`; version 3 adds `task NAME STEP...`, `after NAME
-// TASK...`, `env NAME VAR...` and `memory NAME SIZE` (resolveTasks). A key the file's
+// TASK...`, `env NAME VAR...` and `memory NAME SIZE` (resolveTasks), and
+// its reads lines may name a task declared above them: such a line is
+// checked and its paths are dropped, because stage 0 plans no command step,
+// so nothing in Go would read them. A key the file's
 // version does not know, or a
 // newer version, is an error, never ignored: a later key changes what a
 // run does, so a binary that cannot read it must not run as if it were
@@ -631,17 +634,20 @@ func parseWorkFile(text string) (workFile, error) {
 			wf.gens = append(wf.gens, WorkGen{Name: words[1], Command: words[2:], Line: line})
 		case words[0] == "reads" && version >= 2:
 			if len(words) < 3 {
-				return workFile{}, fmt.Errorf("%s:%d: reads takes a gen name and paths", WorkFile, line)
+				return workFile{}, fmt.Errorf("%s:%d: reads takes a gen or task name and paths", WorkFile, line)
 			}
-			i, ok := gens[words[1]]
-			if !ok {
-				return workFile{}, fmt.Errorf("%s:%d: reads %s names no gen above it", WorkFile, line, words[1])
+			i, isGen := gens[words[1]]
+			isTask := slices.ContainsFunc(lines, func(l taskLine) bool { return l.key == "task" && l.name == words[1] })
+			if !isGen && !isTask {
+				return workFile{}, fmt.Errorf("%s:%d: reads %s names no gen or task above it", WorkFile, line, words[1])
 			}
 			for _, p := range words[2:] {
 				if !cleanBelow(p) {
 					return workFile{}, fmt.Errorf("%s:%d: reads %s is not a clean slash-separated path below the workspace root", WorkFile, line, p)
 				}
-				wf.gens[i].Reads = append(wf.gens[i].Reads, p)
+				if isGen {
+					wf.gens[i].Reads = append(wf.gens[i].Reads, p)
+				}
 			}
 		case version == 1:
 			return workFile{}, fmt.Errorf("%s:%d: unknown key %s; version 1 knows skip", WorkFile, line, words[0])
