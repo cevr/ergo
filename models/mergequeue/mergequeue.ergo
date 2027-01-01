@@ -1,0 +1,611 @@
+import slices
+
+// The package mergequeue is the design model of a speculative merge queue,
+// checked by `ergo test models/mergequeue`: the second group is built on the
+// first one's tree while the first still runs. Units 16 (the base probe and
+// the bisection) and 17 (the group built on the group ahead of it) of the
+// one-task-graph plan are written against it.
+//
+// Scope: two groups, three heads in the first and one in the second; one
+// node that can be red; two failure names, one main has and one it has not.
+// The first signal picks which of ten cases is true. A tree is the heads
+// merged into it and the heads reverted in it.
+//
+// The states of a group, each with the unit that builds it: Waiting,
+// Running and Landed (17), Green and Red (both), Bisecting (16). A group
+// holds its heads; its run has a number, the tree it stands on and the tree
+// it judges, and a rebuild makes a new one.
+//
+// The signals:
+//   - Pick: the case; the scope's, no unit builds it.
+//   - Build (17): a waiting group is merged onto the tree ahead of it, main
+//     or the first group's, and its run starts.
+//   - RunEnds (17): the group's run ends green, red with names, or unnamed.
+//   - BaseProbed (16): the node ran on main; the answer is kept with the
+//     main it read. Main may be probed at any time.
+//   - Judge (16): a red group gets its step verdict.
+//   - TrialEnds (16): the prefix the bisection asks for ran.
+//   - Evict (16): the culprit leaves its group, which waits for a rebuild.
+//     In the same step the group built on it loses its tree and its run is
+//     canceled (17).
+//   - Cancel (17): the canceled run stopped and says nothing.
+//   - LateEnds (17): the canceled run ended all the same. It may say
+//     anything: a run stopped half way can exit 0.
+//   - Land (17): main becomes the group's tree.
+//
+// The rules, each with the law of QueueMachine that holds it:
+//   - The second group lands after the first, and what lands is main and a
+//     clean merge of the group's surviving heads: no dropped head, no
+//     revert (GroupLandsOnlyAfterPredecessorAndEqualsCleanNormalMerge).
+//   - A red is known at the base exactly when it names its failures and
+//     every one fails on the main the group stands on; it evicts no head. A
+//     red that names nothing is never subtracted and stops its group. A
+//     probe answers only for the main it read
+//     (BaseRedNeverEvictsHeadAndUnnamedRedNeverSubtracts).
+//   - A red second group waits: it is judged only when the first has
+//     landed, on the main the first made, or it is rebuilt when the first
+//     drops a head. Before that the red may be the first group's fault, and
+//     the probe of today's main may excuse a red the first group mends (the
+//     same law, and the next).
+//   - Only heads that reach the red node are candidates. A sole candidate
+//     is the culprit with no run. Else the first half is tried on main; when
+//     it is green the second half is tried on top of it. A trial is red only
+//     when a name main does not have fails. An ended bisection has evicted
+//     one guilty head and no innocent one, and no tree holds an evicted head
+//     (ReachFilteredBisectionFindsSingleOrPairCulpritAndRebuildsDownstream).
+//   - What lands was passed by a live run of exactly that tree; the end of a
+//     canceled run counts for nothing (CanceledSpeculativePrefixNeverLands).
+//
+// The bisection assumes that a prefix once red stays red when heads are
+// added. So a red whole with a green first half has a culprit in the second
+// half on top of the first, which is how it finds the second of a pair. A
+// head that mends another head's fault inside one group is out of scope.
+//
+// The witnesses, each a machine whose law Exists holds, so that the laws are
+// not vacuous: ASuccessorLands, ABaseRedIsSubtractedAndLands,
+// AnUnnamedRedStopsItsGroup, ASingleCulpritIsEvicted, APairCulpritIsEvicted,
+// ARebuiltSuccessorLands and ALateGreenArrives.
+//
+// Left out:
+//   - The size of the window and a third group: each group's rules read only
+//     the group ahead of it, so two groups show them.
+//   - Flaky nodes: a node's answer is its tree's. Only the cut case lets one
+//     tree end in two ways, and a rerun of a cut run is not modelled: its
+//     group stops.
+//   - A push to main from outside the queue: the queue is main's one writer.
+//   - A stop and restart: LandQueue.tla has those steps.
+//   - A head stacked on a dropped head's commit: unit 17 withholds it.
+//   - The start of a probe and of a trial, as steps of their own: nothing
+//     else reads them, and the answer is kept with the main it read.
+//
+// "Proved" means proved in this scope.
+
+// Case is what is true of the heads 0, 1, 2 (the first group) and 3 (the
+// second). Every head reaches the node unless the case says otherwise.
+//   - AllGood: nothing fails.
+//   - Guilty: head 1 breaks the node.
+//   - GuiltyBesideBystander: so, and head 0 does not reach the node.
+//   - GuiltyAlone: so, and of the first group only head 1 reaches it.
+//   - Pair: heads 0 and 2 break it together.
+//   - PairAcross: heads 1 and 3 break it together.
+//   - BaseRed: main is red already.
+//   - BaseRedAndGuilty: main is red, and head 1 adds a failure.
+//   - RunCut: nothing fails, and a group's run may be cut.
+//   - MendedThenBroken: main is red, head 1 mends it, head 3 breaks it again.
+type Case = AllGood{} | Guilty{} | GuiltyBesideBystander{} | GuiltyAlone{} | Pair{} | PairAcross{} | BaseRed{} | BaseRedAndGuilty{} | RunCut{} | MendedThenBroken{}
+
+// Name is a failure's name: Old is the one main has at the start.
+type Name = Old{} | New{}
+
+// End is how a run of the node ends: green, red with its names, or red with
+// none (cut, empty, timed out).
+type End = Passed{} | RedOld{} | RedNew{} | RedBoth{} | Unnamed{}
+
+// StepVerdict is a step's verdict, by examples/landqueue/queue's names.
+type StepVerdict = StepPass{} | StepKnownAtBase{} | StepNewAtHead{} | StepUnnamedRed{}
+
+type GroupAt = First{} | Second{}
+type Half = Lower{} | Upper{}
+type Sig = Pick{Of Case} | Build{At GroupAt} | RunEnds{At GroupAt, Said End} | BaseProbed{Said End} | Judge{At GroupAt} | TrialEnds{Said End} | Evict{} | Cancel{} | LateEnds{Said End} | Land{At GroupAt}
+
+// Tree is the heads merged into main and those reverted after.
+type Tree { Merged []int, Reverted []int }
+
+// Run is one run of the gate: its number, the tree its group stands on and
+// the tree it judges.
+type Run { No int, On Tree, Tree Tree }
+
+// State is where a group is. By is the run that made it green; Kept is the
+// green prefix a bisection stands on, Cands its candidates, Next the half it
+// tries next. A bisection that named nobody has no candidate.
+type State =
+	| Waiting{}
+	| Running{}
+	| Red{Said End}
+	| Bisecting{Said End, Kept []int, Cands []int, Next Half}
+	| Green{By Run, Said End, Verdict StepVerdict}
+	| Landed{By Run, Said End, Verdict StepVerdict}
+
+// Group is a merge group: its heads, its run (NoRun's while it waits).
+type Group { Heads []int, Run Run, State State }
+
+// Probe is the names that fail on the main At, when Made.
+type Probe { Made bool, At Tree, Names []Name }
+
+// Trial, Eviction and Landing are history, for the laws alone.
+type Trial { Cands []int, Heads []int }
+type Eviction { At GroupAt, Heads []int, Said End, Run Run }
+type Landing { At GroupAt, Before Tree, After Tree, By Run }
+
+// World is the queue: Late is the canceled run that may still end.
+type World {
+	Picked    bool,
+	Case      Case,
+	Main      Tree,
+	Groups    []Group,
+	Probe     Probe,
+	Late      []Run,
+	LastNo    int,
+	Canceled  []int,
+	LateGreen bool,
+	Trials    []Trial,
+	Evicted   []Eviction,
+	Landings  []Landing,
+}
+
+let Empty = Tree{Merged: []int{}, Reverted: []int{}}
+let NoRun = Run{No: 0, On: Empty, Tree: Empty}
+
+func start() World {
+	World{
+		Picked:    false,
+		Case:      AllGood,
+		Main:      Empty,
+		Groups:    []Group{formed(First), formed(Second)},
+		Probe:     Probe{Made: false, At: Empty, Names: []Name{}},
+		Late:      []Run{},
+		LastNo:    0,
+		Canceled:  []int{},
+		LateGreen: false,
+		Trials:    []Trial{},
+		Evicted:   []Eviction{},
+		Landings:  []Landing{},
+	}
+}
+
+func formed(at GroupAt) Group { Group{Heads: headsOf(at), Run: NoRun, State: Waiting} }
+
+// headsOf is the heads a group is formed with.
+func headsOf(at GroupAt) []int {
+	match at {
+	case First:
+		[]int{0, 1, 2}
+	case Second:
+		[]int{3}
+	}
+}
+
+func rowOf(at GroupAt) int {
+	match at {
+	case First:
+		0
+	case Second:
+		1
+	}
+}
+
+func within[T comparable](xs []T, ys []T) bool { slices.All(xs, func(x T) bool { slices.Contains(ys, x) }) }
+func without(xs []int, ys []int) []int         { slices.Filter(xs, func(x int) bool { !slices.Contains(ys, x) }) }
+
+// What is true: the runs answer by it, and the laws compare with it. The
+// design reads only the answers, and the heads that reach the node.
+
+// reaches is whether the head h reaches the node.
+func reaches(c Case, h int) bool {
+	match c {
+	case GuiltyBesideBystander:
+		h != 0
+	case GuiltyAlone:
+		h == 1 || h == 3
+	case AllGood | Guilty | Pair | PairAcross | BaseRed | BaseRedAndGuilty | RunCut | MendedThenBroken:
+		true
+	}
+}
+
+func allReach(c Case, hs []int) bool { slices.All(hs, func(h int) bool { reaches(c, h) }) }
+
+// holds is whether the head h's change stands in the tree t.
+func holds(t Tree, h int) bool { slices.Contains(t.Merged, h) && !slices.Contains(t.Reverted, h) }
+
+// failing is the names that fail on the tree t.
+func failing(c Case, t Tree) []Name {
+	match c {
+	case AllGood | RunCut:
+		[]Name{}
+	case Guilty | GuiltyBesideBystander | GuiltyAlone:
+		if holds(t, 1) { []Name{New} } else { []Name{} }
+	case Pair:
+		if holds(t, 0) && holds(t, 2) { []Name{New} } else { []Name{} }
+	case PairAcross:
+		if holds(t, 1) && holds(t, 3) { []Name{New} } else { []Name{} }
+	case BaseRed:
+		[]Name{Old}
+	case BaseRedAndGuilty:
+		if holds(t, 1) { []Name{Old, New} } else { []Name{Old} }
+	case MendedThenBroken:
+		if !holds(t, 1) || holds(t, 3) { []Name{Old} } else { []Name{} }
+	}
+}
+
+// namesOf is the names an end gives.
+func namesOf(e End) []Name {
+	match e {
+	case Passed | Unnamed:
+		[]Name{}
+	case RedOld:
+		[]Name{Old}
+	case RedNew:
+		[]Name{New}
+	case RedBoth:
+		[]Name{Old, New}
+	}
+}
+
+// says is whether a whole run of the node on t ends with e.
+func says(c Case, t Tree, e End) bool { e != Unnamed && namesOf(e) == failing(c, t) }
+
+// The design.
+
+// merged is base and a clean merge of the group's heads.
+func merged(base Tree, heads []int) Tree {
+	Tree{Merged: base.Merged.Concat(heads), Reverted: base.Reverted}
+}
+
+func landed(g Group) bool {
+	match g.State {
+	case Landed:
+		true
+	case Waiting | Running | Red | Bisecting | Green:
+		false
+	}
+}
+
+func put(w World, at GroupAt, g Group) World {
+	World{..w, Groups: slices.With(w.Groups, rowOf(at), g)}
+}
+
+func moved(w World, at GroupAt, s State) World { put(w, at, Group{..w.Groups[rowOf(at)], State: s}) }
+
+// build merges a waiting group onto the tree ahead of it and starts its run.
+func build(w World, at GroupAt) Decision[World, string] {
+	let g = w.Groups[rowOf(at)]
+	let ahead = w.Groups[0]
+	if !w.Picked || g.State != Waiting || g.Heads.Len() == 0 {
+		return Ignore
+	}
+	if at == Second && ahead.State == Waiting {
+		return Ignore
+	}
+	let on = if at == Second && !landed(ahead) { ahead.Run.Tree } else { w.Main }
+	let run = Run{No: w.LastNo + 1, On: on, Tree: merged(on, g.Heads)}
+	Enter{put(World{..w, LastNo: run.No}, at, Group{..g, Run: run, State: Running})}
+}
+
+// heard is w once the run by of the group at ended with said: an end counts
+// only when it is the end of the run the group has now.
+func heard(w World, at GroupAt, by Run, said End) World {
+	let g = w.Groups[rowOf(at)]
+	if g.State != Running || by.No != g.Run.No {
+		return w
+	}
+	moved(w, at, if said == Passed { Green{By: by, Said: said, Verdict: StepPass} } else { Red{Said: said} })
+}
+
+// classify is the step verdict of an end, base the names that fail on the
+// main the group stands on.
+func classify(said End, base []Name) StepVerdict {
+	match said {
+	case Passed:
+		StepPass
+	case Unnamed:
+		StepUnnamedRed
+	case RedOld | RedNew | RedBoth:
+		if slices.All(namesOf(said), func(n Name) bool { slices.Contains(base, n) }) { StepKnownAtBase } else { StepNewAtHead }
+	}
+}
+
+// judge gives a red group its verdict, when the group ahead has landed and
+// the probe read today's main.
+func judge(w World, at GroupAt) Decision[World, string] {
+	let g = w.Groups[rowOf(at)]
+	if at == Second && !landed(w.Groups[0]) {
+		return Ignore
+	}
+	if !w.Probe.Made || w.Probe.At != w.Main {
+		return Ignore
+	}
+	match g.State {
+	case Red as r:
+		let v = classify(r.Said, w.Probe.Names)
+		match v {
+		case StepPass | StepKnownAtBase:
+			Enter{moved(w, at, Green{By: g.Run, Said: r.Said, Verdict: v})}
+		case StepNewAtHead:
+			Enter{moved(w, at, bisection(w, g, r.Said))}
+		case StepUnnamedRed:
+			Ignore
+		}
+	case Waiting | Running | Bisecting | Green | Landed:
+		Ignore
+	}
+}
+
+// bisection is the start of the search for the culprit in g.
+func bisection(w World, g Group, said End) State {
+	let cands = slices.Filter(g.Heads, func(h int) bool { reaches(w.Case, h) })
+	Bisecting{Said: said, Kept: []int{}, Cands: cands, Next: Lower}
+}
+
+// tried is w once the trial the bisection b asks for ended with said.
+func tried(w World, at GroupAt, b Bisecting, said End) Decision[World, string] {
+	if b.Cands.Len() < 2 {
+		return Ignore
+	}
+	let half = b.Cands.Len() / 2
+	let lower = b.Cands.Slice(0, half)
+	let upper = b.Cands.Slice(half, b.Cands.Len())
+	let heads = match b.Next {
+	case Lower:
+		b.Kept.Concat(lower)
+	case Upper:
+		b.Kept.Concat(lower).Concat(upper)
+	}
+	if !says(w.Case, merged(w.Main, heads), said) {
+		return Ignore
+	}
+	let red = !within(namesOf(said), w.Probe.Names)
+	let onLower = b.Kept.Concat(lower)
+	let next = match b.Next {
+	case Lower:
+		if red {
+			Bisecting{..b, Cands: lower}
+		} else if upper.Len() == 1 {
+			Bisecting{..b, Kept: onLower, Cands: upper}
+		} else {
+			Bisecting{..b, Next: Upper}
+		}
+	case Upper:
+		Bisecting{..b, Kept: onLower, Cands: if red { upper } else { []int{} }, Next: Lower}
+	}
+	Enter{moved(World{..w, Trials: w.Trials.Append(Trial{Cands: b.Cands, Heads: heads})}, at, next)}
+}
+
+// evicted is w without the heads gone: their group waits for a rebuild, and
+// so does the group built on it.
+func evicted(w World, at GroupAt, said End, gone []int) World {
+	let g = w.Groups[rowOf(at)]
+	let e = Eviction{At: at, Heads: gone, Said: said, Run: g.Run}
+	let w1 = put(World{..w, Evicted: w.Evicted.Append(e)}, at, Group{Heads: without(g.Heads, gone), Run: NoRun, State: Waiting})
+	match at {
+	case First:
+		canceled(w1)
+	case Second:
+		w1
+	}
+}
+
+// canceled is w with the second group off its tree; a run of it that has
+// not ended may still end.
+func canceled(w World) World {
+	let g = w.Groups[1]
+	if g.State == Waiting {
+		return w
+	}
+	let late = if g.State == Running { w.Late.Append(g.Run) } else { w.Late }
+	put(World{..w, Late: late, Canceled: w.Canceled.Append(g.Run.No)}, Second, Group{..g, Run: NoRun, State: Waiting})
+}
+
+// land makes main the tree of a green group.
+func land(w World, at GroupAt) Decision[World, string] {
+	let g = w.Groups[rowOf(at)]
+	if at == Second && !landed(w.Groups[0]) {
+		return Ignore
+	}
+	match g.State {
+	case Green as s:
+		let l = Landing{At: at, Before: w.Main, After: g.Run.Tree, By: s.By}
+		Enter{moved(World{..w, Main: g.Run.Tree, Landings: w.Landings.Append(l)}, at, Landed{By: s.By, Said: s.Said, Verdict: s.Verdict})}
+	case Waiting | Running | Red | Bisecting | Landed:
+		Ignore
+	}
+}
+
+// onBisecting is f of the group under bisection, if there is one.
+func onBisecting(w World, f func(at GroupAt, b Bisecting) Decision[World, string]) Decision[World, string] {
+	for at in []GroupAt{First, Second} {
+		match w.Groups[rowOf(at)].State {
+		case Bisecting as b:
+			return f(at, b)
+		case Waiting | Running | Red | Green | Landed:
+			continue
+		}
+	}
+	Ignore
+}
+
+func step(w World, s Sig) Decision[World, string] {
+	match s {
+	case Pick as p:
+		if w.Picked { Ignore } else { Enter{World{..w, Picked: true, Case: p.Of}} }
+	case Build as b:
+		build(w, b.At)
+	case RunEnds as r:
+		let g = w.Groups[rowOf(r.At)]
+		let cut = w.Case == RunCut && r.Said == Unnamed
+		if g.State != Running || !cut && !says(w.Case, g.Run.Tree, r.Said) {
+			return Ignore
+		}
+		Enter{heard(w, r.At, g.Run, r.Said)}
+	case BaseProbed as p:
+		if !w.Picked || w.Probe.Made && w.Probe.At == w.Main || !says(w.Case, w.Main, p.Said) {
+			return Ignore
+		}
+		Enter{World{..w, Probe: Probe{Made: true, At: w.Main, Names: namesOf(p.Said)}}}
+	case Judge as j:
+		judge(w, j.At)
+	case TrialEnds as t:
+		onBisecting(w, func(at GroupAt, b Bisecting) Decision[World, string] { tried(w, at, b, t.Said) })
+	case Evict:
+		onBisecting(w, func(at GroupAt, b Bisecting) Decision[World, string] {
+			if b.Cands.Len() != 1 {
+				return Ignore
+			}
+			Enter{evicted(w, at, b.Said, b.Cands)}
+		})
+	case Cancel:
+		if w.Late.Len() == 0 { Ignore } else { Enter{World{..w, Late: []Run{}}} }
+	case LateEnds as l:
+		if w.Late.Len() == 0 {
+			return Ignore
+		}
+		Enter{heard(World{..w, Late: []Run{}, LateGreen: w.LateGreen || l.Said == Passed}, Second, w.Late[0], l.Said)}
+	case Land as l:
+		land(w, l.At)
+	}
+}
+
+// The laws' predicates: they read the history and what is true.
+
+// dropped is every head evicted so far.
+func dropped(w World) []int { slices.FlatMap(w.Evicted, func(e Eviction) []int { e.Heads }) }
+
+// landsInOrder: each landing follows the one ahead, and its tree is the main
+// before it and the group's surviving heads, with no revert.
+func landsInOrder(w World) bool {
+	for i, l in w.Landings {
+		let survivors = without(headsOf(l.At), dropped(w))
+		if l.At == Second && (i == 0 || w.Landings[i-1].At != First) {
+			return false
+		}
+		if l.After.Merged != l.Before.Merged.Concat(survivors) || l.After.Reverted.Len() > 0 {
+			return false
+		}
+	}
+	true
+}
+
+// trulyKnown is whether the end names failures and each fails on the tree
+// the run's group stands on.
+func trulyKnown(w World, run Run, said End) bool {
+	namesOf(said).Len() > 0 && within(namesOf(said), failing(w.Case, run.On))
+}
+
+func trueVerdict(w World, run Run, said End, v StepVerdict) bool {
+	match v {
+	case StepPass:
+		said == Passed
+	case StepKnownAtBase:
+		trulyKnown(w, run, said)
+	case StepNewAtHead | StepUnnamedRed:
+		false
+	}
+}
+
+// subtractsOnlyBaseReds: a group is green by a pass or by a red truly known
+// at the base, and only a named red that is not known evicts or is bisected.
+func subtractsOnlyBaseReds(w World) bool {
+	for g in w.Groups {
+		let sound = match g.State {
+		case Green as s:
+			trueVerdict(w, g.Run, s.Said, s.Verdict)
+		case Landed as s:
+			trueVerdict(w, g.Run, s.Said, s.Verdict)
+		case Bisecting as b:
+			namesOf(b.Said).Len() > 0 && !trulyKnown(w, g.Run, b.Said)
+		case Waiting | Running | Red:
+			true
+		}
+		if !sound {
+			return false
+		}
+	}
+	slices.All(w.Evicted, func(e Eviction) bool { namesOf(e.Said).Len() > 0 && !trulyKnown(w, e.Run, e.Said) })
+}
+
+// guilty is the heads of the evicting run's group without which its tree
+// fails no name its base does not.
+func guilty(w World, e Eviction) []int {
+	slices.Filter(headsOf(e.At), func(h int) bool {
+		let rest = Tree{..e.Run.Tree, Merged: without(e.Run.Tree.Merged, []int{h})}
+		slices.Contains(e.Run.Tree.Merged, h) && within(failing(w.Case, rest), failing(w.Case, e.Run.On))
+	})
+}
+
+// findsTheCulprit: the bisection reads and tries only heads that reach the
+// node, runs nothing for a sole candidate, ends with one guilty head
+// evicted, and no tree holds an evicted head.
+func findsTheCulprit(w World) bool {
+	for g in w.Groups {
+		let named = match g.State {
+		case Bisecting as b:
+			b.Cands.Len() > 0 && allReach(w.Case, b.Cands)
+		case Waiting | Running | Red | Green | Landed:
+			true
+		}
+		if !named || slices.Any(dropped(w), func(h int) bool { slices.Contains(g.Run.Tree.Merged, h) }) {
+			return false
+		}
+	}
+	slices.All(w.Trials, func(t Trial) bool { t.Cands.Len() > 1 && allReach(w.Case, t.Heads) }) && slices.All(w.Evicted, func(e Eviction) bool { e.Heads.Len() == 1 && within(e.Heads, guilty(w, e)) })
+}
+
+// landsWhatALiveRunPassed: each landed tree is the one the run that made its
+// group green judged, and that run was not canceled.
+func landsWhatALiveRunPassed(w World) bool {
+	slices.All(w.Landings, func(l Landing) bool { l.By.Tree == l.After && !slices.Contains(w.Canceled, l.By.No) })
+}
+
+// The witnesses' predicates.
+
+func successorLanded(w World) bool { landed(w.Groups[0]) && landed(w.Groups[1]) }
+
+func baseRedLanded(w World) bool {
+	slices.Any(w.Groups, func(g Group) bool {
+		match g.State {
+		case Landed as s:
+			s.Verdict == StepKnownAtBase
+		case Waiting | Running | Red | Bisecting | Green:
+			false
+		}
+	})
+}
+
+// unnamedStopped: all a judge asks for is there, and the group stays red.
+func unnamedStopped(w World) bool { w.Groups[0].State == Red{Said: Unnamed} && w.Probe.Made && w.Probe.At == w.Main }
+
+func culprits(w World, n int) bool { slices.Any(w.Evicted, func(e Eviction) bool { guilty(w, e).Len() == n }) }
+func singleEvicted(w World) bool   { culprits(w, 1) }
+func pairEvicted(w World) bool     { culprits(w, 2) }
+
+func rebuiltLanded(w World) bool { w.Canceled.Len() > 0 && successorLanded(w) }
+
+// lateGreenCame: it came while the rebuilt group runs.
+func lateGreenCame(w World) bool { w.LateGreen && w.Groups[1].State == Running }
+
+type QueueMachine machine[World, Sig] {
+	initial: start(),
+	step:    step,
+
+	law GroupLandsOnlyAfterPredecessorAndEqualsCleanNormalMerge always landsInOrder,
+	law BaseRedNeverEvictsHeadAndUnnamedRedNeverSubtracts always subtractsOnlyBaseReds,
+	law ReachFilteredBisectionFindsSingleOrPairCulpritAndRebuildsDownstream always findsTheCulprit,
+	law CanceledSpeculativePrefixNeverLands always landsWhatALiveRunPassed,
+}
+
+type ASuccessorLands machine[World, Sig] { initial: start(), step: step, law Exists sometimes successorLanded }
+type ABaseRedIsSubtractedAndLands machine[World, Sig] { initial: start(), step: step, law Exists sometimes baseRedLanded }
+type AnUnnamedRedStopsItsGroup machine[World, Sig] { initial: start(), step: step, law Exists sometimes unnamedStopped }
+type ASingleCulpritIsEvicted machine[World, Sig] { initial: start(), step: step, law Exists sometimes singleEvicted }
+type APairCulpritIsEvicted machine[World, Sig] { initial: start(), step: step, law Exists sometimes pairEvicted }
+type ARebuiltSuccessorLands machine[World, Sig] { initial: start(), step: step, law Exists sometimes rebuiltLanded }
+type ALateGreenArrives machine[World, Sig] { initial: start(), step: step, law Exists sometimes lateGreenCame }
