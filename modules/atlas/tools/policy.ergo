@@ -264,7 +264,8 @@ func EvaluatePolicy(call ParsedToolCall, ctx ToolContext) PolicyDecision fails T
 	case ParsedHandles as ha:
 		checkControlWritePolicy("handles", "handles "+ha.Args.Action, ctx, effMode)
 	case ParsedKernel as ka:
-		checkControlWritePolicy("kernel", "kernel "+ka.Args.Action, ctx, effMode)
+		let label = if strings.TrimSpace(ka.Args.Description) == "" { "" } else { ka.Args.Description + ": " }
+		checkControlWritePolicy("kernel", "kernel "+label+ka.Args.Code, ctx, effMode)
 	case ParsedSubagent as sa:
 		checkControlWritePolicy("subagent", "subagent "+sa.Args.Action, ctx, effMode)
 	}

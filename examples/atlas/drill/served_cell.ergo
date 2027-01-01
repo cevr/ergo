@@ -48,7 +48,7 @@ func Close(v ServedCellVM) { v.vm.Close() }
 
 // servedCellFiles are the unit's repository, its brief, its two scripts and the kernel worker's program: the implementor evaluates one cell with the kernel tool and says what it answered, the one check passes, the verifier answers ready; the program is atlas as the drill's own worker (`served-cell-drill CONTROL worker MARK`).
 func servedCellFiles(r ServedCellRig) Map[string, string] {
-	let call = "{\"id\":\"k1\",\"name\":\"kernel\",\"args\":\"{\\\"action\\\":\\\"eval\\\",\\\"cell_id\\\":\\\"c1\\\",\\\"code\\\":\\\"mark\\\"}\"}"
+	let call = "{\"id\":\"k1\",\"name\":\"kernel\",\"args\":\"{\\\"code\\\":\\\"mark\\\"}\"}"
 	let brief = "{\"unit\":\"cell\",\"repo\":\"repo\",\"workspace\":\"temp\",\"base\":\"\",\"prompt\":\"run one kernel cell\",\"implementor\":{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"impl.json\"},\"checks\":[{\"name\":\"none\",\"argv\":[\"true\"]}],\"verifier\":[{\"family\":\"codex\",\"model\":\"\",\"script\":\"verify.json\"}],\"maxRounds\":1,\"spend\":{\"input\":0,\"output\":0}}"
 	Map[string, string]{
 		"\(r.Dir)/repo/readme.txt": "one cell\n",

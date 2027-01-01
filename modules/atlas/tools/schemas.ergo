@@ -112,16 +112,11 @@ type HandlesArgs {
 	Session string,
 }
 
-// KernelArgs holds parsed arguments for persistent kernel cell evaluation and management.
+// KernelArgs holds parsed arguments for one cell of the persistent kernel session: its code, the model's own label for it ("" when it gave none), and whether the session starts empty first.
 type KernelArgs {
-	Action       string,
-	CellID       string,
-	Code         string,
-	ComputeMs    int,
-	WaitMs       int,
-	AskMs        int,
-	BindingsJSON string,
-	LostBindings []string,
+	Code        string,
+	Description string,
+	Reset       bool,
 }
 
 // SubagentArgs holds parsed arguments for subtree inspection, spawning, handle tracking, and hand-back.
@@ -256,16 +251,11 @@ func handlesToolSpec() llm.ToolSpec {
 }
 
 func kernelToolSpec() llm.ToolSpec {
-	makeToolSpec("kernel", "Evaluate, cut, snapshot, restore, or kill persistent kernel cells", []jsonschema.Prop{
-		jsonschema.Prop{Key: "action", Schema: jsonschema.String()},
-		jsonschema.Prop{Key: "cell_id", Schema: jsonschema.String()},
+	makeToolSpec("kernel", "Run code as one cell of this session's persistent kernel: a global one cell binds, the next cells see. description says in a few words what the cell does; reset: true drops every binding first", []jsonschema.Prop{
 		jsonschema.Prop{Key: "code", Schema: jsonschema.String()},
-		jsonschema.Prop{Key: "compute_ms", Schema: jsonschema.Integer()},
-		jsonschema.Prop{Key: "wait_ms", Schema: jsonschema.Integer()},
-		jsonschema.Prop{Key: "ask_ms", Schema: jsonschema.Integer()},
-		jsonschema.Prop{Key: "bindings_json", Schema: jsonschema.String()},
-		jsonschema.Prop{Key: "lost_bindings", Schema: jsonschema.Array(jsonschema.String())},
-	}, []string{"action"})
+		jsonschema.Prop{Key: "description", Schema: jsonschema.String()},
+		jsonschema.Prop{Key: "reset", Schema: jsonschema.Bool()},
+	}, []string{"code"})
 }
 
 func subagentToolSpec() llm.ToolSpec {
@@ -508,16 +498,17 @@ func parseHandlesArgs(m Map[string, json.Value]) ParsedToolCall fails ToolError 
 	}}
 }
 
+// parseKernelArgs reads a kernel call, which has no field but code, description and reset: a cell's id, its clocks and the session's snapshots are the host's, so a call that names one is refused by that field, never run as if it had not.
 func parseKernelArgs(m Map[string, json.Value]) ParsedToolCall fails ToolError {
+	for key, _ in m {
+		if key != "code" && key != "description" && key != "reset" {
+			return BadToolArgs{Tool: "kernel", Field: key, Reason: "no such field: a kernel call has code, description and reset"}
+		}
+	}
 	ParsedKernel{Args: KernelArgs{
-		Action:       try reqStringField(m, "kernel", "action"),
-		CellID:       try optStringField(m, "kernel", "cell_id", "cell-1"),
-		Code:         try optStringField(m, "kernel", "code", ""),
-		ComputeMs:    try optIntField(m, "kernel", "compute_ms", kernel.DefaultComputeMs()),
-		WaitMs:       try optIntField(m, "kernel", "wait_ms", kernel.DefaultWaitMs()),
-		AskMs:        try optIntField(m, "kernel", "ask_ms", kernel.DefaultAskMs()),
-		BindingsJSON: try optStringField(m, "kernel", "bindings_json", "{}"),
-		LostBindings: try optStringListField(m, "kernel", "lost_bindings"),
+		Code:        try reqStringField(m, "kernel", "code"),
+		Description: try optStringField(m, "kernel", "description", ""),
+		Reset:       try optBoolField(m, "kernel", "reset", false),
 	}}
 }
 
