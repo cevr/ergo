@@ -3,6 +3,7 @@ import compiler/check/expr
 import compiler/check/footprint
 import compiler/check/load
 import compiler/check/modcheck
+import compiler/check/rows
 import compiler/check/store
 import compiler/check/types
 import compiler/driver
@@ -1182,6 +1183,9 @@ type capsWith {
 	owns bool,
 	// outer is the capabilities around the with, where its releases run.
 	outer Map[string, int],
+	// builds is the providers it builds (withBuilds), none when the
+	// checker does not know them: then every entry is built.
+	builds option.Option[[]rows.Acquisition],
 }
 
 // capsWithBuild builds the context body (of file) for the with n of
@@ -1192,7 +1196,7 @@ type capsWith {
 func capsWithBuild(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], block dense.ID[syntax.Node], file int, body dense.ID[syntax.Node], named bool) fails Refused {
 	let sf = fb.file
 	let handlers = fb.handlers
-	fb.withs = fb.withs.Append(capsWith{file: sf, node: n, block: block, building: true, opened: false, owns: true, outer: fb.caps})
+	fb.withs = fb.withs.Append(capsWith{file: sf, node: n, block: block, building: true, opened: false, owns: true, outer: fb.caps, builds: try withBuilds(pb, fb, n, block, file, body)})
 	fb.handlers = []handler{}
 	fb.file = file
 	let add = provideContextBody(pb, fb, body, named, Map[string, bool]{}, []string{}) catch {
@@ -1349,7 +1353,7 @@ func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fa
 	case option.None:
 		body
 	}
-	fb.withs = fb.withs.Append(capsWith{file: fb.file, node: at, block: body, building: true, opened: false, owns: false, outer: fb.caps})
+	fb.withs = fb.withs.Append(capsWith{file: fb.file, node: at, block: body, building: true, opened: false, owns: false, outer: fb.caps, builds: option.None})
 	let add = try provideContextBody(pb, fb, body, named, Map[string, bool]{}, []string{})
 	fb.withs = fb.withs[0 : fb.withs.Len()-1]
 	fb.caps = capsWithin(fb.caps, add)
@@ -1551,6 +1555,9 @@ func provideContextBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named 
 		case option.Some as x:
 			x.Value
 		case option.None:
+			continue
+		}
+		if withSkips(fb.withs[fb.withs.Len()-1].builds, fb.file, v) {
 			continue
 		}
 		if !named && syntax.Len(e.Keys) > 0 {

@@ -32,6 +32,7 @@ import compiler/check/expr
 import compiler/check/facts
 import compiler/check/load
 import compiler/check/modcheck
+import compiler/check/rows
 import compiler/check/store
 import compiler/check/types
 import compiler/driver
@@ -1775,11 +1776,14 @@ type sides {
 	rowConvAt dense.Side[store.PNode, int],
 	// refs is the package's refined types, decided once in typedAt so
 	// isParseFunc and parseFuncOf read them without copying the store.
-	refs  []facts.Refined,
+	refs []facts.Refined,
+	// withs is what each with of the package builds, recorded once in
+	// typedAt, where the package still holds its imports.
+	withs []rows.WithFact,
 	built bool,
 }
 
-func emptySides(refs []facts.Refined) sides {
+func emptySides(refs []facts.Refined, withs []rows.WithFact) sides {
 	sides{
 		types:     dense.NewSide[store.PNode, dense.Opt[store.TKey]](dense.NoID[store.TKey]()),
 		callAt:    dense.NewSide[store.PNode, int](0),
@@ -1788,6 +1792,7 @@ func emptySides(refs []facts.Refined) sides {
 		narrowAt:  dense.NewSide[store.PNode, int](0),
 		rowConvAt: dense.NewSide[store.PNode, int](0),
 		refs:      refs,
+		withs:     withs,
 		built:     false,
 	}
 }
@@ -1795,7 +1800,7 @@ func emptySides(refs []facts.Refined) sides {
 // fromcheckBuildSides indexes a package's typer tables into dense sides
 // without mutating pb, so callers pass pb.typeDecls.typedSlice[at].T with
 // zero Go clones (KEEP1) and zero native RC ops (borrowed slice index).
-func fromcheckBuildSides(t expr.Typer, refs []facts.Refined) sides {
+func fromcheckBuildSides(t expr.Typer, refs []facts.Refined, withs []rows.WithFact) sides {
 	let mut types = dense.NewSide[store.PNode, dense.Opt[store.TKey]](dense.NoID[store.TKey]())
 	for e in t.Entries {
 		dense.SideSet(&types, e.At, dense.OptOf(e.T))
@@ -1820,7 +1825,7 @@ func fromcheckBuildSides(t expr.Typer, refs []facts.Refined) sides {
 	for i, c in t.RowConvs {
 		dense.SideSet(&rowConvAt, c.At, i+1)
 	}
-	sides{types: types, callAt: callAt, instAt: instAt, capAt: capAt, narrowAt: narrowAt, rowConvAt: rowConvAt, refs: refs, built: true}
+	sides{types: types, callAt: callAt, instAt: instAt, capAt: capAt, narrowAt: narrowAt, rowConvAt: rowConvAt, refs: refs, withs: withs, built: true}
 }
 
 // sidesOf is the sides of the loaded package at, built once.
@@ -1833,13 +1838,13 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 	case option.None:
 	}
 	try typesEnsure(pb, at)
-	let refs = match pb.sides.Get(at) {
+	let (refs, withs) = match pb.sides.Get(at) {
 	case option.Some as sd:
-		sd.Value.refs
+		(sd.Value.refs, sd.Value.withs)
 	case option.None:
-		[]facts.Refined{}
+		([]facts.Refined{}, []rows.WithFact{})
 	}
-	let sd = fromcheckBuildSides(pb.typeDecls.typedSlice[at].T, refs)
+	let sd = fromcheckBuildSides(pb.typeDecls.typedSlice[at].T, refs, withs)
 	pb.sides[at] = sd
 	sd
 }
