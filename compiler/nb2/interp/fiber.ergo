@@ -211,6 +211,24 @@ func newFiber(m mut Machine, fi int, args []V, sched bool) fiber {
 	fiber{..fb, st: stack[frame]{at: []frame{if sched { frame{..c, mark: 0, em: 0} } else { c }}, top: 1, spill: []frame{}}}
 }
 
+// fiberAppendEnded drops fb's call stack and task closure body in place before
+// recording it on m.ended, keeping its result r and identity fields.
+func fiberAppendEnded(m mut Machine, fb mut fiber) {
+	fb.st = stack[frame]{at: []frame{}, top: 0, spill: []frame{}}
+	fb.body = unit()
+	m.ended = m.ended.Append(*fb)
+}
+
+// fiberEndedFrames counts the frames (active, backing, and spilled) still
+// held across m's ended fibers.
+func fiberEndedFrames(m Machine) int {
+	let mut n = 0
+	for fb in m.ended {
+		n = n + fb.st.at.Len() + fb.st.spill.Len() + fb.st.top
+	}
+	n
+}
+
 // frameTake moves the frame out of c, which keeps an empty one: a frame is
 // taken off its fiber's stack with no copy of its locals.
 func frameTake(c mut frame) frame {
@@ -380,6 +398,190 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 	fb.r = r
 	fb.done = true
 	true
+}
+
+func fiberLawIns(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""}
+}
+
+func fiberLawExt(name string, d int, xs []int) mir.Ins {
+	mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: name}
+}
+
+// EndedFibersHoldNoFrames: (1) over drawn counts of tasks (1..4 each) calling
+// depth frames deep (1..4) and ending normally, by a typed failure, and by a
+// stop (all three), every ended fiber keeps its exact result and holds 0
+// frames (fiberEndedFrames == 0); (2) two live fibers parked mid-call across
+// a swap-out and swap-in keep their frames and all 5 swapped fields (slots,
+// slotGens, exits, exitFrames, ctx) intact when resumed.
+// Mutants: interp-ended-fiber-keeps-dead-stack, interp-swap-out-drops-slot-gens.
+law EndedFibersHoldNoFrames(n0 uint8, d0 uint8, mode0 uint8) {
+	let n = 1 + int(n0%uint8(4))
+	let depth = 1 + int(d0%uint8(4))
+	let tag = 1 + int(mode0%uint8(5))
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	// 0: act(v int) -> prints v on exit
+	let act = mir.NewFunc("act", 1, []int{mir.TInt, mir.TString}, mir.TUnit, []int{}, []mir.Ins{
+		fiberLawExt("itoa", 1, []int{0}),
+		fiberLawExt("println", -1, []int{1}),
+		fiberLawIns(mir.ORet, -1, -1, -1, -1, 0, []int{}),
+	}, 0)
+	// 1: normalRec(d, v): yields at d==0, returns v + 2*d
+	let normalRec = mir.NewFunc("normalRec", 2, ints, mir.TInt, []int{}, []mir.Ins{
+		fiberLawIns(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		fiberLawIns(mir.OBin, 3, 0, 2, mir.BEq, 0, []int{}),
+		fiberLawIns(mir.OBranch, -1, 3, 0, 1, 0, []int{}),
+		fiberLawIns(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		fiberLawExt("ergo_yield", -1, []int{}),
+		fiberLawIns(mir.ORet, -1, 1, -1, -1, 0, []int{}),
+		fiberLawIns(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		fiberLawIns(mir.OConst, 2, -1, -1, -1, 1, []int{}),
+		fiberLawIns(mir.OBin, 3, 0, 2, mir.BSub, 0, []int{}),
+		fiberLawIns(mir.OBin, 4, 1, 2, mir.BAdd, 0, []int{}),
+		fiberLawIns(mir.OCall, 5, 1, -1, -1, 0, []int{3, 4}),
+		fiberLawIns(mir.OBin, 5, 5, 2, mir.BAdd, 0, []int{}),
+		fiberLawIns(mir.ORet, -1, 5, -1, -1, 0, []int{}),
+	}, 2)
+	// 2: failRec(d, v) fails int: yields at d==0, fails with v + d
+	let failRec = mir.NewFunc("failRec", 2, ints, mir.TInt, []int{mir.TInt}, []mir.Ins{
+		fiberLawIns(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		fiberLawIns(mir.OBin, 3, 0, 2, mir.BEq, 0, []int{}),
+		fiberLawIns(mir.OBranch, -1, 3, 0, 1, 0, []int{}),
+		fiberLawIns(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		fiberLawExt("ergo_yield", -1, []int{}),
+		fiberLawIns(mir.OFail, -1, 1, 0, -1, 0, []int{}),
+		fiberLawIns(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		fiberLawIns(mir.OConst, 2, -1, -1, -1, 1, []int{}),
+		fiberLawIns(mir.OBin, 3, 0, 2, mir.BSub, 0, []int{}),
+		fiberLawIns(mir.OBin, 4, 1, 2, mir.BAdd, 0, []int{}),
+		fiberLawIns(mir.OCall, 5, 2, 2, 6, 0, []int{3, 4}),
+		fiberLawIns(mir.ORet, -1, 5, -1, -1, 0, []int{}),
+		fiberLawIns(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+		fiberLawIns(mir.OPayload, 5, 6, -1, -1, 0, []int{}),
+		fiberLawIns(mir.OFail, -1, 5, 0, -1, 0, []int{}),
+	}, 3)
+	// 3: stopRec(d, v): registers act(v), recurses to d==0, then yields forever
+	let stopRec = mir.NewFunc("stopRec", 2, ints, mir.TInt, []int{}, []mir.Ins{
+		fiberLawExt("ergo_exit_enter", -1, []int{}),
+		fiberLawIns(mir.OClosure, 5, 0, -1, -1, 0, []int{1}),
+		fiberLawExt("ergo_on_exit", -1, []int{5}),
+		fiberLawIns(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		fiberLawIns(mir.OBin, 3, 0, 2, mir.BEq, 0, []int{}),
+		fiberLawIns(mir.OBranch, -1, 3, 0, 1, 0, []int{}),
+		fiberLawIns(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		fiberLawExt("ergo_yield", -1, []int{}),
+		fiberLawIns(mir.OJump, -1, 0, -1, -1, 0, []int{}),
+		fiberLawIns(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		fiberLawIns(mir.OConst, 2, -1, -1, -1, 1, []int{}),
+		fiberLawIns(mir.OBin, 3, 0, 2, mir.BSub, 0, []int{}),
+		fiberLawIns(mir.OBin, 4, 1, 2, mir.BAdd, 0, []int{}),
+		fiberLawIns(mir.OCall, 6, 3, -1, -1, 0, []int{3, 4}),
+		fiberLawExt("ergo_exit_leave", -1, []int{}),
+		fiberLawIns(mir.ORet, -1, 6, -1, -1, 0, []int{}),
+	}, 2)
+	let p1 = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{act, normalRec, failRec, stopRec}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+	let mut m1 = New(p1, 1000000)
+	let mut normIDs = []int{}
+	let mut failIDs = []int{}
+	let mut stopIDs = []int{}
+	for i in 0..n {
+		normIDs = normIDs.Append(spawn(&m1, 1, []V{IntV(depth), IntV(tag*10 + i)}))
+		failIDs = failIDs.Append(spawn(&m1, 2, []V{IntV(depth), IntV(tag*10 + 100 + i)}))
+		stopIDs = stopIDs.Append(spawn(&m1, 3, []V{IntV(depth), IntV(tag*10 + 200 + i)}))
+	}
+	runTurns(&m1, (n*3)*(depth+4)+8)
+	if m1.queue.Len() != n || m1.ended.Len() != 2*n || fiberEndedFrames(m1) != 0 {
+		return false
+	}
+	stopAll(&m1)
+	if m1.ended.Len() != 3*n || fiberEndedFrames(m1) != 0 || m1.stackSlots != 0 {
+		return false
+	}
+	let mut ok = true
+	for i in 0..n {
+		let mut foundNorm = false
+		let mut foundFail = false
+		let mut foundStop = false
+		for fb in m1.ended {
+			if fb.id == normIDs[i] {
+				foundNorm = fb.r.Kind == RValue && fb.r.V.N == tag*10+i+2*depth
+			}
+			if fb.id == failIDs[i] {
+				foundFail = fb.r.Kind == RFail && fb.r.Fail == 0 && fb.r.V.N == tag*10+100+i+depth
+			}
+			if fb.id == stopIDs[i] {
+				foundStop = fb.r.Kind == RDefect && fb.r.Msg == StopText
+			}
+		}
+		ok = ok && foundNorm && foundFail && foundStop
+	}
+	if !ok || !strings.Contains(m1.Out.String(), strconv.Itoa(tag*10+200)+"\n") {
+		return false
+	}
+	// Part 2: two concurrent fibers parked mid-call across swapOut/swapIn keep
+	// their frames and all 5 swapped fields (slots, slotGens, exits, exitFrames, ctx).
+	// 1: swapDeep(d, refX): at d==0 yields, then reads *refX*100 + ctx_get(); else recurses + d
+	let swapDeep = mir.NewFunc("swapDeep", 2, ints, mir.TInt, []int{}, []mir.Ins{
+		fiberLawIns(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		fiberLawIns(mir.OBin, 3, 0, 2, mir.BEq, 0, []int{}),
+		fiberLawIns(mir.OBranch, -1, 3, 0, 1, 0, []int{}),
+		fiberLawIns(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		fiberLawExt("ergo_yield", -1, []int{}),
+		fiberLawIns(mir.ORefLoad, 4, 1, -1, -1, 0, []int{}),
+		fiberLawExt("ergo_task_ctx_get", 5, []int{}),
+		fiberLawIns(mir.OConst, 2, -1, -1, -1, 100, []int{}),
+		fiberLawIns(mir.OBin, 4, 4, 2, mir.BMul, 0, []int{}),
+		fiberLawIns(mir.OBin, 4, 4, 5, mir.BAdd, 0, []int{}),
+		fiberLawIns(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+		fiberLawIns(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		fiberLawIns(mir.OConst, 2, -1, -1, -1, 1, []int{}),
+		fiberLawIns(mir.OBin, 3, 0, 2, mir.BSub, 0, []int{}),
+		fiberLawIns(mir.OCall, 4, 1, -1, -1, 0, []int{3, 1}),
+		fiberLawIns(mir.OBin, 4, 4, 0, mir.BAdd, 0, []int{}),
+		fiberLawIns(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+	}, 2)
+	// 2: swapWorker(d, val, ctxVal, exitTag)
+	let workerLocs = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let swapWorker = mir.NewFunc("swapWorker", 4, workerLocs, mir.TInt, []int{}, []mir.Ins{
+		fiberLawIns(mir.OConst, 4, -1, -1, -1, 0, []int{}),
+		fiberLawExt("ergo_ref_new", 5, []int{4, 2}),
+		fiberLawExt("ergo_task_ctx_set", -1, []int{5}),
+		fiberLawExt("ergo_exit_enter", -1, []int{}),
+		fiberLawIns(mir.OClosure, 6, 0, -1, -1, 0, []int{3}),
+		fiberLawExt("ergo_on_exit", -1, []int{6}),
+		fiberLawIns(mir.OLocalRef, 7, 8, -1, -1, 0, []int{}),
+		fiberLawIns(mir.ORefStore, -1, 7, 1, -1, 0, []int{}),
+		fiberLawIns(mir.OCall, 9, 1, -1, -1, 0, []int{0, 7}),
+		fiberLawExt("ergo_exit_leave", -1, []int{}),
+		fiberLawIns(mir.ORet, -1, 9, -1, -1, 0, []int{}),
+	}, 0)
+	let p2 = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{act, swapDeep, swapWorker}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+	let mut m2 = New(p2, 1000000)
+	let idA = spawn(&m2, 2, []V{IntV(depth), IntV(tag + 1), IntV(tag + 20), IntV(tag + 300)})
+	let idB = spawn(&m2, 2, []V{IntV(depth), IntV(tag + 7), IntV(tag + 50), IntV(tag + 400)})
+	runTurns(&m2, 2)
+	if m2.queue.Len() != 2 {
+		return false
+	}
+	for qf in m2.queue {
+		if qf.st.top != depth+2 || qf.slots.Len() != 1 || qf.slotGens.Len() != 1 || qf.exits.Len() != 1 || qf.exitFrames.Len() != 1 || qf.ctx.N == 0 {
+			return false
+		}
+	}
+	runTurns(&m2, 8)
+	let tri = depth * (depth + 1) / 2
+	let mut gotA = false
+	let mut gotB = false
+	for fb in m2.ended {
+		if fb.id == idA {
+			gotA = fb.r.Kind == RValue && fb.r.V.N == (tag+1)*100+(tag+20)+tri
+		}
+		if fb.id == idB {
+			gotB = fb.r.Kind == RValue && fb.r.V.N == (tag+7)*100+(tag+50)+tri
+		}
+	}
+	let out2 = m2.Out.String()
+	gotA && gotB && strings.Contains(out2, strconv.Itoa(tag+300)+"\n") && strings.Contains(out2, strconv.Itoa(tag+400)+"\n") && fiberEndedFrames(m2) == 0 && m2.stackSlots == 0
 }
 
 // invoke runs a call of fn on args inline: its end, or rPushed or
@@ -766,9 +968,9 @@ func feed(m mut Machine, fb mut fiber, c frame, f V, args []V) Result {
 // spawn puts a fiber that calls fi on args at the tail of the run queue:
 // its id.
 func spawn(m mut Machine, fi int, args []V) int {
-	let fb = newFiber(m, fi, args, true)
+	let mut fb = newFiber(m, fi, args, true)
 	if fb.done {
-		m.ended = m.ended.Append(fb)
+		fiberAppendEnded(m, &fb)
 	} else {
 		m.queue = m.queue.Append(fb)
 	}
@@ -787,7 +989,7 @@ func runTurns(m mut Machine, n int) {
 		m.queue = m.queue[1:m.queue.Len()]
 		m.Ran = m.Ran.Append(fb.id)
 		if runSwapped(m, &fb) {
-			m.ended = m.ended.Append(fb)
+			fiberAppendEnded(m, &fb)
 		} else {
 			m.queue = m.queue.Append(fb)
 		}
@@ -882,13 +1084,13 @@ func fiberTurns(m mut Machine) option.Option[(string, []V)] {
 			m.tapeCur.hosttapeDone(fb.path)
 			m.idle = 0
 			if fb.id == m.main {
-				m.ended = m.ended.Append(fb)
+				fiberAppendEnded(m, &fb)
 				m.end = fb.r
 				stopAll(m)
 				return option.None
 			}
 			if fb.tf >= 0 {
-				m.ended = m.ended.Append(fb)
+				fiberAppendEnded(m, &fb)
 				// The next call it starts is a task of the transform's
 				// starter, as the first ones were.
 				let outer = m.fiberNames.at
@@ -900,10 +1102,10 @@ func fiberTurns(m mut Machine) option.Option[(string, []V)] {
 				if restarted {
 					fiberQueueAt(m, 0, &fb)
 				} else {
-					m.ended = m.ended.Append(fb)
+					fiberAppendEnded(m, &fb)
 				}
 			} else {
-				m.ended = m.ended.Append(fb)
+				fiberAppendEnded(m, &fb)
 				if fb.r.Kind == RDefect {
 					m.end = fb.r
 					m.queue = []fiber{}
@@ -2364,7 +2566,7 @@ func stopAll(m mut Machine) {
 	for fb0 in m.queue {
 		let mut fb = fiber{..fb0, sched: false, stopAt: fb0.st.top, r: noResult()}
 		let _ = runSwapped(m, &fb)
-		m.ended = m.ended.Append(fb)
+		fiberAppendEnded(m, &fb)
 	}
 	m.queue = []fiber{}
 }
@@ -2567,14 +2769,14 @@ func fiberExploreSchedule(m mut Machine, x mut fiberExplorer) {
 			continue
 		}
 		if fb.id == m.main {
-			m.ended = m.ended.Append(fb)
+			fiberAppendEnded(m, &fb)
 			m.end = fb.r
 			m.P = x.plain
 			stopAll(m)
 			return
 		}
 		if fb.tf >= 0 {
-			m.ended = m.ended.Append(fb)
+			fiberAppendEnded(m, &fb)
 			let outer = m.fiberNames.at
 			m.fiberNames.at = hosttapeParent(fb.path)
 			tasksTransformEnd(m, fb)
@@ -2583,10 +2785,10 @@ func fiberExploreSchedule(m mut Machine, x mut fiberExplorer) {
 			if fiberFinishEnd(m, &fb) {
 				m.queue = m.queue.Append(fb)
 			} else {
-				m.ended = m.ended.Append(fb)
+				fiberAppendEnded(m, &fb)
 			}
 		} else {
-			m.ended = m.ended.Append(fb)
+			fiberAppendEnded(m, &fb)
 			if fb.r.Kind == RDefect {
 				m.end = fb.r
 				m.queue = []fiber{}
