@@ -1112,6 +1112,28 @@ func main() {
 	use(Mine)
 }
 `,
+	// std fs Folder: open, as fs.File is; a Folder's Open returns it.
+	"fs.Folder": `import fs
+
+type Mine {} implements fs.Folder
+
+func Close(_ Mine) {}
+func Open(_ Mine, name string) fs.Folder fails fs.NotFound | fs.Denied | fs.Failed { return fs.NotFound{Path: name} }
+func Self(_ Mine) fs.FolderEntry fails fs.NotFound | fs.Denied | fs.Failed { return fs.NotFound{Path: "."} }
+func Entry(_ Mine, name string) fs.FolderEntry fails fs.NotFound | fs.Denied | fs.Failed { return fs.NotFound{Path: name} }
+func Names(_ Mine) []string fails fs.NotFound | fs.Denied | fs.Failed { []string{} }
+func Read(_ Mine, name string) string fails fs.NotFound | fs.Denied | fs.Failed { return fs.NotFound{Path: name} }
+func Move(_ Mine, name string, other fs.Folder, newName string) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.CrossDevice {}
+func Remove(_ Mine, name string) fails fs.NotFound | fs.Denied | fs.Failed {}
+func Make(_ Mine, name string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {}
+func Key(_ Mine) fs.FolderKey { fs.NewFolderKey(fs.NewFolderMark(), 0) }
+
+func use(c fs.Folder) { _ = c.Key() }
+
+func main() {
+	use(Mine)
+}
+`,
 	// std fs Durable (FS-EXCL-SYNC): open, as fs.Files and fs.Writes are.
 	"fs.Durable": `import fs
 
@@ -2706,6 +2728,7 @@ var openStd = map[string]bool{
 	"fs.Files":              true,
 	"fs.Writes":             true,
 	"fs.File":               true,
+	"fs.Folder":             true,
 	"fs.Durable":            true,
 	"fs.RootWrites":         true,
 	"fs.Root":               true,
