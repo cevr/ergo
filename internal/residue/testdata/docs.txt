@@ -31,6 +31,7 @@ docs/receipts/dod-floor.md	-	the compiler's data-oriented floor: instructions pe
 docs/receipts/integer-overflow-red-today.md	-	what each law program of types.md, Integer overflow, prints today on each route beside its specified answer: the red the building rows turn green
 docs/receipts/opt-floor.md	-	the native route against Go: instructions and compile cost of the register allocator and the op forms
 docs/receipts/dod0.md	-	delete: DEL-DEAD
+docs/receipts/fixpoint-from-proved.md	-	the fixpoint's seconds per stage started from a proved native image (two --from-proved runs on hel, 2027-01-01) against batch 1230f's start from the Go route's bin/ergo, and one stage 1 from the locked seed
 docs/receipts/fixpoint-slowdown-647.md	-	the commit that doubled the fixpoint's stage 2 at landing 647: seconds and instructions at each bisected point, the scratch edit that takes it back, two profiles
 docs/receipts/fixpoint-stage-1.md	-	fixpoint stage-1 builders compared cold (bin/ergo default, locked native seed-1, and current-tree native): per-stage seconds and instructions:u, s1==s2 equality, and early-stop count
 docs/receipts/examples-ledger-killers.md	-	the examples ledgers' rows whose rule names a law while a killer is the recorded cases: the table and counts
