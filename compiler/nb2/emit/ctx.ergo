@@ -81,9 +81,11 @@ func newCtx(p mir.Program) Ctx {
 	case NotEmitted:
 		[]uint32{}
 	}
-	let (areas, _) = frameCalleeAreas(p)
 	let (ttab, tReads) = callBuildThunkTable(p)
-	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, rcMode: false, checkUnique: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: archRegs(objfmt.ArchX86_64), pinned: []int{}, guard: false, steps: false, placed: []bool{}, arch: objfmt.ArchX86_64, target: LinuxAmd64, hosted: false, recActive: false, recDepth: 0, recPoison: false, recActions: []cacheAction{}, recSyms: []uint32{}, calleeArea: areas, stackUseProgReads: 0, stackUseLookups: 0, thunkTab: ttab, thunkInsReads: tReads}
+	let mut c = Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, rcMode: false, checkUnique: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: archRegs(objfmt.ArchX86_64), pinned: []int{}, guard: false, steps: false, placed: []bool{}, arch: objfmt.ArchX86_64, target: LinuxAmd64, hosted: false, recActive: false, recDepth: 0, recPoison: false, recActions: []cacheAction{}, recSyms: []uint32{}, calleeArea: []int{}, stackUseProgReads: 0, stackUseLookups: 0, thunkTab: ttab, thunkInsReads: tReads}
+	let (areas, _) = frameCalleeAreas(&c.P)
+	c.calleeArea = areas
+	c
 }
 
 func tdLookup(c Ctx, name string) int {

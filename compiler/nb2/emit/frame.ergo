@@ -148,7 +148,7 @@ func fewestArgRegs() int {
 // in newCtx, so emitting a function reads calleeArea[ins.A] in O(1)
 // without passing mir.Program per function. It returns the table and
 // the count of p.Funcs entries read.
-func frameCalleeAreas(p mir.Program) ([]int, int) {
+func frameCalleeAreas(p mut mir.Program) ([]int, int) {
 	let nregs = fewestArgRegs()
 	let mut out = []int{}
 	let mut reads = 0
@@ -171,7 +171,7 @@ func frameCalleeAreas(p mir.Program) ([]int, int) {
 // (every argument and the result on the stack, and 128 bytes of constants
 // and addresses), each with spillBytes added. It never takes mir.Program
 // or reads p.Funcs.
-func stackUseWith(t mir.Table, calleeArea []int, frameBytes int, f mir.Func) (StackUse, int) {
+func stackUseWith(t mut mir.Table, calleeArea []int, frameBytes int, f mir.Func) (StackUse, int) {
 	let nregs = fewestArgRegs()
 	let mut area = 0
 	let mut lookups = 0
@@ -200,13 +200,13 @@ func stackUseWith(t mir.Table, calleeArea []int, frameBytes int, f mir.Func) (St
 			}
 			if ins.Op == mir.OCallClo {
 				let failset = if ins.C >= 0 { t.Types[f.Locals[ins.C]].Variants } else { []int{} }
-				let (_, args) = planOf(t, ps, 1, nregs)
-				a = args + bufBytes(shapeOf(t, t.Types[f.Locals[ins.A]].Elem, failset))
+				let (_, args) = planOf(*t, ps, 1, nregs)
+				a = args + bufBytes(shapeOf(*t, t.Types[f.Locals[ins.A]].Elem, failset))
 			} else if ins.Op == mir.OIfaceCall {
 				let res = if ins.D >= 0 { f.Locals[ins.D] } else { mir.TUnit }
 				let failset = if ins.B >= 0 && ins.C >= 0 { t.Types[f.Locals[ins.C]].Variants } else { []int{} }
-				let (_, args) = planOf(t, ps, 1, nregs)
-				a = args + bufBytes(shapeOf(t, res, failset))
+				let (_, args) = planOf(*t, ps, 1, nregs)
+				a = args + bufBytes(shapeOf(*t, res, failset))
 			} else {
 				let mut words = 128
 				for ty in ps {
@@ -301,10 +301,10 @@ law StackUseOfOCCallCountsItsLoweredCStack(seed int) {
 		}
 		let ins = mir.CCallIns(d, "abs", classes, xs, res)
 		let f = mir.Func{..mir.NewFunc("probe", 0, locals, mir.TUnit, []int{}, []mir.Ins{ins}, 0), MutArgs: []bool{}}
-		let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
-		let (areas, _) = frameCalleeAreas(p)
+		let mut p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+		let (areas, _) = frameCalleeAreas(&p)
 		let (_, frameBytes) = frameOf(p.Types, f)
-		let (u, _) = stackUseWith(p.Types, areas, frameBytes, f)
+		let (u, _) = stackUseWith(&p.Types, areas, frameBytes, f)
 		let cc = mir.CCallOf(ins)
 		let cargs = externCArgsOf(cc, xs, uint32(0))
 		let px = externCPlanOf(objfmt.ArchX86_64, externCCallRegs{regs: regsX86}, cargs, false)
@@ -494,12 +494,12 @@ func frameDrawProgram(seed int) mir.Program {
 // and plain ops, stackUseWith over frameCalleeAreas agrees with the
 // direct reference model for every function and counts exact OCall lookups.
 law StackUseWithAgreesWithStackUseOf(seed int) {
-	let p = frameDrawProgram(seed)
-	let (areas, reads) = frameCalleeAreas(p)
+	let mut p = frameDrawProgram(seed)
+	let (areas, reads) = frameCalleeAreas(&p)
 	let mut ok = areas.Len() == p.Funcs.Len() && reads == p.Funcs.Len()
 	for f in p.Funcs {
 		let (_, frameBytes) = frameOf(p.Types, f)
-		let (got, lookups) = stackUseWith(p.Types, areas, frameBytes, f)
+		let (got, lookups) = stackUseWith(&p.Types, areas, frameBytes, f)
 		let want = frameStackUseRef(p, f)
 		let mut ocalls = 0
 		for ins in f.Code {
@@ -717,11 +717,11 @@ func countStep[E objfmt.Emitter](c mut Ctx, e mut E) {
 // newCtx rather than reading c.P.Funcs per emitted function.
 func frameFuncUse(c mut Ctx, frameBytes int, f mir.Func) int {
 	if c.calleeArea.Len() != c.P.Funcs.Len() {
-		let (areas, reads) = frameCalleeAreas(c.P)
+		let (areas, reads) = frameCalleeAreas(&c.P)
 		c.calleeArea = areas
 		c.stackUseProgReads = c.stackUseProgReads + reads
 	}
-	let (u, lookups) = stackUseWith(c.P.Types, c.calleeArea, frameBytes, f)
+	let (u, lookups) = stackUseWith(&c.P.Types, c.calleeArea, frameBytes, f)
 	c.stackUseLookups = c.stackUseLookups + lookups
 	16 + u.Frame + u.Area
 }

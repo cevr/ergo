@@ -215,7 +215,8 @@ func rcEmitDropAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff i
 		e.CompareImm(t0, 0)
 		e.JumpIf(objfmt.CondEq, skip)
 		let done = rcEmitDropFast[E](*c, e, v, baseOff+8)
-		loadTo(*c, e, c.regs.args[1], v, baseOff, 8, false)
+		let desc = c.regs.args[1]
+		loadTo(*c, e, desc, v, baseOff, 8, false)
 		e.Call(rtSym(c, "ergo_rc_drop_elems"))
 		e.Place(done)
 		e.Place(skip)
