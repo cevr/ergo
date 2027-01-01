@@ -16,7 +16,7 @@ type FullCopy {
 	Reason string,
 }
 
-// Idle classifies subagent foreground sleep refusals exceeding the 30-second event-wait rule.
+// Idle classifies foreground sleep refusals: a line that only waits 10 seconds or more, and a subagent's sleep of 30 seconds or more in any line.
 type Idle {
 	Rule   GuardRule,
 	Reason string,
@@ -213,7 +213,7 @@ func evaluatePlaced(ctx GuardContext, call ShellCall) option.Option[GuardError] 
 		case option.None:
 		}
 	}
-	option.None
+	CheckForegroundWait(call)
 }
 
 // Judge validates call against ctx and returns a typed GuardError on refusal.
