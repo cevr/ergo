@@ -1,0 +1,116 @@
+// Bug: the self-hosted checker gave no type to a call of an operation that a
+// capability includes from another, so the resource it returned had no owner
+// and a use after its hand-off was admitted
+// (docs/receipts/ownership-pass-blind-spots.md, "fixture untyped-call" and the
+// ten other fixtures of its row).
+type Res { id int } implements Closer
+
+func Close(r Res) {}
+
+func open(n int) Res { Res{id: n} }
+
+func lend(r Res) {}
+
+func keep(r own Res) {}
+
+type Net { Dial(n int) Res }
+
+type wide { ..Net, more() }
+
+func UntypedReceiver() needs wide {
+	let r = wide.Dial(1)
+	r.keep()
+	r.lend() // want S108 "r was handed off"
+}
+
+func Binary() needs wide {
+	let r = wide.Dial(1)
+	keep(r)
+	let _ = r.id + 1 // want S108 "r was handed off"
+}
+
+func Call() needs wide {
+	let r = wide.Dial(1)
+	keep(r)
+	lend(r) // want S108 "r was handed off"
+}
+
+type Denied { Addr string }
+
+type FailingNet { DialOrFail(n int) Res fails Denied }
+
+type wideFailing { ..FailingNet, moreFailing() }
+
+func Catch() needs wideFailing {
+	let r = wideFailing.DialOrFail(1) catch {
+	case Denied:
+		return
+	}
+	keep(r)
+	lend(r) // want S108 "r was handed off"
+}
+
+func If(b bool) needs wide {
+	let r = if b { wide.Dial(1) } else { wide.Dial(2) }
+	keep(r)
+	lend(r) // want S108 "r was handed off"
+}
+
+type ListNet { DialAll(n int) []Res }
+
+type wideList { ..ListNet, moreList() }
+
+func keepAll(rs own []Res) {}
+
+func Index() needs wideList {
+	let rs = wideList.DialAll(1)
+	keepAll(rs)
+	lend(rs[0]) // want S108 "rs was handed off"
+}
+
+type A {}
+
+type B {}
+
+type AB = A | B
+
+func Match(b AB) needs wide {
+	let r = match b {
+	case A:
+		wide.Dial(1)
+	case B:
+		wide.Dial(2)
+	}
+	keep(r)
+	lend(r) // want S108 "r was handed off"
+}
+
+func Paren() needs wide {
+	let r = (wide.Dial(1))
+	keep(r)
+	lend(r) // want S108 "r was handed off"
+}
+
+type Held { r Res, n int }
+
+type HeldNet { DialHeld(n int) Held }
+
+type wideHeld { ..HeldNet, moreHeld() }
+
+func Selector() needs wideHeld {
+	let h = wideHeld.DialHeld(1)
+	keep(h.r) // want S108 "h.r cannot be handed off"
+	lend(h.r)
+}
+
+func Try() fails Denied needs wideFailing {
+	let r = try wideFailing.DialOrFail(1)
+	keep(r)
+	lend(r) // want S108 "r was handed off"
+}
+
+func Unary() needs wide {
+	let r = wide.Dial(1)
+	keep(r)
+	let _ = -r.id // want S108 "r was handed off"
+}
