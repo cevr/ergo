@@ -108,6 +108,30 @@
       "killers": [
         "compiler/nb2/pkgcache:law:AnUnchangedTreePatternHitsTheBuildCache"
       ]
+    },
+    {
+      "name": "pkgcache-edit-build-loads-again",
+      "origin": "wf10 NB2-PKGCACHE-A-BUILD-AFTER-AN-EDIT-BELOW-THE-ROOT-LOADS-THE-PROGRAM-ONCE-WHERE-IT-LOADS-IT-AND-FILLS-ITS-ASSETS-TWICE r1",
+      "file": "compiler/nb2/pkgcache/pkgcache.ergo",
+      "decl": "pkgcacheBuild",
+      "from": "\t\t\tlet d = modcheck.DiagnoseLoaded(loaded, needDiag, false)\n",
+      "to": "\t\t\tlet d = counts.pkgcacheDiagnose(targetPkgs, needDiag, workDir, g.StdDir, workers)\n",
+      "rule": "After an edit below the root a build diagnoses the changed packages on the program it loaded to judge the hits; it does not load the program a second time.",
+      "killers": [
+        "compiler/nb2/pkgcache:law:AnEditBelowTheRootLoadsTheProgramOnce"
+      ]
+    },
+    {
+      "name": "pkgcache-edit-build-drops-the-held-assets",
+      "origin": "wf10 NB2-PKGCACHE-A-BUILD-AFTER-AN-EDIT-BELOW-THE-ROOT-LOADS-THE-PROGRAM-ONCE-WHERE-IT-LOADS-IT-AND-FILLS-ITS-ASSETS-TWICE r1",
+      "file": "compiler/nb2/pkgcache/pkgcache.ergo",
+      "decl": "pkgcacheBuild",
+      "from": "\t\t\tlet loadedBy = pkgcacheLoadedMap(finalProg)\n",
+      "to": "\t\t\tfinalProg = d.Prog\n\t\t\tlet loadedBy = pkgcacheLoadedMap(finalProg)\n",
+      "rule": "The program an edited build lowers holds the assets of the packages that hit, which diagnosing the changed ones does not read.",
+      "killers": [
+        "compiler/nb2/pkgcache:law:AnEditBelowTheRootLoadsTheProgramOnce"
+      ]
     }
   ]
 }

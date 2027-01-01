@@ -191,7 +191,7 @@ func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool
 	if failed.Len() > 0 {
 		return (Report{Checked: false, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: failed, Facts: []string{}}, load.EmptyProgram())
 	}
-	let d = diagnoseWith(ordered, slices.Repeat([]bool{true}, ordered.Len()), workDir, stdDir, threads, withFacts, whole, front.NoLocks())
+	let d = diagnoseWith(checkLoadWith(ordered, workDir, stdDir, threads, whole, front.NoLocks()), slices.Repeat([]bool{true}, ordered.Len()), withFacts)
 	let mut all = []Finding{}
 	for found in d.Findings {
 		all = all.Concat(found)
@@ -238,14 +238,51 @@ func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, thread
 // ergo.lock pins in the store: an import the lock answers no package for
 // is S104, saying why (front.LockRefusal).
 func DiagnoseLocked(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool, locks front.LockedModules) Diagnosed needs fs.Files | Expander {
-	diagnoseWith(pkgs, diagnose, workDir, stdDir, threads, withFacts, false, locks)
+	diagnoseWith(checkLoadWith(pkgs, workDir, stdDir, threads, false, locks), diagnose, withFacts)
 }
 
-// diagnoseWith is Diagnose; when whole, its program also holds the assets
-// of every package it only loaded (load.FillAssets types those whose files
-// import embed) and the packages the lowering itself calls
-// (LoweringPackages), for a caller that lowers the program.
-func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool, whole bool, locks front.LockedModules) Diagnosed needs fs.Files | Expander {
+// Loaded is a run's packages, loaded and not yet diagnosed (Load): Prog,
+// which holds no asset, and what DiagnoseLoaded reads beside it.
+type Loaded {
+	Prog           load.Program,
+	pkgs           []Pkg,
+	units          []load.Unit,
+	expanded       []Expanded,
+	mapped         mappedAssets,
+	skip           []bool,
+	table          []Finding,
+	known          Map[string, bool],
+	gaps           []Map[string, string],
+	deps           Map[string, Map[string, bool]],
+	bootstrapCount int,
+	checkedEnd     int,
+	workDir        string,
+	stdDir         string,
+	threads        int,
+	whole          bool,
+}
+
+// Load is Diagnose's first half: pkgs expanded, bound and loaded with the
+// std packages they reach, none of them typed or diagnosed. A caller that
+// reads the program to decide which packages to diagnose hands it to
+// DiagnoseLoaded, and the run loads once.
+func Load(pkgs []Pkg, workDir string, stdDir string, threads int) Loaded needs fs.Files | Expander {
+	checkLoadWith(pkgs, workDir, stdDir, threads, false, front.NoLocks())
+}
+
+// DiagnoseLoaded is Diagnose of the packages Load loaded as l: it types
+// and diagnoses each package i with diagnose[i] on l's program. The
+// program it answers is l's, with the diagnosed packages' assets.
+func DiagnoseLoaded(l Loaded, diagnose []bool, withFacts bool) Diagnosed needs fs.Files {
+	diagnoseWith(l, diagnose, withFacts)
+}
+
+// checkLoadWith is Load, finding locks' modules (DiagnoseLocked); when whole,
+// its program also holds the packages the lowering itself calls
+// (LoweringPackages), and diagnoseWith fills the assets of every package
+// it only loaded (load.FillAssets types those whose files import embed),
+// for a caller that lowers the program.
+func checkLoadWith(runPkgs []Pkg, workDir string, stdDir string, threads int, whole bool, locks front.LockedModules) Loaded needs fs.Files | Expander {
 	// The root of the std the run resolved (builtin.ergo and prelude.ergo)
 	// is the bootstrap unit prelude, one unit whichever way the run names
 	// it, as Stage 0's prelude check types it (check.go prelude): it is
@@ -336,22 +373,6 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 		}
 	}
 	let checkedEnd = units.Len()
-	let mut per = slices.Repeat([][]Finding{[]Finding{}}, pkgs.Len())
-	for i, found in mapped.findings {
-		if diagnose[i] {
-			per[i] = found
-		}
-	}
-	// A std table that does not parse is one finding, with the first
-	// package diagnosed, so every caller of Diagnose reports it.
-	let mut tableShown = false
-	for i in 0..pkgs.Len() {
-		if diagnose[i] && !tableShown {
-			per[i] = per[i].Concat(table)
-			tableShown = true
-		}
-	}
-	let mut facts = []string{}
 	let mut known = Map[string, bool]{}
 	for u in units {
 		known[u.Path] = true
@@ -443,6 +464,50 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 			}
 		}
 	}
+	Loaded{
+		Prog:           load.Program{..prog, ExternRows: rows},
+		pkgs:           pkgs,
+		units:          units,
+		expanded:       expanded,
+		mapped:         mapped,
+		skip:           skip,
+		table:          table,
+		known:          known,
+		gaps:           gaps,
+		deps:           deps,
+		bootstrapCount: bootstrapCount,
+		checkedEnd:     checkedEnd,
+		workDir:        workDir,
+		stdDir:         stdDir,
+		threads:        threads,
+		whole:          whole,
+	}
+}
+
+// diagnoseWith is Diagnose's second half: DiagnoseLoaded.
+func diagnoseWith(run Loaded, diagnose []bool, withFacts bool) Diagnosed needs fs.Files {
+	let prog = run.Prog
+	let pkgs = run.pkgs
+	let units = run.units
+	let expanded = run.expanded
+	let mapped = run.mapped
+	let bootstrapCount = run.bootstrapCount
+	let mut per = slices.Repeat([][]Finding{[]Finding{}}, pkgs.Len())
+	for i, found in mapped.findings {
+		if diagnose[i] {
+			per[i] = found
+		}
+	}
+	// A std table that does not parse is one finding, with the first
+	// package diagnosed, so every caller of Diagnose reports it.
+	let mut tableShown = false
+	for i in 0..pkgs.Len() {
+		if diagnose[i] && !tableShown {
+			per[i] = per[i].Concat(run.table)
+			tableShown = true
+		}
+	}
+	let mut facts = []string{}
 	// Each checked package types and diagnoses on its own task: it reads
 	// the loaded program and the resources, which no task writes, and
 	// its findings join in the packages' order.
@@ -454,11 +519,11 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 	let mut assetJob = Map[string, int]{}
 	for i in 0..prog.Loaded.Len() {
 		let ui = prog.Units[i]
-		if ui < bootstrapCount || ui >= checkedEnd {
+		if ui < bootstrapCount || ui >= run.checkedEnd {
 			continue
 		}
 		let pi = ui - bootstrapCount
-		let wanted = if pi < pkgs.Len() { diagnose[pi] && !skip[pi] } else { diagnose[mapped.owner[pi-pkgs.Len()]] }
+		let wanted = if pi < pkgs.Len() { diagnose[pi] && !run.skip[pi] } else { diagnose[mapped.owner[pi-pkgs.Len()]] }
 		if wanted {
 			if pi >= pkgs.Len() {
 				assetJob[units[ui].Path] = jobs.Len()
@@ -468,17 +533,17 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 		}
 	}
 	let inputs = slices.Transform(jobs, func(i int) []int { slices.FilterMap(bind.Imports(units[prog.Units[i]].Files), func(imp string) option.Option[int] { assetJob.Get(imp) }) })
-	let typedOut = task.Ready(inputs, weights, threads, task.Together, func(at int, ins []option.Option[typedPkg]) typedPkg {
+	let typedOut = task.Ready(inputs, weights, run.threads, task.Together, func(at int, ins []option.Option[typedPkg]) typedPkg {
 		if slices.Any(ins, brokeAsset) {
 			return typedPkg{facts: []string{}, findings: []Finding{}, emb: option.None}
 		}
 		let pi = prog.Units[jobs[at]] - bootstrapCount
 		let remap = if pi < pkgs.Len() { option.None } else { option.Some{mapped.at[pi-pkgs.Len()]} }
 		let owner = if pi < pkgs.Len() { pi } else { mapped.owner[pi-pkgs.Len()] }
-		typePkg(prog, jobs[at], units[prog.Units[jobs[at]]].Path, expanded, bootstrapCount, known, gaps, deps, withFacts, remap, checkIsStds(pkgs[owner].Dir, stdDir, workDir))
+		typePkg(prog, jobs[at], units[prog.Units[jobs[at]]].Path, expanded, bootstrapCount, run.known, run.gaps, run.deps, withFacts, remap, checkIsStds(pkgs[owner].Dir, run.stdDir, run.workDir))
 	})
 	let mut typeds = slices.Repeat([]option.Option[load.Typed]{option.None}, prog.Loaded.Len())
-	let mut untyped = slices.Repeat([]bool{whole}, prog.Loaded.Len())
+	let mut untyped = slices.Repeat([]bool{run.whole}, prog.Loaded.Len())
 	for i in jobs {
 		untyped[i] = false
 	}
@@ -510,7 +575,7 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 		let pos = if f >= 0 && f < x.Srcs.Len() { syntax.PositionOf(syntax.LinesOf(x.Srcs[f]), off) } else { syntax.Position{Line: 1, Column: 1} }
 		per[pi] = per[pi].Append(Finding{Code: "S108", File: disp, Line: pos.Line, Column: pos.Column, Length: m, Message: msg})
 	}
-	Diagnosed{Findings: slices.Transform(per, sortFindings), Facts: facts, Prog: load.Program{..filledProg, ExternRows: rows}}
+	Diagnosed{Findings: slices.Transform(per, sortFindings), Facts: facts, Prog: filledProg}
 }
 
 // RunFindingsDoNotDependOnTheRun: in a std that has the four bootstrap
