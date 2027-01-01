@@ -1,0 +1,155 @@
+{
+  "about": "The model of the runners' leases (the one-task-graph plan, unit 12): each mutant removes one rule of the queue's lease protocol and a law of LeaseMachine refutes it.",
+  "mutants": [
+    {
+      "name": "tasklease-accepts-stale-epoch",
+      "origin": "wf10 ONE-TASK-GRAPH-1231 unit 12",
+      "file": "models/tasklease/tasklease.ergo",
+      "decl": "inForce",
+      "from": "func inForce(n Node, t Token) bool { isLeased(n) && n.Epoch == t.Epoch }\n",
+      "to": "func inForce(n Node, _ Token) bool { isLeased(n) }\n",
+      "rule": "A report counts only when its epoch is the node's epoch; without the comparison a late report of an expired lease ends the node of the runner that holds it now.",
+      "killers": ["models/tasklease:law:LeaseMachine.AtMostOneAuthoritativeVerdictPerNodeAndStaleEpochRejected"]
+    },
+    {
+      "name": "tasklease-fences-by-runner-not-epoch",
+      "origin": "wf10 ONE-TASK-GRAPH-1231 unit 12",
+      "file": "models/tasklease/tasklease.ergo",
+      "decl": "inForce",
+      "from": "func inForce(n Node, t Token) bool { isLeased(n) && n.Epoch == t.Epoch }\n",
+      "to": "func inForce(n Node, t Token) bool { leasedTo(n, t.Runner) }\n",
+      "rule": "The fence is the epoch and not the runner; a runner that took the same node again has its late report counted for its own new lease.",
+      "killers": ["models/tasklease:law:LeaseMachine.AtMostOneAuthoritativeVerdictPerNodeAndStaleEpochRejected"]
+    },
+    {
+      "name": "tasklease-accepts-report-after-expiry",
+      "origin": "wf10 ONE-TASK-GRAPH-1231 unit 12",
+      "file": "models/tasklease/tasklease.ergo",
+      "decl": "inForce",
+      "from": "func inForce(n Node, t Token) bool { isLeased(n) && n.Epoch == t.Epoch }\n",
+      "to": "func inForce(n Node, t Token) bool { n.Epoch == t.Epoch }\n",
+      "rule": "A report counts only while the node is leased; the epoch alone still matches on a node whose lease expired and that nobody has taken again.",
+      "killers": ["models/tasklease:law:LeaseMachine.AtMostOneAuthoritativeVerdictPerNodeAndStaleEpochRejected"]
+    },
+    {
+      "name": "tasklease-takes-a-node-with-an-end",
+      "origin": "wf10 ONE-TASK-GRAPH-1231 unit 12",
+      "file": "models/tasklease/tasklease.ergo",
+      "decl": "mayTake",
+      "from": "\tif !isReady(n) {\n\t\treturn false\n\t}\n",
+      "to": "\tif isLeased(n) {\n\t\treturn false\n\t}\n",
+      "rule": "A runner takes only a Ready node; one that takes a node with its end runs it to a second final verdict.",
+      "killers": ["models/tasklease:law:LeaseMachine.AtMostOneAuthoritativeVerdictPerNodeAndStaleEpochRejected"]
+    },
+    {
+      "name": "tasklease-dispatches-darwin-to-linux",
+      "origin": "wf10 ONE-TASK-GRAPH-1231 unit 12",
+      "file": "models/tasklease/tasklease.ergo",
+      "decl": "mayTake",
+      "from": "\tif !samePlatform(r, n.Kind) {\n\t\treturn false\n\t}\n",
+      "to": "\tif false {\n\t\treturn false\n\t}\n",
+      "rule": "A runner takes only nodes of its own platform; a Linux host's verdict on a Darwin node says nothing about the Mac.",
+      "killers": ["models/tasklease:law:LeaseMachine.AtMostOneAuthoritativeVerdictPerNodeAndStaleEpochRejected"]
+    },
+    {
+      "name": "tasklease-sends-network-node-to-exe",
+      "origin": "wf10 ONE-TASK-GRAPH-1231 unit 12",
+      "file": "models/tasklease/tasklease.ergo",
+      "decl": "mayTake",
+      "from": "\tif !networkServed(r, n.Kind) {\n\t\treturn false\n\t}\n",
+      "to": "\tif false {\n\t\treturn false\n\t}\n",
+      "rule": "The exe box has no network, so a node that needs it is never leased there.",
+      "killers": ["models/tasklease:law:LeaseMachine.AtMostOneAuthoritativeVerdictPerNodeAndStaleEpochRejected"]
+    },
+    {
+      "name": "tasklease-ignores-memory",
+      "origin": "wf10 ONE-TASK-GRAPH-1231 unit 12",
+      "file": "models/tasklease/tasklease.ergo",
+      "decl": "mayTake",
+      "from": "\tif !enoughMemory(r, n.Kind) {\n\t\treturn false\n\t}\n",
+      "to": "\tif false {\n\t\treturn false\n\t}\n",
+      "rule": "A runner takes only a node that fits its memory; a Large node does not fit the exe box.",
+      "killers": ["models/tasklease:law:LeaseMachine.AtMostOneAuthoritativeVerdictPerNodeAndStaleEpochRejected"]
+    },
+    {
+      "name": "tasklease-expired-lease-stays-taken",
+      "origin": "wf10 ONE-TASK-GRAPH-1231 unit 12",
+      "file": "models/tasklease/tasklease.ergo",
+      "decl": "expire",
+      "from": "\t\tlet freed = Node{..n, State: Ready}\n",
+      "to": "\t\tlet freed = Node{..n, State: if void == desk { n.State } else { Ready }}\n",
+      "rule": "An expired lease makes its node Ready; a node left with a crashed runner waits forever, as a line in run/ does today.",
+      "killers": ["models/tasklease:law:LeaseMachine.ExpiredLeaseReturnsNodeToReadyAndCompletes"]
+    },
+    {
+      "name": "tasklease-exe-nonzero-marks-red",
+      "origin": "wf10 ONE-TASK-GRAPH-1231 unit 12",
+      "file": "models/tasklease/tasklease.ergo",
+      "decl": "judged",
+      "from": "\tif r == ExeRunner && end != EndedPass {\n\t\treturn Node{..n, State: Ready, BouncedFromExe: true}\n",
+      "to": "\tif r == ExeRunner && end != EndedPass {\n\t\treturn failed(n)\n",
+      "rule": "An end on the exe box that is not a pass is no verdict; recorded as a fail it makes a node red for what the box lacks.",
+      "killers": ["models/tasklease:law:LeaseMachine.PassOnlyRunnerNeverCommitsRedAndRequeuesForHel"]
+    },
+    {
+      "name": "tasklease-exe-takes-a-bounced-node-again",
+      "origin": "wf10 ONE-TASK-GRAPH-1231 unit 12",
+      "file": "models/tasklease/tasklease.ergo",
+      "decl": "mayTake",
+      "from": "\tif r == ExeRunner && n.BouncedFromExe {\n\t\treturn false\n\t}\n",
+      "to": "\tif false {\n\t\treturn false\n\t}\n",
+      "rule": "A node the exe box ended without a pass waits for hel; the exe box that takes it again gives no verdict again.",
+      "killers": ["models/tasklease:law:LeaseMachine.PassOnlyRunnerNeverCommitsRedAndRequeuesForHel"]
+    },
+    {
+      "name": "tasklease-caches-flaky-verdict",
+      "origin": "wf10 ONE-TASK-GRAPH-1231 unit 12",
+      "file": "models/tasklease/tasklease.ergo",
+      "decl": "judged",
+      "from": "State: if n.FailedOnce { Flaky } else { Passed }}",
+      "to": "State: Passed}",
+      "rule": "A pass after a fail under the same key is Flaky and has no entry in verdicts/; kept as Passed it is replayed as a clean pass.",
+      "killers": ["models/tasklease:law:LeaseMachine.SameKeyFailThenPassIsFlakyAndNeverCachedAsCleanPass"]
+    },
+    {
+      "name": "tasklease-expiry-forgets-the-fail",
+      "origin": "wf10 ONE-TASK-GRAPH-1231 unit 12",
+      "file": "models/tasklease/tasklease.ergo",
+      "decl": "expire",
+      "from": "\t\tlet freed = Node{..n, State: Ready}\n",
+      "to": "\t\tlet freed = Node{..n, State: Ready, FailedOnce: false}\n",
+      "rule": "An expiry keeps what the node's earlier runs reported; one that clears the first fail lets the next pass be kept as clean.",
+      "killers": ["models/tasklease:law:LeaseMachine.SameKeyFailThenPassIsFlakyAndNeverCachedAsCleanPass"]
+    },
+    {
+      "name": "tasklease-cut-counts-as-fail",
+      "origin": "wf10 ONE-TASK-GRAPH-1231 unit 12",
+      "file": "models/tasklease/tasklease.ergo",
+      "decl": "judged",
+      "from": "\tcase EndedCut:\n\t\tNode{..n, State: Ready}\n",
+      "to": "\tcase EndedCut:\n\t\tNode{..n, State: Ready, FailedOnce: true}\n",
+      "rule": "A cut is no verdict and no fail; counted as one it makes a node that only ever passed Flaky.",
+      "killers": ["models/tasklease:law:LeaseMachine.SameKeyFailThenPassIsFlakyAndNeverCachedAsCleanPass"]
+    },
+    {
+      "name": "tasklease-one-fail-is-red",
+      "origin": "wf10 ONE-TASK-GRAPH-1231 unit 12",
+      "file": "models/tasklease/tasklease.ergo",
+      "decl": "failed",
+      "from": "\tNode{..n, State: Ready, FailedOnce: true}\n",
+      "to": "\tNode{..n, State: Red, FailedOnce: true}\n",
+      "rule": "A node with Retries 1 is made Ready once after its first fail, and is Red only after the second.",
+      "killers": ["models/tasklease:law:LeaseMachine.SameKeyFailThenPassIsFlakyAndNeverCachedAsCleanPass"]
+    },
+    {
+      "name": "tasklease-retries-a-node-that-declares-none",
+      "origin": "wf10 ONE-TASK-GRAPH-1231 unit 12",
+      "file": "models/tasklease/tasklease.ergo",
+      "decl": "failed",
+      "from": "\tif n.Retries == 0 {\n",
+      "to": "\tif false {\n",
+      "rule": "A node with Retries 0 is Red at its first fail; made Ready again it runs a line that costs hours twice for one red.",
+      "killers": ["models/tasklease:law:LeaseMachine.SameKeyFailThenPassIsFlakyAndNeverCachedAsCleanPass"]
+    }
+  ]
+}
