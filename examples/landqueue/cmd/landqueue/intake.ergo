@@ -394,7 +394,7 @@ law IntakeCommandTakesHeadsAndRunsNoBatchOrLanding(listPick int, trialHeld bool,
 			wantLines = wantLines.Append("REFUSED " + l.Head.Branch + " " + l.Head.Commit + ": " + l.Why)
 		}
 	}
-	let got = memory.Load(w2.store) catch {
+	let got = w2.store.Load() catch {
 	case queue.StoreFailed:
 		return false
 	}

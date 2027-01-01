@@ -1,0 +1,66 @@
+// The lease table in memory, for the laws and the tests: one table, each
+// save checked against the store's lock as Store's writes are.
+
+import landqueue/queue
+import sync
+
+// Leases is queue.Leases in memory.
+type Leases { lock Lock, table sync.Ref[queue.LeaseTable] } implements queue.Leases
+
+// NewLeases is a batch's table with no lease taken, its saves checked
+// against lock.
+func NewLeases(lock Lock) Leases {
+	Leases{lock: lock, table: sync.NewRef(queue.LeaseTable{Entries: Map[string, queue.LeaseEntry]{}})}
+}
+
+// overLeases is a table whose lock nobody holds: queue.Leases's law runs
+// on it.
+let overLeases = context { queue.Leases: NewLeases(NewLock("lq")) }
+
+// Load is the last table saved; memory never fails to read it.
+func Load(l Leases) queue.LeaseTable fails queue.StoreFailed { l.table.Get() }
+
+// Save keeps the table when the token holds the store's lock.
+func Save(l Leases, token queue.LockToken, t queue.LeaseTable) fails queue.Unlocked | queue.StoreFailed {
+	if token.Key != StoreKey || !holds(l.lock, token) {
+		return queue.Unlocked
+	}
+	l.table.Set(t)
+}
+
+// MemoryLeasesSaveOnlyUnderTheLock: a save needs the token of the store's
+// lock, held by its holder now; a refused one changes nothing, and Load is
+// the last locked save.
+law MemoryLeasesSaveOnlyUnderTheLock(t queue.LeaseTable, other queue.LeaseTable) {
+	let lock = NewLock("lq")
+	let leases = NewLeases(lock)
+	let token = queue.LockToken{Key: StoreKey, Holder: "lq"}
+	let early = saveRefused(leases, token, other)
+	Acquire(lock, StoreKey, 0s) catch {
+	case queue.GitFailed:
+		return false
+	}
+	let stranger = saveRefused(leases, queue.LockToken{Key: StoreKey, Holder: "x"}, other)
+	let wrongKey = saveRefused(leases, queue.LockToken{Key: "trial", Holder: "lq"}, other)
+	leases.Save(token, t) catch {
+	case queue.Unlocked | queue.StoreFailed:
+		return false
+	}
+	Release(lock, token)
+	let late = saveRefused(leases, token, other)
+	let got = leases.Load() catch {
+	case queue.StoreFailed:
+		return false
+	}
+	early && stranger && wrongKey && late && got == t
+}
+
+func saveRefused(leases Leases, token queue.LockToken, t queue.LeaseTable) bool {
+	leases.Save(token, t) catch {
+	case queue.Unlocked:
+		return true
+	case queue.StoreFailed:
+		return false
+	}
+	false
+}
