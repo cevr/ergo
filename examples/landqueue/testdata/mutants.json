@@ -829,6 +829,18 @@
       "killers": [
         "examples/landqueue/batch:law:Suites.PartsHoldEachNameOnce"
       ]
+    },
+    {
+      "name": "lq-batch-plan-stops-mac-test-at-an-assignment",
+      "origin": "wf10 LANDQUEUE-PLANS-A-BATCH-AS-DEDUPLICATED-NODES-AND-A-PART-THAT-LEAVES-A-NAME-UNDECIDED-IS-CUT-WHERE-TODAY-LIST-MAKE-PY-SPLITS-SHELL-LINES-BY-REGEX",
+      "file": "examples/landqueue/batch/plan.ergo",
+      "decl": "macOnly",
+      "from": "} else if !prepares(c.Text) && !(c.Op == \"||\" && endsRed(c.Text)) {",
+      "to": "} else {",
+      "rule": "A line that exports and assigns before its test for Darwin is for darwin/arm64 (BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut"
+      ]
     }
   ]
 }

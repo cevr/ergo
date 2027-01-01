@@ -377,8 +377,9 @@ func lastCall(dir string, text string) (string, string) {
 }
 
 // macOnly is whether command has work on a Mac only: it starts with
-// ": MAC;", or with a test for Darwin after which any other host runs
-// nothing, or first a call that ends in a nonzero exit.
+// ": MAC;", or, after its exports and assignments, with a test for Darwin
+// after which any other host runs nothing, or first a call that ends in a
+// nonzero exit.
 func macOnly(command string) bool {
 	let mut text = script(command)
 	if strings.HasPrefix(text, ": MAC;") {
@@ -387,34 +388,51 @@ func macOnly(command string) bool {
 	for strings.HasPrefix(text, "{ ") {
 		text = strings.TrimSpace(strings.TrimPrefix(text, "{ "))
 	}
-	let asks = darwinTest(text)
-	if asks == "" {
-		return false
-	}
-	for c in calls(strings.TrimPrefix(text, asks)) {
+	let mut asked = false
+	for c in calls(text) {
 		let runs = strings.TrimLeft(c.Text, "} ")
-		if runs != "" && (c.Op == "||" || c.Op == ";") {
-			return endsRed(runs)
+		if asked {
+			if runs != "" && (c.Op == "||" || c.Op == ";") {
+				return endsRed(runs)
+			}
+		} else if darwinTest(c.Text) {
+			asked = true
+		} else if !prepares(c.Text) && !(c.Op == "||" && endsRed(c.Text)) {
+			return false
 		}
 	}
-	true
+	asked
 }
 
-// darwinTest is the test for Darwin that text starts with; "" for none.
-func darwinTest(text string) string {
+// prepares is whether the call text only sets variables: an export of
+// them, or one assignment of a word, a quoted text or a $( … ).
+func prepares(text string) bool {
+	let words = strings.Fields(text)
+	if words.Len() > 1 && words[0] == "export" {
+		return slices.Filter(words, func(w string) bool { !strings.Contains(w, "=") }).Len() == 1
+	}
+	let (name, value) = strings.CutOrAll(text, "=")
+	if name == "" || name == text || strings.IndexAny(name, " \t\"'$([{") >= 0 {
+		return false
+	}
+	let quoted = strings.HasPrefix(value, "\"") && strings.HasSuffix(value, "\"") && strings.Count(value, "\"") == 2
+	let run = strings.HasPrefix(value, "$(") && strings.HasSuffix(value, ")") && strings.Count(value, "(") == 1
+	quoted || run || strings.IndexAny(value, " \t") < 0
+}
+
+// darwinTest is whether the call text is a test for Darwin.
+func darwinTest(text string) bool {
 	for mac in []string{"Darwin", "Darwin-arm64"} {
 		let asks = if mac == "Darwin" { "\"$(uname -s)\"" } else { "\"$(uname -s)-$(uname -m)\"" }
 		for eq in []string{" = ", " == "} {
 			for want in []string{mac, "\"" + mac + "\""} {
-				for form in []string{"[ " + asks + eq + want + " ]", "test " + asks + eq + want} {
-					if strings.HasPrefix(text+" ", form+" ") || strings.HasPrefix(text, form+";") {
-						return form
-					}
+				if text == "[ "+asks+eq+want+" ]" || text == "test "+asks+eq+want {
+					return true
 				}
 			}
 		}
 	}
-	""
+	false
 }
 
 // endsRed is whether the call text, or the last call of its { … }, is an
@@ -579,6 +597,7 @@ let planForms = []planForm{
 	planForm{Before: "sh -c 'test \"$(uname -s)\" = Darwin && make'", After: "", Mac: true, Package: ""},
 	planForm{Before: "[ \"$(uname -s)\" = Darwin ] && make || go vet", After: "", Mac: false, Package: ""},
 	planForm{Before: "[ \"$(uname -s)\" = Darwin ] || exit 0; make", After: "", Mac: false, Package: ""},
+	planForm{Before: "{ export A=1 B=2; T=$(command -v t || command -v g) || { echo 'no t'; exit 1; }; [ \"$(uname -s)\" = Darwin ] || { echo 'a Mac'; exit 1; }; make; }", After: "", Mac: true, Package: ""},
 }
 
 // planLine is a drawn line before it is text: the index of its form and,
@@ -589,8 +608,8 @@ type planLine { Form int, Scoped bool, Memory int, Procs int, Kill int, Bound in
 type planWish { Line planLine, Owner string, Tasks []string, After []string }
 
 func planLineOf(d int) planLine {
-	let n = pick(d, 1728)
-	planLine{Form: n % 12, Scoped: n/12%3 != 0, Memory: n/36%3*4 + 4, Procs: n/108%2*2 + 2, Kill: n / 216 % 2 * 20, Bound: n/432*600 + 600}
+	let n = pick(d, 1872)
+	planLine{Form: n % 13, Scoped: n/13%3 != 0, Memory: n/39%3*4 + 4, Procs: n/117%2*2 + 2, Kill: n / 234 % 2 * 20, Bound: n/468*600 + 600}
 }
 
 // planText is line's text with part after its "test".
