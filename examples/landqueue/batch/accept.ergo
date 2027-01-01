@@ -1,6 +1,7 @@
 import landqueue/queue
 import option
 import slices
+import strconv
 import strings
 
 // Owned is an accept line and the unit whose accept.lines holds it.
@@ -43,6 +44,32 @@ func Distinct(owned []Owned) []AcceptLine {
 		out = out.Append(AcceptLine{Line: line, Owners: slices.Sort(us)})
 	}
 	out
+}
+
+// AcceptFile is the newest accept file of a unit's folder, by its files'
+// names: accept.lines is the first, accept2.lines the second, and the
+// highest number wins; a name of another form is no accept file.
+func AcceptFile(files []string) option.Option[string] {
+	let mut newest option.Option[string] = option.None
+	let mut best = -1
+	for f in files {
+		if !strings.HasPrefix(f, "accept") || !strings.HasSuffix(f, ".lines") {
+			continue
+		}
+		let number = strings.TrimSuffix(strings.TrimPrefix(f, "accept"), ".lines")
+		if number != "" && !digits(number) {
+			continue
+		}
+		let n = strconv.Atoi(if number == "" { "1" } else { number }) catch {
+		case _:
+			continue
+		}
+		if n > best {
+			newest = option.Some{Value: f}
+			best = n
+		}
+	}
+	newest
 }
 
 // SkipLine is an accept line the shared step already judged: Why says how.

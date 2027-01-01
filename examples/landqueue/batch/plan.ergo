@@ -1,0 +1,730 @@
+import filepath
+import landqueue/queue
+import option
+import slices
+import strconv
+import strings
+
+// HeadLines is a head of the batch, the name its nodes say, and the lines
+// of its unit: done.cmd, its accept file and its batch-extra.lines.
+type HeadLines { Head Head, Name string, Done []string, Accept []string, Extra []string }
+
+// GateTask is an affected task of the gate: its name, its command and the
+// names of the tasks it runs after.
+type GateTask { Name string, Command string, After []string }
+
+// Node is one command of a batch, run once: every owner its verdict
+// reddens, the platform that runs it, its memory and bound (0: the command
+// is not in the scope BuildGraph reads), the result names it must decide
+// (none: its exit decides), the gate tasks it is and those it runs after.
+type Node { Command string, Owners []string, Platform string, MemoryGiB int, BoundSeconds int, Names []string, Tasks []string, After []string }
+
+// Graph is a batch's plan: its nodes, the heads left out and why, and what
+// a reader must know of a line that was kept as it was written.
+type Graph { Nodes []Node, Left []LeftOut, Notes []string }
+
+// NotPlanned is a batch no graph can be made of, and why.
+type NotPlanned { Reason string }
+
+// Suite is the whole suite of one package: the folder its line goes to
+// from the root ("" the root itself) and the package as the line names it.
+type Suite { Dir string, Package string }
+
+// Suites is what the plan knows of a suite's result names.
+type Suites {
+	// SuiteNames is the names the suite's result lines decide, each once; none
+	// when they are not known.
+	SuiteNames(suite Suite) []string,
+	// Part is the names that part m of n decides, m from 1.
+	Part(suite Suite, m int, n int) []string,
+
+	// PartsHoldEachNameOnce: the parts 1 to n hold each of SuiteNames once and
+	// nothing else.
+	law PartsHoldEachNameOnce(suite Suite, n int) {
+		let parts = pick(n, 7) + 1
+		let mut held = []string{}
+		let mut m = 1
+		for m <= parts {
+			held = held.Concat(Part(suite, m, parts))
+			m = m + 1
+		}
+		held.Len() == slices.Dedupe(held).Len() && slices.Sort(held) == slices.Sort(SuiteNames(suite))
+	},
+}
+
+// listed is the in-memory Suites: every suite has the names All, but the
+// package ./none, whose names are not known.
+type listed { All []string } implements Suites
+
+func SuiteNames(l listed, suite Suite) []string {
+	if suite.Package == "./none" { []string{} } else { slices.Sort(slices.Dedupe(l.All)) }
+}
+
+func Part(l listed, suite Suite, m int, n int) []string {
+	let names = SuiteNames(l, suite)
+	let mut out = []string{}
+	let mut i = m - 1
+	for i < names.Len() {
+		out = out.Append(names[i])
+		i = i + n
+	}
+	out
+}
+
+// landerOwner owns the lander's lines and the gate's tasks.
+let landerOwner = "lander"
+
+// macPlatform is the platform of a line that has work on a Mac only.
+let macPlatform = "darwin/arm64"
+
+// bounded is a line's bounds and the command they hold; Read is whether the
+// line begins with the scope prefix, else Command is the whole line.
+type bounded { Read bool, MemoryGiB int, Procs int, Kill int, BoundSeconds int, Command string }
+
+// asked is one owner's wish to run a line; planned is the lines asked that
+// are one command.
+type asked { Line string, Owner string, Tasks []string, After []string }
+
+type planned { Scope bounded, Owners []string, Tasks []string, After []string }
+
+// BuildGraph plans a batch: the lines of heads, of the lander and of the
+// gate's tasks, each command once with every owner and the largest bounds
+// asked for it, a suite in parts of at most partNames names. platform is
+// the lander's host's. A batch with no lander line, or a task after an
+// unknown one, is not planned.
+func BuildGraph(suites Suites, heads []HeadLines, lander []string, tasks []GateTask, platform string, partNames int) Graph fails NotPlanned {
+	if partNames < 1 {
+		return NotPlanned{Reason: "a part must hold at least one name, not \(partNames)"}
+	}
+	let verify = linesOf(lander)
+	if verify.Len() == 0 {
+		return NotPlanned{Reason: "the lander has no line: its checks are in every batch"}
+	}
+	let mut left = []LeftOut{}
+	let mut all = []asked{}
+	for h in heads {
+		if linesOf(h.Done).Len() == 0 {
+			left = left.Append(LeftOut{Head: h.Head, Why: h.Name + " has no Done line"})
+			continue
+		}
+		for line in linesOf(h.Done.Concat(h.Accept).Concat(h.Extra)) {
+			all = all.Append(asked{Line: line, Owner: h.Name, Tasks: []string{}, After: []string{}})
+		}
+	}
+	for line in verify {
+		all = all.Append(asked{Line: line, Owner: landerOwner, Tasks: []string{}, After: []string{}})
+	}
+	for t in tasks {
+		if strings.TrimSpace(t.Command) == "" {
+			return NotPlanned{Reason: "the gate task \(t.Name) has no command"}
+		}
+		for a in t.After {
+			if !slices.Any(tasks, func(x GateTask) bool { x.Name == a }) {
+				return NotPlanned{Reason: "the gate task \(t.Name) runs after \(a), which is no task given"}
+			}
+		}
+		all = all.Append(asked{Line: strings.TrimSpace(t.Command), Owner: landerOwner, Tasks: []string{t.Name}, After: t.After})
+	}
+	let mut nodes = []Node{}
+	let mut notes = []string{}
+	for p in merged(all) {
+		let command = written(p.Scope)
+		if !p.Scope.Read {
+			notes = notes.Append("kept as written, its bounds not read: " + command)
+		}
+		let whole = Node{
+			Command:      command,
+			Owners:       slices.Sort(p.Owners),
+			Platform:     if macOnly(p.Scope.Command) { macPlatform } else { platform },
+			MemoryGiB:    p.Scope.MemoryGiB,
+			BoundSeconds: p.Scope.BoundSeconds,
+			Names:        []string{},
+			Tasks:        p.Tasks,
+			After:        slices.Filter(p.After, func(a string) bool { !slices.Contains(p.Tasks, a) }),
+		}
+		match suiteOf(p.Scope.Command) {
+		case option.None:
+			nodes = nodes.Append(whole)
+		case option.Some[Suite] as s:
+			let count = suites.SuiteNames(s.Value).Len()
+			if count == 0 {
+				notes = notes.Append("one whole node, the names of its suite are not known: " + command)
+				nodes = nodes.Append(whole)
+				continue
+			}
+			let parts = (count-1)/partNames + 1
+			let mut m = 1
+			for m <= parts {
+				let part = if parts == 1 { command } else { strings.ReplaceAll(command, suiteCall, suiteCall+"--partition \(m)/\(parts) ") }
+				nodes = nodes.Append(Node{..whole, Command: part, Names: suites.Part(s.Value, m, parts)})
+				m = m + 1
+			}
+		}
+	}
+	Graph{Nodes: nodes, Left: left, Notes: notes}
+}
+
+// linesOf is the lines that hold a command: no empty line, no comment.
+func linesOf(lines []string) []string {
+	let mut out = []string{}
+	for line in lines {
+		let t = strings.TrimSpace(line)
+		if t != "" && !strings.HasPrefix(t, "#") {
+			out = out.Append(t)
+		}
+	}
+	out
+}
+
+// merged is the lines asked, each command once in the order it first
+// comes, with every owner, task and edge and the largest numbers.
+func merged(all []asked) []planned {
+	let mut order = []string{}
+	let mut by = Map[string, planned]{}
+	for a in all {
+		let s = scopeOf(a.Line) catch {
+		case otherLine:
+			bounded{Read: false, MemoryGiB: 0, Procs: 0, Kill: 0, BoundSeconds: 0, Command: a.Line}
+		}
+		let key = written(bounded{..s, MemoryGiB: 0, Procs: 0, Kill: 0, BoundSeconds: 0})
+		by[key] = match by.Get(key) {
+		case option.None:
+			order = order.Append(key)
+			planned{Scope: s, Owners: []string{a.Owner}, Tasks: a.Tasks, After: a.After}
+		case option.Some[planned] as had:
+			let was = had.Value.Scope
+			planned{
+				Scope:  bounded{..s, MemoryGiB: larger(was.MemoryGiB, s.MemoryGiB), Procs: larger(was.Procs, s.Procs), Kill: larger(was.Kill, s.Kill), BoundSeconds: larger(was.BoundSeconds, s.BoundSeconds)},
+				Owners: slices.AppendUnique(had.Value.Owners, a.Owner),
+				Tasks:  slices.Dedupe(had.Value.Tasks.Concat(a.Tasks)),
+				After:  slices.Dedupe(had.Value.After.Concat(a.After)),
+			}
+		}
+	}
+	let mut out = []planned{}
+	for key in order {
+		match by.Get(key) {
+		case option.Some[planned] as p:
+			out = out.Append(p.Value)
+		case option.None:
+			continue
+		}
+	}
+	out
+}
+
+func larger(a int, b int) int { if a > b { a } else { b } }
+
+// otherLine is a line that does not begin with the scope prefix.
+type otherLine {}
+
+// scopeOf reads the one prefix that bounds a line; it is written's inverse.
+func scopeOf(line string) bounded fails otherLine {
+	let (memory, afterMemory) = try numbered(line, "systemd-run --user --scope -q -p MemoryMax=", "G -p MemorySwapMax=0 ")
+	let (procs, afterProcs) = try numbered(afterMemory, "-E GOMAXPROCS=", " -- nice -n 19 timeout ")
+	let (kill, afterKill) = if strings.HasPrefix(afterProcs, "-k ") { try numbered(afterProcs, "-k ", " ") } else { (0, afterProcs) }
+	let (bound, command) = try numbered(afterKill, "", "s ")
+	if strings.TrimSpace(command) == "" {
+		return otherLine
+	}
+	bounded{Read: true, MemoryGiB: memory, Procs: procs, Kill: kill, BoundSeconds: bound, Command: command}
+}
+
+// numbered is the number that stands in text between before and after, and
+// what follows after.
+func numbered(text string, before string, after string) (int, string) fails otherLine {
+	if !strings.HasPrefix(text, before) {
+		return otherLine
+	}
+	let (number, rest) = strings.CutOrAll(strings.TrimPrefix(text, before), after)
+	if !digits(number) {
+		return otherLine
+	}
+	let n = strconv.Atoi(number) catch {
+	case _:
+		return otherLine
+	}
+	(n, rest)
+}
+
+// written is the line of a scope.
+func written(s bounded) string {
+	if !s.Read {
+		return s.Command
+	}
+	let kill = if s.Kill == 0 { "" } else { "-k \(s.Kill) " }
+	"systemd-run --user --scope -q -p MemoryMax=\(s.MemoryGiB)G -p MemorySwapMax=0 -E GOMAXPROCS=\(s.Procs) -- nice -n 19 timeout \(kill)\(s.BoundSeconds)s \(s.Command)"
+}
+
+// call is one command of a shell list and the operator before it ("" for
+// the first).
+type call { Op string, Text string }
+
+// calls is the commands of a shell list, cut at each &&, || and ; that
+// stands in no quote and no group.
+func calls(text string) []call {
+	let mut out = []call{}
+	let mut op = ""
+	let mut from = 0
+	let mut depth = 0
+	let mut quote = byte(0)
+	let mut i = 0
+	for i < text.Len() {
+		let c = text[i]
+		if c == '\\' && quote != '\'' {
+			i = i + 1
+		} else if quote != 0 {
+			if c == quote {
+				quote = 0
+			}
+		} else if c == '"' || c == '\'' {
+			quote = c
+		} else if c == '(' || c == '{' {
+			depth = depth + 1
+		} else if c == ')' || c == '}' {
+			depth = larger(depth-1, 0)
+		} else if depth == 0 && (c == ';' || (c == '&' || c == '|') && i+1 < text.Len() && text[i+1] == c) {
+			let next = if c == ';' { i + 1 } else { i + 2 }
+			out = out.Append(call{Op: op, Text: strings.TrimSpace(text[from:i])})
+			op = text[i:next]
+			from = next
+			i = next - 1
+		}
+		i = i + 1
+	}
+	out.Append(call{Op: op, Text: strings.TrimSpace(text[from:text.Len()])})
+}
+
+// script is what a shell runs for command: the text of a sole sh -c '…',
+// else the command.
+func script(command string) string {
+	let open = "sh -c '"
+	if strings.HasPrefix(command, open) && strings.HasSuffix(command, "'") && strings.Count(command, "'") == 2 {
+		command[open.Len() : command.Len()-1]
+	} else {
+		command
+	}
+}
+
+// suiteCall is how a line calls the tests of a suite.
+let suiteCall = "bin/ergo-self test "
+
+// selecting is the flags that make a call less than its package's suite,
+// and --json, whose log holds no result line.
+let selecting = []string{"-k", "--filter", "--skip", "--law", "--skip-law", "--run", "--json"}
+
+// valued is the flags of ergo test whose value is the next word.
+let valued = []string{"-j", "--jobs", "--std", "--seed", "--states", "--tapes", "--receipt", "--schedule", "--explore", "--schedules"}
+
+// suiteOf is the suite command runs: its last call is its one ergo-self
+// test, of one package, selecting nothing, its output not sent elsewhere.
+func suiteOf(command string) option.Option[Suite] {
+	let text = script(command)
+	if strings.Count(text, suiteCall) != 1 {
+		return option.None
+	}
+	let (dir, last) = lastCall("", text)
+	if strings.IndexAny(last, "<>|&\"'()*") >= 0 {
+		return option.None
+	}
+	let mut words = strings.Fields(last)
+	for words.Len() > 0 && strings.Contains(words[0], "=") {
+		words = slices.Drop(words, 1)
+	}
+	if words.Len() < 3 || !strings.HasSuffix(words[0]+" "+words[1]+" ", suiteCall) {
+		return option.None
+	}
+	let mut packages = []string{}
+	let mut i = 2
+	for i < words.Len() {
+		let w = words[i]
+		let (flag, _) = strings.CutOrAll(w, "=")
+		if slices.Contains(selecting, flag) {
+			return option.None
+		}
+		if slices.Contains(valued, w) {
+			i = i + 1
+		} else if !strings.HasPrefix(w, "-") {
+			packages = packages.Append(w)
+		}
+		i = i + 1
+	}
+	if packages.Len() != 1 || strings.HasSuffix(packages[0], "...") {
+		return option.None
+	}
+	option.Some{Value: Suite{Dir: dir, Package: packages[0]}}
+}
+
+// lastCall is the last call of a shell list that starts in dir, and the
+// folder the cd before it leave the shell in; a last ( … ) is its own last.
+func lastCall(dir string, text string) (string, string) {
+	let mut at = dir
+	let mut last = ""
+	for c in calls(text) {
+		if c.Text == "" {
+			continue
+		}
+		let words = strings.Fields(last)
+		if words.Len() == 2 && words[0] == "cd" {
+			at = filepath.Join([]string{at, words[1]})
+		}
+		last = c.Text
+	}
+	if strings.HasPrefix(last, "(") && strings.HasSuffix(last, ")") {
+		return lastCall(at, last[1:last.Len()-1])
+	}
+	(at, last)
+}
+
+// macOnly is whether command has work on a Mac only: it starts with
+// ": MAC;", or with a test for Darwin after which any other host runs
+// nothing, or first a call that ends in a nonzero exit.
+func macOnly(command string) bool {
+	let mut text = script(command)
+	if strings.HasPrefix(text, ": MAC;") {
+		return true
+	}
+	for strings.HasPrefix(text, "{ ") {
+		text = strings.TrimSpace(strings.TrimPrefix(text, "{ "))
+	}
+	let asks = darwinTest(text)
+	if asks == "" {
+		return false
+	}
+	for c in calls(strings.TrimPrefix(text, asks)) {
+		let runs = strings.TrimLeft(c.Text, "} ")
+		if runs != "" && (c.Op == "||" || c.Op == ";") {
+			return endsRed(runs)
+		}
+	}
+	true
+}
+
+// darwinTest is the test for Darwin that text starts with; "" for none.
+func darwinTest(text string) string {
+	for mac in []string{"Darwin", "Darwin-arm64"} {
+		let asks = if mac == "Darwin" { "\"$(uname -s)\"" } else { "\"$(uname -s)-$(uname -m)\"" }
+		for eq in []string{" = ", " == "} {
+			for want in []string{mac, "\"" + mac + "\""} {
+				for form in []string{"[ " + asks + eq + want + " ]", "test " + asks + eq + want} {
+					if strings.HasPrefix(text+" ", form+" ") || strings.HasPrefix(text, form+";") {
+						return form
+					}
+				}
+			}
+		}
+	}
+	""
+}
+
+// endsRed is whether the call text, or the last call of its { … }, is an
+// exit with a nonzero status.
+func endsRed(text string) bool {
+	let mut last = text
+	if strings.HasPrefix(text, "{") && strings.HasSuffix(text, "}") {
+		let (_, inner) = lastCall("", text[1:text.Len()-1])
+		last = inner
+	}
+	let words = strings.Fields(last)
+	words.Len() == 2 && words[0] == "exit" && digits(words[1]) && strings.TrimLeft(words[1], "0") != ""
+}
+
+// NodePassed is a node whose run is green and decided each of its names.
+type NodePassed {}
+
+// NodeFailed is a node whose run is red: Names are its names that are not
+// ok, none when only its exit says so.
+type NodeFailed { Names []string }
+
+// NodeCut is a run that gives no verdict: Missing are the names its log
+// leaves undecided, none for a node that has no names.
+type NodeCut { Missing []string }
+
+// NodeVerdict is what a run of a node says.
+type NodeVerdict = NodePassed | NodeFailed | NodeCut
+
+// JudgeNode is the verdict of n's run r with its log. A name no result
+// line decides cuts the node whatever its exit: no output is no verdict.
+func JudgeNode(n Node, r queue.RunResult, log string) NodeVerdict {
+	let green = r.Status == 0 && !r.TimedOut
+	if n.Names.Len() == 0 {
+		return if r.TimedOut || r.Status == 124 || r.Status == 137 {
+			NodeCut{Missing: []string{}}
+		} else if green {
+			NodePassed
+		} else {
+			NodeFailed{Names: []string{}}
+		}
+	}
+	let (oks, reds) = results(log)
+	let bad = slices.Filter(n.Names, func(name string) bool { decides(reds, name) })
+	let missing = slices.Filter(n.Names, func(name string) bool { !slices.Contains(bad, name) && !decides(oks, name) })
+	if missing.Len() > 0 {
+		NodeCut{Missing: missing}
+	} else if bad.Len() > 0 || !green {
+		NodeFailed{Names: bad}
+	} else {
+		NodePassed
+	}
+}
+
+// results is the log's result lines, each from its name on: those that are
+// ok, and those that are not.
+func results(log string) ([]string, []string) {
+	let mut oks = []string{}
+	let mut reds = []string{}
+	for line in strings.Split(log, "\n") {
+		if strings.HasPrefix(line, "ok ") {
+			oks = oks.Append(strings.TrimPrefix(line, "ok "))
+		} else if strings.HasPrefix(line, "FAIL ") {
+			reds = reds.Append(strings.TrimPrefix(line, "FAIL "))
+		} else if strings.HasPrefix(line, "REFUSED ") {
+			reds = reds.Append(strings.TrimPrefix(line, "REFUSED "))
+		}
+	}
+	(oks, reds)
+}
+
+// decides is whether one of lines is the result of name, with or without
+// the word law before it. What follows the name must end it: "A.B" and
+// "A for P" are other names than "A".
+func decides(lines []string, name string) bool {
+	for line in lines {
+		let said = if strings.HasPrefix(line, name) { line } else { strings.TrimPrefix(line, "law ") }
+		if !strings.HasPrefix(said, name) {
+			continue
+		}
+		let after = strings.TrimPrefix(said, name)
+		if after == "" || strings.HasPrefix(after, ":") || strings.HasPrefix(after, " ") && !strings.HasPrefix(after, " for ") {
+			return true
+		}
+	}
+	false
+}
+
+// BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut: the graph of
+// drawn heads, lander lines and gate tasks is the one a reference makes of
+// the same lines before they are text; no graph is made without a lander
+// line or with an edge to no task; and a run is judged by the names its log
+// decides, so a silent part with exit 0 is cut.
+law BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut(lines []int, verify []int, gate int, done bool, count int, per int, results []int, run int) {
+	let suites = listed{All: planNames(pick(count, 30))}
+	let partNames = pick(per, 9) + 1
+	let mut heads = []HeadLines{}
+	let mut wishes = []planWish{}
+	let mut left = 0
+	for i, name in []string{"h1", "h0", "h2"} {
+		let first = planLine{Form: 0, Scoped: true, Memory: 16 - 4*i, Procs: 4, Kill: 0, Bound: 600 * (i + 1)}
+		let mut mine = []planLine{first}
+		let mut accept = []string{"", "# a comment"}
+		let mut extra = []string{}
+		for j, d in lines {
+			if j%3 == i {
+				let line = planLineOf(d)
+				mine = mine.Append(line)
+				if j < 3 {
+					accept = accept.Append(planText(line, ""))
+				} else {
+					extra = extra.Append(planText(line, ""))
+				}
+			}
+		}
+		let has = i < 2 || done
+		if has {
+			for line in mine {
+				wishes = wishes.Append(planWish{Line: line, Owner: name, Tasks: []string{}, After: []string{}})
+			}
+		} else {
+			left = left + 1
+		}
+		heads = heads.Append(HeadLines{Head: Head{Commit: "c", Unit: name}, Name: name, Done: if has { []string{planText(first, "")} } else { []string{"", "# none yet"} }, Accept: accept, Extra: extra})
+	}
+	let mut lander = []string{"# the lander's own"}
+	for d in verify.Append(1) {
+		lander = lander.Append(planText(planLineOf(d), ""))
+		wishes = wishes.Append(planWish{Line: planLineOf(d), Owner: "lander", Tasks: []string{}, After: []string{}})
+	}
+	let shared = planLine{Form: 0, Scoped: true, Memory: 2, Procs: 8, Kill: 20, Bound: 60}
+	let mut tasks = []GateTask{}
+	for w in []planWish{planWish{Line: planLineOf(gate), Owner: "lander", Tasks: []string{"t0"}, After: []string{}}, planWish{Line: shared, Owner: "lander", Tasks: []string{"t1"}, After: []string{"t0"}}, planWish{Line: planLineOf(gate), Owner: "lander", Tasks: []string{"t2"}, After: []string{"t0"}}} {
+		wishes = wishes.Append(w)
+		tasks = tasks.Append(GateTask{Name: w.Tasks[0], Command: planText(w.Line, ""), After: w.After})
+	}
+	let graph = BuildGraph(suites, heads, lander, tasks, "linux/amd64", partNames) catch {
+	case NotPlanned:
+		return false
+	}
+	let (nodes, notes) = planNodes(wishes, suites, partNames)
+	let adrift = []GateTask{GateTask{Name: "t", Command: "go vet", After: []string{"gone"}}}
+	let refused = unplanned(heads, []string{"", "# no line"}, tasks) && unplanned(heads, lander, adrift)
+	let folder = suiteOf(planText(planLine{..shared, Form: 3, Scoped: false}, "")) == (option.Some[Suite]{Value: Suite{Dir: "m/n", Package: "./q"}})
+	let newest = AcceptFile([]string{"accept2.lines", "accept10.lines", "accept.lines", "accept-old.lines", "accept99.lines.bak"}) == (option.Some[string]{Value: "accept10.lines"})
+	graph.Nodes == nodes && graph.Notes.Len() == notes && graph.Left.Len() == left && refused && folder && newest && planJudges(results, pick(run, 4))
+}
+
+// planForm is a line the law draws: a suite's --partition goes between
+// Before and After; Package is its suite's, "" for no suite.
+type planForm { Before string, After string, Mac bool, Package string }
+
+let planForms = []planForm{
+	planForm{Before: "sh -c 'sh b.sh && cd m && CI=1 ../bin/ergo-self test", After: " --fresh -j 2 ./p'", Mac: false, Package: "./p"},
+	planForm{Before: "go run ./a", After: "", Mac: false, Package: ""},
+	planForm{Before: "cd m; ../bin/ergo-self test", After: " ./none", Mac: false, Package: "./none"},
+	planForm{Before: "cd m && (cd n && ../../bin/ergo-self test", After: " ./q)", Mac: false, Package: "./q"},
+	planForm{Before: "bin/ergo-self test -k X ./p", After: "", Mac: false, Package: ""},
+	planForm{Before: "bin/ergo-self test ./p ./q", After: "", Mac: false, Package: ""},
+	planForm{Before: "bin/ergo-self test ./p > log; cat log", After: "", Mac: false, Package: ""},
+	planForm{Before: ": MAC; make", After: "", Mac: true, Package: ""},
+	planForm{Before: "{ [ \"$(uname -s)-$(uname -m)\" = Darwin-arm64 ] || { echo 'a Mac; only'; exit 1; }; } && make", After: "", Mac: true, Package: ""},
+	planForm{Before: "sh -c 'test \"$(uname -s)\" = Darwin && make'", After: "", Mac: true, Package: ""},
+	planForm{Before: "[ \"$(uname -s)\" = Darwin ] && make || go vet", After: "", Mac: false, Package: ""},
+	planForm{Before: "[ \"$(uname -s)\" = Darwin ] || exit 0; make", After: "", Mac: false, Package: ""},
+}
+
+// planLine is a drawn line before it is text: the index of its form and,
+// when Scoped, its bounds.
+type planLine { Form int, Scoped bool, Memory int, Procs int, Kill int, Bound int }
+
+// planWish is a line and who asks for it.
+type planWish { Line planLine, Owner string, Tasks []string, After []string }
+
+func planLineOf(d int) planLine {
+	let n = pick(d, 1728)
+	planLine{Form: n % 12, Scoped: n/12%3 != 0, Memory: n/36%3*4 + 4, Procs: n/108%2*2 + 2, Kill: n / 216 % 2 * 20, Bound: n/432*600 + 600}
+}
+
+// planText is line's text with part after its "test".
+func planText(line planLine, part string) string {
+	let form = planForms[line.Form]
+	let kill = if line.Kill == 0 { "" } else { "-k \(line.Kill) " }
+	let prefix = if line.Scoped { "systemd-run --user --scope -q -p MemoryMax=\(line.Memory)G -p MemorySwapMax=0 -E GOMAXPROCS=\(line.Procs) -- nice -n 19 timeout \(kill)\(line.Bound)s " } else { "" }
+	prefix + form.Before + part + form.After
+}
+
+func planNames(n int) []string {
+	let mut out = []string{"A", "A.B", "A for P", "AB"}
+	for out.Len() < n {
+		out = out.Append("T\(out.Len())")
+	}
+	out.Slice(0, n)
+}
+
+// planNodes is the nodes of wishes, and how many of them a note is due for.
+func planNodes(wishes []planWish, suites listed, partNames int) ([]Node, int) {
+	let mut nodes = []Node{}
+	let mut notes = 0
+	for i, w in wishes {
+		let mut line = w.Line
+		let mut owners = []string{}
+		let mut names = []string{}
+		let mut after = []string{}
+		let mut seen = false
+		for j, x in wishes {
+			if x.Line.Form != line.Form || x.Line.Scoped != line.Scoped {
+				continue
+			}
+			seen = seen || j < i
+			line = planLine{..line, Memory: larger(line.Memory, x.Line.Memory), Procs: larger(line.Procs, x.Line.Procs), Kill: larger(line.Kill, x.Line.Kill), Bound: larger(line.Bound, x.Line.Bound)}
+			owners = slices.AppendUnique(owners, x.Owner)
+			names = names.Concat(x.Tasks)
+			after = slices.Dedupe(after.Concat(x.After))
+		}
+		if seen {
+			continue
+		}
+		let form = planForms[line.Form]
+		let all = if form.Package == "" { []string{} } else { SuiteNames(suites, Suite{Dir: "m", Package: form.Package}) }
+		let mut parts = 1
+		for parts*partNames < all.Len() {
+			parts = parts + 1
+		}
+		if !line.Scoped {
+			notes = notes + 1
+		}
+		if form.Package != "" && all.Len() == 0 {
+			notes = notes + 1
+		}
+		let mut m = 0
+		for m < parts {
+			let mut held = []string{}
+			for k, name in all {
+				if k%parts == m {
+					held = held.Append(name)
+				}
+			}
+			nodes = nodes.Append(Node{
+				Command:      planText(line, if parts == 1 { "" } else { " --partition \(m + 1)/\(parts)" }),
+				Owners:       slices.Sort(owners),
+				Platform:     if form.Mac { "darwin/arm64" } else { "linux/amd64" },
+				MemoryGiB:    if line.Scoped { line.Memory } else { 0 },
+				BoundSeconds: if line.Scoped { line.Bound } else { 0 },
+				Names:        held,
+				Tasks:        names,
+				After:        slices.Filter(after, func(a string) bool { !slices.Contains(names, a) }),
+			})
+			m = m + 1
+		}
+	}
+	(nodes, notes)
+}
+
+// unplanned is whether no graph is made of heads, lander and tasks.
+func unplanned(heads []HeadLines, lander []string, tasks []GateTask) bool {
+	BuildGraph(listed{All: []string{}}, heads, lander, tasks, "linux/amd64", 1) catch {
+	case NotPlanned:
+		return true
+	}
+	false
+}
+
+// planJudges is whether JudgeNode reads a log with a drawn result for each
+// name: run 0 is exit 0, 1 is exit 1, 2 is exit 137, 3 is a run timed out.
+func planJudges(results []int, run int) bool {
+	let names = planNames(6)
+	let node = Node{Command: "x", Owners: []string{}, Platform: "", MemoryGiB: 0, BoundSeconds: 0, Names: names, Tasks: []string{}, After: []string{}}
+	let status = []int{0, 1, 137, 0}
+	let end = queue.RunResult{Status: status[run], TimedOut: run == 3, LogPath: ""}
+	let passes = queue.RunResult{Status: 0, TimedOut: false, LogPath: ""}
+	let mut log = "ok  \tm/p\t0.1s\nFAIL (1 of 6 tests)\n"
+	let mut bad = []string{}
+	let mut missing = []string{}
+	for i, name in names {
+		let r = if i < results.Len() { pick(results[i], 6) } else { 0 }
+		if r == 0 {
+			log = log + "ok \(name)\n"
+		} else if r == 1 {
+			log = log + "ok law \(name) (400 cases)\n"
+		} else if r == 2 {
+			log = log + "FAIL \(name): why\n"
+			bad = bad.Append(name)
+		} else if r == 3 {
+			log = log + "REFUSED law \(name) p.ergo:3:1: why\n"
+			bad = bad.Append(name)
+		} else if r == 4 {
+			log = log + "skip \(name): why\n"
+			missing = missing.Append(name)
+		} else {
+			log = log + "ok \(name)x\nok \(name).C (evaluated)\nok law \(name) for Q\n"
+			missing = missing.Append(name)
+		}
+	}
+	let want NodeVerdict = if missing.Len() > 0 {
+		NodeCut{Missing: missing}
+	} else if bad.Len() > 0 || run > 0 {
+		NodeFailed{Names: bad}
+	} else {
+		NodePassed
+	}
+	let bare NodeVerdict = if run == 0 {
+		NodePassed
+	} else if run == 1 {
+		NodeFailed{Names: []string{}}
+	} else {
+		NodeCut{Missing: []string{}}
+	}
+	let silent NodeVerdict = NodeCut{Missing: []string{"T4"}}
+	let empty NodeVerdict = NodeCut{Missing: names}
+	let two = Node{..node, Names: []string{"A", "T4"}}
+	let whole = Node{..node, Names: []string{}}
+	JudgeNode(node, end, log) == want && JudgeNode(whole, end, "") == bare && JudgeNode(two, passes, "ok A (evaluated)\n") == silent && JudgeNode(node, passes, "") == empty
+}
