@@ -651,6 +651,198 @@
       ]
     },
     {
+      "name": "lq-batch-plan-omits-lander-nodes",
+      "origin": "wf10 LANDQUEUE-PLANS-A-BATCH-AS-DEDUPLICATED-NODES-AND-A-PART-THAT-LEAVES-A-NAME-UNDECIDED-IS-CUT-WHERE-TODAY-LIST-MAKE-PY-SPLITS-SHELL-LINES-BY-REGEX",
+      "file": "examples/landqueue/batch/plan.ergo",
+      "decl": "BuildGraph",
+      "from": "\tfor line in verify {",
+      "to": "\tfor line in verify.Slice(0, 0) {",
+      "rule": "Every line of the lander is a node of every batch (fault 39: batch 1230c ran 11.5 hours without them) (BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut"
+      ]
+    },
+    {
+      "name": "lq-batch-plan-takes-an-empty-lander",
+      "origin": "wf10 LANDQUEUE-PLANS-A-BATCH-AS-DEDUPLICATED-NODES-AND-A-PART-THAT-LEAVES-A-NAME-UNDECIDED-IS-CUT-WHERE-TODAY-LIST-MAKE-PY-SPLITS-SHELL-LINES-BY-REGEX",
+      "file": "examples/landqueue/batch/plan.ergo",
+      "decl": "BuildGraph",
+      "from": "\tif verify.Len() == 0 {",
+      "to": "\tif verify.Len() < 0 {",
+      "rule": "No graph is made of a batch whose lander has no line (BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut"
+      ]
+    },
+    {
+      "name": "lq-batch-plan-treats-silent-exit0-shard-as-pass",
+      "origin": "wf10 LANDQUEUE-PLANS-A-BATCH-AS-DEDUPLICATED-NODES-AND-A-PART-THAT-LEAVES-A-NAME-UNDECIDED-IS-CUT-WHERE-TODAY-LIST-MAKE-PY-SPLITS-SHELL-LINES-BY-REGEX",
+      "file": "examples/landqueue/batch/plan.ergo",
+      "decl": "JudgeNode",
+      "from": "\tif missing.Len() > 0 {",
+      "to": "\tif missing.Len() > 0 && !green {",
+      "rule": "A part with exit 0 whose log lacks a name's result is cut, never green (batch 1229b) (BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut"
+      ]
+    },
+    {
+      "name": "lq-batch-plan-part-red-by-exit-not-cut",
+      "origin": "wf10 LANDQUEUE-PLANS-A-BATCH-AS-DEDUPLICATED-NODES-AND-A-PART-THAT-LEAVES-A-NAME-UNDECIDED-IS-CUT-WHERE-TODAY-LIST-MAKE-PY-SPLITS-SHELL-LINES-BY-REGEX",
+      "file": "examples/landqueue/batch/plan.ergo",
+      "decl": "JudgeNode",
+      "from": "\tif missing.Len() > 0 {",
+      "to": "\tif missing.Len() > 0 && green {",
+      "rule": "A part with a nonzero exit and a name undecided is cut, not failed (BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut"
+      ]
+    },
+    {
+      "name": "lq-batch-plan-result-line-prefix-answers",
+      "origin": "wf10 LANDQUEUE-PLANS-A-BATCH-AS-DEDUPLICATED-NODES-AND-A-PART-THAT-LEAVES-A-NAME-UNDECIDED-IS-CUT-WHERE-TODAY-LIST-MAKE-PY-SPLITS-SHELL-LINES-BY-REGEX",
+      "file": "examples/landqueue/batch/plan.ergo",
+      "decl": "decides",
+      "from": "\t\tif after == \"\" || strings.HasPrefix(after, \":\") || strings.HasPrefix(after, \" \") && !strings.HasPrefix(after, \" for \") {",
+      "to": "\t\tif after.Len() >= 0 {",
+      "rule": "The result of A.B or of A for P is no result of A (BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut"
+      ]
+    },
+    {
+      "name": "lq-batch-plan-merge-loses-owner",
+      "origin": "wf10 LANDQUEUE-PLANS-A-BATCH-AS-DEDUPLICATED-NODES-AND-A-PART-THAT-LEAVES-A-NAME-UNDECIDED-IS-CUT-WHERE-TODAY-LIST-MAKE-PY-SPLITS-SHELL-LINES-BY-REGEX",
+      "file": "examples/landqueue/batch/plan.ergo",
+      "decl": "merged",
+      "from": "slices.AppendUnique(had.Value.Owners, a.Owner)",
+      "to": "had.Value.Owners",
+      "rule": "A command two heads ask for is owned by both (BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut"
+      ]
+    },
+    {
+      "name": "lq-batch-plan-keeps-first-bound",
+      "origin": "wf10 LANDQUEUE-PLANS-A-BATCH-AS-DEDUPLICATED-NODES-AND-A-PART-THAT-LEAVES-A-NAME-UNDECIDED-IS-CUT-WHERE-TODAY-LIST-MAKE-PY-SPLITS-SHELL-LINES-BY-REGEX",
+      "file": "examples/landqueue/batch/plan.ergo",
+      "decl": "merged",
+      "from": "MemoryGiB: larger(was.MemoryGiB, s.MemoryGiB), Procs: larger(was.Procs, s.Procs), Kill: larger(was.Kill, s.Kill), BoundSeconds: larger(was.BoundSeconds, s.BoundSeconds)",
+      "to": "MemoryGiB: was.MemoryGiB, Procs: was.Procs, Kill: was.Kill, BoundSeconds: was.BoundSeconds",
+      "rule": "A node has the largest memory and bound its owners ask for (BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut"
+      ]
+    },
+    {
+      "name": "lq-batch-plan-splits-by-prefix-numbers",
+      "origin": "wf10 LANDQUEUE-PLANS-A-BATCH-AS-DEDUPLICATED-NODES-AND-A-PART-THAT-LEAVES-A-NAME-UNDECIDED-IS-CUT-WHERE-TODAY-LIST-MAKE-PY-SPLITS-SHELL-LINES-BY-REGEX",
+      "file": "examples/landqueue/batch/plan.ergo",
+      "decl": "merged",
+      "from": "\t\tlet key = written(bounded{..s, MemoryGiB: 0, Procs: 0, Kill: 0, BoundSeconds: 0})",
+      "to": "\t\tlet key = a.Line",
+      "rule": "Two lines that differ only in the numbers of their scope prefix are one node (BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut"
+      ]
+    },
+    {
+      "name": "lq-batch-plan-drops-after-edge",
+      "origin": "wf10 LANDQUEUE-PLANS-A-BATCH-AS-DEDUPLICATED-NODES-AND-A-PART-THAT-LEAVES-A-NAME-UNDECIDED-IS-CUT-WHERE-TODAY-LIST-MAKE-PY-SPLITS-SHELL-LINES-BY-REGEX",
+      "file": "examples/landqueue/batch/plan.ergo",
+      "decl": "merged",
+      "from": "slices.Dedupe(had.Value.After.Concat(a.After))",
+      "to": "had.Value.After",
+      "rule": "A gate task keeps the tasks it runs after when a head names its command too (BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut"
+      ]
+    },
+    {
+      "name": "lq-batch-plan-sends-mac-line-to-linux",
+      "origin": "wf10 LANDQUEUE-PLANS-A-BATCH-AS-DEDUPLICATED-NODES-AND-A-PART-THAT-LEAVES-A-NAME-UNDECIDED-IS-CUT-WHERE-TODAY-LIST-MAKE-PY-SPLITS-SHELL-LINES-BY-REGEX",
+      "file": "examples/landqueue/batch/plan.ergo",
+      "decl": "BuildGraph",
+      "from": "if macOnly(p.Scope.Command) { macPlatform } else { platform }",
+      "to": "platform",
+      "rule": "A line with work on a Mac only is for darwin/arm64 (BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut"
+      ]
+    },
+    {
+      "name": "lq-batch-plan-sends-two-armed-line-to-mac",
+      "origin": "wf10 LANDQUEUE-PLANS-A-BATCH-AS-DEDUPLICATED-NODES-AND-A-PART-THAT-LEAVES-A-NAME-UNDECIDED-IS-CUT-WHERE-TODAY-LIST-MAKE-PY-SPLITS-SHELL-LINES-BY-REGEX",
+      "file": "examples/landqueue/batch/plan.ergo",
+      "decl": "macOnly",
+      "from": "\t\t\treturn endsRed(runs)",
+      "to": "\t\t\treturn true",
+      "rule": "A line whose other arm has work for Linux stays on the lander's platform (BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut"
+      ]
+    },
+    {
+      "name": "lq-batch-plan-rounds-parts-down",
+      "origin": "wf10 LANDQUEUE-PLANS-A-BATCH-AS-DEDUPLICATED-NODES-AND-A-PART-THAT-LEAVES-A-NAME-UNDECIDED-IS-CUT-WHERE-TODAY-LIST-MAKE-PY-SPLITS-SHELL-LINES-BY-REGEX",
+      "file": "examples/landqueue/batch/plan.ergo",
+      "decl": "BuildGraph",
+      "from": "\t\t\tlet parts = (count-1)/partNames + 1",
+      "to": "\t\t\tlet parts = larger(count/partNames, 1)",
+      "rule": "A suite has as many parts as hold its names, rounded up (BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut"
+      ]
+    },
+    {
+      "name": "lq-batch-plan-head-without-done-is-planned",
+      "origin": "wf10 LANDQUEUE-PLANS-A-BATCH-AS-DEDUPLICATED-NODES-AND-A-PART-THAT-LEAVES-A-NAME-UNDECIDED-IS-CUT-WHERE-TODAY-LIST-MAKE-PY-SPLITS-SHELL-LINES-BY-REGEX",
+      "file": "examples/landqueue/batch/plan.ergo",
+      "decl": "BuildGraph",
+      "from": "\t\tif linesOf(h.Done).Len() == 0 {",
+      "to": "\t\tif linesOf(h.Done).Len() < 0 {",
+      "rule": "A head with no Done line is left out with its reason and gives no node (BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut"
+      ]
+    },
+    {
+      "name": "lq-accept-first-file-read",
+      "origin": "wf10 LANDQUEUE-PLANS-A-BATCH-AS-DEDUPLICATED-NODES-AND-A-PART-THAT-LEAVES-A-NAME-UNDECIDED-IS-CUT-WHERE-TODAY-LIST-MAKE-PY-SPLITS-SHELL-LINES-BY-REGEX",
+      "file": "examples/landqueue/batch/accept.ergo",
+      "decl": "AcceptFile",
+      "from": "\t\tif n > best {",
+      "to": "\t\tif best < 0 || n < best {",
+      "rule": "The accept file of a unit is the one with the highest number (BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut"
+      ]
+    },
+    {
+      "name": "lq-suites-part-drops-remainder",
+      "origin": "wf10 LANDQUEUE-PLANS-A-BATCH-AS-DEDUPLICATED-NODES-AND-A-PART-THAT-LEAVES-A-NAME-UNDECIDED-IS-CUT-WHERE-TODAY-LIST-MAKE-PY-SPLITS-SHELL-LINES-BY-REGEX",
+      "file": "examples/landqueue/batch/plan.ergo",
+      "decl": "Part",
+      "from": "\tfor i < names.Len() {",
+      "to": "\tfor i+1 < names.Len() {",
+      "rule": "The parts of a suite together hold each of its names, the last one too (PartsHoldEachNameOnce).",
+      "killers": [
+        "examples/landqueue/batch:law:Suites.PartsHoldEachNameOnce"
+      ]
+    },
+    {
+      "name": "lq-batch-plan-stops-mac-test-at-an-assignment",
+      "origin": "wf10 LANDQUEUE-PLANS-A-BATCH-AS-DEDUPLICATED-NODES-AND-A-PART-THAT-LEAVES-A-NAME-UNDECIDED-IS-CUT-WHERE-TODAY-LIST-MAKE-PY-SPLITS-SHELL-LINES-BY-REGEX",
+      "file": "examples/landqueue/batch/plan.ergo",
+      "decl": "macOnly",
+      "from": "} else if !prepares(c.Text) && !(c.Op == \"||\" && endsRed(c.Text)) {",
+      "to": "} else {",
+      "rule": "A line that exports and assigns before its test for Darwin is for darwin/arm64 (BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchPlanDeduplicatesHeadsSplitsSuitesAndRejectsSilentCut"
+      ]
+    },
+    {
       "name": "form-width-grows-without-a-bound",
       "origin": "A-GROUP-AND-ITS-WINDOW-ARE-SIZED-BY-THE-PAST-PASSES-WHERE-TODAY-A-BATCH-TAKES-EVERY-WAITING-HEAD",
       "file": "examples/landqueue/queue/form.ergo",
