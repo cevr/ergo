@@ -10917,6 +10917,54 @@
       ]
     },
     {
+      "name": "atlas-pool-stale-hold-reads-nothing",
+      "origin": "ATLAS-POOL-A-HOLD-ON-A-STALE-READING-RENEWS-IT-WHERE-AN-IDLE-POOL-HOLDS-EVERY-START-WITH-NO-NEW-READING",
+      "file": "modules/atlas/pool/placement.ergo",
+      "decl": "placementHeld",
+      "from": "p.renewReading(placeToPoolRequest(req))",
+      "to": "let _ = p",
+      "rule": "A hold for a missing or stale reading reads the account's usage, so the next ask has a reading to be judged on.",
+      "killers": [
+        "modules/atlas/pool:law:AHoldOnAStaleReadingRenewsItOnce"
+      ]
+    },
+    {
+      "name": "atlas-pool-stale-hold-read-not-claimed",
+      "origin": "ATLAS-POOL-A-HOLD-ON-A-STALE-READING-RENEWS-IT-WHERE-AN-IDLE-POOL-HOLDS-EVERY-START-WITH-NO-NEW-READING",
+      "file": "modules/atlas/pool/placement.ergo",
+      "decl": "claimUsageRead",
+      "from": "(true, at.Put(string(account), req.NowMs))",
+      "to": "(true, at)",
+      "rule": "An account's usage is read at most once in each UnreadRetryMs, also when the read failed or still runs.",
+      "killers": [
+        "modules/atlas/pool:law:AHoldOnAStaleReadingRenewsItOnce"
+      ]
+    },
+    {
+      "name": "atlas-pool-stale-hold-stream-reads-nothing",
+      "origin": "ATLAS-POOL-A-HOLD-ON-A-STALE-READING-RENEWS-IT-WHERE-AN-IDLE-POOL-HOLDS-EVERY-START-WITH-NO-NEW-READING",
+      "file": "modules/atlas/pool/placement_stream.ergo",
+      "decl": "placementStreamAttempt",
+      "from": "p.placementHeld(req, held)",
+      "to": "PlaceHeld{RetryAtMs: held.RetryAtMs, Reason: held.Reason}",
+      "rule": "A streamed ask held for a reading renews it as a whole ask does.",
+      "killers": [
+        "modules/atlas/pool:law:AHoldOnAStaleReadingRenewsItOnce"
+      ]
+    },
+    {
+      "name": "atlas-pool-stale-hold-send-drops-the-reading",
+      "origin": "ATLAS-POOL-A-HOLD-ON-A-STALE-READING-RENEWS-IT-WHERE-AN-IDLE-POOL-HOLDS-EVERY-START-WITH-NO-NEW-READING",
+      "file": "modules/atlas/pool/placement.ergo",
+      "decl": "attemptPlace",
+      "from": "p.state.Update(func(st PlacerState) PlacerState { PlacerState{..st, Ledger: RecordInflightStart(st.Ledger, allow.Start)} })",
+      "to": "p.state.Set(PlacerState{..seen, Ledger: RecordInflightStart(seen.Ledger, allow.Start)})",
+      "rule": "A reading recorded while a send is in flight outlives the send.",
+      "killers": [
+        "modules/atlas/pool:law:AHoldOnAStaleReadingRenewsItOnce"
+      ]
+    },
+    {
       "name": "atlas-guard-root-sleep-allowed",
       "origin": "ATLAS-GUARD-REFUSES-A-FOREGROUND-SLEEP-OF-TEN-SECONDS-FOR-EVERY-ACTOR-WHERE-ONLY-A-SUBAGENTS-THIRTY-IS-REFUSED",
       "file": "modules/atlas/guard/rules_process.ergo",

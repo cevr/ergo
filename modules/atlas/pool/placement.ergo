@@ -148,26 +148,38 @@ type PoolPlacer {
 	},
 }
 
-// LivePlacer is a PoolPlacer over a key store, a send and a pool. send is a provider's outbound effect, not a contract of its own: every promise about choosing, signing and metering is PoolPlacer's, so a send is a function value; stream is the same provider's streaming send (placement_stream.ergo), and metered the streamed starts it metered.
+// LivePlacer is a PoolPlacer over a key store, a send and a pool. send is a provider's outbound effect, not a contract of its own: every promise about choosing, signing and metering is PoolPlacer's, so a send is a function value; stream is the same provider's streaming send (placement_stream.ergo), and metered the streamed starts it metered. usage is the provider's usage read, if the placer was given one, and usageReadAt when it last read each account.
 type LivePlacer {
-	keys    credential.Keys,
-	send    func(attempt ProviderAttempt) ProviderReply,
-	stream  func(attempt ProviderAttempt, put func(frame ProviderFrame) fails CallerGone) ProviderStreamEnd,
-	state   sync.Ref[PlacerState],
-	logs    sync.Ref[[]PlacerLog],
-	metered sync.Ref[[]StreamMetered],
+	keys        credential.Keys,
+	send        func(attempt ProviderAttempt) ProviderReply,
+	stream      func(attempt ProviderAttempt, put func(frame ProviderFrame) fails CallerGone) ProviderStreamEnd,
+	usage       option.Option[func(account AccountConfig, nowMs int64) LimitsModel fails UsageUnread],
+	state       sync.Ref[PlacerState],
+	usageReadAt sync.Ref[Map[string, int64]],
+	logs        sync.Ref[[]PlacerLog],
+	metered     sync.Ref[[]StreamMetered],
 } implements PoolPlacer
 
 // NewLivePlacer is a placer over keys, send and the pool state; its streaming send is send's whole reply as one frame.
 func NewLivePlacer(keys credential.Keys, send own func(attempt ProviderAttempt) ProviderReply, state PlacerState) LivePlacer {
 	LivePlacer{
-		keys:    keys,
-		send:    send,
-		stream:  func(attempt ProviderAttempt, put func(frame ProviderFrame) fails CallerGone) ProviderStreamEnd { placementStreamWhole(send, attempt, put) },
-		state:   sync.NewRef(state),
-		logs:    sync.NewRef([]PlacerLog{}),
-		metered: sync.NewRef([]StreamMetered{}),
+		keys:        keys,
+		send:        send,
+		stream:      func(attempt ProviderAttempt, put func(frame ProviderFrame) fails CallerGone) ProviderStreamEnd { placementStreamWhole(send, attempt, put) },
+		usage:       option.None,
+		state:       sync.NewRef(state),
+		usageReadAt: sync.NewRef(Map[string, int64]{}),
+		logs:        sync.NewRef([]PlacerLog{}),
+		metered:     sync.NewRef([]StreamMetered{}),
 	}
+}
+
+// UsageUnread is a usage read that failed: the provider gave no limits for the account.
+type UsageUnread { Reason string }
+
+// WithUsageRead is p with read as its usage read: given an account and the moment, read asks the provider for the account's limits, whose ReadAtMs is that moment. A placement held for want of a reading then renews it (AHoldOnAStaleReadingRenewsItOnce).
+func WithUsageRead(p LivePlacer, read own func(account AccountConfig, nowMs int64) LimitsModel fails UsageUnread) LivePlacer {
+	LivePlacer{..p, usage: option.Some{read}}
 }
 
 // Snapshot is the placer's pool as it is now.
@@ -214,12 +226,11 @@ func PlaceAndSend(p LivePlacer, req PlaceRequest) PlaceOutcome fails credential.
 }
 
 func attemptPlace(p LivePlacer, req PlaceRequest, tries int) PlaceOutcome fails credential.KeysFailed {
-	let st = p.state.Get()
+	let seen = p.state.Get()
 	let preq = placeToPoolRequest(req)
-	match Admit(st.Registry, st.Ledger, st.Pushes, preq) {
+	match Admit(seen.Registry, seen.Ledger, seen.Pushes, preq) {
 	case AdmitHeld as held:
-		writeLog(p, PlacerLog{Event: "held", Account: "", Family: PlacementFamily(req.Driver), Status: 0})
-		PlaceHeld{RetryAtMs: held.RetryAtMs, Reason: held.Reason}
+		p.placementHeld(req, held)
 	case AdmitAllowed as allow:
 		let family = PlacementFamily(req.Driver)
 		let slot = string(allow.AccountID)
@@ -228,19 +239,19 @@ func attemptPlace(p LivePlacer, req PlaceRequest, tries int) PlaceOutcome fails 
 		case option.None:
 			// A placed account with no key cannot be signed; it is unhealthy until an event adds its key.
 			writeLog(p, PlacerLog{Event: "no-key", Account: slot, Family: family, Status: 0})
-			p.state.Set(PlacerState{..st, Registry: SetAccountHealthy(st.Registry, allow.AccountID, false)})
+			p.placementStreamUnhealthy(allow.AccountID)
 			retryOrHold(p, req, tries)
 		case option.Some as keyWrap:
 			let attempt = ProviderAttempt{AccountID: allow.AccountID, Provider: family, Model: string(req.Model), Key: keyWrap.Value}
 			match p.send(attempt) {
 			case ProviderSent as text:
-				p.state.Set(PlacerState{..st, Ledger: RecordInflightStart(st.Ledger, allow.Start)})
+				p.state.Update(func(st PlacerState) PlacerState { PlacerState{..st, Ledger: RecordInflightStart(st.Ledger, allow.Start)} })
 				writeLog(p, PlacerLog{Event: "sent", Account: slot, Family: family, Status: 200})
 				PlaceRan{AccountID: allow.AccountID, Reply: text}
 			case ProviderRejected as rejected:
 				writeLog(p, PlacerLog{Event: "rejected", Account: slot, Family: family, Status: rejected.Status})
 				if rejected.Status == 401 || rejected.Status == 429 {
-					p.state.Set(PlacerState{..st, Registry: SetAccountHealthy(st.Registry, allow.AccountID, false)})
+					p.placementStreamUnhealthy(allow.AccountID)
 					retryOrHold(p, req, tries)
 				} else {
 					PlaceRan{AccountID: allow.AccountID, Reply: rejected}
@@ -256,6 +267,214 @@ func retryOrHold(p LivePlacer, req PlaceRequest, tries int) PlaceOutcome fails c
 	} else {
 		PlaceHeld{RetryAtMs: req.NowMs + UnreadRetryMs(), Reason: HoldHardQuotaLimit}
 	}
+}
+
+// placementHeld answers a held ask. A hold for want of a reading first renews one, for the next ask to be judged on; this ask stays held.
+func placementHeld(p LivePlacer, req PlaceRequest, held AdmitHeld) PlaceHeld {
+	writeLog(p, PlacerLog{Event: "held", Account: "", Family: PlacementFamily(req.Driver), Status: 0})
+	match held.Reason {
+	case HoldEvidenceGap:
+		p.renewReading(placeToPoolRequest(req))
+	case HoldNoEligibleAccount, HoldHardQuotaLimit, HoldFleetPaceExhausted:
+	}
+	PlaceHeld{RetryAtMs: held.RetryAtMs, Reason: held.Reason}
+}
+
+// renewReading reads the usage of the first account, in placement order, that waits for a reading and is due one, and records what it got. A read that failed records nothing. An unhealthy account is not read: no reading makes it ready.
+func renewReading(p LivePlacer, req PlacementRequest) {
+	match p.usage {
+	case option.None:
+	case option.Some as usage:
+		let st = p.state.Get()
+		for r in RankPlacement(st.Registry, st.Ledger, st.Pushes, req) {
+			let account = r.Entry.Config
+			if account.Healthy && awaitsReading(r.Entry, req) && p.claimUsageRead(account.ID, req) {
+				let read = usage.Value
+				let limits = read(account, req.NowMs) catch {
+				case UsageUnread:
+					return
+				}
+				p.state.Update(func(s PlacerState) PlacerState { PlacerState{..s, Registry: RecordLimits(s.Registry, account.ID, limits, req.NowMs)} })
+				return
+			}
+		}
+	}
+}
+
+// awaitsReading is whether entry's reading, or a window of it that req needs, is missing or stale. A fresh reading that says rate-limited is a quota's answer, not a missing one.
+func awaitsReading(entry AccountEntry, req PlacementRequest) bool {
+	match CheckEvidenceGap(entry.Limits, RequiredScopes(req.Provider, req.Model), req.NowMs, req.StaleAfterMs) {
+	case option.None:
+		false
+	case option.Some as gap:
+		match gap.Value {
+		case GapNoReadings, GapStale, GapMissingWindow:
+			true
+		case GapNoAccounts:
+			false
+		case GapRateLimited:
+			match entry.Limits {
+			case option.None:
+				false
+			case option.Some as limits:
+				req.NowMs-limits.Value.ReadAtMs > req.StaleAfterMs
+			}
+		}
+	}
+}
+
+// claimUsageRead takes account's one usage read of each UnreadRetryMs, before the read runs, so of two asks at once one reads.
+func claimUsageRead(p LivePlacer, account session.AccountID, req PlacementRequest) bool {
+	sync.Modify(p.usageReadAt, func(at Map[string, int64]) (bool, Map[string, int64]) {
+		match at.Get(string(account)) {
+		case option.Some as last:
+			if req.NowMs-last.Value < req.UnreadRetryMs {
+				return (false, at)
+			}
+		case option.None:
+		}
+		(true, at.Put(string(account), req.NowMs))
+	})
+}
+
+// AHoldOnAStaleReadingRenewsItOnce: an ask held for a missing or stale reading, whole or streamed, reads its account's usage once and stays held, and the next ask is judged on that reading. An account is read at most once in each UnreadRetryMs, also when the read failed, which records nothing, and when a second ask comes during the read. A hold for quota or pace reads nothing.
+law AHoldOnAStaleReadingRenewsItOnce(ageExtra int64 where ageExtra >= 1 && ageExtra <= 1000000) {
+	let nowMs = int64(1764145200000)
+	let fresh = usageLawEntry("anthropic", nowMs, int64(0))
+	let stale = usageLawEntry("anthropic", nowMs-StaleAfterMs()-ageExtra, int64(0))
+	let missing = AccountEntry{..fresh, Limits: option.None}
+	let mut ok = true
+	for streamed in []bool{false, true} {
+		for entry in []AccountEntry{stale, missing} {
+			let renewed = renewsOnce(entry, streamed, nowMs) catch { case credential.KeysFailed: false }
+			let failed = failedReadWaits(entry, streamed, nowMs) catch { case credential.KeysFailed: false }
+			ok = ok && renewed && failed
+		}
+		// 1000000 ppm is a spent window; 950000 is over the week's pace line with a day left.
+		for usedPpm in []int64{int64(1000000), int64(950000)} {
+			let quiet = freshHoldReadsNothing(usageLawEntry("anthropic", nowMs, usedPpm), streamed, nowMs) catch { case credential.KeysFailed: false }
+			ok = ok && quiet
+		}
+	}
+	let kept = readingOutlivesASend(stale, nowMs) catch { case credential.KeysFailed: false }
+	ok && kept
+}
+
+func usageLawEntry(family string, readAtMs int64, usedPpm int64) AccountEntry {
+	placementLawEntry(family, session.AccountID("slot-\(family)"), 1, usedPpm, family, readAtMs)
+}
+
+// usageLawPool is a pool of entry alone whose usage read is counted in reads, runs during, and gives a fresh unspent reading or, when unread, fails.
+func usageLawPool(entry AccountEntry, reads sync.Ref[int], unread bool, during own func()) LivePlacer fails credential.KeysFailed {
+	let p = emptyPlacer(credential.NewMemoryKeys(), func(attempt ProviderAttempt) ProviderReply { ProviderSent{"ok"} }).WithUsageRead(func(account AccountConfig, nowMs int64) LimitsModel fails UsageUnread {
+		reads.Update(func(n int) int { n + 1 })
+		during()
+		if unread {
+			return UsageUnread{"no answer"}
+		}
+		LimitsModel{
+			Primary5h:    WinReported{UsedPpm: int64(0), ResetAtMs: nowMs + FiveHourWindowMs()},
+			Weekly7d:     WinReported{UsedPpm: int64(0), ResetAtMs: nowMs + int64(86400000)},
+			ModelWindows: []ModelQuota{},
+			ReadAtMs:     nowMs,
+			RateLimited:  false,
+		}
+	})
+	try p.ApplyAccountEvent(AccountAdded{Entry: entry, Key: config.NewRedacted("sk-law-000111")})
+	p
+}
+
+// usageLawAsk asks p for one start at nowMs, streamed or whole: how it was held, or none when it ran.
+func usageLawAsk(p LivePlacer, streamed bool, nowMs int64) option.Option[PlaceHeld] fails credential.KeysFailed {
+	let req = placementLawRequest(adapter.AnthropicDirect, "usage-ask", nowMs)
+	if streamed {
+		match try p.PlaceAndStream(req, func(frame ProviderFrame) fails CallerGone {}) {
+		case PlaceHeld as held:
+			return option.Some{held}
+		case StreamRan:
+			return option.None
+		}
+	}
+	match try p.PlaceAndSend(req) {
+	case PlaceHeld as held:
+		option.Some{held}
+	case PlaceRan:
+		option.None
+	}
+}
+
+func heldForReading(asked option.Option[PlaceHeld], nowMs int64) bool {
+	match asked {
+	case option.None:
+		false
+	case option.Some as held:
+		match held.Value.Reason {
+		case HoldEvidenceGap:
+			held.Value.RetryAtMs > nowMs
+		case HoldNoEligibleAccount, HoldHardQuotaLimit, HoldFleetPaceExhausted:
+			false
+		}
+	}
+}
+
+// renewsOnce asks once, and again while that ask reads: both are held on one read, and the ask after them runs.
+func renewsOnce(entry AccountEntry, streamed bool, nowMs int64) bool fails credential.KeysFailed {
+	let reads = sync.NewRef(0)
+	let second = sync.NewRef[option.Option[LivePlacer]](option.None)
+	let secondHeld = sync.NewRef(false)
+	let p = try usageLawPool(entry, reads, false, func() {
+		match second.Get() {
+		case option.None:
+		case option.Some as placer:
+			second.Set(option.None)
+			let asked = usageLawAsk(placer.Value, streamed, nowMs) catch { case credential.KeysFailed: option.None }
+			secondHeld.Set(heldForReading(asked, nowMs))
+		}
+	})
+	second.Set(option.Some{p})
+	let first = try usageLawAsk(p, streamed, nowMs)
+	let next = try usageLawAsk(p, streamed, nowMs)
+	heldForReading(first, nowMs) && secondHeld.Get() && !optionIsSome(next) && reads.Get() == 1
+}
+
+// failedReadWaits asks on a read that fails: the reading stays as it was, and the account is read again only once UnreadRetryMs has passed.
+func failedReadWaits(entry AccountEntry, streamed bool, nowMs int64) bool fails credential.KeysFailed {
+	let reads = sync.NewRef(0)
+	let p = try usageLawPool(entry, reads, true, func() {})
+	let first = try usageLawAsk(p, streamed, nowMs)
+	let early = try usageLawAsk(p, streamed, nowMs+UnreadRetryMs()-int64(1))
+	let once = reads.Get() == 1
+	let due = try usageLawAsk(p, streamed, nowMs+UnreadRetryMs())
+	let kept = GetAccount(p.Snapshot().Registry, entry.Config.ID) == option.Some{entry}
+	heldForReading(first, nowMs) && heldForReading(early, nowMs) && heldForReading(due, nowMs) && once && reads.Get() == 2 && kept
+}
+
+func freshHoldReadsNothing(entry AccountEntry, streamed bool, nowMs int64) bool fails credential.KeysFailed {
+	let reads = sync.NewRef(0)
+	let p = try usageLawPool(entry, reads, false, func() {})
+	let asked = try usageLawAsk(p, streamed, nowMs)
+	optionIsSome(asked) && !heldForReading(asked, nowMs) && reads.Get() == 0
+}
+
+// readingOutlivesASend renews entry's reading while a send of another provider's account is in flight: the send's end keeps the reading.
+func readingOutlivesASend(entry AccountEntry, nowMs int64) bool fails credential.KeysFailed {
+	let reads = sync.NewRef(0)
+	let inFlight = sync.NewRef[option.Option[LivePlacer]](option.None)
+	let renewed = try usageLawPool(entry, reads, false, func() {})
+	let p = LivePlacer{..renewed, send: func(attempt ProviderAttempt) ProviderReply {
+		match inFlight.Get() {
+		case option.None:
+		case option.Some as placer:
+			inFlight.Set(option.None)
+			let _ = usageLawAsk(placer.Value, false, nowMs) catch { case credential.KeysFailed: option.None }
+		}
+		ProviderSent{"ok"}
+	}}
+	inFlight.Set(option.Some{p})
+	try p.ApplyAccountEvent(AccountAdded{Entry: usageLawEntry("codex", nowMs, int64(0)), Key: config.NewRedacted("sk-law-codex-000111")})
+	let _ = try p.PlaceAndSend(placementLawRequest(adapter.CodexDirect, "in-flight", nowMs))
+	let next = try usageLawAsk(p, false, nowMs)
+	reads.Get() == 1 && !optionIsSome(next)
 }
 
 // ApplyAccountEvent adds or removes an account and its key at once; the next placement sees it.
