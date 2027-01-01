@@ -107,3 +107,8 @@ The opener for held starts was rebuilt to stay on time under stalls: one queue e
 ## Dec 31: multi-slot local batch landings
 
 - **What we measured:** with cloud boxes still unavailable (63 failed trial-check creations and 2 failed snapshot refreshes against free-tier limits), batching heads into a single combined verification-and-landing run lifted merges on the largest repository from 6 to 17 in 24 hours (31.5M tokens per merge, down from 121M), while a 63-line batch took over 9.3 hours across 6 local slots (51 of 63 lines finished).
+
+## Jan 1, 2027: 50 batch merges on Ergo and 2 unblocked mods lands
+
+- **What we measured:** Ergo's batch train jumped from 17 merges (2 batches) to 50 git merges (47 unit rows, 94 commits) across 6 landings (`689..694`), at 39.5M prompt tokens per merge (63% on OpenCode Go DeepSeek Flash). Using a proved native image cut the fixpoint step from 7,437 s to 1,348–1,383 s. On the laptop, `mods main` broke its 24-hour jam with 2 green lands (19-commit joined head in 64.1 min, 3-commit launcher fix in 85.7 min; 0 reruns) alongside 23 Manna commitments.
+- **What failed:** when one unit (`frozen-table`) failed line 005 on batch `0101c`, 18 already-run gate lines (22,225 slot-seconds) were voided for the rebuild; 4 fresh compiler mutant lines without `--deadline 90m` ended `INVALID`; and `commitments` left 30 fork/stale-base commitments orphaned because it checks upstream's default branch instead of the fork branch.

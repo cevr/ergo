@@ -66,3 +66,9 @@
 - **What we measured:** the provider moved the account to its free plan and stopped all machines at once. 69 creations failed and five long runs were cut. On the shared host the same check lines took 1,092 to 1,217 s against 331 to 521 s in a box, and 494 to 565 s against 234 to 298 s.
 - **What held:** each check line fell back to the shared host by itself, and cut runs resumed from their exit files.
 - **For Atlas:** read the plan and its limits as a health figure, and tell the owner when they change, before the first refused creation.
+
+## Jan 1, 2027: builder plan restored under a $5/day cap, exact Linux rate measured, and an idle drainer box
+
+- **What we measured:** upgrading the account to the `builder` tier (1,000 max machines, unlimited snapshots, 1 TB disk included, 2,500 starts/day) under an owner cap of `$5/day` for January exposed the exact Linux compute rate in `instabox usage`: `$0.004/vCPU-hour + $0.00225/GiB-hour` (`$0.034/h` for 4 vCPU / 8 GiB, `$0.068/h` for 8 / 16, `$0.136/h` for 16 / 32). Before the upgrade, 9 `trial-check` creates failed in 21 s. After it, one `16 vCPU / 32 GiB` drainer box (`after-drain-1`, forked from a 3.8-day-old snapshot) ran 6.65 hours (`$0.90`, 106.1 vCPU-h, 212.2 GiB-h) and passed 3 batch gate lines.
+- **What failed:** the drainer script exited twice immediately when its place lock was held and left the `$0.136/h` box running and idle (a `$3.26/day` burn rate, 65% of the daily budget), and long-lived drainer boxes write no row to `boxes.tsv` (leaving ready time, build time, CPU, peak memory and disk unrecorded).
+- **For Atlas:** every machine purpose—short row or long-lived drainer—must register in the same per-box ledger at creation and carry an automatic idle-suspend hook tied to its queue lock.
