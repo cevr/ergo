@@ -100,6 +100,7 @@ after gate-full gate-model-gatebudget
 after gate-full gate-model-host
 after gate-full gate-model-infra
 after gate-full gate-model-mailbox
+after gate-full gate-model-mergequeue
 after gate-full gate-model-overbytes
 after gate-full gate-model-region
 after gate-full gate-model-registry
@@ -185,6 +186,7 @@ task gate-model-gatebudget ./bin/ergo test models/gatebudget
 task gate-model-host ./bin/ergo test models/host
 task gate-model-infra ./bin/ergo test models/infra
 task gate-model-mailbox ./bin/ergo test models/mailbox
+task gate-model-mergequeue ./bin/ergo test models/mergequeue
 task gate-model-overbytes ./bin/ergo test models/overbytes
 task gate-model-region ./bin/ergo test models/region
 task gate-model-registry ./bin/ergo test models/registry
@@ -223,6 +225,7 @@ memory gate-model-gatebudget 16G
 memory gate-model-host 16G
 memory gate-model-infra 16G
 memory gate-model-mailbox 16G
+memory gate-model-mergequeue 16G
 memory gate-model-overbytes 16G
 memory gate-model-region 16G
 memory gate-model-registry 16G
