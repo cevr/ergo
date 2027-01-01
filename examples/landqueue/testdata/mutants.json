@@ -649,6 +649,150 @@
       "killers": [
         "examples/landqueue/git:MergeCandidateRegeneratesDerivedOrRefusesUnstagedByName"
       ]
+    },
+    {
+      "name": "worker-drops-cache-bundle-on-exe-pass",
+      "origin": "LANDQUEUE-A-LINE-RUNS-ON-THE-EXE-BOX-AND-ITS-CACHE-BUNDLE-COMES-HOME-ONLY-ON-A-PASS-WHERE-TODAY-ONLY-ITS-EXIT-CODE-DOES",
+      "file": "examples/landqueue/runner/remote.ergo",
+      "decl": "Run",
+      "from": "\tif status == 0 {",
+      "to": "\tif status == 0 && dir == \"\" {",
+      "rule": "A passed line's bundle is taken home (ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict).",
+      "killers": [
+        "examples/landqueue/runner:law:ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict"
+      ]
+    },
+    {
+      "name": "lq-remote-takes-a-bundle-of-a-red",
+      "origin": "LANDQUEUE-A-LINE-RUNS-ON-THE-EXE-BOX-AND-ITS-CACHE-BUNDLE-COMES-HOME-ONLY-ON-A-PASS-WHERE-TODAY-ONLY-ITS-EXIT-CODE-DOES",
+      "file": "examples/landqueue/runner/remote.ergo",
+      "decl": "Run",
+      "from": "\tif status == 0 {",
+      "to": "\tif status >= 0 || status < 0 {",
+      "rule": "A bundle is taken only after a pass (ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict).",
+      "killers": [
+        "examples/landqueue/runner:law:ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict"
+      ]
+    },
+    {
+      "name": "lq-remote-reads-a-cut-as-a-status",
+      "origin": "LANDQUEUE-A-LINE-RUNS-ON-THE-EXE-BOX-AND-ITS-CACHE-BUNDLE-COMES-HOME-ONLY-ON-A-PASS-WHERE-TODAY-ONLY-ITS-EXIT-CODE-DOES",
+      "file": "examples/landqueue/runner/remote.ergo",
+      "decl": "notCut",
+      "from": "\tif status == cutStatus {",
+      "to": "\tif status == cutStatus && text == \"\" {",
+      "rule": "The transport's 98 is no status of the line (ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict).",
+      "killers": [
+        "examples/landqueue/runner:law:ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict"
+      ]
+    },
+    {
+      "name": "lq-remote-misses-the-cut-line",
+      "origin": "LANDQUEUE-A-LINE-RUNS-ON-THE-EXE-BOX-AND-ITS-CACHE-BUNDLE-COMES-HOME-ONLY-ON-A-PASS-WHERE-TODAY-ONLY-ITS-EXIT-CODE-DOES",
+      "file": "examples/landqueue/runner/remote.ergo",
+      "decl": "notCut",
+      "from": "\t\tif strings.HasPrefix(l, cutLine) {",
+      "to": "\t\tif strings.HasPrefix(l, cutLine) && status == cutStatus {",
+      "rule": "A log with a cut line is no result, whatever the status (ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict).",
+      "killers": [
+        "examples/landqueue/runner:law:ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict"
+      ]
+    },
+    {
+      "name": "lq-remote-drops-the-time-out",
+      "origin": "LANDQUEUE-A-LINE-RUNS-ON-THE-EXE-BOX-AND-ITS-CACHE-BUNDLE-COMES-HOME-ONLY-ON-A-PASS-WHERE-TODAY-ONLY-ITS-EXIT-CODE-DOES",
+      "file": "examples/landqueue/runner/remote.ergo",
+      "decl": "Run",
+      "from": "TimedOut: status == timedOutStatus, LogPath: bounds.LogPath",
+      "to": "TimedOut: false, LogPath: bounds.LogPath",
+      "rule": "124 is a time-out (ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict).",
+      "killers": [
+        "examples/landqueue/runner:law:ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict"
+      ]
+    },
+    {
+      "name": "lq-remote-sends-the-scope",
+      "origin": "LANDQUEUE-A-LINE-RUNS-ON-THE-EXE-BOX-AND-ITS-CACHE-BUNDLE-COMES-HOME-ONLY-ON-A-PASS-WHERE-TODAY-ONLY-ITS-EXIT-CODE-DOES",
+      "file": "examples/landqueue/runner/remote.ergo",
+      "decl": "prepared",
+      "from": "withoutScope(argv[2])",
+      "to": "argv[2]",
+      "rule": "The box makes its own scope: the line's is not sent (ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict).",
+      "killers": [
+        "examples/landqueue/runner:law:ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict"
+      ]
+    },
+    {
+      "name": "lq-remote-sends-the-bare-line",
+      "origin": "LANDQUEUE-A-LINE-RUNS-ON-THE-EXE-BOX-AND-ITS-CACHE-BUNDLE-COMES-HOME-ONLY-ON-A-PASS-WHERE-TODAY-ONLY-ITS-EXIT-CODE-DOES",
+      "file": "examples/landqueue/runner/remote.ergo",
+      "decl": "prepared",
+      "from": "r.bundles.Around(withoutScope(argv[2]), p.Bundle)",
+      "to": "withoutScope(argv[2])",
+      "rule": "The box runs the line within its bundles (ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict).",
+      "killers": [
+        "examples/landqueue/runner:law:ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict"
+      ]
+    },
+    {
+      "name": "lq-remote-starts-a-refused-line",
+      "origin": "LANDQUEUE-A-LINE-RUNS-ON-THE-EXE-BOX-AND-ITS-CACHE-BUNDLE-COMES-HOME-ONLY-ON-A-PASS-WHERE-TODAY-ONLY-ITS-EXIT-CODE-DOES",
+      "file": "examples/landqueue/runner/remote.ergo",
+      "decl": "mayTravel",
+      "from": "\tif said.Status != 0 {",
+      "to": "\tif said.Status < 0 {",
+      "rule": "A line the carry script refuses is not started (ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict).",
+      "killers": [
+        "examples/landqueue/runner:law:ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict"
+      ]
+    },
+    {
+      "name": "lq-remote-sends-a-tools-dir-line",
+      "origin": "LANDQUEUE-A-LINE-RUNS-ON-THE-EXE-BOX-AND-ITS-CACHE-BUNDLE-COMES-HOME-ONLY-ON-A-PASS-WHERE-TODAY-ONLY-ITS-EXIT-CODE-DOES",
+      "file": "examples/landqueue/runner/remote.ergo",
+      "decl": "prepared",
+      "from": "\tif strings.Contains(argv[2], \"tools.dir\") {",
+      "to": "\tif strings.Contains(argv[2], \"tools.dir\") && dir == \"\" {",
+      "rule": "A line that reads bin/tools.dir is not started (ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict).",
+      "killers": [
+        "examples/landqueue/runner:law:ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict"
+      ]
+    },
+    {
+      "name": "lq-remote-refused-bundle-fails-the-run",
+      "origin": "LANDQUEUE-A-LINE-RUNS-ON-THE-EXE-BOX-AND-ITS-CACHE-BUNDLE-COMES-HOME-ONLY-ON-A-PASS-WHERE-TODAY-ONLY-ITS-EXIT-CODE-DOES",
+      "file": "examples/landqueue/runner/remote.ergo",
+      "decl": "Run",
+      "from": "\t\t\tnoted(r, bounds.LogPath, b.Reason)\n",
+      "to": "\t\t\tnoted(r, bounds.LogPath, b.Reason)\n\t\t\treturn queue.GitFailed{Reason: b.Reason}\n",
+      "rule": "A refused bundle leaves a pass a pass (ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict).",
+      "killers": [
+        "examples/landqueue/runner:law:ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict"
+      ]
+    },
+    {
+      "name": "lq-remote-hides-a-refused-bundle",
+      "origin": "LANDQUEUE-A-LINE-RUNS-ON-THE-EXE-BOX-AND-ITS-CACHE-BUNDLE-COMES-HOME-ONLY-ON-A-PASS-WHERE-TODAY-ONLY-ITS-EXIT-CODE-DOES",
+      "file": "examples/landqueue/runner/remote.ergo",
+      "decl": "noted",
+      "from": "not taken: \"+why+\"\\n\")",
+      "to": "not taken: \"+\"\\n\")",
+      "rule": "Why a bundle was refused is in the run's log (ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict).",
+      "killers": [
+        "examples/landqueue/runner:law:ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict"
+      ]
+    },
+    {
+      "name": "lq-memory-bundles-take-nothing",
+      "origin": "LANDQUEUE-A-LINE-RUNS-ON-THE-EXE-BOX-AND-ITS-CACHE-BUNDLE-COMES-HOME-ONLY-ON-A-PASS-WHERE-TODAY-ONLY-ITS-EXIT-CODE-DOES",
+      "file": "examples/landqueue/memory/bundles.ergo",
+      "decl": "Take",
+      "from": "\tif !slices.Contains(b.packed.Get(), folder) {",
+      "to": "\tif slices.Contains(b.packed.Get(), folder) {",
+      "rule": "What Pack wrote, Take takes (queue.Bundles.WhatPackWroteTakeTakes).",
+      "killers": [
+        "examples/landqueue/memory:law:queue.Bundles.WhatPackWroteTakeTakes"
+      ]
     }
   ]
 }

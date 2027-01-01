@@ -1,0 +1,364 @@
+// The remote runner: a run of one line on another host, through the
+// transport script that carries the tree there and the line's log home.
+
+import exec
+import fs
+import fstest
+import landqueue/memory
+import landqueue/queue
+import option
+import strconv
+import strings
+import sync
+
+// RemotePlace is one place of a remote box, and what reaches it.
+// Transport is the script that carries a tree to the box and runs a line
+// there, Carry the one that says whether a line may travel. Number is the
+// place's number on the box; one runner at a time uses a place, because
+// the transport clears it at each start. User, Host and Port are the
+// box's, MemoryGB the most it gives a run. Scratch is the folder of the
+// files the transport reads, and Bundle the folder of the line's bundles:
+// one of its own under /tmp/opencode/, or nothing in it comes back. Env is
+// the whole environment of both scripts.
+type RemotePlace {
+	Transport string,
+	Carry     string,
+	Number    int,
+	User      string,
+	Host      string,
+	Port      int,
+	Scratch   string,
+	Bundle    string,
+	MemoryGB  int,
+	Env       Map[string, string],
+}
+
+// RemoteRunner is queue.BoundedRunner on a remote box. A run gives the
+// line's own status, or fails GitFailed when the box gave none: a line
+// that may not travel, a place that does not answer, a link that was cut.
+// The line's bundle is taken home after a pass and never else.
+type RemoteRunner { programs exec.Runner, files fs.Files, writes fs.Writes, bundles queue.Bundles, place RemotePlace } implements queue.BoundedRunner
+
+// NewRemoteRunner is the runner of lines on place, with bundles going over
+// and back.
+func NewRemoteRunner(programs exec.Runner, files fs.Files, writes fs.Writes, bundles queue.Bundles, place RemotePlace) RemoteRunner {
+	RemoteRunner{programs: programs, files: files, writes: writes, bundles: bundles, place: place}
+}
+
+// NoBundles is queue.Bundles for a tool that has no cache to pack: a line
+// travels as it is and only its status and log come home.
+type NoBundles {} implements queue.Bundles
+
+// Pack writes nothing.
+func Pack(_ NoBundles, _ string) fails queue.BundleFailed {}
+
+// Around is line as it is.
+func Around(_ NoBundles, line string, _ string) string { line }
+
+// Take takes nothing.
+func Take(_ NoBundles, _ string) fails queue.BundleFailed {}
+
+// cutStatus is the transport's status for a run that has no result.
+let cutStatus = 98
+
+// cutLine starts the transport's line for a run that has no result.
+let cutLine = "VMRUN-REMOTE CUT"
+
+// timedOutStatus is the status of a line stopped at its bound.
+let timedOutStatus = 124
+
+// Run runs argv, which is sh -c LINE, in the tree dir on the box.
+func Run(r RemoteRunner, dir string, argv []string, bounds queue.Bounds) queue.RunResult fails queue.GitFailed {
+	try prepared(r, dir, argv, bounds)
+	let p = r.place
+	let c = exec.New("sh", []string{p.Transport, strconv.Itoa(p.Number), dir, "", p.Scratch}).WithEnvFrom(p.Env).WithEnv("VMRUN_KPRE", "b")
+	let run = r.programs.Start(c, exec.Streams{Stdout: exec.ToFile{Path: bounds.LogPath, Append: false}, Stderr: exec.ToStdout}) catch {
+	case exec.NotFound as n:
+		return queue.GitFailed{Reason: "no program " + n.Name}
+	case exec.Denied as d:
+		return queue.GitFailed{Reason: "may not run " + d.Name}
+	case exec.Failed as f:
+		return queue.GitFailed{Reason: f.Name + ": " + f.Reason}
+	}
+	let status = run.Wait()
+	try notCut(r, status, bounds.LogPath)
+	if status == 0 {
+		r.bundles.Take(p.Bundle) catch {
+		case queue.BundleFailed as b:
+			noted(r, bounds.LogPath, b.Reason)
+		}
+	}
+	queue.RunResult{Status: status, TimedOut: status == timedOutStatus, LogPath: bounds.LogPath}
+}
+
+// prepared writes the files the transport reads for argv in the place's
+// scratch folder, and fails for a line that may not travel.
+func prepared(r RemoteRunner, dir string, argv []string, bounds queue.Bounds) fails queue.GitFailed {
+	if argv.Len() != 3 || argv[0] != "sh" || argv[1] != "-c" {
+		return queue.GitFailed{Reason: "a remote run takes sh -c LINE, not " + strings.Join(argv, " ")}
+	}
+	if strings.Contains(argv[2], "tools.dir") {
+		return queue.GitFailed{Reason: "the line may not travel: it reads bin/tools.dir, which names folders of this host"}
+	}
+	let p = r.place
+	r.bundles.Pack(p.Bundle) catch {
+	case queue.BundleFailed as b:
+		return queue.GitFailed{Reason: "no bundle for the line: " + b.Reason}
+	}
+	r.writes.MkdirAll(p.Scratch) catch {
+	case fs.Denied | fs.Failed:
+		return queue.GitFailed{Reason: p.Scratch + " cannot be made"}
+	}
+	let cmd = p.Scratch + "/cmd.txt"
+	try written(r, cmd, r.bundles.Around(withoutScope(argv[2]), p.Bundle)+"\n")
+	try written(r, p.Scratch+"/remote.args", remoteArgs(p, bounds)+"\n")
+	try mayTravel(r, cmd, dir)
+}
+
+// written writes text at path.
+func written(r RemoteRunner, path string, text string) fails queue.GitFailed {
+	r.writes.WriteFile(path, text) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return queue.GitFailed{Reason: path + " cannot be written"}
+	}
+}
+
+// mayTravel asks the carry script whether the command file cmd may run
+// away from this host; its plan goes where the transport reads it.
+func mayTravel(r RemoteRunner, cmd string, dir string) fails queue.GitFailed {
+	let c = exec.New("python3", []string{r.place.Carry, "check", cmd, dir, r.place.Scratch + "/carry.json"}).WithEnvFrom(r.place.Env)
+	let said = r.programs.Run(c) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return queue.GitFailed{Reason: "the carry script " + r.place.Carry + " cannot run"}
+	}
+	if said.Status != 0 {
+		return queue.GitFailed{Reason: "the line may not travel: " + strings.TrimSpace(said.Stdout+said.Stderr)}
+	}
+}
+
+// notCut fails for a run the transport cut: its status says so, or a line
+// of its log does, whatever the status. A log that cannot be read does not
+// show that the run was not cut.
+func notCut(r RemoteRunner, status int, log string) fails queue.GitFailed {
+	let text = r.files.ReadFile(log) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return queue.GitFailed{Reason: "the run on the box has no log at " + log}
+	}
+	for l in strings.Split(text, "\n") {
+		if strings.HasPrefix(l, cutLine) {
+			return queue.GitFailed{Reason: l}
+		}
+	}
+	if status == cutStatus {
+		return queue.GitFailed{Reason: "the transport ended \(cutStatus): the box gave no result"}
+	}
+}
+
+// noted adds to the log why a passed line's bundle was not taken. The
+// pass stands without the bundle, and without the note.
+func noted(r RemoteRunner, log string, why string) {
+	r.writes.AppendFile(log, "the line's cache bundle was not taken: "+why+"\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+}
+
+// remoteArgs is the transport's one line of numbers: the minutes, the
+// gigabytes and the threads of the run, and the box. A bound is rounded up
+// and has nine minutes more, so that the line's own timeout ends it first;
+// a run with no deadline has four hours, one with no threads named four,
+// and one with no memory named, or more than the box gives, the box's.
+func remoteArgs(p RemotePlace, b queue.Bounds) string {
+	let seconds = if b.Deadline > 0s { int(int64(b.Deadline) / 1000000000) } else { 14400 }
+	let asked = (b.MemoryMaxBytes + 1073741823) / 1073741824
+	let gb = if asked > 0 && asked < p.MemoryGB { asked } else { p.MemoryGB }
+	let threads = if b.MaxProcs > 0 { b.MaxProcs } else { 4 }
+	"\((seconds + 599) / 60) \(gb) \(threads) \(p.User)@\(p.Host) \(p.Port)"
+}
+
+// scopeStart is how a line starts a kernel scope of its own.
+let scopeStart = "systemd-run --user --scope "
+
+// withoutScope is line with no scope and no nice level of its own: the box
+// runs it in the scope it makes.
+func withoutScope(line string) string {
+	let mut out = ""
+	let mut rest = line
+	for {
+		match strings.Cut(rest, scopeStart) {
+		case option.None:
+			return out + rest
+		case option.Some[strings.Halves] as at:
+			match scoped(at.Value.After) {
+			case option.Some[string] as run:
+				out = out + at.Value.Before
+				rest = run.Value
+			case option.None:
+				out = out + at.Value.Before + scopeStart
+				rest = at.Value.After
+			}
+		}
+	}
+}
+
+// scoped is what runs in the scope whose options text starts with: the
+// text after "-- " and after a "nice -n N ", or None when text is not
+// options up to a "--".
+func scoped(text string) option.Option[string] {
+	let mut rest = text
+	for {
+		let word, next = strings.CutOrAll(rest, " ")
+		match word {
+		case "--":
+			return option.Some{Value: withoutNice(next)}
+		case "-q":
+			rest = next
+		case "-p", "-E":
+			let _, after = strings.CutOrAll(next, " ")
+			rest = after
+		case _:
+			return option.None
+		}
+	}
+}
+
+// withoutNice is text without the "nice -n N " it starts with.
+func withoutNice(text string) string {
+	let level, rest = strings.CutOrAll(strings.TrimPrefix(text, "nice -n "), " ")
+	if strings.HasPrefix(text, "nice -n ") && level != "" && strings.TrimLeft(level, "0123456789") == "" { rest } else { text }
+}
+
+// ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict: a line goes
+// to the box without its own scope and within its bundles, after the carry
+// script let it; a line that script refuses, or one that reads
+// bin/tools.dir, starts nothing and fails. A cut, by its status or by its
+// line in the log, fails; 124 is a time-out; every other status is the
+// line's. The bundle is taken once after a pass and never after another
+// end, and a refused bundle leaves the pass and its reason in the log.
+law ARemoteRunBringsItsBundleHomeOnlyOnAPassAndACutIsNoVerdict(status int) {
+	let line = "systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -E GOMAXPROCS=4 -- nice -n 19 " + bareLine
+	let noLink = "ok\nVMRUN-REMOTE CUT: no link\n"
+	let pass = tripOf(line, passing)
+	let refused = tripOf(line, boxEnd{..passing, Refusal: "a torn bundle"})
+		sentAsAsked(pass) && gave(pass, 0) &&
+		stayed(tripOf(line, boxEnd{..passing, Carry: 1}), "it names a far folder", 1) &&
+		stayed(tripOf("cat bin/tools.dir", passing), "tools.dir", 0) &&
+		cut(tripOf(line, boxEnd{..passing, Status: cutStatus})) &&
+		cut(tripOf(line, boxEnd{..passing, Log: noLink})) &&
+		cut(tripOf(line, boxEnd{..passing, Status: 1, Log: noLink})) &&
+		gave(tripOf(line, boxEnd{..passing, Status: timedOutStatus}), timedOutStatus) &&
+		gave(tripOf(line, boxEnd{..passing, Status: 1}), 1) &&
+		(status == cutStatus || gave(tripOf(line, boxEnd{..passing, Status: status}), status)) &&
+		gave(refused, 0) && strings.Contains(refused.Log, "a torn bundle")
+}
+
+// bareLine is the law's line without its scope.
+let bareLine = "timeout -k 20 60s sh -c 'true'"
+
+// boxEnd is how the law's scripts answer: the carry script's status, the
+// transport's status and log, and why the bundle is refused ("" it is not).
+type boxEnd { Carry int, Status int, Log string, Refusal string }
+
+// passing is a line that travels, passes and brings its bundle home.
+let passing = boxEnd{Carry: 0, Status: 0, Log: "ok\n", Refusal: ""}
+
+// fakeBox is an exec.Runner that answers by end and records each command;
+// a started one writes its log on disk.
+type fakeBox { end boxEnd, disk fstest.Memory, ran sync.Ref[[]exec.Command] } implements exec.Runner
+
+// Run is the carry script's answer.
+func Run(b fakeBox, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	b.ran.Set(b.ran.Get().Append(c))
+	exec.Result{Status: b.end.Carry, Stdout: if b.end.Carry == 0 { "" } else { "it names a far folder\n" }, Stderr: ""}
+}
+
+// Start is the transport's end, its log already written.
+func Start(b fakeBox, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	b.ran.Set(b.ran.Get().Append(c))
+	match s.Stdout {
+	case exec.ToFile as f:
+		b.disk.WriteFile(f.Path, b.end.Log) catch {
+		case _:
+			return exec.Failed{Name: c.Name, Reason: "no log at " + f.Path}
+		}
+	case _:
+	}
+	exec.Ended(exec.Result{Status: b.end.Status, Stdout: "", Stderr: ""}, s)
+}
+
+// Env is empty.
+func Env(_ fakeBox) Map[string, string] { Map[string, string]{} }
+
+// trip is what a run left: its result or the reason it gave none, the
+// commands it ran, the bundles' calls, and the files.
+type trip { Result option.Option[queue.RunResult], Why string, Ran []exec.Command, Calls []string, Log string, Cmd string, Args string }
+
+// lawPlace is the law's place.
+let lawPlace = RemotePlace{Transport: "/t/remote.sh", Carry: "/t/carry.py", Number: 3, User: "me", Host: "box", Port: 2222, Scratch: "/s", Bundle: "/tmp/opencode/b3", MemoryGB: 16, Env: Map[string, string]{"PATH": "/bin"}}
+
+// tripOf runs line on a fake box that answers by end.
+func tripOf(line string, end boxEnd) trip {
+	let disk = memoryDisk()
+	let bundles = memory.NewBundles()
+	memory.RefuseTakes(bundles, end.Refusal)
+	let box = fakeBox{end: end, disk: disk, ran: sync.NewRef([]exec.Command{})}
+	let bounds = queue.Bounds{MemoryMaxBytes: 8589934592, NoSwap: true, Deadline: 60s, Nice: 19, MaxProcs: 2, Slots: []int{}, LogPath: "/logs/a"}
+	let result = NewRemoteRunner(box, disk, disk, bundles, lawPlace).Run("/tree", []string{"sh", "-c", line}, bounds) catch {
+	case queue.GitFailed as f:
+		return trip{Result: option.None, Why: f.Reason, Ran: box.ran.Get(), Calls: memory.Calls(bundles), Log: "", Cmd: "", Args: ""}
+	}
+	trip{Result: option.Some{Value: result}, Why: "", Ran: box.ran.Get(), Calls: memory.Calls(bundles), Log: textAt(disk, "/logs/a"), Cmd: textAt(disk, "/s/cmd.txt"), Args: textAt(disk, "/s/remote.args")}
+}
+
+// memoryDisk is an empty disk with a folder for the logs.
+func memoryDisk() fstest.Memory {
+	let disk = fstest.NewMemory()
+	disk.MkdirAll("/logs") catch {
+	case _:
+	}
+	disk
+}
+
+// textAt is the file at path, "" when there is none.
+func textAt(disk fstest.Memory, path string) string {
+	disk.ReadFile(path) catch {
+	case _:
+		""
+	}
+}
+
+// sentAsAsked is whether t asked the carry script, then started the
+// transport, with the files that one reads.
+func sentAsAsked(t trip) bool {
+		t.Ran.Len() == 2 &&
+		exec.Key(t.Ran[0]) == exec.Key(exec.New("python3", []string{"/t/carry.py", "check", "/s/cmd.txt", "/tree", "/s/carry.json"})) &&
+		exec.Key(t.Ran[1]) == exec.Key(exec.New("sh", []string{"/t/remote.sh", "3", "/tree", "", "/s"})) &&
+		t.Ran[1].Env == Map[string, string]{"PATH": "/bin", "VMRUN_KPRE": "b"} &&
+		t.Cmd == memory.NewBundles().Around(bareLine, "/tmp/opencode/b3")+"\n" && t.Args == "10 8 2 me@box 2222\n"
+}
+
+// gave is whether t gave status as the line's own, and took the bundle
+// once after a pass and never after another end.
+func gave(t trip, status int) bool {
+	let want = queue.RunResult{Status: status, TimedOut: status == timedOutStatus, LogPath: "/logs/a"}
+	t.Result == option.Some{Value: want} && takes(t) == (if status == 0 { 1 } else { 0 })
+}
+
+// cut is whether t started the transport, gave no result and took nothing.
+func cut(t trip) bool { t.Result == option.None && t.Ran.Len() == 2 && takes(t) == 0 }
+
+// stayed is whether t failed for why after asked commands, none of them
+// the transport, and took nothing.
+func stayed(t trip, why string, asked int) bool {
+	t.Result == option.None && strings.Contains(t.Why, why) && t.Ran.Len() == asked && takes(t) == 0
+}
+
+// takes is how many times t took the bundle home.
+func takes(t trip) int {
+	let mut n = 0
+	for c in t.Calls {
+		if c == "take /tmp/opencode/b3" {
+			n = n + 1
+		}
+	}
+	n
+}
