@@ -1,0 +1,32 @@
+// The cache bundles that travel with a line to another host and come back
+// with what the line computed there.
+
+// BundleFailed is a bundle that was not written, or was not taken.
+type BundleFailed { Reason string }
+
+// Bundles moves cache entries between this host's store and a folder that
+// travels with a line. The folder is one under /tmp/opencode/: only such a
+// folder is carried to the other host and back.
+type Bundles {
+	// Pack writes what line may need from this host's store into folder.
+	Pack(folder string) fails BundleFailed,
+	// Around is the text the other host runs for line: it takes folder's
+	// bundle, runs line, packs what is new into folder, and ends with
+	// line's own status.
+	Around(line string, folder string) string,
+	// Take brings what is in folder into this host's store.
+	Take(folder string) fails BundleFailed,
+
+	// WhatPackWroteTakeTakes: a folder Pack wrote is one Take takes.
+	law WhatPackWroteTakeTakes(folder string) {
+		Pack(folder) catch {
+		case BundleFailed:
+			return true
+		}
+		Take(folder) catch {
+		case BundleFailed:
+			return false
+		}
+		true
+	},
+}

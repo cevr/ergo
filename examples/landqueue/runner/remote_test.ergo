@@ -1,0 +1,14 @@
+import landqueue/memory
+import landqueue/queue
+
+// remoteFaked is the remote runner over the law's box, a memory disk
+// and memory bundles: queue.BoundedRunner's laws run on it.
+let remoteFaked = context { queue.BoundedRunner: farRunner() }
+
+// withoutBundles is a tool with no cache: queue.Bundles' laws run on it.
+let withoutBundles = context { queue.Bundles: NoBundles }
+
+func farRunner() RemoteRunner {
+	let disk = memoryDisk()
+	NewRemoteRunner(boxOf(passing), disk, disk, memory.NewBundles(), lawPlace)
+}

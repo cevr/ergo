@@ -1,0 +1,45 @@
+import landqueue/queue
+import slices
+import sync
+
+// Bundles is queue.Bundles in memory: it records its calls in order, and
+// takes only a folder it packed. One told to refuse fails every Take.
+type Bundles { packed sync.Ref[[]string], calls sync.Ref[[]string], refusing sync.Ref[string] } implements queue.Bundles
+
+// NewBundles is a store with no bundle and no call.
+func NewBundles() Bundles {
+	Bundles{packed: sync.NewRef([]string{}), calls: sync.NewRef([]string{}), refusing: sync.NewRef("")}
+}
+
+// overBundles is a store with no bundle: queue.Bundles' laws run on it.
+let overBundles = context { queue.Bundles: NewBundles() }
+
+// RefuseTakes makes every Take fail BundleFailed with why.
+func RefuseTakes(b Bundles, why string) { b.refusing.Set(why) }
+
+// Calls is every Pack and Take so far, in order: "pack" or "take", a
+// space and the folder.
+func Calls(b Bundles) []string { b.calls.Get() }
+
+// Pack records the call and the folder as one that holds a bundle.
+func Pack(b Bundles, folder string) fails queue.BundleFailed {
+	b.calls.Set(b.calls.Get().Append("pack " + folder))
+	b.packed.Set(b.packed.Get().Append(folder))
+}
+
+// Around is line between the words bundle-take and bundle-pack, ended
+// with line's status.
+func Around(_ Bundles, line string, folder string) string {
+	"bundle-take " + folder + "\n(\n" + line + "\n)\ns=$?\nbundle-pack " + folder + "\nexit $s"
+}
+
+// Take records the call; it fails for a folder never packed.
+func Take(b Bundles, folder string) fails queue.BundleFailed {
+	b.calls.Set(b.calls.Get().Append("take " + folder))
+	if b.refusing.Get() != "" {
+		return queue.BundleFailed{Reason: b.refusing.Get()}
+	}
+	if !slices.Contains(b.packed.Get(), folder) {
+		return queue.BundleFailed{Reason: "no bundle in " + folder}
+	}
+}
