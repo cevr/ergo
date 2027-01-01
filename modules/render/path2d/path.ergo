@@ -6,6 +6,8 @@
 // pixels, so flattening and stroking are the same arithmetic on every
 // host: no floats anywhere in the package.
 
+import bits
+
 // Scale is one pixel in Q16.16 fixed point.
 let Scale = 65536
 
@@ -228,18 +230,124 @@ func mid(a int, b int) int { (a + b) / 2 }
 
 func midPt(a Point, b Point) Point { Point{X: mid(a.X, b.X), Y: mid(a.Y, b.Y)} }
 
-// flatPt is whether control c lies within FlatTol of the chord a to b,
-// by squared distance in integers.
+// Reach is how far from 0 a coordinate may lie for flatPt to judge it, 2^30
+// (16384 pixels): two such points are at most 2^31 apart on each axis, so
+// every product of two differences fits an int.
+let Reach = 1073741824
+
+// flatPt is whether control c lies within FlatTol of the chord a to b, by
+// squared distance in exact integers. A piece with a point past Reach is
+// not flat: it is split until its pieces lie in the range or MaxDepth ends
+// it.
 func flatPt(a Point, b Point, c Point) bool {
+	if !(inReach(a) && inReach(b) && inReach(c)) {
+		return false
+	}
 	let dx = b.X - a.X
 	let dy = b.Y - a.Y
 	if dx == 0 && dy == 0 {
 		let ex = c.X - a.X
 		let ey = c.Y - a.Y
-		return ex*ex+ey*ey <= FlatTol*FlatTol
+		return uint64(ex*ex)+uint64(ey*ey) <= uint64(FlatTol*FlatTol)
 	}
-	let cross = (c.X-a.X)*dy - (c.Y-a.Y)*dx
-	cross*cross <= FlatTol*FlatTol*(dx*dx+dy*dy)
+	// Twice the area of a triangle in a square of side 2^31: at most 2^62.
+	let cross = iabs((c.X-a.X)*dy - (c.Y-a.Y)*dx)
+	squareAtMost(uint64(cross), uint64(FlatTol*FlatTol), uint64(dx*dx)+uint64(dy*dy))
+}
+
+func inReach(p Point) bool { -Reach <= p.X && p.X <= Reach && -Reach <= p.Y && p.Y <= Reach }
+
+// squareAtMost is whether n*n <= k*m, compared at 128 bits.
+func squareAtMost(n uint64, k uint64, m uint64) bool {
+	let (hi, lo) = bits.Mul64(n, n)
+	let (limHi, limLo) = bits.Mul64(k, m)
+	hi < limHi || (hi == limHi && lo <= limLo)
+}
+
+// wide is an unsigned 128-bit number of exactlyFlat, the law's reference.
+type wide { Hi uint64, Lo uint64 }
+
+func wideMul(x uint64, y uint64) wide {
+	let (hi, lo) = bits.Mul64(x, y)
+	wide{Hi: hi, Lo: lo}
+}
+
+func wideAdd(x wide, y wide) wide {
+	let (lo, carry) = bits.Add64(x.Lo, y.Lo, 0)
+	let (hi, _) = bits.Add64(x.Hi, y.Hi, carry)
+	wide{Hi: hi, Lo: lo}
+}
+
+func wideSub(x wide, y wide) wide {
+	let (lo, borrow) = bits.Sub64(x.Lo, y.Lo, 0)
+	let (hi, _) = bits.Sub64(x.Hi, y.Hi, borrow)
+	wide{Hi: hi, Lo: lo}
+}
+
+func wideLe(x wide, y wide) bool { x.Hi < y.Hi || (x.Hi == y.Hi && x.Lo <= y.Lo) }
+
+// apart is how far x is from y.
+func apart(x int, y int) uint64 { if x < y { uint64(y - x) } else { uint64(x - y) } }
+
+// exactlyFlat is flatPt's question with every product at 128 bits, for
+// points less than 2^32 apart on each axis.
+func exactlyFlat(a Point, b Point, c Point) bool {
+	let dx = apart(b.X, a.X)
+	let dy = apart(b.Y, a.Y)
+	let ex = apart(c.X, a.X)
+	let ey = apart(c.Y, a.Y)
+	let tol2 = wideMul(uint64(FlatTol), uint64(FlatTol))
+	if a == b {
+		return wideLe(wideAdd(wideMul(ex, ex), wideMul(ey, ey)), tol2)
+	}
+	let p = wideMul(ex, dy)
+	let q = wideMul(ey, dx)
+	let pUp = (c.X >= a.X) == (b.Y >= a.Y)
+	let qUp = (c.Y >= a.Y) == (b.X >= a.X)
+	let cross = if pUp != qUp { wideAdd(p, q) } else if wideLe(q, p) { wideSub(p, q) } else { wideSub(q, p) }
+	let right = wideAdd(wideMul(tol2.Lo, dx*dx), wideMul(tol2.Lo, dy*dy))
+	cross.Hi == 0 && wideLe(wideMul(cross.Lo, cross.Lo), right)
+}
+
+// within is whether p is in the range flatPt answers for, written out.
+func within(p Point) bool { -1073741824 <= p.X && p.X <= 1073741824 && -1073741824 <= p.Y && p.Y <= 1073741824 }
+
+func moved(p Point, x int, y int) Point { Point{X: p.X + x, Y: p.Y + y} }
+
+// answersExactly is whether flatPt answers as exactlyFlat does with a, b
+// and c in the range, and false with any of them outside it.
+func answersExactly(a Point, b Point, c Point) bool {
+	flatPt(a, b, c) == (within(a) && within(b) && within(c) && exactlyFlat(a, b, c))
+}
+
+// FlatPtAnswersAsExactArithmetic: with a, b and c in the range, flatPt is
+// the exact comparison; with any of them outside it, false. shift takes the
+// chord from the whole range to under a pixel, and near is a point of the
+// chord moved by at most twice FlatTol on each axis.
+law FlatPtAnswersAsExactArithmetic(shift int where 0 <= shift && shift <= 30, ax int where -1073741824 <= ax && ax <= 1073741824, ay int where -1073741824 <= ay && ay <= 1073741824, bx int where -1073741824 <= bx && bx <= 1073741824, by int where -1073741824 <= by && by <= 1073741824, cx int where -1073741824 <= cx && cx <= 1073741824, cy int where -1073741824 <= cy && cy <= 1073741824, t int where 0 <= t && t <= 64, ox int where -32768 <= ox && ox <= 32768, oy int where -32768 <= oy && oy <= 32768, side int where 0 <= side && side <= 11) {
+	// Nine pixels from its chord, with both squares 0 modulo 2^64.
+	always answersExactly(Pt(1, 9), Pt(13, 9), Pt(7, 0))
+	let scale = 1 << shift
+	let a = Point{X: ax / scale, Y: ay / scale}
+	let b = Point{X: bx / scale, Y: by / scale}
+	let c = Point{X: cx / scale, Y: cy / scale}
+	let offX = ox * t / 64
+	let offY = oy * t / 64
+	let near = Point{X: a.X + (b.X-a.X)*t/64 + offX, Y: a.Y + (b.Y-a.Y)*t/64 + offY}
+	always answersExactly(a, b, c)
+	always answersExactly(a, b, near)
+	sometimes a != b && within(near) && exactlyFlat(a, b, near)
+	sometimes a != b && within(near) && !exactlyFlat(a, b, near)
+	always answersExactly(a, a, c)
+	always answersExactly(a, a, moved(a, offX, offY))
+	// The same near piece, moved until one of its points is one past the range.
+	let edge = if side < 6 { 1073741825 } else { -1073741825 }
+	let p = if side%3 == 0 { a } else if side%3 == 1 { b } else { near }
+	let x = if side%2 == 0 { edge - p.X } else { 0 }
+	let y = if side%2 == 0 { 0 } else { edge - p.Y }
+	sometimes exactlyFlat(moved(a, x, y), moved(b, x, y), moved(near, x, y))
+	always !flatPt(moved(a, x, y), moved(b, x, y), moved(near, x, y))
+	answersExactly(a, b, Point{X: cx * 4294967296, Y: cy})
 }
 
 func quadRec(out mut []Point, a Point, c Point, b Point, depth int) {
