@@ -1,0 +1,95 @@
+// A merge group's tree: its heads merged in order into one workspace, and
+// the derived files made once on the result.
+
+import landqueue/memory
+import landqueue/queue
+import strings
+
+// Group is a group's merged tree: its commit, the heads inside in the
+// order they merged, and the heads left out with the reason.
+type Group { Merged string, Inside []Head, Left []LeftOut }
+
+// MergeGroup merges heads in the order given into the clean workspace at
+// dir. A head git refuses is left out with git's reason and the next one
+// is tried; a head the workspace already holds is inside. When a head is
+// inside, commands then make the files matching derived once, on the tree
+// of all of them. A dirty workspace, or a Derive that fails, ends it: no
+// group is made of a tree with stale files.
+func MergeGroup(dir string, heads []Head, derived []string, commands []string) Group fails queue.GitFailed | queue.DirtyWorkspace | queue.WrongBase needs queue.Git | queue.Deriver {
+	let mut inside = []Head{}
+	let mut left = []LeftOut{}
+	for h in heads {
+		let _ = queue.Git.MergeHead(dir, h.Commit) catch {
+		case queue.GitFailed as f:
+			left = left.Append(LeftOut{Head: h, Why: f.Reason})
+			continue
+		case queue.DirtyWorkspace as d:
+			return d
+		case queue.WrongBase as w:
+			return w
+		}
+		inside = inside.Append(h)
+	}
+	let merged = if inside.Len() > 0 { try queue.Deriver.Derive(dir, derived, commands) } else { try queue.Git.Head(dir) }
+	Group{Merged: merged, Inside: inside, Left: left}
+}
+
+// AGroupMergesItsHeadsInOrderAndMakesTheDerivedFilesOnce: over one to four
+// heads named in no sorted order, one of them a commit that is not there,
+// the missing head alone is left out, by name, and the others are inside
+// in the order given; the tree holds a file of each of them and no other,
+// and of a file two heads write, the later one's text; the generator ran
+// once when a head went in and never when none did, and the derived file
+// is its text though a head changed that file.
+law AGroupMergesItsHeadsInOrderAndMakesTheDerivedFilesOnce(count int, missing int, turn int, writer int) {
+	let n = 1 + pick(count, 4)
+	let gone = pick(missing, n)
+	let mut commits = Map[string, memory.Commit]{"b": memory.Commit{Parents: []string{}, Files: Map[string, string]{"gen/out": "base"}}}
+	let mut heads = []Head{}
+	for i in 0..n {
+		let c = "h\(pick(pick(turn, n)+i, n))"
+		let mut files = Map[string, string]{c: c}
+		for j in 0..n {
+			files["pair/\(if i < j { i } else { j })-\(if i < j { j } else { i })"] = c
+		}
+		if i == pick(writer, n) {
+			files["gen/out"] = c
+		}
+		heads = heads.Append(Head{Commit: c, Unit: "U" + c})
+		if i != gone {
+			commits[c] = memory.Commit{Parents: []string{"b"}, Files: files}
+		}
+	}
+	let git = memory.NewGit(commits, Map[string, string]{})
+	let deriver = memory.NewDeriver(git, Map[string, Map[string, string]]{"make": Map[string, string]{"gen/out": "made"}})
+	let lane = memory.LanesOf(git).Create("g", "b") catch {
+	case queue.GitFailed:
+		return false
+	}
+	let group = with context { queue.Git: git, queue.Deriver: deriver } {
+		MergeGroup(lane.Dir, heads, []string{"gen/**"}, []string{"make"}) catch {
+		case queue.GitFailed | queue.DirtyWorkspace | queue.WrongBase:
+			return false
+		}
+	}
+	let text = func(path string) string {
+		git.ShowFile(lane.Dir, group.Merged, path) catch {
+		case queue.GitFailed:
+			""
+		}
+	}
+	let mut inside = []Head{}
+	let mut ok = group.Left.Len() == 1 && group.Left[0].Head == heads[gone] && strings.Contains(group.Left[0].Why, heads[gone].Commit)
+	for i, h in heads {
+		if i != gone {
+			inside = inside.Append(h)
+		}
+		ok = ok && text(h.Commit) == (if i == gone { "" } else { h.Commit })
+		for j in 0..i {
+			let last = if i != gone { i } else { j }
+			ok = ok && text("pair/\(j)-\(i)") == heads[last].Commit
+		}
+	}
+	let ran = if inside.Len() > 0 { []string{"make"} } else { []string{} }
+	ok && group.Inside == inside && deriver.Ran() == ran && text("gen/out") == (if inside.Len() > 0 { "made" } else { "base" })
+}

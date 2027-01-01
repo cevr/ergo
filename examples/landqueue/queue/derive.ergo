@@ -1,0 +1,30 @@
+// Deriver is the step that makes a merged tree's derived files: a merge
+// keeps one side of a conflict in them, so after a group's merges they are
+// made again from the tree, once.
+
+// Deriver makes the derived files of a workspace.
+type Deriver {
+	// Derive runs commands in order in the clean workspace lane, commits
+	// the files matching derived (sh case patterns, as MatchesDerived reads
+	// them) that they changed as one commit, and is the new HEAD; when
+	// nothing changed there is no commit and HEAD stays. A command that
+	// fails, or one that changes a file outside derived, fails GitFailed
+	// naming it and leaves the workspace clean at its HEAD.
+	Derive(lane string, derived []string, commands []string) string fails GitFailed | DirtyWorkspace,
+
+	// DerivingAgainKeepsTheHead: a second Derive right after the first
+	// answers the same HEAD. The commands are functions of the tree: run
+	// again on the tree that holds their output, they write it again. The
+	// law's own command is a no-op, as a drawn text would reach a shell.
+	law DerivingAgainKeepsTheHead(lane string, derived []string) {
+		let first = Derive(lane, derived, []string{":"}) catch {
+		case GitFailed | DirtyWorkspace:
+			return true
+		}
+		let again = Derive(lane, derived, []string{":"}) catch {
+		case GitFailed | DirtyWorkspace:
+			return false
+		}
+		again == first
+	},
+}

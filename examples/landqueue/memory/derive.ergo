@@ -1,0 +1,89 @@
+// The derived files in memory, over a Git's workspaces: each command
+// writes the files a script gives it, and the commands that ran are kept.
+
+import landqueue/queue
+import option
+import slices
+import strings
+import sync
+
+// Deriver is queue.Deriver over a Git's DAG: script maps a command to the
+// files it writes, and ran is every command run, in order.
+type Deriver { w sync.Ref[world], script Map[string, Map[string, string]], ran sync.Ref[[]string] } implements queue.Deriver
+
+// NewDeriver is the deriver of g's workspaces by script.
+func NewDeriver(g Git, script Map[string, Map[string, string]]) Deriver {
+	Deriver{w: g.w, script: script, ran: sync.NewRef([]string{})}
+}
+
+// Ran is every command run so far, in order, one entry each time it ran.
+func Ran(d Deriver) []string { d.ran.Get() }
+
+// Derive writes the commands' files over the HEAD's and commits them when
+// a text changed. A command the script lacks fails, as one not found does,
+// and so does a changed file outside derived.
+func Derive(d Deriver, lane string, derived []string, commands []string) string fails queue.GitFailed | queue.DirtyWorkspace {
+	let w = d.w.Get()
+	let l = try laneOf(w, lane)
+	if !l.Clean || l.Pending != "" {
+		return queue.DirtyWorkspace{Lane: lane}
+	}
+	let had = try filesOf(Git{w: d.w, script: option.None}, l.Head)
+	let mut files = had
+	for cmd in commands {
+		match d.script.Get(cmd) {
+		case option.Some[Map[string, string]] as writes:
+			d.ran.Set(d.ran.Get().Append(cmd))
+			for p, t in writes.Value {
+				files[p] = t
+			}
+		case option.None:
+			return queue.GitFailed{Reason: "generator " + cmd + ": not found"}
+		}
+	}
+	let mut changed = []string{}
+	let mut outside = []string{}
+	for p, t in files {
+		if had.Get(p) != (option.Some[string]{Value: t}) {
+			changed = changed.Append(p)
+			if !queue.MatchesDerived(derived, p) {
+				outside = outside.Append(p)
+			}
+		}
+	}
+	if outside.Len() > 0 {
+		let _ = slices.Sort(outside)
+		return queue.GitFailed{Reason: "the generators changed a file that is not derived: " + strings.Join(outside, " ")}
+	}
+	if changed.Len() == 0 {
+		return l.Head
+	}
+	let m = "derived(" + l.Head + ")"
+	let mut commits = w.commits
+	commits[m] = Commit{Parents: []string{l.Head}, Files: files}
+	let mut lanes = w.lanes
+	lanes[lane] = Lane{Head: m, Clean: true, Pending: ""}
+	d.w.Set(keep(world{commits: commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies}, lane, m))
+	m
+}
+
+// oneLane is a Deriver that reads every draw as one Derive of the
+// workspace lane, whose command writes a derived file: queue.Deriver's law
+// runs on a real derivation.
+type oneLane { d Deriver, lane string } implements queue.Deriver
+
+func Derive(o oneLane, lane string, derived []string, commands []string) string fails queue.GitFailed | queue.DirtyWorkspace {
+	try o.d.Derive(o.lane, []string{"gen/**"}, []string{"make"})
+}
+
+// overDeriver is oneLane on a workspace of a chain of commits.
+let overDeriver = context { queue.Deriver: derivedLane() }
+
+func derivedLane() oneLane {
+	let g = NewGit(chain(2), Map[string, string]{})
+	let lane = LanesOf(g).Create("d", "c2") catch {
+	case queue.GitFailed:
+		queue.Workspace{Name: "", Dir: ""}
+	}
+	oneLane{d: NewDeriver(g, Map[string, Map[string, string]]{"make": Map[string, string]{"gen/out.txt": "made"}}), lane: lane.Dir}
+}

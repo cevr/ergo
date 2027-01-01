@@ -1,0 +1,99 @@
+// The derived files on the disk: the commands run in the workspace, and
+// git commits what they changed.
+
+import landqueue/queue
+import os
+import strings
+
+// Deriver is queue.Deriver with g's git and runner.
+type Deriver { g Git } implements queue.Deriver
+
+// DeriverOf is the deriver that runs commands and git as g does.
+func DeriverOf(g Git) Deriver { Deriver{g: g} }
+
+// Derive runs commands in the clean workspace lane, commits the derived
+// files they changed and is the new HEAD, the old one when nothing
+// changed. Any failure leaves lane clean at its HEAD, with no file of a
+// command left in it.
+func Derive(d Deriver, lane string, derived []string, commands []string) string fails queue.GitFailed | queue.DirtyWorkspace {
+	if !try IsClean(d.g, lane) {
+		return queue.DirtyWorkspace{Lane: lane}
+	}
+	commitDerived(d.g, lane, derived, commands) catch {
+	case queue.GitFailed as f:
+		try stageAll(d.g, lane)
+		discard(d.g, lane)
+		return f
+	}
+	try Head(d.g, lane)
+}
+
+// commitDerived runs commands and commits what they changed, and fails
+// GitFailed naming every changed file that is not derived: a tracked one,
+// one a command staged itself, or a new one.
+func commitDerived(g Git, lane string, derived []string, commands []string) fails queue.GitFailed {
+	try regenerate(g, lane, derived, commands, []string{})
+	try stageAll(g, lane)
+	let changed = lines(try ok(g, lane, []string{"diff", "--cached", "--name-only", "--no-renames", "HEAD"}))
+	let mut outside = []string{}
+	for f in changed {
+		if !queue.MatchesDerived(derived, f) {
+			outside = outside.Append(f)
+		}
+	}
+	if outside.Len() > 0 {
+		return queue.GitFailed{Reason: "the generators changed a file that is not derived: " + strings.Join(outside, " ")}
+	}
+	if changed.Len() > 0 {
+		let _ = try ok(g, lane, []string{"commit", "-q", "-m", "chore(derived): make the derived files on the merged tree"})
+	}
+}
+
+// stageAll stages every change in lane but the untracked bin IsClean
+// allows, so that discard takes a command's new files away too.
+func stageAll(g Git, lane string) fails queue.GitFailed {
+	let _ = try ok(g, lane, []string{"add", "-A", "--", ".", ":(exclude)bin*"})
+}
+
+// onDeriver is the deriver of onRepo's repositories.
+let onDeriver = context needs os.TestAmbient { queue.Deriver: DeriverOf(New(hostRun(), "work", "lq", "lq@example.invalid")) }
+
+func notDerived(command string) string needs queue.Deriver {
+	queue.Deriver.Derive("r", DerivedGlobs, []string{command}) catch {
+	case queue.GitFailed as f:
+		return f.Reason
+	case queue.DirtyWorkspace:
+		return "dirty"
+	}
+	"derived"
+}
+
+// DeriveCommitsOnlyTheDerivedFilesAndNothingTwice: after two merges, the
+// second with a conflict in a derived file, one Derive makes one commit
+// that holds only that file with the generator's text, and a second Derive
+// makes none; a command that changes a source file, stages one, leaves a
+// new file or exits non-zero fails naming it and leaves the workspace
+// clean at its HEAD. Only git has an index, a worktree and untracked files.
+test DeriveCommitsOnlyTheDerivedFilesAndNothingTwice {
+	with onRepo {
+		with onDeriver {
+			let ids = try scratch("git init -q -b main r\ncd r\nmkdir -p std\necho base > std/ergo.laws\necho base > src.txt\ngit add -A\n$C commit -qm base\n" +
+				"git checkout -q -b one\necho one > one.txt\necho one > std/ergo.laws\ngit add -A\n$C commit -qm one\na=$(git rev-parse HEAD)\n" +
+				"git checkout -q -b two main\necho two > two.txt\necho two > std/ergo.laws\ngit add -A\n$C commit -qm two\nb=$(git rev-parse HEAD)\n" +
+				"git checkout -q main\necho $a $b\n")
+			let _ = try queue.Git.MergeHead("r", ids[0])
+			let merged = try queue.Git.MergeHead("r", ids[1])
+			assert try queue.Git.ShowFile("r", merged, "std/ergo.laws") == "one\n"
+			let all = []string{"cat one.txt two.txt > std/ergo.laws"}
+			let made = try queue.Deriver.Derive("r", DerivedGlobs, all)
+			assert try queue.Git.ShowFile("r", made, "std/ergo.laws") == "one\ntwo\n"
+			assert try scratch("cd r\ngit rev-parse HEAD HEAD^\ngit diff --name-only HEAD^ HEAD\n") == []string{made, merged, "std/ergo.laws"}
+			assert try queue.Deriver.Derive("r", DerivedGlobs, all) == made
+			for bad in []string{"echo x > src.txt", "echo x > src.txt; git add src.txt", "echo x > new.txt", "echo x > std/ergo.laws; echo x > new.txt; exit 3"} {
+				let why = notDerived(bad)
+				assert strings.Contains(why, if strings.Contains(bad, "exit") { bad + " exited 3" } else if strings.Contains(bad, "src.txt") { ": src.txt" } else { ": new.txt" })
+				assert try queue.Git.IsClean("r") && try queue.Git.Head("r") == made
+			}
+		}
+	}
+}
