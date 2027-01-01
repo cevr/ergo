@@ -651,6 +651,138 @@
       ]
     },
     {
+      "name": "group-merge-stops-at-a-conflict",
+      "origin": "A-GROUP-MERGES-ITS-HEADS-AND-MAKES-THE-DERIVED-FILES-ONCE-WHERE-TODAY-ONLY-INTAKE-MAKES-THEM-AND-AT-EVERY-HEAD",
+      "file": "examples/landqueue/batch/group.ergo",
+      "decl": "MergeGroup",
+      "from": "\t\t\tleft = left.Append(LeftOut{Head: h, Why: f.Reason})\n\t\t\tcontinue\n",
+      "to": "\t\t\tleft = left.Append(LeftOut{Head: h, Why: f.Reason})\n\t\t\tbreak\n",
+      "rule": "A head that does not merge is left out and the next one is tried (AGroupMergesItsHeadsInOrderAndMakesTheDerivedFilesOnce).",
+      "killers": [
+        "examples/landqueue/batch:law:AGroupMergesItsHeadsInOrderAndMakesTheDerivedFilesOnce"
+      ]
+    },
+    {
+      "name": "group-merge-hides-what-it-left-out",
+      "origin": "A-GROUP-MERGES-ITS-HEADS-AND-MAKES-THE-DERIVED-FILES-ONCE-WHERE-TODAY-ONLY-INTAKE-MAKES-THEM-AND-AT-EVERY-HEAD",
+      "file": "examples/landqueue/batch/group.ergo",
+      "decl": "MergeGroup",
+      "from": "Left: left}",
+      "to": "Left: []LeftOut{}}",
+      "rule": "A head left out is answered with its reason (AGroupMergesItsHeadsInOrderAndMakesTheDerivedFilesOnce).",
+      "killers": [
+        "examples/landqueue/batch:law:AGroupMergesItsHeadsInOrderAndMakesTheDerivedFilesOnce"
+      ]
+    },
+    {
+      "name": "group-merge-sorts-its-heads",
+      "origin": "A-GROUP-MERGES-ITS-HEADS-AND-MAKES-THE-DERIVED-FILES-ONCE-WHERE-TODAY-ONLY-INTAKE-MAKES-THEM-AND-AT-EVERY-HEAD",
+      "file": "examples/landqueue/batch/group.ergo",
+      "decl": "MergeGroup",
+      "from": "\tfor h in heads {\n",
+      "to": "\tlet mut last = \"\"\n\tfor _ in heads {\n\t\tlet mut h = Head{Commit: \"~\", Unit: \"\"}\n\t\tfor k in heads {\n\t\t\tif k.Commit > last && k.Commit < h.Commit {\n\t\t\t\th = k\n\t\t\t}\n\t\t}\n\t\tlast = h.Commit\n",
+      "rule": "The heads are merged in the order given, not in hash order (AGroupMergesItsHeadsInOrderAndMakesTheDerivedFilesOnce).",
+      "killers": [
+        "examples/landqueue/batch:law:AGroupMergesItsHeadsInOrderAndMakesTheDerivedFilesOnce"
+      ]
+    },
+    {
+      "name": "group-merge-derives-at-every-head",
+      "origin": "A-GROUP-MERGES-ITS-HEADS-AND-MAKES-THE-DERIVED-FILES-ONCE-WHERE-TODAY-ONLY-INTAKE-MAKES-THEM-AND-AT-EVERY-HEAD",
+      "file": "examples/landqueue/batch/group.ergo",
+      "decl": "MergeGroup",
+      "from": "\t\t}\n\t\tinside = inside.Append(h)\n",
+      "to": "\t\t}\n\t\tinside = inside.Append(h)\n\t\tlet _ = try queue.Deriver.Derive(dir, derived, commands)\n",
+      "rule": "The derived files are made once a group, not once a head (AGroupMergesItsHeadsInOrderAndMakesTheDerivedFilesOnce).",
+      "killers": [
+        "examples/landqueue/batch:law:AGroupMergesItsHeadsInOrderAndMakesTheDerivedFilesOnce"
+      ]
+    },
+    {
+      "name": "group-merge-derives-before-the-merges",
+      "origin": "A-GROUP-MERGES-ITS-HEADS-AND-MAKES-THE-DERIVED-FILES-ONCE-WHERE-TODAY-ONLY-INTAKE-MAKES-THEM-AND-AT-EVERY-HEAD",
+      "file": "examples/landqueue/batch/group.ergo",
+      "decl": "MergeGroup",
+      "from": "\tlet mut left = []LeftOut{}\n\tfor h in heads {\n\t\tlet _ = queue.Git.MergeHead(dir, h.Commit) catch {\n\t\tcase queue.GitFailed as f:\n\t\t\tleft = left.Append(LeftOut{Head: h, Why: f.Reason})\n\t\t\tcontinue\n\t\tcase queue.DirtyWorkspace as d:\n\t\t\treturn d\n\t\tcase queue.WrongBase as w:\n\t\t\treturn w\n\t\t}\n\t\tinside = inside.Append(h)\n\t}\n\tlet merged = if inside.Len() > 0 { try queue.Deriver.Derive(dir, derived, commands) } else { try queue.Git.Head(dir) }\n",
+      "to": "\tlet mut left = []LeftOut{}\n\tlet _ = try queue.Deriver.Derive(dir, derived, commands)\n\tfor h in heads {\n\t\tlet _ = queue.Git.MergeHead(dir, h.Commit) catch {\n\t\tcase queue.GitFailed as f:\n\t\t\tleft = left.Append(LeftOut{Head: h, Why: f.Reason})\n\t\t\tcontinue\n\t\tcase queue.DirtyWorkspace as d:\n\t\t\treturn d\n\t\tcase queue.WrongBase as w:\n\t\t\treturn w\n\t\t}\n\t\tinside = inside.Append(h)\n\t}\n\tlet merged = try queue.Git.Head(dir)\n",
+      "rule": "The derived files are made after the last merge, so no head's own copy of one stays (AGroupMergesItsHeadsInOrderAndMakesTheDerivedFilesOnce).",
+      "killers": [
+        "examples/landqueue/batch:law:AGroupMergesItsHeadsInOrderAndMakesTheDerivedFilesOnce"
+      ]
+    },
+    {
+      "name": "group-merge-derives-an-empty-group",
+      "origin": "A-GROUP-MERGES-ITS-HEADS-AND-MAKES-THE-DERIVED-FILES-ONCE-WHERE-TODAY-ONLY-INTAKE-MAKES-THEM-AND-AT-EVERY-HEAD",
+      "file": "examples/landqueue/batch/group.ergo",
+      "decl": "MergeGroup",
+      "from": "if inside.Len() > 0 { try",
+      "to": "if inside.Len() >= 0 { try",
+      "rule": "A group no head went into makes no derived file (AGroupMergesItsHeadsInOrderAndMakesTheDerivedFilesOnce).",
+      "killers": [
+        "examples/landqueue/batch:law:AGroupMergesItsHeadsInOrderAndMakesTheDerivedFilesOnce"
+      ]
+    },
+    {
+      "name": "lq-derive-commits-when-nothing-moved",
+      "origin": "A-GROUP-MERGES-ITS-HEADS-AND-MAKES-THE-DERIVED-FILES-ONCE-WHERE-TODAY-ONLY-INTAKE-MAKES-THEM-AND-AT-EVERY-HEAD",
+      "file": "examples/landqueue/git/derive.ergo",
+      "decl": "commitDerived",
+      "from": "\tif changed.Len() > 0 {\n\t\tlet _ = try ok(g, lane, []string{\"commit\", \"-q\",",
+      "to": "\tif changed.Len() >= 0 {\n\t\tlet _ = try ok(g, lane, []string{\"commit\", \"--allow-empty\", \"-q\",",
+      "rule": "A Derive that changes nothing makes no commit (DeriveCommitsOnlyTheDerivedFilesAndNothingTwice).",
+      "killers": [
+        "examples/landqueue/git:DeriveCommitsOnlyTheDerivedFilesAndNothingTwice"
+      ]
+    },
+    {
+      "name": "lq-derive-leaves-a-failed-generators-files",
+      "origin": "A-GROUP-MERGES-ITS-HEADS-AND-MAKES-THE-DERIVED-FILES-ONCE-WHERE-TODAY-ONLY-INTAKE-MAKES-THEM-AND-AT-EVERY-HEAD",
+      "file": "examples/landqueue/git/derive.ergo",
+      "decl": "Derive",
+      "from": "\t\tdiscard(d.g, lane)\n",
+      "to": "",
+      "rule": "A failed Derive leaves the workspace clean at its HEAD (DeriveCommitsOnlyTheDerivedFilesAndNothingTwice).",
+      "killers": [
+        "examples/landqueue/git:DeriveCommitsOnlyTheDerivedFilesAndNothingTwice"
+      ]
+    },
+    {
+      "name": "lq-derive-leaves-a-failed-generators-new-file",
+      "origin": "A-GROUP-MERGES-ITS-HEADS-AND-MAKES-THE-DERIVED-FILES-ONCE-WHERE-TODAY-ONLY-INTAKE-MAKES-THEM-AND-AT-EVERY-HEAD",
+      "file": "examples/landqueue/git/derive.ergo",
+      "decl": "Derive",
+      "from": "\t\ttry stageAll(d.g, lane)\n",
+      "to": "",
+      "rule": "A new file a failed command wrote is taken away with its changes (DeriveCommitsOnlyTheDerivedFilesAndNothingTwice).",
+      "killers": [
+        "examples/landqueue/git:DeriveCommitsOnlyTheDerivedFilesAndNothingTwice"
+      ]
+    },
+    {
+      "name": "lq-derive-commits-a-source-file-a-command-staged",
+      "origin": "A-GROUP-MERGES-ITS-HEADS-AND-MAKES-THE-DERIVED-FILES-ONCE-WHERE-TODAY-ONLY-INTAKE-MAKES-THEM-AND-AT-EVERY-HEAD",
+      "file": "examples/landqueue/git/derive.ergo",
+      "decl": "commitDerived",
+      "from": "\tif outside.Len() > 0 {",
+      "to": "\tif outside.Len() > 1 {",
+      "rule": "A changed file that is not derived fails Derive by name, also when the command staged it (DeriveCommitsOnlyTheDerivedFilesAndNothingTwice).",
+      "killers": [
+        "examples/landqueue/git:DeriveCommitsOnlyTheDerivedFilesAndNothingTwice"
+      ]
+    },
+    {
+      "name": "lq-derive-passes-a-new-source-file",
+      "origin": "A-GROUP-MERGES-ITS-HEADS-AND-MAKES-THE-DERIVED-FILES-ONCE-WHERE-TODAY-ONLY-INTAKE-MAKES-THEM-AND-AT-EVERY-HEAD",
+      "file": "examples/landqueue/git/derive.ergo",
+      "decl": "commitDerived",
+      "from": "\ttry stageAll(g, lane)\n",
+      "to": "",
+      "rule": "A new file that is not derived fails Derive by name (DeriveCommitsOnlyTheDerivedFilesAndNothingTwice).",
+      "killers": [
+        "examples/landqueue/git:DeriveCommitsOnlyTheDerivedFilesAndNothingTwice"
+      ]
+    },
+    {
       "name": "worker-drops-cache-bundle-on-exe-pass",
       "origin": "LANDQUEUE-A-LINE-RUNS-ON-THE-EXE-BOX-AND-ITS-CACHE-BUNDLE-COMES-HOME-ONLY-ON-A-PASS-WHERE-TODAY-ONLY-ITS-EXIT-CODE-DOES",
       "file": "examples/landqueue/runner/remote.ergo",
