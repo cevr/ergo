@@ -17,6 +17,13 @@
  * lost), and two independent watchers (the after-landing table over
  * (tabled..main] and the agreement run on the newest main).
  *
+ * A batch may start while others run or wait to land: its heads are then
+ * built on the heads in flight (builtOn). They land after those, and when one
+ * of those is dropped (held, red, or its run lost at a restart) they go back
+ * to the trial and lose their verdict: it was of a tree that no longer
+ * stands. models/mergequeue proves the same order and cancel rule with the
+ * trees, the base reds and the bisection; here a red head is simply refused.
+ *
  * Each Bug constant brings back one error of the sh queue; each
  * LandQueueBug*.cfg sets one and the checker must find the violation:
  *   BugMembership       git's exit 128 read as "no": a hold's audit certifies
@@ -27,6 +34,10 @@
  *                       Verified ones (main 510..516).
  *   BugAfterBlocked     the watchers wait while a landing runs (mq.sh:36,
  *                       mains 511..513 got no table).
+ *   BugSuccessorFirst   a landing takes a Verified head whose batch was built
+ *                       on a head that has not landed.
+ *   BugKeepsSuccessor   a head stays batched or Verified when a head it is
+ *                       built on is dropped.
  *
  * Check: bunx everystate@0.4.6 -json -config LandQueue.cfg LandQueue.tla
  *)
@@ -36,7 +47,8 @@ CONSTANTS
   Heads,              \* the heads pushed in a behaviour
   Batches,            \* the batch slots (two)
   MaxMain,            \* landings in a behaviour: Mains = 0..MaxMain
-  BugMembership, BugHoldDone, BugUnverifiedLand, BugAfterBlocked
+  BugMembership, BugHoldDone, BugUnverifiedLand, BugAfterBlocked,
+  BugSuccessorFirst, BugKeepsSuccessor
 
 VARIABLES
   hs,          \* [Heads -> head state]
@@ -46,6 +58,7 @@ VARIABLES
   claim,       \* [Batches -> SUBSET Heads]: a running batch's heads ({}: free)
   verdict,     \* [Heads -> "none" | "green" | "red"]: the last batch verdict
   everGreen,   \* the heads a batch found green (history)
+  builtOn,     \* [Heads -> SUBSET Heads]: the heads in flight, not landed, when its batch started
   landSet,     \* the heads the running landing claimed ({}: no landing)
   landing,     \* a landing runs
   failedClaims,\* landings that ended after their claim without landing (groups spent)
@@ -63,7 +76,7 @@ VARIABLES
   startedDirty,\* some trial merge or landing started on a dirty tree (history)
   stopped      \* the daemon is stopped
 
-vars == <<hs, onHold, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims, qhold,
+vars == <<hs, onHold, inTrial, pending, claim, verdict, everGreen, builtOn, landSet, landing, failedClaims, qhold,
           nextGroup, main, tabled, tableRun, agreed, agreeRun, trialLock, landLock, trialClean, landClean,
           startedDirty, stopped>>
 
@@ -78,6 +91,7 @@ TypeOK ==
   /\ hs \in [Heads -> States] /\ onHold \in [Heads -> BOOLEAN]
   /\ inTrial \subseteq Heads /\ pending \subseteq Heads /\ claim \in [Batches -> SUBSET Heads]
   /\ verdict \in [Heads -> {"none", "green", "red"}] /\ everGreen \subseteq Heads
+  /\ builtOn \in [Heads -> SUBSET Heads]
   /\ landSet \subseteq Heads /\ landing \in BOOLEAN /\ failedClaims \in Nat /\ qhold \in BOOLEAN
   /\ nextGroup \in Nat /\ main \in 0..MaxMain /\ tabled \in 0..MaxMain /\ tableRun \in 0..MaxMain
   /\ agreed \in 0..MaxMain /\ agreeRun \in 0..MaxMain
@@ -88,12 +102,18 @@ Init ==
   /\ hs = [h \in Heads |-> "pushed"] /\ onHold = [h \in Heads |-> FALSE]
   /\ inTrial = {} /\ pending = {} /\ claim = [b \in Batches |-> {}]
   /\ verdict = [h \in Heads |-> "none"] /\ everGreen = {}
+  /\ builtOn = [h \in Heads |-> {}]
   /\ landSet = {} /\ landing = FALSE /\ failedClaims = 0 /\ qhold = FALSE
   /\ nextGroup = 1 /\ main = 0 /\ tabled = 0 /\ tableRun = 0 /\ agreed = 0 /\ agreeRun = 0
   /\ trialLock = "none" /\ landLock = "none" /\ trialClean = TRUE /\ landClean = TRUE
   /\ startedDirty = FALSE /\ stopped = FALSE
 
 Running == ~stopped
+
+\* The heads whose tree other heads may be built on.
+InFlight == {h \in Heads : hs[h] \in {"inbatch", "verified"}}
+\* The heads that go back to the trial when the heads gone leave it.
+Fallen(gone) == IF BugKeepsSuccessor THEN {} ELSE {h \in InFlight \ gone : builtOn[h] \cap gone # {}}
 
 \* ---------------------------------------------------------------- Intake --
 \* Intake classifies a pushed head: on the hold list (HOLD), an empty diff
@@ -103,7 +123,7 @@ IntakeHold(h) ==
   /\ Running /\ hs[h] = "pushed" /\ onHold[h]
   /\ hs' = [hs EXCEPT ![h] = "held"]
   /\ pending' = IF BugHoldDone THEN pending \cup {h} ELSE pending
-  /\ UNCHANGED <<onHold, inTrial, claim, verdict, everGreen, landSet, landing, failedClaims, qhold, nextGroup,
+  /\ UNCHANGED <<builtOn, onHold, inTrial, claim, verdict, everGreen, landSet, landing, failedClaims, qhold, nextGroup,
                  main, tabled, tableRun, agreed, agreeRun, trialLock, landLock, trialClean, landClean,
                  startedDirty, stopped>>
 
@@ -111,7 +131,7 @@ IntakeEmpty(h) ==
   /\ Running /\ hs[h] = "pushed" /\ ~onHold[h]
   /\ hs' = [hs EXCEPT ![h] = "refused"]
   /\ pending' = IF BugHoldDone THEN pending \cup {h} ELSE pending
-  /\ UNCHANGED <<onHold, inTrial, claim, verdict, everGreen, landSet, landing, failedClaims, qhold, nextGroup,
+  /\ UNCHANGED <<builtOn, onHold, inTrial, claim, verdict, everGreen, landSet, landing, failedClaims, qhold, nextGroup,
                  main, tabled, tableRun, agreed, agreeRun, trialLock, landLock, trialClean, landClean,
                  startedDirty, stopped>>
 
@@ -124,7 +144,7 @@ TrialBegin(h) ==
        /\ trialLock' = "intake"
        /\ startedDirty' = (startedDirty \/ ~trialClean)
        /\ trialClean' = FALSE
-       /\ UNCHANGED <<hs, onHold, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims,
+       /\ UNCHANGED <<builtOn, hs, onHold, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims,
                       qhold, nextGroup, main, tabled, tableRun, agreed, agreeRun, landLock, landClean, stopped>>
 
 \* The merge commits in lq-trial (clean or derived-only), the tree is clean
@@ -134,50 +154,58 @@ TrialMerge(h) ==
   /\ hs' = [hs EXCEPT ![h] = "intrial"]
   /\ inTrial' = inTrial \cup {h} /\ pending' = pending \cup {h}
   /\ trialLock' = "none" /\ trialClean' = TRUE
-  /\ UNCHANGED <<onHold, claim, verdict, everGreen, landSet, landing, failedClaims, qhold, nextGroup, main,
+  /\ UNCHANGED <<builtOn, onHold, claim, verdict, everGreen, landSet, landing, failedClaims, qhold, nextGroup, main,
                  tabled, tableRun, agreed, agreeRun, landLock, landClean, startedDirty, stopped>>
 
 \* ------------------------------------------------------------------ Hold --
 \* The root holds a head. The audit asks git whether its commit is in the
 \* trial; Yes or Unknown rebuilds lq-trial without it (under trial.lock, so
 \* only when the lock is free); only a known No certifies it absent.
-\* BugMembership: Unknown is read as No, and nothing is rebuilt.
+\* BugMembership: Unknown is read as No, and nothing is rebuilt. The heads
+\* built on it fall back to the trial.
 Hold(h) ==
   /\ Running /\ ~onHold[h] /\ hs[h] \in {"pushed", "intrial", "inbatch", "verified"} /\ trialLock = "none"
   /\ h \notin landSet
   /\ \E a \in Asked(IF h \in inTrial THEN "yes" ELSE "no") :
        /\ onHold' = [onHold EXCEPT ![h] = TRUE]
-       /\ hs' = [hs EXCEPT ![h] = IF @ = "pushed" THEN @ ELSE "held"]
-       /\ pending' = pending \ {h}
-       /\ claim' = [b \in Batches |-> claim[b] \ {h}]
+       /\ hs' = [g \in Heads |-> IF g = h THEN (IF hs[h] = "pushed" THEN "pushed" ELSE "held")
+                                 ELSE IF g \in Fallen({h}) THEN "intrial" ELSE hs[g]]
+       /\ pending' = (pending \ {h}) \cup Fallen({h})
+       /\ claim' = [b \in Batches |-> claim[b] \ ({h} \cup Fallen({h}))]
+       /\ verdict' = [g \in Heads |-> IF g \in Fallen({h}) THEN "none" ELSE verdict[g]]
+       /\ everGreen' = everGreen \ Fallen({h})
+       /\ builtOn' = [g \in Heads |-> IF g \in {h} \cup Fallen({h}) THEN {} ELSE builtOn[g]]
        /\ inTrial' = IF a = "yes" \/ (a = "unknown" /\ ~BugMembership) THEN inTrial \ {h} ELSE inTrial
-       /\ UNCHANGED <<verdict, everGreen, landSet, landing, failedClaims, qhold, nextGroup, main, tabled,
-                      tableRun, agreed, agreeRun, trialLock, landLock, trialClean, landClean, startedDirty, stopped>>
+       /\ UNCHANGED <<landSet, landing, failedClaims, qhold, nextGroup, main, tabled, tableRun,
+                      agreed, agreeRun, trialLock, landLock, trialClean, landClean, startedDirty, stopped>>
 
 ReleaseHold(h) ==
   /\ Running /\ onHold[h]
   /\ onHold' = [onHold EXCEPT ![h] = FALSE]
   /\ hs' = [hs EXCEPT ![h] = IF @ = "held" THEN "pushed" ELSE @]
-  /\ UNCHANGED <<inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims, qhold, nextGroup,
+  /\ UNCHANGED <<builtOn, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims, qhold, nextGroup,
                  main, tabled, tableRun, agreed, agreeRun, trialLock, landLock, trialClean, landClean,
                  startedDirty, stopped>>
 
 \* --------------------------------------------------------------- Batches --
 \* A free slot takes the pending heads (every pending head is InTrial;
 \* BugHoldDone: it takes whatever pending holds, held and refused heads too).
+\* Its heads are built on the heads in flight.
 BatchStart(b) ==
   LET take == IF BugHoldDone THEN pending ELSE {h \in pending : hs[h] = "intrial"}
   IN /\ Running /\ claim[b] = {} /\ take # {}
      /\ claim' = [claim EXCEPT ![b] = take]
      /\ hs' = [h \in Heads |-> IF h \in take /\ hs[h] = "intrial" THEN "inbatch" ELSE hs[h]]
      /\ pending' = pending \ take
+     /\ builtOn' = [h \in Heads |-> IF h \in take THEN InFlight \ take ELSE builtOn[h]]
      /\ UNCHANGED <<onHold, inTrial, verdict, everGreen, landSet, landing, failedClaims, qhold, nextGroup, main,
                     tabled, tableRun, agreed, agreeRun, trialLock, landLock, trialClean, landClean,
                     startedDirty, stopped>>
 
 \* A batch ends. Each head's steps end pass, known at the base (every named
 \* failure also fails at the base), new at the head, or unnamed red; a head
-\* is green exactly when every step is pass or known at the base.
+\* is green exactly when every step is pass or known at the base. The heads
+\* built on a red one fall back to the trial.
 StepEnds == {"pass", "known", "new", "unnamed"}
 Green(e) == e \in {"pass", "known"}
 BatchFinish(b) ==
@@ -185,28 +213,35 @@ BatchFinish(b) ==
   /\ \E ends \in [claim[b] -> StepEnds] :
        LET green == {h \in claim[b] : Green(ends[h]) /\ hs[h] = "inbatch"}
            red == {h \in claim[b] : ~Green(ends[h]) /\ hs[h] = "inbatch"}
-       IN /\ hs' = [h \in Heads |-> IF h \in green THEN "verified" ELSE IF h \in red THEN "refused" ELSE hs[h]]
-          /\ verdict' = [h \in Heads |-> IF h \in green THEN "green" ELSE IF h \in red THEN "red" ELSE verdict[h]]
-          /\ everGreen' = everGreen \cup green
+           fallen == Fallen(red)
+       IN /\ hs' = [h \in Heads |-> IF h \in red THEN "refused" ELSE IF h \in fallen THEN "intrial"
+                                    ELSE IF h \in green THEN "verified" ELSE hs[h]]
+          /\ verdict' = [h \in Heads |-> IF h \in red THEN "red" ELSE IF h \in fallen THEN "none"
+                                         ELSE IF h \in green THEN "green" ELSE verdict[h]]
+          /\ everGreen' = (everGreen \cup green) \ fallen
           /\ inTrial' = inTrial \ red
-          /\ claim' = [claim EXCEPT ![b] = {}]
-          /\ UNCHANGED <<onHold, pending, landSet, landing, failedClaims, qhold, nextGroup, main, tabled,
+          /\ pending' = pending \cup fallen
+          /\ claim' = [c \in Batches |-> IF c = b THEN {} ELSE claim[c] \ fallen]
+          /\ builtOn' = [h \in Heads |-> IF h \in red \cup fallen THEN {} ELSE builtOn[h]]
+          /\ UNCHANGED <<onHold, landSet, landing, failedClaims, qhold, nextGroup, main, tabled,
                          tableRun, agreed, agreeRun, trialLock, landLock, trialClean, landClean,
                          startedDirty, stopped>>
 
 \* --------------------------------------------------------------- Landing --
 \* The lander is free and the queue not held: under land.lock, on a clean
 \* land-N, it claims the Verified non-held heads (BugUnverifiedLand: the
-\* trial's heads too) and spends a group number.
-Landable == IF BugUnverifiedLand THEN {h \in Heads : hs[h] \in {"intrial", "verified"} /\ ~onHold[h]}
-            ELSE {h \in Heads : hs[h] = "verified" /\ ~onHold[h]}
+\* trial's heads too) whose predecessors have all landed (BugSuccessorFirst:
+\* whatever they stand on) and spends a group number.
+PredecessorsLanded(h) == BugSuccessorFirst \/ \A g \in builtOn[h] : hs[g] = "landed"
+Landable == IF BugUnverifiedLand THEN {h \in Heads : hs[h] \in {"intrial", "verified"} /\ ~onHold[h] /\ PredecessorsLanded(h)}
+            ELSE {h \in Heads : hs[h] = "verified" /\ ~onHold[h] /\ PredecessorsLanded(h)}
 LandStart ==
   /\ Running /\ ~landing /\ ~qhold /\ landLock = "none" /\ landClean /\ main < MaxMain
   /\ Landable # {}
   /\ nextGroup <= MaxMain /\ landSet' = Landable /\ landing' = TRUE /\ landLock' = "landing"
   /\ landClean' = FALSE /\ nextGroup' = nextGroup + 1
   /\ startedDirty' = (startedDirty \/ ~landClean)
-  /\ UNCHANGED <<hs, onHold, inTrial, pending, claim, verdict, everGreen, failedClaims, qhold, main, tabled, tableRun,
+  /\ UNCHANGED <<builtOn, hs, onHold, inTrial, pending, claim, verdict, everGreen, failedClaims, qhold, main, tabled, tableRun,
                  agreed, agreeRun, trialLock, trialClean, stopped>>
 
 \* A pre-claim guard refuses the landing (lock busy, land-N dirty,
@@ -221,7 +256,7 @@ LandRefuseHold ==
   /\ Running /\ landing
   /\ qhold' = TRUE /\ landing' = FALSE /\ failedClaims' = failedClaims + 1 /\ landSet' = {} /\ landLock' = "none"
   /\ landClean' = TRUE
-  /\ UNCHANGED <<hs, onHold, inTrial, pending, claim, verdict, everGreen, nextGroup, main, tabled, tableRun,
+  /\ UNCHANGED <<builtOn, hs, onHold, inTrial, pending, claim, verdict, everGreen, nextGroup, main, tabled, tableRun,
                  agreed, agreeRun, trialLock, trialClean, startedDirty, stopped>>
 
 LandCommit ==
@@ -231,18 +266,18 @@ LandCommit ==
   /\ pending' = pending \ landSet
   /\ claim' = [b \in Batches |-> claim[b] \ landSet]
   /\ landing' = FALSE /\ landSet' = {} /\ landLock' = "none" /\ landClean' = TRUE
-  /\ UNCHANGED <<onHold, inTrial, verdict, everGreen, qhold, nextGroup, failedClaims, tabled, tableRun, agreed, agreeRun,
+  /\ UNCHANGED <<builtOn, onHold, inTrial, verdict, everGreen, qhold, nextGroup, failedClaims, tabled, tableRun, agreed, agreeRun,
                  trialLock, trialClean, startedDirty, stopped>>
 
 SetHold ==
   /\ Running /\ ~qhold /\ ~landing /\ qhold' = TRUE
-  /\ UNCHANGED <<hs, onHold, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims,
+  /\ UNCHANGED <<builtOn, hs, onHold, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims,
                  nextGroup, main, tabled, tableRun, agreed, agreeRun, trialLock, landLock, trialClean, landClean,
                  startedDirty, stopped>>
 
 ClearHold ==
   /\ Running /\ qhold /\ qhold' = FALSE
-  /\ UNCHANGED <<hs, onHold, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims,
+  /\ UNCHANGED <<builtOn, hs, onHold, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims,
                  nextGroup, main, tabled, tableRun, agreed, agreeRun, trialLock, landLock, trialClean, landClean,
                  startedDirty, stopped>>
 
@@ -253,44 +288,50 @@ ClearHold ==
 WatcherMayRun == Running /\ (~BugAfterBlocked \/ ~landing)
 TableStart ==
   /\ WatcherMayRun /\ tableRun = 0 /\ tabled < main /\ tableRun' = main
-  /\ UNCHANGED <<hs, onHold, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims, qhold,
+  /\ UNCHANGED <<builtOn, hs, onHold, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims, qhold,
                  nextGroup, main, tabled, agreed, agreeRun, trialLock, landLock, trialClean, landClean,
                  startedDirty, stopped>>
 TableFinish ==
   /\ Running /\ tableRun # 0 /\ tabled' = tableRun /\ tableRun' = 0
-  /\ UNCHANGED <<hs, onHold, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims, qhold,
+  /\ UNCHANGED <<builtOn, hs, onHold, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims, qhold,
                  nextGroup, main, agreed, agreeRun, trialLock, landLock, trialClean, landClean,
                  startedDirty, stopped>>
 AgreeStart ==
   /\ WatcherMayRun /\ agreeRun = 0 /\ agreed < main /\ agreeRun' = main
-  /\ UNCHANGED <<hs, onHold, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims, qhold,
+  /\ UNCHANGED <<builtOn, hs, onHold, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims, qhold,
                  nextGroup, main, tabled, tableRun, agreed, trialLock, landLock, trialClean, landClean,
                  startedDirty, stopped>>
 AgreeFinish ==
   /\ Running /\ agreeRun # 0 /\ agreed' = agreeRun /\ agreeRun' = 0
-  /\ UNCHANGED <<hs, onHold, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims, qhold,
+  /\ UNCHANGED <<builtOn, hs, onHold, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims, qhold,
                  nextGroup, main, tabled, tableRun, trialLock, landLock, trialClean, landClean,
                  startedDirty, stopped>>
 
 \* ---------------------------------------------------------- Stop/Restart --
 \* A stop kills every run: batches, the landing, the watchers, a trial merge.
 \* The store survives. Restart replays it: InBatch heads go back to InTrial
-\* and pending, a landing that had not committed releases its heads (they
+\* and pending, the Verified heads built on them too, a landing that had not committed releases its heads (they
 \* stay Verified; its group, past its claim, is spent), the hold is kept, the workspaces are cleaned.
 StopAll ==
   /\ Running /\ stopped' = TRUE
-  /\ UNCHANGED <<hs, onHold, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims, qhold,
+  /\ UNCHANGED <<builtOn, hs, onHold, inTrial, pending, claim, verdict, everGreen, landSet, landing, failedClaims, qhold,
                  nextGroup, main, tabled, tableRun, agreed, agreeRun, trialLock, landLock, trialClean, landClean,
                  startedDirty>>
 
 Restart ==
+  LET lost == {h \in Heads : hs[h] = "inbatch"}
+      fallen == Fallen(lost)
+  IN
   /\ stopped /\ stopped' = FALSE
-  /\ hs' = [h \in Heads |-> IF hs[h] = "inbatch" THEN "intrial" ELSE hs[h]]
-  /\ pending' = pending \cup {h \in Claimed : hs[h] = "inbatch"}
+  /\ hs' = [h \in Heads |-> IF h \in lost \cup fallen THEN "intrial" ELSE hs[h]]
+  /\ pending' = pending \cup (lost \cap Claimed) \cup fallen
   /\ claim' = [b \in Batches |-> {}]
+  /\ verdict' = [h \in Heads |-> IF h \in fallen THEN "none" ELSE verdict[h]]
+  /\ everGreen' = everGreen \ fallen
+  /\ builtOn' = [h \in Heads |-> IF h \in lost \cup fallen THEN {} ELSE builtOn[h]]
   /\ landing' = FALSE /\ landSet' = {} /\ landLock' = "none" /\ landClean' = TRUE
   /\ tableRun' = 0 /\ agreeRun' = 0 /\ trialLock' = "none" /\ trialClean' = TRUE
-  /\ UNCHANGED <<onHold, inTrial, verdict, everGreen, qhold, nextGroup, main, tabled, agreed, startedDirty>>
+  /\ UNCHANGED <<onHold, inTrial, qhold, nextGroup, main, tabled, agreed, startedDirty>>
   /\ failedClaims' = failedClaims + (IF landing THEN 1 ELSE 0)
 
 Next ==
@@ -333,4 +374,9 @@ WatchersIndependentAndAtomic ==
   /\ tabled <= main /\ agreed <= main /\ (tableRun # 0 => tabled < tableRun) /\ (agreeRun # 0 => agreed < agreeRun)
 \* Law 9: the group number counts the landings that passed their claim.
 PreClaimKeepsGroup == nextGroup = 1 + main + failedClaims + (IF landing THEN 1 ELSE 0)
+\* A head lands after every head its batch was built on.
+SuccessorLandsAfterPredecessor == \A h \in Heads : hs[h] = "landed" => \A g \in builtOn[h] : hs[g] = "landed"
+\* A head in a batch or Verified stands on no head that was dropped.
+NoHeadStandsOnADroppedOne ==
+  \A h \in Heads : hs[h] \in {"inbatch", "verified"} => \A g \in builtOn[h] : hs[g] \in {"inbatch", "verified", "landed"}
 =============================================================================

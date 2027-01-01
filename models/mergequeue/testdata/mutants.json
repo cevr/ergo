@@ -1,0 +1,145 @@
+{
+  "about": "The speculative merge queue's model (one-task-graph plan, unit 15): each mutant takes one guard out of the design and a law of QueueMachine refutes it.",
+  "mutants": [
+    {
+      "name": "mq-model-lands-successor-before-predecessor",
+      "origin": "THE-SPECULATIVE-QUEUE-MODEL (one-task-graph plan, unit 15)",
+      "file": "models/mergequeue/mergequeue.ergo",
+      "decl": "land",
+      "from": "\tif at == Second && !landed(w.Groups[0]) {\n",
+      "to": "\tif false {\n",
+      "rule": "The second group lands only after the first: its tree holds the first group's heads, which nothing has passed yet.",
+      "killers": ["models/mergequeue:law:QueueMachine.GroupLandsOnlyAfterPredecessorAndEqualsCleanNormalMerge"]
+    },
+    {
+      "name": "mq-model-pushes-revert-commit-to-main",
+      "origin": "THE-SPECULATIVE-QUEUE-MODEL (one-task-graph plan, unit 15)",
+      "file": "models/mergequeue/mergequeue.ergo",
+      "decl": "build",
+      "from": "Tree: merged(on, g.Heads)}",
+      "to": "Tree: Tree{Merged: on.Merged.Concat(headsOf(at)), Reverted: without(headsOf(at), g.Heads)}}",
+      "rule": "After a drop the group is a clean merge of the surviving heads, never its old tree and a revert of the dropped one.",
+      "killers": ["models/mergequeue:law:QueueMachine.GroupLandsOnlyAfterPredecessorAndEqualsCleanNormalMerge"]
+    },
+    {
+      "name": "mq-model-subtracts-unnamed-timeout-as-base-red",
+      "origin": "THE-SPECULATIVE-QUEUE-MODEL (one-task-graph plan, unit 15)",
+      "file": "models/mergequeue/mergequeue.ergo",
+      "decl": "classify",
+      "from": "\tcase Unnamed:\n\t\tStepUnnamedRed\n",
+      "to": "\tcase Unnamed:\n\t\tStepKnownAtBase\n",
+      "rule": "A red that names nothing (cut, empty, timed out) is never subtracted: no name of it can be compared with the base.",
+      "killers": ["models/mergequeue:law:QueueMachine.BaseRedNeverEvictsHeadAndUnnamedRedNeverSubtracts"]
+    },
+    {
+      "name": "mq-model-subtracts-partial-name-match",
+      "origin": "THE-SPECULATIVE-QUEUE-MODEL (one-task-graph plan, unit 15)",
+      "file": "models/mergequeue/mergequeue.ergo",
+      "decl": "classify",
+      "from": "if slices.All(namesOf(said),",
+      "to": "if slices.Any(namesOf(said),",
+      "rule": "A red is known at the base only when every one of its names fails there.",
+      "killers": ["models/mergequeue:law:QueueMachine.BaseRedNeverEvictsHeadAndUnnamedRedNeverSubtracts"]
+    },
+    {
+      "name": "mq-model-evicts-head-on-known-base-red",
+      "origin": "THE-SPECULATIVE-QUEUE-MODEL (one-task-graph plan, unit 15)",
+      "file": "models/mergequeue/mergequeue.ergo",
+      "decl": "judge",
+      "from": "\t\tcase StepPass | StepKnownAtBase:\n\t\t\tEnter{moved(w, at, Green{By: g.Run, Said: r.Said, Verdict: v})}\n\t\tcase StepNewAtHead:\n",
+      "to": "\t\tcase StepPass:\n\t\t\tEnter{moved(w, at, Green{By: g.Run, Said: r.Said, Verdict: v})}\n\t\tcase StepNewAtHead | StepKnownAtBase:\n",
+      "rule": "A red known at the base makes its group green; no head is searched for or evicted for main's own red.",
+      "killers": ["models/mergequeue:law:QueueMachine.BaseRedNeverEvictsHeadAndUnnamedRedNeverSubtracts"]
+    },
+    {
+      "name": "mq-model-probe-of-an-older-main-answers",
+      "origin": "THE-SPECULATIVE-QUEUE-MODEL (one-task-graph plan, unit 15)",
+      "file": "models/mergequeue/mergequeue.ergo",
+      "decl": "judge",
+      "from": "\tif !w.Probe.Made || w.Probe.At != w.Main {\n",
+      "to": "\tif !w.Probe.Made {\n",
+      "rule": "A probe answers only for the main it read: the group ahead may have mended the red it found.",
+      "killers": ["models/mergequeue:law:QueueMachine.BaseRedNeverEvictsHeadAndUnnamedRedNeverSubtracts"]
+    },
+    {
+      "name": "mq-model-judges-a-successor-before-its-predecessor-landed",
+      "origin": "THE-SPECULATIVE-QUEUE-MODEL (one-task-graph plan, unit 15)",
+      "file": "models/mergequeue/mergequeue.ergo",
+      "decl": "judge",
+      "from": "\tif at == Second && !landed(w.Groups[0]) {\n",
+      "to": "\tif false {\n",
+      "rule": "A red second group waits until the first has landed: before that the red may be the first group's fault, or one of main's that the first group mends.",
+      "killers": ["models/mergequeue:law:QueueMachine.BaseRedNeverEvictsHeadAndUnnamedRedNeverSubtracts"]
+    },
+    {
+      "name": "mq-model-bisect-misses-two-head-interaction",
+      "origin": "THE-SPECULATIVE-QUEUE-MODEL (one-task-graph plan, unit 15)",
+      "file": "models/mergequeue/mergequeue.ergo",
+      "decl": "tried",
+      "from": "\t\tb.Kept.Concat(lower).Concat(upper)\n",
+      "to": "\t\tupper\n",
+      "rule": "The second half is tried on top of the green first half; alone on main it misses two heads that fail only together, and nobody is named.",
+      "killers": ["models/mergequeue:law:QueueMachine.ReachFilteredBisectionFindsSingleOrPairCulpritAndRebuildsDownstream"]
+    },
+    {
+      "name": "mq-model-bisect-evicts-every-head-of-the-red-trial",
+      "origin": "THE-SPECULATIVE-QUEUE-MODEL (one-task-graph plan, unit 15)",
+      "file": "models/mergequeue/mergequeue.ergo",
+      "decl": "step",
+      "from": "evicted(w, at, b.Said, b.Cands)",
+      "to": "evicted(w, at, b.Said, b.Kept.Concat(b.Cands))",
+      "rule": "Only the head that made the prefix red is evicted, not the green prefix it was tried on.",
+      "killers": ["models/mergequeue:law:QueueMachine.ReachFilteredBisectionFindsSingleOrPairCulpritAndRebuildsDownstream"]
+    },
+    {
+      "name": "mq-model-bisect-tries-heads-that-do-not-reach",
+      "origin": "THE-SPECULATIVE-QUEUE-MODEL (one-task-graph plan, unit 15)",
+      "file": "models/mergequeue/mergequeue.ergo",
+      "decl": "bisection",
+      "from": "slices.Filter(g.Heads, func(h int) bool { reaches(w.Case, h) })",
+      "to": "g.Heads",
+      "rule": "Only the heads that reach the red node are candidates; another head cannot have broken it.",
+      "killers": ["models/mergequeue:law:QueueMachine.ReachFilteredBisectionFindsSingleOrPairCulpritAndRebuildsDownstream"]
+    },
+    {
+      "name": "mq-model-bisect-runs-for-a-sole-candidate",
+      "origin": "THE-SPECULATIVE-QUEUE-MODEL (one-task-graph plan, unit 15)",
+      "file": "models/mergequeue/mergequeue.ergo",
+      "decl": "tried",
+      "from": "\tif b.Cands.Len() < 2 {\n",
+      "to": "\tif b.Cands.Len() < 1 {\n",
+      "rule": "A sole candidate is the culprit with no run.",
+      "killers": ["models/mergequeue:law:QueueMachine.ReachFilteredBisectionFindsSingleOrPairCulpritAndRebuildsDownstream"]
+    },
+    {
+      "name": "mq-model-trial-is-red-on-a-base-name",
+      "origin": "THE-SPECULATIVE-QUEUE-MODEL (one-task-graph plan, unit 15)",
+      "file": "models/mergequeue/mergequeue.ergo",
+      "decl": "tried",
+      "from": "let red = !within(namesOf(said), w.Probe.Names)",
+      "to": "let red = said != Passed",
+      "rule": "A trial is red only when a name main does not have fails; on main's own red every prefix fails and the first half would be blamed.",
+      "killers": ["models/mergequeue:law:QueueMachine.ReachFilteredBisectionFindsSingleOrPairCulpritAndRebuildsDownstream"]
+    },
+    {
+      "name": "mq-model-successor-stays-on-a-dropped-head",
+      "origin": "THE-SPECULATIVE-QUEUE-MODEL (one-task-graph plan, unit 15)",
+      "file": "models/mergequeue/mergequeue.ergo",
+      "decl": "evicted",
+      "from": "\t\tcanceled(w1)\n",
+      "to": "\t\tw1\n",
+      "rule": "When the first group drops a head, the group built on it loses its tree and waits for a rebuild.",
+      "killers": ["models/mergequeue:law:QueueMachine.ReachFilteredBisectionFindsSingleOrPairCulpritAndRebuildsDownstream"]
+    },
+    {
+      "name": "mq-model-late-green-of-a-canceled-run-counts",
+      "origin": "THE-SPECULATIVE-QUEUE-MODEL (one-task-graph plan, unit 15)",
+      "file": "models/mergequeue/mergequeue.ergo",
+      "decl": "heard",
+      "from": "if g.State != Running || by.No != g.Run.No {",
+      "to": "if g.State != Running {",
+      "rule": "An end counts only when it is the end of the run the group has now; a canceled run's green says nothing of the rebuilt tree.",
+      "killers": ["models/mergequeue:law:QueueMachine.CanceledSpeculativePrefixNeverLands"]
+    }
+  ]
+}

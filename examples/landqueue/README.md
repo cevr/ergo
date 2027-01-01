@@ -13,7 +13,9 @@ and the agreement run). It replaces the sh queue under /tmp/opencode
   queue, and the checker finds it (exit 12): an unknown ancestry read as
   "no" (Membership), HOLD and EMPTY heads batched (HoldDone), trial heads
   landed unverified (UnverifiedLand), watchers waiting on a landing
-  (AfterBlocked).
+  (AfterBlocked). Two more break the order of stacked groups: a head
+  lands before the heads its batch was built on (SuccessorFirst), and a
+  head stays in its batch when one of those is dropped (KeepsSuccessor).
 - Package `queue` holds the machines (a head, the queue, a watcher slot),
   the decisions that move them, the contracts it needs from the host
   (`Git` with three-valued `Membership`, `Lanes`, `BoundedRunner`,
