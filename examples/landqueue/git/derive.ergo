@@ -1,6 +1,7 @@
 // The derived files on the disk: the commands run in the workspace, and
 // git commits what they changed.
 
+import exec
 import landqueue/queue
 import os
 import strings
@@ -55,8 +56,13 @@ func stageAll(g Git, lane string) fails queue.GitFailed {
 	let _ = try ok(g, lane, []string{"add", "-A", "--", ".", ":(exclude)bin*"})
 }
 
-// onDeriver is the deriver of onRepo's repositories.
-let onDeriver = context needs os.TestAmbient { queue.Deriver: DeriverOf(New(hostRun(), "work", "lq", "lq@example.invalid")) }
+// onDeriver is the deriver with the git and the runner of its repositories,
+// in one context: two contexts of test hosts may have a folder each.
+let onDeriver = context needs os.TestAmbient {
+	exec.Runner:   hostRun(),
+	queue.Git:     New(hostRun(), "work", "lq", "lq@example.invalid"),
+	queue.Deriver: DeriverOf(New(hostRun(), "work", "lq", "lq@example.invalid")),
+}
 
 func notDerived(command string) string needs queue.Deriver {
 	queue.Deriver.Derive("r", DerivedGlobs, []string{command}) catch {
@@ -75,25 +81,23 @@ func notDerived(command string) string needs queue.Deriver {
 // new file or exits non-zero fails naming it and leaves the workspace
 // clean at its HEAD. Only git has an index, a worktree and untracked files.
 test DeriveCommitsOnlyTheDerivedFilesAndNothingTwice {
-	with onRepo {
-		with onDeriver {
-			let ids = try scratch("git init -q -b main r\ncd r\nmkdir -p std\necho base > std/ergo.laws\necho base > src.txt\ngit add -A\n$C commit -qm base\n" +
-				"git checkout -q -b one\necho one > one.txt\necho one > std/ergo.laws\ngit add -A\n$C commit -qm one\na=$(git rev-parse HEAD)\n" +
-				"git checkout -q -b two main\necho two > two.txt\necho two > std/ergo.laws\ngit add -A\n$C commit -qm two\nb=$(git rev-parse HEAD)\n" +
-				"git checkout -q main\necho $a $b\n")
-			let _ = try queue.Git.MergeHead("r", ids[0])
-			let merged = try queue.Git.MergeHead("r", ids[1])
-			assert try queue.Git.ShowFile("r", merged, "std/ergo.laws") == "one\n"
-			let all = []string{"cat one.txt two.txt > std/ergo.laws"}
-			let made = try queue.Deriver.Derive("r", DerivedGlobs, all)
-			assert try queue.Git.ShowFile("r", made, "std/ergo.laws") == "one\ntwo\n"
-			assert try scratch("cd r\ngit rev-parse HEAD HEAD^\ngit diff --name-only HEAD^ HEAD\n") == []string{made, merged, "std/ergo.laws"}
-			assert try queue.Deriver.Derive("r", DerivedGlobs, all) == made
-			for bad in []string{"echo x > src.txt", "echo x > src.txt; git add src.txt", "echo x > new.txt", "echo x > std/ergo.laws; echo x > new.txt; exit 3"} {
-				let why = notDerived(bad)
-				assert strings.Contains(why, if strings.Contains(bad, "exit") { bad + " exited 3" } else if strings.Contains(bad, "src.txt") { ": src.txt" } else { ": new.txt" })
-				assert try queue.Git.IsClean("r") && try queue.Git.Head("r") == made
-			}
+	with onDeriver {
+		let ids = try scratch("git init -q -b main r\ncd r\nmkdir -p std\necho base > std/ergo.laws\necho base > src.txt\ngit add -A\n$C commit -qm base\n" +
+			"git checkout -q -b one\necho one > one.txt\necho one > std/ergo.laws\ngit add -A\n$C commit -qm one\na=$(git rev-parse HEAD)\n" +
+			"git checkout -q -b two main\necho two > two.txt\necho two > std/ergo.laws\ngit add -A\n$C commit -qm two\nb=$(git rev-parse HEAD)\n" +
+			"git checkout -q main\necho $a $b\n")
+		let _ = try queue.Git.MergeHead("r", ids[0])
+		let merged = try queue.Git.MergeHead("r", ids[1])
+		assert try queue.Git.ShowFile("r", merged, "std/ergo.laws") == "one\n"
+		let all = []string{"cat one.txt two.txt > std/ergo.laws"}
+		let made = try queue.Deriver.Derive("r", DerivedGlobs, all)
+		assert try queue.Git.ShowFile("r", made, "std/ergo.laws") == "one\ntwo\n"
+		assert try scratch("cd r\ngit rev-parse HEAD HEAD^\ngit diff --name-only HEAD^ HEAD\n") == []string{made, merged, "std/ergo.laws"}
+		assert try queue.Deriver.Derive("r", DerivedGlobs, all) == made
+		for bad in []string{"echo x > src.txt", "echo x > src.txt; git add src.txt", "echo x > new.txt", "echo x > std/ergo.laws; echo x > new.txt; exit 3"} {
+			let why = notDerived(bad)
+			assert strings.Contains(why, if strings.Contains(bad, "exit") { bad + " exited 3" } else if strings.Contains(bad, "src.txt") { ": src.txt" } else { ": new.txt" })
+			assert try queue.Git.IsClean("r") && try queue.Git.Head("r") == made
 		}
 	}
 }
