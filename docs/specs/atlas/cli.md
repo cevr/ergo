@@ -9,8 +9,9 @@
 | `opencode <subcommand> [flags] [<directory>]`; "Directory to start OpenCode in (optional)" | no command printed the generated CLI's help, exit 0 | The same form now: no command opens the TUI. The directory is where the TUI's daemon runs. |
 | `--server string`: "Connect to a server URL instead of the background service" | `atlas tui --server URL` | The same form now: `atlas --server URL`. `atlas tui --server URL` stays. |
 | `--standalone`: "Run with a private server instead of the background service" | nothing | The same form now: always a daemon of the TUI's own. With no flag that is what happens only when the store has no live service. |
-| `--continue, -c`: "Continue the last session" | nothing | Later, in the row that gives the TUI a thread to open. Refused by name, exit 2. |
-| `--session, -s string`: "Session ID to continue, or to create if it does not exist" | nothing | Later, in the same row. Refused by name, exit 2. |
+| `--continue, -c`: "Continue the last session" | nothing | The same form now: [Opening on a session](#opening-on-a-session). |
+| `--session, -s string`: "Session ID to continue, or to create if it does not exist" | nothing | The same form now, for a session the store holds. An ID it does not hold is refused, exit 1: the TUI has no prompt that could make the session. |
+| `run --fork`, `mini --fork`: fork the session, then continue the fork (the TUI's own command line has no such flag) | nothing | Later: a fork needs a session whose turns the TUI shows. |
 | `--prompt, -p string`: "Prompt to use" | nothing | Later, in the row that gives the TUI a prompt. Refused by name, exit 2. |
 | `--auto`: "Auto-approve permissions that are not explicitly denied" | nothing | Later, in the row that gives the TUI permission prompts. Refused by name, exit 2. |
 | `run [flags] [<message...>]`: "Run OpenCode with a message" | `unit-run --brief FILE` runs a unit; `turn-start` starts a turn of a thread | Later, in the row of the TUI's prompt: a message needs the same thread and prompt. |
@@ -28,6 +29,19 @@
 - `atlas --server URL` draws the dock of the daemon at URL. `--standalone`, `--store` and a directory are about a daemon to start, so beside `--server` they are refused.
 - A command's name comes first and wins over a directory of the same name; `./name` is the directory. A command after a flag of the TUI is refused.
 - An argument list the TUI does not take is refused with exit 2 and the argument's name. With no terminal it ends with exit 1. [m] law `NoSubcommandOpensTheTui`
+
+## Opening on a session
+
+A session is a thread of the store (`atlas thread-create` makes one, `atlas thread-list` lists them). A TUI opened on a session shows its ID as the first line of every frame ([ui.md](ui.md) §1.5). It shows no more of it yet: the transcript and the composer are later rows, and a unit's row is a run, not a thread, so the rows stay as they are.
+
+| Form | Atlas | OpenCode, read at e3fe4c02 |
+|---|---|---|
+| `--continue`, `-c` | The last session made in the store that is not archived and has no parent. A store with none opens the TUI on no session, as with no flag. | The session updated last that is not archived, has no parent and is of this directory; with none, the home screen (packages/tui/src/app.tsx; the order is `time_updated`, packages/core/src/session/reads.ts). Atlas's store keeps the order sessions were made in and no time of their last change, and it is not per directory. |
+| `--session ID`, `--session=ID`, `-s ID` | That session, archived or a child too. An ID the store does not hold: `atlas: --session ID: the store PATH has no such session` (or `the daemon at URL`), exit 1. | That session; an ID the server does not hold becomes the ID of the session the first prompt makes (packages/cli/src/commands/handlers/default.ts). |
+| Both | Refused, exit 2. | `--session` wins (packages/tui/src/app.tsx). |
+| Either beside a command | Refused, exit 2, with the flag's and the command's name, before or after the command's name. An operation of the generated CLI after its own name reads its own flags (`context-meter`, `unit-run`), and `remote` hands them to one. | A flag of the TUI is no flag of a subcommand, except `run` and `mini`, which have both. |
+
+- The session is chosen first, from the store the TUI will show: from the daemon at the URL (`--server`, or the store's service), else from the store's file. Only then is a daemon started or a screen drawn. A store that is not there yet is not made by a refused `--session`. [m] law `AtlasOpensTheSessionItIsToldToContinue`; case `continue-tui`
 
 ## The TUI's own daemon
 

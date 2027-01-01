@@ -28,14 +28,15 @@ type FrameUnit {
 	Questions []FrameQuestion,
 }
 
-// FrameDock is the dock's state: the units it counts in the order their runs began, the owner's hold as a line ("" for none), and whether the compact dock's rows are open.
+// FrameDock is the dock's state: the session it was opened on ("" for none), the units it counts in the order their runs began, the owner's hold as a line ("" for none), and whether the compact dock's rows are open.
 type FrameDock {
-	Units  []FrameUnit,
-	Hold   string,
-	Opened bool,
+	Session string,
+	Units   []FrameUnit,
+	Hold    string,
+	Opened  bool,
 }
 
-func frameFirst() FrameDock { FrameDock{Units: []FrameUnit{}, Hold: "", Opened: false} }
+func frameFirst() FrameDock { FrameDock{Session: "", Units: []FrameUnit{}, Hold: "", Opened: false} }
 
 func frameEnds(s UnitStage) bool {
 	match s {
@@ -131,11 +132,12 @@ type FrameRow {
 	Update  string,
 }
 
-// FrameView is what the dock shows: how many units count, the rows shown and how many more there are.
+// FrameView is what the dock shows: the session it was opened on ("" for none), how many units count, the rows shown and how many more there are.
 type FrameView {
-	Count int,
-	Rows  []FrameRow,
-	More  int,
+	Session string,
+	Count   int,
+	Rows    []FrameRow,
+	More    int,
 }
 
 // frameCap is the most rows the dock shows (ui.md §1.5, CAP).
@@ -155,10 +157,10 @@ func frameRowOf(d FrameDock, u FrameUnit) FrameRow {
 	}
 }
 
-// ViewAt is the view of d on a terminal of w's size: every unit counts; the working rows come first, then the waiting and held ones, each group in the order their runs began (ui-tui.md §1); at most six show, fewer when the terminal is too low for the count line, them and the more-line; the compact dock shows its count line alone until it is opened (ui.md §1.6).
+// ViewAt is the view of d on a terminal of w's size: every unit counts; the working rows come first, then the waiting and held ones, each group in the order their runs began (ui-tui.md §1); at most six show, fewer when the terminal is too low for the session's line, the count line, them and the more-line; the compact dock shows its count line alone until it is opened (ui.md §1.6).
 func ViewAt(d FrameDock, w term.Window) FrameView {
 	if FrameCompact(w) && !d.Opened {
-		return FrameView{Count: d.Units.Len(), Rows: []FrameRow{}, More: 0}
+		return FrameView{Session: d.Session, Count: d.Units.Len(), Rows: []FrameRow{}, More: 0}
 	}
 	let mut working = []FrameRow{}
 	let mut waiting = []FrameRow{}
@@ -171,9 +173,10 @@ func ViewAt(d FrameDock, w term.Window) FrameView {
 		}
 	}
 	let all = slices.Concat(working, waiting)
-	let room = cmp.Max(0, w.Rows-2)
+	let around = if d.Session == "" { 2 } else { 3 }
+	let room = cmp.Max(0, w.Rows-around)
 	let shown = cmp.Min(all.Len(), cmp.Min(frameCap, room))
-	FrameView{Count: d.Units.Len(), Rows: all[0:shown], More: all.Len() - shown}
+	FrameView{Session: d.Session, Count: d.Units.Len(), Rows: all[0:shown], More: all.Len() - shown}
 }
 
 // frameModel is a model's short name and its version: "claude-opus-5-6" is "opus" and "5.6".
@@ -232,10 +235,11 @@ func frameRowLine(r FrameRow, cols int, named int, nowMs int64) string {
 	text.Truncate(frameJoin([]string{head, model}), cols, "…")
 }
 
-// DrawView is v's lines on cols columns at nowMs: none when nothing counts (ui.md §1.5: no row, no blank).
+// DrawView is v's lines on cols columns at nowMs: the session's line first, where one was chosen, whole or cut as a row is; then the dock, no line of it when nothing counts (ui.md §1.5: no row, no blank).
 func DrawView(v FrameView, cols int, nowMs int64) []string {
+	let head = if v.Session == "" { []string{} } else { []string{text.Truncate("session \(frameClean(v.Session))", cols, "…")} }
 	if v.Count == 0 {
-		return []string{}
+		return head
 	}
 	let mut named = 0
 	for _, r in v.Rows {
@@ -243,7 +247,7 @@ func DrawView(v FrameView, cols int, nowMs int64) []string {
 	}
 	// One long name must not push every other row's track off the screen.
 	named = cmp.Min(named, cols/4)
-	let mut lines = []string{text.Truncate("◆ \(v.Count) unit\(if v.Count == 1 { "" } else { "s" })", cols, "…")}
+	let mut lines = head.Append(text.Truncate("◆ \(v.Count) unit\(if v.Count == 1 { "" } else { "s" })", cols, "…"))
 	for _, r in v.Rows {
 		lines = lines.Append(r.frameRowLine(cols, named, nowMs))
 	}
@@ -329,18 +333,24 @@ func frameAfter(d FrameDock, signals []FrameSignal) FrameDock {
 }
 
 // DrawDock draws the dock on the terminal until Ctrl-C or the end of its input, and gives the terminal back. It redraws when the source has news, when the window changes size and when Down opens or Escape closes the rows, and for nothing else: a failed read keeps the frame that is shown (ui.md §1.5 and §1.10).
-func DrawDock(nowMs func() int64) fails term.NotTerminal needs DockSource | io.Stdout | term.Terminal {
+func DrawDock(nowMs func() int64) fails term.NotTerminal needs DockSource | io.Stdout | term.Terminal { try DrawSession(nowMs, "") }
+
+// DrawSession is DrawDock opened on session, whose name is the first line of every frame, the first of which it draws at once; with "" it is DrawDock.
+func DrawSession(nowMs func() int64, session string) fails term.NotTerminal needs DockSource | io.Stdout | term.Terminal {
 	try term.Raw() {
 		io.Stdout.Print(frameEnter)
-		try frameRun(nowMs)
+		try frameRun(nowMs, session)
 		io.Stdout.Print(frameLeave)
 	}
 }
 
-func frameRun(nowMs func() int64) fails term.NotTerminal needs DockSource | io.Stdout | term.Terminal {
+func frameRun(nowMs func() int64, session string) fails term.NotTerminal needs DockSource | io.Stdout | term.Terminal {
 	let mut size = try term.Terminal.Size()
-	let mut dock = machines.Initial(Dock)
+	let mut dock = FrameDock{..machines.Initial(Dock), Session: session}
 	let mut seq = 0
+	if session != "" {
+		dock.framePrint(size, nowMs())
+	}
 	for {
 		let mut signals = []FrameSignal{}
 		let mut resized = false
@@ -497,21 +507,43 @@ func frameLawRow(line string, u frameLawUnit, cols int) bool {
 	said && kept
 }
 
-// frameLawHolds holds one drawn frame to the record.
-func frameLawHolds(frame string, units []frameLawUnit, opened bool, w term.Window) bool {
-	let body = strings.TrimSuffix(strings.TrimPrefix(frame, FrameStart), FrameEnd)
-	if units.Len() == 0 {
-		return frame == FrameStart+FrameEnd
+// frameLawSession holds a frame's first line to the session it was opened on: whole where it fits, else cut at a whole glyph to the terminal's width.
+func frameLawSession(line string, session string, cols int) bool {
+	let whole = "session \(session)"
+	if text.Cells(whole) <= cols {
+		return line == whole
 	}
-	let lines = strings.Split(body, "\r\n")
+	let wide = text.Cells(line)
+	strings.HasSuffix(line, "…") && strings.HasPrefix(whole, strings.TrimSuffix(line, "…")) && wide <= cols && wide >= cols-1
+}
+
+// frameLawHolds holds one drawn frame to the record and to the session it was opened on.
+func frameLawHolds(frame string, session string, units []frameLawUnit, opened bool, w term.Window) bool {
+	let body = strings.TrimSuffix(strings.TrimPrefix(frame, FrameStart), FrameEnd)
+	let mut lines = if body == "" { []string{} } else { strings.Split(body, "\r\n") }
+	if session != "" {
+		if lines.Len() == 0 || !frameLawSession(lines[0], session, w.Cols) {
+			return false
+		}
+		lines = lines[1:lines.Len()]
+	}
+	if units.Len() == 0 {
+		return lines.Len() == 0
+	}
+	if lines.Len() == 0 {
+		return false
+	}
 	if lines[0] != (if units.Len() == 1 { "◆ 1 unit" } else { "◆ \(units.Len()) units" }) {
 		return false
 	}
 	if (w.Cols < 60 || w.Rows < 30) && !opened {
 		return lines.Len() == 1
 	}
-	let shown = if units.Len() > 6 { 6 } else { units.Len() }
-	if lines.Len() != 1+shown+(if units.Len() > 6 { 1 } else { 0 }) || (units.Len() > 6 && lines[7] != "+\(units.Len() - 6) more") {
+	let room = w.Rows - 2 - (if session == "" { 0 } else { 1 })
+	let most = if room < 6 { room } else { 6 }
+	let shown = if units.Len() > most { most } else { units.Len() }
+	let more = units.Len() - shown
+	if lines.Len() != 1+shown+(if more > 0 { 1 } else { 0 }) || (more > 0 && lines[shown+1] != "+\(more) more") {
 		return false
 	}
 	for i in 0..shown {
@@ -543,10 +575,10 @@ func frameLawSignal(n int, at int) FrameSignal {
 }
 
 func frameLawWindow(n int) term.Window {
-	term.Window{Cols: []int{40, 80, 120}[n%3], Rows: if n/3%2 == 0 { 29 } else { 30 }}
+	term.Window{Cols: []int{40, 80, 120}[n%3], Rows: []int{29, 30, 7}[n/3%3]}
 }
 
-// TheDrawnDockIsTheModelsViewAtEveryWidth: over any sequence of signals, keys, sizes (40, 80 and 120 columns, 29 and 30 rows), failed reads and reads with nothing new, DrawDock writes one frame for each change and none for the rest, and each frame is what a reader of the whole record expects: a unit counts and has a row exactly while its run is not ended, working rows first, then waiting and held ones, each in the order their runs began; at most six rows and the right "+N more"; the count line alone in the compact dock at rest; nothing at all when nothing counts; and every row fits (frameLawRow). The terminal is given back.
+// TheDrawnDockIsTheModelsViewAtEveryWidth: over any sequence of signals, keys, sizes (40, 80 and 120 columns, 7, 29 and 30 rows), failed reads and reads with nothing new, opened on a session or on none, the dock writes one frame for each change and none for the rest, and each frame is what a reader of the whole record expects: a unit counts and has a row exactly while its run is not ended, working rows first, then waiting and held ones, each in the order their runs began; at most six rows, as many as a low terminal holds, and the right "+N more"; the count line alone in the compact dock at rest; nothing at all when nothing counts; and every row fits (frameLawRow). With a session chosen its line is above all of these in every frame (frameLawSession), and the first frame, drawn at once, is that line alone. The terminal is given back.
 law TheDrawnDockIsTheModelsViewAtEveryWidth(seed int) {
 	let mut x = (seed%1000003 + 1000003) % 1000003
 	let mut w = frameLawWindow(x)
@@ -556,6 +588,10 @@ law TheDrawnDockIsTheModelsViewAtEveryWidth(seed int) {
 	let mut minutes = []int{}
 	let mut opened = false
 	let mut want = [](([]frameLawUnit, bool, term.Window)){}
+	let session = []string{"", "th-1", strings.Repeat("日", 65)}[x/9%3]
+	if session != "" {
+		want = want.Append(([]frameLawUnit{}, false, w))
+	}
 	for i in 0..40 {
 		x = (x*7919 + 12345) % 1000003
 		let kind = x % 16
@@ -586,7 +622,7 @@ law TheDrawnDockIsTheModelsViewAtEveryWidth(seed int) {
 	}
 	let source = frameLawSource{inputs: inputs, at: sync.NewRef(0), seq: sync.NewRef(0), asked: sync.NewRef(true)}
 	with context { DockSource: source, io.Stdout: screen, term.Terminal: screen } {
-		DrawDock(func() int64 { frameLawMinute(frameLawNow) }) catch {
+		DrawSession(func() int64 { frameLawMinute(frameLawNow) }, session) catch {
 		case term.NotTerminal:
 			return false
 		}
@@ -595,7 +631,7 @@ law TheDrawnDockIsTheModelsViewAtEveryWidth(seed int) {
 	let mut ok = source.asked.Get() && screen.Modes().Len() == 0 && writes.Len() == want.Len()+2 && writes[0] == frameEnter && writes[writes.Len()-1] == frameLeave
 	for i, expected in want {
 		let (units, open, window) = expected
-		ok = ok && frameLawHolds(writes[i+1], units, open, window)
+		ok = ok && frameLawHolds(writes[i+1], session, units, open, window)
 	}
 	ok
 }

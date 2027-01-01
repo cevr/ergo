@@ -1,0 +1,117 @@
+import exec
+import strings
+import sync
+
+// continueMake makes a session on r's store, as a user does, a child of parent unless that is "".
+func continueMake(runner exec.Runner, r UnitRig, id string, parent string) fails DrillFailed {
+	let mut args = []string{"--store", r.StorePath, "thread-create", "-command-id=make-\(id)", "-actor=owner", "-at-ms=1764145200000", "-thread-id=\(id)", "-driver=claude-meta", "-permission-mode=auto_edit", "-instance=i", "-config-dir=/nonexistent/c", "-model=sonnet"}
+	if parent != "" {
+		args = args.Append("-parent-thread-id=\(parent)")
+	}
+	let res = try continueRun(runner, r, args)
+	if res.Status != 0 {
+		return startFailed("thread-create \(id)", res.Stdout+res.Stderr)
+	}
+}
+
+func continueRun(runner exec.Runner, r UnitRig, args []string) exec.Result fails DrillFailed {
+	runner.Run(exec.New(r.Exe, args)) catch {
+	case exec.NotFound as e:
+		return startFailed("atlas", "not found: \(e.Name)")
+	case exec.Denied as e:
+		return startFailed("atlas", "denied: \(e.Name)")
+	case exec.Failed as e:
+		return startFailed("atlas", e.Reason)
+	}
+}
+
+// continueRefused runs atlas with args on a terminal, where it is to say why it opens nothing, and prints that and its exit with url left out.
+func continueRefused(sessions exec.Sessions, r UnitRig, args []string, url string, what string, out func(line string)) fails DrillFailed {
+	let (tui, tty) = try tuiStartWith(sessions, r, args)
+	let said = strings.TrimSpace(bareText(tty))
+	if strings.Contains(said, bareScreen) {
+		return startFailed(what, "it opened the TUI")
+	}
+	out("\(what): exit \(tui.Wait()) \(if url == "" { said } else { strings.ReplaceAll(said, url, "URL") })")
+	tty.Close()
+}
+
+// continueShown opens the TUI with args, prints its first frame, or with units the first on which greet waits, and leaves it. A frame that names no session is printed as it is.
+func continueShown(sessions exec.Sessions, r UnitRig, args []string, units bool, what string, out func(line string)) fails DrillFailed {
+	let (tui, tty) = try tuiStartWith(sessions, r, args)
+	let buf = sync.NewRef("")
+	try tuiShow(tty, buf, what, func(lines []string) bool { continueDrawn(lines, units) }, out)
+	try bareQuit(tty, buf, tui, what, out)
+}
+
+func continueDrawn(lines []string, units bool) bool { lines.Len() > 0 && (!units || strings.Contains(strings.Join(lines, "\n"), "verify waiting  codex")) }
+
+// continueWidths opens the TUI with args beside greet, which waits on the owner, and prints the dock at 80 columns, at 40 (at rest and opened) and at 120.
+func continueWidths(sessions exec.Sessions, r UnitRig, args []string, what string, out func(line string)) fails DrillFailed {
+	let (tui, tty) = try tuiStartWith(sessions, r, args)
+	let buf = sync.NewRef("")
+	let whole = sync.NewRef(0)
+	try tuiShow(tty, buf, "\(what), 80 columns", func(lines []string) bool {
+		whole.Set(lines.Len())
+		continueDrawn(lines, true)
+	}, out)
+	try tuiResize(tty, 40)
+	try tuiShow(tty, buf, "\(what), 40 columns at rest", func(lines []string) bool { lines.Len() == whole.Get()-1 }, out)
+	try tuiPress(tty, "\x1b[B")
+	try tuiShow(tty, buf, "\(what), 40 columns opened", func(lines []string) bool { lines.Len() == whole.Get() }, out)
+	try tuiResize(tty, 120)
+	try tuiShow(tty, buf, "\(what), 120 columns", func(lines []string) bool { continueDrawn(lines, true) }, out)
+	try bareQuit(tty, buf, tui, what, out)
+}
+
+func continueSteps(sessions exec.Sessions, runner exec.Runner, world BareWorld, r UnitRig, write func(files Map[string, string]) fails DrillFailed, out func(line string)) fails DrillFailed {
+	try write(tuiFiles(r))
+	let store = []string{"--store", r.StorePath}
+	let none = "\(r.StorePath).none"
+	try continueRefused(sessions, r, []string{"--store", none, "--session", "nosuch"}, "", "--session nosuch on a store that is not there", out)
+	out("a store was made: \(world.Exists(none)), a daemon was started: \(world.Exists("\(none).serving"))")
+	let (empty, emptyTTY) = try tuiStartWith(sessions, r, store.Append("--continue"))
+	let opened = bareText(emptyTTY)
+	if !strings.Contains(opened, bareScreen) {
+		return startFailed("--continue on a store with no session", opened)
+	}
+	try tuiPress(emptyTTY, "\x03")
+	out("--continue on a store with no session: the TUI is open, exit \(empty.Wait())")
+	out("it names a session: \(strings.Contains(opened+bareText(emptyTTY), "session "))")
+	emptyTTY.Close()
+
+	try continueMake(runner, r, "th-a", "")
+	try continueMake(runner, r, "th-b", "")
+	try continueMake(runner, r, "th-c", "th-b")
+	try continueShown(sessions, r, store.Append("--continue"), false, "--continue on its own daemon", out)
+	try continueShown(sessions, r, store.Concat([]string{"--session", "th-a", "--standalone"}), false, "--session th-a on its own daemon", out)
+	try continueShown(sessions, r, store.Append("--session=th-c"), false, "--session=th-c, a child", out)
+
+	let url = try serviceAsk(runner, r, []string{"start"}, "", out)
+	let steer = SteerRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control}
+	try tuiAsk(runner, steer, url, []string{"unit-run", "--brief", "\(r.Dir)/greet.json"})
+	try continueWidths(sessions, r, store.Append("-c"), "-c beside the service", out)
+	try continueWidths(sessions, r, store, "no flag beside the service", out)
+	try continueShown(sessions, r, store.Concat([]string{"-s", "th-a"}), true, "-s th-a beside the service", out)
+	try continueRefused(sessions, r, store.Concat([]string{"-s", "nosuch"}), url, "-s nosuch beside the service", out)
+	try continueShown(sessions, r, []string{"--server", url, "--continue"}, true, "--server URL --continue", out)
+	try continueShown(sessions, r, []string{"--session", "th-a", "--server", url}, true, "--session th-a --server URL", out)
+	try continueRefused(sessions, r, []string{"--server", url, "--session", "nosuch"}, url, "--server URL --session nosuch", out)
+	for _, args in [][]string{[]string{"--continue", "--session", "th-a"}, []string{"--continue", "serve"}, []string{"serve", "-s", "th-a"}, []string{"--session"}} {
+		let res = try continueRun(runner, r, store.Concat(args))
+		out("\(strings.Join(args, " ")): exit \(res.Status) \(strings.TrimSpace(res.Stdout + res.Stderr))")
+	}
+	let _ = try serviceAsk(runner, r, []string{"stop"}, "", out)
+}
+
+// ContinueDrill opens the TUI on sessions of r's store, on terminals it opens: with --continue on a store with none and on one whose last session is a child's parent, with --session on a named one, on the TUI's own daemon, beside the store's background service and with --server; it prints the dock with a session and without at 80, 40 and 120 columns, and what atlas says of a session no store holds and of flags that do not go together. A drill that fails ends the service first.
+func ContinueDrill(sessions exec.Sessions, runner exec.Runner, world BareWorld, r UnitRig, write func(files Map[string, string]) fails DrillFailed, out func(line string)) fails DrillFailed {
+	continueSteps(sessions, runner, world, r, write, out) catch {
+	case DrillFailed as f:
+		let _ = serviceAsk(runner, r, []string{"stop"}, " after a failure", out) catch {
+		case DrillFailed:
+			""
+		}
+		return f
+	}
+}

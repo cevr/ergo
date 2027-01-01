@@ -2,14 +2,20 @@ import atlas/drill
 import exec
 import fs
 import github.com/cevr/ergo/modules/atlas/api
+import github.com/cevr/ergo/modules/atlas/adapter
 import github.com/cevr/ergo/modules/atlas/api/apirpc
+import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/sqlite
 import github.com/cevr/ergo/modules/atlas/termstatus
+import github.com/cevr/ergo/modules/atlas/thread
 import io
+import json
 import net
 import option
 import os
 import rpc
+import slices
 import strings
 import sync
 import task
@@ -32,13 +38,310 @@ func tuiAsk(daemon apirpc.Client, seq int) termstatus.DockInput {
 	termstatus.DockNews{Seq: news.Seq, Signals: news.Signals}
 }
 
-// tuiAt draws the dock of the daemon that answers Effect RPC at server, the URL `atlas remote` takes, until the reader leaves.
-func tuiAt(server string, now func() int64) fails os.Exit needs os.Ambient | go.Foreign {
+// tuiSession is what choosing a session asks of it: a thread of the store, whether it is archived, and whether another thread is its parent.
+type tuiSession { ID string, Archived bool, Child bool }
+
+// tuiBook reads the sessions of one store, from its file or from the daemon that serves it: Name is that store in a refusal, Made is every session's ID in the order they were made, and Read is one session, none when the store does not hold it.
+type tuiBook {
+	Name string,
+	Made func() []string fails tuiUnread,
+	Read func(id string) option.Option[tuiSession] fails tuiUnread,
+}
+
+// tuiUnread is a store whose sessions could not be read.
+type tuiUnread { Reason string }
+
+// tuiLast is the most recent session of book: the last one made that is not archived and is no other session's child; "" when there is none.
+func tuiLast(book tuiBook) string fails tuiUnread {
+	let made = try book.Made()
+	let mut i = made.Len()
+	for i > 0 {
+		i = i - 1
+		match try book.Read(made[i]) {
+		case option.Some{s}:
+			if !s.Archived && !s.Child {
+				return s.ID
+			}
+		case option.None:
+		}
+	}
+	""
+}
+
+// tuiChosen is the ID of the session want means in the store book reads, "" for none: a --continue on a store with no session opens the TUI on none, and an ID the store does not hold is refused. Without a flag no store is read.
+func tuiChosen[R](want entrySession, book func() tuiBook fails os.Exit needs R) string fails os.Exit needs R {
+	if want == entryNoSession {
+		return ""
+	}
+	let read = try book()
+	let found = func() string fails tuiUnread | os.Exit {
+		match want {
+		case entryNoSession:
+			""
+		case entryLast:
+			try tuiLast(read)
+		case entryNamed as n:
+			match try read.Read(n.ID) {
+			case option.Some{s}:
+				s.ID
+			case option.None:
+				return failExit(1, "atlas: --session \(n.ID): \(read.Name) has no such session")
+			}
+		}
+	}
+	try found() catch {
+	case tuiUnread as e:
+		return failExit(1, "atlas: cannot read the sessions of \(read.Name): \(e.Reason)")
+	}
+}
+
+// tuiStateBook reads the sessions of state, a store's.
+func tuiStateBook(name string, state memory.State) tuiBook {
+	tuiBook{
+		Name: name,
+		Made: func() []string fails tuiUnread {
+			let mut ids = []string{}
+			for _, id in state.ThreadOrder {
+				ids = ids.Append(string(id))
+			}
+			ids
+		},
+		Read: func(id string) option.Option[tuiSession] fails tuiUnread {
+			match state.Threads.Get(handle.ThreadID(id)) {
+			case option.Some[thread.Thread] as t:
+				option.Some[tuiSession]{Value: tuiSession{ID: id, Archived: t.Value.Archived, Child: t.Value.ParentThreadID != option.None}}
+			case option.None:
+				option.None
+			}
+		},
+	}
+}
+
+// tuiFileBook reads the sessions of the store in the file at path. A store that is not there yet has none, and is not made: the daemon makes it.
+func tuiFileBook(path string) tuiBook fails os.Exit needs os.Ambient | go.Foreign {
+	let name = "the store \(path)"
+	let _ = fs.NewHost().Stat(path) catch {
+	case fs.NotFound:
+		return tuiStateBook(name, memory.InitialState())
+	case fs.Denied, fs.Failed:
+		return failExit(1, "atlas: cannot read \(name)")
+	}
+	let state = func() memory.State fails memory.StoreFailed needs go.Foreign {
+		let store = try sqlite.Open(path)
+		let read = store.Snapshot() catch {
+		case memory.StoreFailed as e:
+			try store.Close()
+			return e
+		}
+		try store.Close()
+		read
+	}
+	tuiStateBook(name, state() catch {
+	case memory.StoreFailed as e:
+		return failExit(1, "atlas: cannot read the sessions of \(name): \(e.Reason)")
+	})
+}
+
+// tuiDaemonBook reads the sessions of the store that the daemon at url serves, by its Api.
+func tuiDaemonBook(url string) tuiBook needs os.Ambient {
+	let daemon = apirpc.NewClient(rpc.Dial(url))
+	tuiBook{
+		Name: "the daemon at \(url)",
+		Made: func() []string fails tuiUnread {
+			let listed = daemon.ThreadListChecked(api.ThreadListInput{IncludeArchived: true, Limit: json.Absent, Offset: json.Absent}) catch {
+			case memory.InvalidInput as e:
+				return tuiUnread{Reason: "\(e.Field): \(e.Reason)"}
+			case memory.StoreFailed as e:
+				return tuiUnread{Reason: e.Reason}
+			case rpc.Unrepresentable as e:
+				return tuiUnread{Reason: "\(e.Path) does not fit the wire"}
+			case rpc.Transport as e:
+				return tuiUnread{Reason: e.Reason}
+			}
+			let mut ids = []string{}
+			for _, t in listed.Threads {
+				ids = ids.Append(t.ThreadID)
+			}
+			ids
+		},
+		Read: func(id string) option.Option[tuiSession] fails tuiUnread {
+			let t = daemon.ThreadGetChecked(api.ThreadTargetInput{ThreadID: id}) catch {
+			case memory.NotFound:
+				return option.None
+			case memory.InvalidInput as e:
+				return tuiUnread{Reason: "\(e.Field): \(e.Reason)"}
+			case memory.StoreFailed as e:
+				return tuiUnread{Reason: e.Reason}
+			case rpc.Unrepresentable as e:
+				return tuiUnread{Reason: "\(e.Path) does not fit the wire"}
+			case rpc.Transport as e:
+				return tuiUnread{Reason: e.Reason}
+			}
+			option.Some[tuiSession]{Value: tuiSession{ID: t.ThreadID, Archived: t.Archived, Child: t.ParentThreadID != json.Absent}}
+		},
+	}
+}
+
+// tuiRoads opens the TUI as to says, on every road by one path: the session is chosen from the store the TUI will show, and only then is a daemon started (own) or a screen drawn (draw). store is the path of the store and status the answer of its service, for a bare atlas.
+func tuiRoads[L, R](to entryTui, marks daemonMarks[L], store string, status func(url string) string needs R, daemonBook func(url string) tuiBook needs R, fileBook func() tuiBook fails os.Exit needs R, draw func(url string, session string) fails os.Exit needs R, own func(o entryOwn, session string) fails os.Exit needs R) fails os.Exit needs R {
+	let attach = func(url string, want entrySession) fails os.Exit needs R { try draw(url, try tuiChosen(want, func() tuiBook fails os.Exit needs R { daemonBook(url) })) }
+	let start = func(o entryOwn) fails os.Exit needs R { try own(o, try tuiChosen(o.Session, fileBook)) }
+	match to {
+	case entryAttach as t:
+		try attach(t.URL, t.Session)
+	case entryOwn as o:
+		try start(o)
+	case entryBare as b:
+		try serviceBare(marks, store, status, func(url string) fails os.Exit needs R { try attach(url, b.Own.Session) }, func() fails os.Exit needs R { try start(b.Own) })
+	}
+}
+
+func tuiLawExecute(store memory.MemStore, n int, cmd memory.Command) {
+	let _ = store.Execute(memory.Envelope{ID: memory.CommandID("c\(n)"), Actor: memory.OwnerRole(), AtMs: int64(n), LeaseFence: option.None, Command: cmd}) catch {
+	case _:
+		return
+	}
+}
+
+// tuiLawStore is a store of one session for each of kinds, s0 first: a root, a child of the first root, or a root that is archived; and the ID of the last root that is not archived, "" for none.
+func tuiLawStore(kinds []int) (memory.State, string) fails memory.StoreFailed {
+	let store = memory.New()
+	let mut first = ""
+	let mut last = ""
+	for i, k in kinds {
+		let id = handle.ThreadID("s\(i)")
+		let kind = (k%3 + 3) % 3
+		let child = kind == 1 && first != ""
+		let spec = thread.ThreadSpec{
+			ID:                 id,
+			ParentThreadID:     if child { option.Some[handle.ThreadID]{Value: handle.ThreadID(first)} } else { option.None },
+			Driver:             adapter.ClaudeMeta,
+			AgyDirectSupported: false,
+			RequestedMode:      adapter.ModeAutoEdit,
+			Instance:           adapter.InstanceID("i"),
+			ConfigDir:          "/c/s\(i)",
+			SharedHome:         option.None,
+			Model:              adapter.ModelID("m"),
+			LinkOrigin:         thread.OriginLocal,
+		}
+		tuiLawExecute(store, 2*i, memory.CmdCreateThread{Spec: spec, EdgeLabel: "branch"})
+		if child {
+			continue
+		}
+		if first == "" {
+			first = "s\(i)"
+		}
+		if kind == 2 {
+			tuiLawExecute(store, 2*i+1, memory.CmdArchiveThread{ID: id})
+		} else {
+			last = "s\(i)"
+		}
+	}
+	(try store.Snapshot(), last)
+}
+
+// tuiLawSource is a dock whose reader leaves at once.
+type tuiLawSource {} implements termstatus.DockSource
+
+func Next(_ tuiLawSource, _ int) termstatus.DockInput { termstatus.DockPressed{Key: term.EndOfInput} }
+
+// tuiLawDrawn is what the TUI writes on a terminal when it is opened on session and left at once.
+func tuiLawDrawn(session string) string {
+	let screen = term.NewScript([]term.Key{}, term.Window{Cols: 80, Rows: 40})
+	with context { termstatus.DockSource: tuiLawSource, io.Stdout: screen, term.Terminal: screen } {
+		termstatus.DrawSession(func() int64 { int64(0) }, session) catch {
+		case term.NotTerminal:
+			return "no terminal"
+		}
+	}
+	strings.Join(screen.Writes(), "")
+}
+
+// AtlasOpensTheSessionItIsToldToContinue: over any store of roots, children and archived sessions, on the road to a daemon at a URL, to a daemon of the TUI's own (asked for, or for want of a service) and to the store's service: --continue and -c open the TUI on the last root that is not archived, or on none when there is none; --session ID and -s ID open it on any session the store holds; with no flag it is opened on none, and no store is read; and an ID the store does not hold is refused by name, exit 1, with no daemon started and nothing drawn. The TUI's frame names the session it is opened on.
+law AtlasOpensTheSessionItIsToldToContinue(kinds []int, flag int, pick int, road int) {
+	let (state, last) = try tuiLawStore(kinds)
+	let mut args = []string{}
+	let mut want = ""
+	let mut unknown = false
+	let mut way = (flag%6 + 6) % 6
+	if way >= 2 && way <= 3 && kinds.Len() == 0 {
+		way = 4
+	}
+	match way {
+	case 0:
+		args = []string{"--continue"}
+		want = last
+	case 1:
+		args = []string{"-c"}
+		want = last
+	case 2, 3:
+		want = "s\((pick%kinds.Len() + kinds.Len()) % kinds.Len())"
+		args = if way == 2 { []string{"--session", want} } else { []string{"-s", want} }
+	case 4:
+		args = []string{"--session=nosuch"}
+		unknown = true
+	case _:
+	}
+	let url = daemonURL("127.0.0.1:7")
+	let to = (road%4 + 4) % 4
+	let held = sync.NewRef(Map[string, bool]{})
+	let texts = sync.NewRef(Map[string, string]{})
+	let service = daemonLawMarks(daemonBy{Kind: daemonKindService, PID: 41}, held, texts, func(_ string) {})
+	if to == 3 {
+		match try daemonClaimStore(service, "s", 0s) {
+		case daemonClaimed[string] as c:
+			let _ = try daemonPublish(service, "s", c, url)
+		case daemonServedAt, daemonStarting:
+			return false
+		}
+	}
+	args = args.Concat([][]string{[]string{"--server", url}, []string{"--standalone"}, []string{}, []string{}}[to])
+	let opens = match entryOf(args, []string{"serve"}, []string{}, func(_ string) bool { false }) {
+	case entryAttach as t:
+		option.Some[entryTui]{Value: t}
+	case entryOwn as t:
+		option.Some[entryTui]{Value: t}
+	case entryBare as t:
+		option.Some[entryTui]{Value: t}
+	case entryRun, entryRefuse:
+		option.None
+	}
+	let did = sync.NewRef([]string{})
+	let tell = func(what string) { did.Update(func(all []string) []string { all.Append(what) }) }
+	let read = sync.NewRef(false)
+	let mut code = 0
+	let mut said = ""
+	match opens {
+	case option.None:
+		return false
+	case option.Some{tui}:
+		tuiRoads(tui, service, "s", func(_ string) string { "200" }, func(at string) tuiBook {
+			read.Set(true)
+			tuiStateBook(at, state)
+		}, func() tuiBook fails os.Exit {
+			read.Set(true)
+			tuiStateBook("the store s", state)
+		}, func(at string, session string) fails os.Exit { tell("draw \(at) \(session)") }, func(_ entryOwn, session string) fails os.Exit { tell("start \(session)") }) catch {
+		case os.Exit as e:
+			code = int(e.Code)
+			said = e.Message
+		}
+	}
+	if unknown {
+		return code == 1 && strings.Contains(said, "--session nosuch") && did.Get().Len() == 0
+	}
+	let drawn = tuiLawDrawn(want)
+	let done = if to == 0 || to == 3 { "draw \(url) \(want)" } else { "start \(want)" }
+	code == 0 && slices.Equal(did.Get(), []string{done}) && read.Get() == (way != 5) && strings.Contains(drawn, "session ") == (want != "") && strings.Contains(drawn, "session \(want)\x1b") == (want != "")
+}
+
+// tuiAt draws the dock of the daemon that answers Effect RPC at server, the URL `atlas remote` takes, on session ("" for none), until the reader leaves.
+func tuiAt(server string, session string, now func() int64) fails os.Exit needs os.Ambient | go.Foreign {
 	let keys = term.NewHost()
 	let daemon = apirpc.NewClient(rpc.Dial(server))
 	let source = termstatus.NewNewsSource(func(seq int) termstatus.DockInput { tuiAsk(daemon, seq) }, keys)
 	with context { termstatus.DockSource: source, io.Stdout: io.NewHost(), term.Terminal: keys } {
-		termstatus.DrawDock(now)
+		termstatus.DrawSession(now, session)
 	} catch {
 	case term.NotTerminal:
 		return failExit(1, "atlas tui: standard input and output must be a terminal")
@@ -48,8 +351,8 @@ func tuiAt(server string, now func() int64) fails os.Exit needs os.Ambient | go.
 // tuiEntryHelp is what `atlas commands` says of atlas with no command.
 func tuiEntryHelp() []string {
 	[]string{
-		"atlas [--store PATH] [--standalone] [DIRECTORY] | atlas --server URL",
-		"    opens the TUI. With --server it draws the daemon that serves URL (http://ADDR/rpc); without, it draws the store's background service (atlas service start) and leaves it running, or, with none or with --standalone, starts a daemon in DIRECTORY for as long as the TUI runs.",
+		"atlas [--store PATH] [--standalone] [--continue | --session ID] [DIRECTORY] | atlas --server URL [--continue | --session ID]",
+		"    opens the TUI. With --server it draws the daemon that serves URL (http://ADDR/rpc); without, it draws the store's background service (atlas service start) and leaves it running, or, with none or with --standalone, starts a daemon in DIRECTORY for as long as the TUI runs. --continue (-c) opens it on the last session of the store, --session ID (-s ID) on the one named; a session is a thread (atlas thread-list).",
 	}
 }
 
@@ -60,10 +363,22 @@ func tuiNeedsTerminal() fails os.Exit needs os.Ambient {
 	}
 }
 
-func tuiAttach(url string, now func() int64) fails os.Exit needs os.Ambient | go.Foreign {
+// tuiOpen opens the TUI as to says.
+func tuiOpen(process os.Host, to entryTui, now func() int64) fails os.Exit needs os.Ambient | go.Foreign {
 	try tuiNeedsTerminal()
-	try tuiAt(url, now)
+	let store = match to {
+	case entryAttach:
+		""
+	case entryOwn as own:
+		try tuiStore(process, own)
+	case entryBare as bare:
+		try tuiStore(process, bare.Own)
+	}
+	try tuiRoads(to, daemonHostMarks(), store, serviceStatus, tuiDaemonBook, func() tuiBook fails os.Exit needs os.Ambient | go.Foreign { try tuiFileBook(store) }, func(url string, session string) fails os.Exit needs os.Ambient | go.Foreign { try tuiAt(url, session, now) }, func(own entryOwn, session string) fails os.Exit needs os.Ambient | go.Foreign { try tuiOwn(process, own, session, now) })
 }
+
+// tuiStore is the path of the store own names, else the default one.
+func tuiStore(process os.Host, own entryOwn) string fails os.Exit needs os.Ambient { if own.HasStoreFlag { own.StorePath } else { try defaultDBPath(process) } }
 
 // tuiStarted reads daemon's lines until it serves, and gives its URL; a daemon that ends first is refused with the last line it said and its status.
 func tuiStarted(daemon exec.Running) string fails os.Exit {
@@ -83,21 +398,13 @@ func tuiStarted(daemon exec.Running) string fails os.Exit {
 	failExit(daemon.Wait(), said)
 }
 
-// tuiBare draws the dock of the background service of own's store when one is live, and leaves it running; else that of a daemon of its own.
-func tuiBare(process os.Host, own entryOwn, now func() int64) fails os.Exit needs os.Ambient | go.Foreign {
-	try tuiNeedsTerminal()
-	let store = if own.HasStoreFlag { own.StorePath } else { try defaultDBPath(process) }
-	try serviceBare(daemonHostMarks(), store, serviceStatus, func(url string) fails os.Exit needs os.Ambient | go.Foreign { try tuiAt(url, now) }, func() fails os.Exit needs os.Ambient | go.Foreign { try tuiOwn(process, own, now) })
-}
-
 // tuiOwn draws the dock of a daemon it starts for the TUI's life: `atlas serve --until-stdin-ends`, whose standard input this process holds, so the daemon ends when the TUI does, however the TUI ends. At the TUI's end it stops the daemon and waits until it is gone.
-func tuiOwn(process os.Host, own entryOwn, now func() int64) fails os.Exit needs os.Ambient | go.Foreign {
-	try tuiNeedsTerminal()
+func tuiOwn(process os.Host, own entryOwn, session string, now func() int64) fails os.Exit needs os.Ambient | go.Foreign {
 	let exe = process.Executable() catch {
 	case os.NoDir:
 		return failExit(1, "atlas: cannot find its own executable")
 	}
-	let named = if own.HasStoreFlag { own.StorePath } else { try defaultDBPath(process) }
+	let named = try tuiStore(process, own)
 	let store = if own.Dir == "" || strings.HasPrefix(named, "/") {
 		named
 	} else {
@@ -125,7 +432,7 @@ func tuiOwn(process os.Host, own entryOwn, now func() int64) fails os.Exit needs
 		}
 		ended.Set(true)
 	}
-	try tuiAt(url, now)
+	try tuiAt(url, session, now)
 	let died = ended.Get()
 	reading.Stop()
 	let _ = daemon.Stop()
@@ -139,7 +446,7 @@ func runTui(e Env) fails os.Exit needs os.Ambient | go.Foreign {
 	if rest.Len() != 2 || rest[0] != "--server" || rest[1] == "" {
 		return failExit(2, "atlas tui: name the daemon with --server URL (usage: atlas tui --server URL)")
 	}
-	try tuiAt(rest[1], e.Now)
+	try tuiAt(rest[1], "", e.Now)
 }
 
 func tuiCommand() Command {
@@ -160,8 +467,9 @@ func runTuiDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign
 	let rest = e.Parsed.Rest
 	let bare = rest.Len() == 2 && rest[1] == "bare"
 	let service = rest.Len() == 2 && rest[1] == "service"
-	if (rest.Len() != 1 && !bare && !service) || !e.Parsed.HasStoreFlag || e.Parsed.StorePath == ":memory:" {
-		return failExit(2, "usage: atlas --store PATH tui-drill CONTROL [bare | service]")
+	let sessions = rest.Len() == 2 && rest[1] == "continue"
+	if (rest.Len() != 1 && !bare && !service && !sessions) || !e.Parsed.HasStoreFlag || e.Parsed.StorePath == ":memory:" {
+		return failExit(2, "usage: atlas --store PATH tui-drill CONTROL [bare | service | continue]")
 	}
 	let exe = e.Process.Executable() catch {
 	case os.NoDir:
@@ -206,11 +514,13 @@ func runTuiDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign
 	}
 	let out = io.NewHost().Println
 	let drawn = func() fails drill.DrillFailed {
-		if bare || service {
+		if bare || service || sessions {
 			with context { time.Scheduler: time.NewLiveScheduler() } {
 				try timeout.After(tuiDrillLimit) {
 					if service {
 						try drill.ServiceDrill(run, run, world, rig, write, out)
+					} else if sessions {
+						try drill.ContinueDrill(run, run, world, rig, write, out)
 					} else {
 						try drill.BareDrill(run, run, world, rig, write, out)
 					}
@@ -232,8 +542,8 @@ func runTuiDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign
 func tuiDrillCommand() Command {
 	Command{
 		Name:  "tui-drill",
-		Usage: "atlas --store PATH tui-drill CONTROL [bare | service]",
-		Help:  "runs `serve --control` and three units on scripted providers, each waiting on a question to the owner, and `tui` on a terminal the drill opens; prints the dock at 80, 40 (at rest, opened, closed) and 120 columns, then as the owner's answers end the units. With bare it runs atlas with no command instead: on a daemon of its own, beside a served store, and after a daemon and a TUI were killed. With service it runs the background service's commands, a bare atlas beside it, and each of them beside a daemon that is not the service.",
+		Usage: "atlas --store PATH tui-drill CONTROL [bare | service | continue]",
+		Help:  "runs `serve --control` and three units on scripted providers, each waiting on a question to the owner, and `tui` on a terminal the drill opens; prints the dock at 80, 40 (at rest, opened, closed) and 120 columns, then as the owner's answers end the units. With bare it runs atlas with no command instead: on a daemon of its own, beside a served store, and after a daemon and a TUI were killed. With service it runs the background service's commands, a bare atlas beside it, and each of them beside a daemon that is not the service. With continue it opens the TUI on the last session of a store and on a named one, on its own daemon, beside the service and with --server, and prints the dock with a session and without.",
 		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 			try runTuiDrill(e)
 		},

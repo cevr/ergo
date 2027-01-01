@@ -261,11 +261,11 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	}
 	match entryOf(process.Args(), names, operations, isDir) {
 	case entryAttach as t:
-		try tuiAttach(t.URL, try resolveClock(process))
+		try tuiOpen(process, t, try resolveClock(process))
 	case entryBare as t:
-		try tuiBare(process, t.Own, try resolveClock(process))
+		try tuiOpen(process, t, try resolveClock(process))
 	case entryOwn as t:
-		try tuiOwn(process, t, try resolveClock(process))
+		try tuiOpen(process, t, try resolveClock(process))
 	case entryRun as r:
 		try runCommand(process, cmds, names, r.Parsed)
 	case entryRefuse as r:

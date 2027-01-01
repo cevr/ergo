@@ -1,0 +1,64 @@
+--session nosuch on a store that is not there: exit 1 atlas: --session nosuch: the store state.db.none has no such session
+a store was made: false, a daemon was started: false
+--continue on a store with no session: the TUI is open, exit 0
+it names a session: false
+--continue on its own daemon:
+  |session th-b
+--continue on its own daemon: exit 0
+--session th-a on its own daemon:
+  |session th-a
+--session th-a on its own daemon: exit 0
+--session=th-c, a child:
+  |session th-c
+--session=th-c, a child: exit 0
+service start: exit 0 URL
+-c beside the service, 80 columns:
+  |session th-b
+  |◆ 1 unit
+  |greet ●──●──◆ verify waiting  codex  0s  may greet ship?
+-c beside the service, 40 columns at rest:
+  |session th-b
+  |◆ 1 unit
+-c beside the service, 40 columns opened:
+  |session th-b
+  |◆ 1 unit
+  |greet ●──●──◆ verify waiting  codex
+-c beside the service, 120 columns:
+  |session th-b
+  |◆ 1 unit
+  |greet ●──●──◆ verify waiting  codex  0s  may greet ship?
+-c beside the service: exit 0
+no flag beside the service, 80 columns:
+  |◆ 1 unit
+  |greet ●──●──◆ verify waiting  codex  0s  may greet ship?
+no flag beside the service, 40 columns at rest:
+  |◆ 1 unit
+no flag beside the service, 40 columns opened:
+  |◆ 1 unit
+  |greet ●──●──◆ verify waiting  codex
+no flag beside the service, 120 columns:
+  |◆ 1 unit
+  |greet ●──●──◆ verify waiting  codex  0s  may greet ship?
+no flag beside the service: exit 0
+-s th-a beside the service:
+  |session th-a
+  |◆ 1 unit
+  |greet ●──●──◆ verify waiting  codex  0s  may greet ship?
+-s th-a beside the service: exit 0
+-s nosuch beside the service: exit 1 atlas: --session nosuch: the daemon at URL has no such session
+--server URL --continue:
+  |session th-b
+  |◆ 1 unit
+  |greet ●──●──◆ verify waiting  codex  0s  may greet ship?
+--server URL --continue: exit 0
+--session th-a --server URL:
+  |session th-a
+  |◆ 1 unit
+  |greet ●──●──◆ verify waiting  codex  0s  may greet ship?
+--session th-a --server URL: exit 0
+--server URL --session nosuch: exit 1 atlas: --session nosuch: the daemon at URL has no such session
+--continue --session th-a: exit 2 atlas: --continue and --session both choose the session to open: give one
+--continue serve: exit 2 atlas: --continue opens the TUI on a session: it goes with no command, and serve is one
+serve -s th-a: exit 2 atlas: --session opens the TUI on a session: it goes with no command, and serve is one
+--session: exit 2 atlas: --session: missing ID after --session
+service stop: exit 0 stopped
