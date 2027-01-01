@@ -19,6 +19,10 @@ type TaskDecl {
 	Env   []string,
 	// Memory is the size word of the task's memory line ("16G"); "" with none.
 	Memory string,
+	// Reads are the paths of the task's reads lines, in the order of the
+	// file; empty declares none. "ergo task NAME" still takes its steps'
+	// reads from its own scan of the file, not from here.
+	Reads []string,
 }
 
 // WorkFile describes a parsed ergo.work workspace manifest.
@@ -72,7 +76,7 @@ func ParseWorkFile(text string, file string) WorkFile fails ParseError {
 			}
 			for raw in words[1:words.Len()] {
 				let cleaned = filepath.Clean(raw)
-				if filepath.IsAbs(cleaned) || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+				if workPathEscapes(cleaned) {
 					return ParseError{File: file, Line: lineNo, Message: "skip path escapes workspace: " + raw}
 				}
 				if cleaned != "." {
@@ -87,25 +91,47 @@ func ParseWorkFile(text string, file string) WorkFile fails ParseError {
 			if genIdx.Get(name) != option.None {
 				return ParseError{File: file, Line: lineNo, Message: "duplicate gen: " + name}
 			}
+			match taskIdx.Get(name) {
+			case option.Some[uint32] as s:
+				// A reads line of a shared name is the gen's, so the task's
+				// reads above would change owner with the order of the file.
+				if tasks[int(s.Value)].Reads.Len() > 0 {
+					return ParseError{File: file, Line: lineNo, Message: "gen takes the name of a task with reads: " + name}
+				}
+			case option.None:
+			}
 			genIdx = genIdx.Put(name, uint32(gens.Len()))
 			gens = gens.Append(GenDecl{Name: name, Command: words[2:words.Len()], Reads: []string{}})
 			genLines = genLines.Append(lineNo)
 		} else if head == "reads" {
 			if words.Len() < 3 {
-				return ParseError{File: file, Line: lineNo, Message: "reads expects gen name and path"}
+				return ParseError{File: file, Line: lineNo, Message: "reads expects gen or task name and path"}
 			}
 			let name = words[1]
-			let gi = match genIdx.Get(name) {
+			match genIdx.Get(name) {
 			case option.Some[uint32] as s:
-				int(s.Value)
+				let mut g = gens[int(s.Value)]
+				for p in words[2:words.Len()] {
+					g.Reads = g.Reads.Append(filepath.Clean(p))
+				}
+				gens[int(s.Value)] = g
 			case option.None:
-				return ParseError{File: file, Line: lineNo, Message: "reads names unknown gen: " + name}
+				let ti = match taskIdx.Get(name) {
+				case option.Some[uint32] as s:
+					int(s.Value)
+				case option.None:
+					return ParseError{File: file, Line: lineNo, Message: "reads names unknown gen or task: " + name}
+				}
+				let mut t = tasks[ti]
+				for raw in words[2:words.Len()] {
+					let cleaned = filepath.Clean(raw)
+					if workPathEscapes(cleaned) {
+						return ParseError{File: file, Line: lineNo, Message: "reads path escapes workspace: " + raw}
+					}
+					t.Reads = t.Reads.Append(cleaned)
+				}
+				tasks[ti] = t
 			}
-			let mut g = gens[gi]
-			for p in words[2:words.Len()] {
-				g.Reads = g.Reads.Append(filepath.Clean(p))
-			}
-			gens[gi] = g
 		} else if head == "task" {
 			if words.Len() < 3 {
 				return ParseError{File: file, Line: lineNo, Message: "task expects name and command"}
@@ -115,7 +141,7 @@ func ParseWorkFile(text string, file string) WorkFile fails ParseError {
 				return ParseError{File: file, Line: lineNo, Message: "duplicate task: " + name}
 			}
 			taskIdx = taskIdx.Put(name, uint32(tasks.Len()))
-			tasks = tasks.Append(TaskDecl{Name: name, Steps: words[2:words.Len()], After: []string{}, Env: []string{}, Memory: ""})
+			tasks = tasks.Append(TaskDecl{Name: name, Steps: words[2:words.Len()], After: []string{}, Env: []string{}, Memory: "", Reads: []string{}})
 			taskLines = taskLines.Append(lineNo)
 		} else if head == "after" {
 			if words.Len() < 3 {
@@ -178,6 +204,11 @@ func ParseWorkFile(text string, file string) WorkFile fails ParseError {
 	}
 	try validateTaskEdges(tasks, taskIdx, taskLines, file)
 	WorkFile{Version: version, Skips: skips, Gens: gens, Tasks: tasks}
+}
+
+// workPathEscapes reports whether a cleaned path lies outside the root.
+func workPathEscapes(cleaned string) bool {
+	filepath.IsAbs(cleaned) || cleaned == ".." || strings.HasPrefix(cleaned, "../")
 }
 
 func validateTaskEdges(tasks []TaskDecl, taskIdx Map[string, uint32], taskLines []int, file string) fails ParseError {
@@ -285,20 +316,14 @@ func FormatWorkFile(wf WorkFile) string {
 			out = out + " " + w
 		}
 		out = out + "\n"
-		if g.Reads.Len() > 0 {
-			out = out + "reads " + g.Name
-			for r in g.Reads {
-				out = out + " " + r
-			}
-			out = out + "\n"
-		}
+		out = out + workReadsLine(g.Name, g.Reads)
 	}
 	for t in wf.Tasks {
 		out = out + "task " + t.Name
 		for s in t.Steps {
 			out = out + " " + s
 		}
-		out = out + "\n"
+		out = out + "\n" + workReadsLine(t.Name, t.Reads)
 		if t.After.Len() > 0 {
 			out = out + "after " + t.Name
 			for a in t.After {
@@ -318,6 +343,20 @@ func FormatWorkFile(wf WorkFile) string {
 		}
 	}
 	out
+}
+
+// workReadsLine is name's reads line, "" with no reads. A path that
+// lexWorkLine would cut or unquote is written in double quotes.
+func workReadsLine(name string, reads []string) string {
+	if reads.Len() == 0 {
+		return ""
+	}
+	let mut out = "reads " + name
+	for r in reads {
+		let bare = strings.IndexAny(r, " \t\r\"`") < 0
+		out = out + " " + if bare { r } else { "\"" + strings.ReplaceAll(strings.ReplaceAll(r, "\\", "\\\\"), "\"", "\\\"") + "\"" }
+	}
+	out + "\n"
 }
 
 // workSizeWord reports whether s is a memory line's size: a number with
@@ -376,7 +415,7 @@ law WorkFileRoundtrip(version int) {
 			GenDecl{Name: "linked", Command: []string{"go", "run", "./scripts/linked"}, Reads: []string{"compiler"}},
 		},
 		Tasks: []TaskDecl{
-			TaskDecl{Name: "unit", Steps: []string{"ergo", "test", "./..."}, After: []string{}, Env: []string{"ERGO_FALLBACK"}, Memory: "16G"},
+			TaskDecl{Name: "unit", Steps: []string{"ergo", "test", "./..."}, After: []string{}, Env: []string{"ERGO_FALLBACK"}, Memory: "16G", Reads: []string{}},
 		},
 	}
 	let formatted = FormatWorkFile(wf)
@@ -385,6 +424,98 @@ law WorkFileRoundtrip(version int) {
 		return false
 	}
 	parsed.Version == v && parsed.Skips.Len() == 1 && parsed.Gens.Len() == 1 && parsed.Gens[0].Reads.Len() == 1 && parsed.Tasks.Len() == 1 && parsed.Tasks[0].Memory == "16G"
+}
+
+// workRefusalLine is the line ParseWorkFile refuses text at, 0 when it
+// takes it.
+func workRefusalLine(text string) int {
+	let _ = ParseWorkFile(text, "ergo.work") catch {
+	case ParseError as pe:
+		return pe.Line
+	}
+	0
+}
+
+// workReadsAre reports whether wf's gens, then its tasks, have exactly the
+// reads of want, in order.
+func workReadsAre(wf WorkFile, want [][]string) bool {
+	let mut got = [][]string{}
+	for g in wf.Gens {
+		got = got.Append(g.Reads)
+	}
+	for t in wf.Tasks {
+		got = got.Append(t.Reads)
+	}
+	if got.Len() != want.Len() {
+		return false
+	}
+	for i in 0..want.Len() {
+		if !slices.Equal(got[i], want[i]) {
+			return false
+		}
+	}
+	true
+}
+
+// WorkFileReadsBindGensAndTasksAndRejectUnknownNames: each reads line adds
+// its paths, in order, to the gen or the task it names (the gen, when a
+// task shares the name), and FormatWorkFile keeps them. A line that names
+// nothing declared above it, has no path, or takes a task's read out of
+// the root is refused at its own number; so is a gen that takes the name
+// of a task with reads.
+law WorkFileReadsBindGensAndTasksAndRejectUnknownNames(shape uint32, lines []uint32) {
+	let gens = 1 + int(shape%3)
+	let tasks = 1 + int(shape/3%3)
+	let mut names = []string{}
+	let mut text = []string{"version 3"}
+	for i in 0..gens {
+		names = names.Append("g" + strconv.Itoa(i))
+		text = text.Append("gen " + names[i] + " make")
+	}
+	for i in 0..tasks {
+		names = names.Append("t" + strconv.Itoa(i))
+		text = text.Append("task " + names[gens+i] + " make")
+	}
+	// The last task shares the first gen's name: it never gets a read.
+	text = text.Append("task g0 make")
+	let mut want = [][]string{}
+	for _ in 0..(names.Len() + 1) {
+		want = want.Append([]string{})
+	}
+	let written = []string{"compiler", "internal/x/", ".", "scripts/*.sh", "./go.mod", "\"a \\\"b\\\\ c\""}
+	let clean = []string{"compiler", "internal/x", ".", "scripts/*.sh", "go.mod", "a \"b\\ c"}
+	let declared = text.Len()
+	for pick in lines {
+		let n = int(pick % 1000)
+		let to = n % names.Len()
+		let mut line = "reads " + names[to]
+		for k in 0..(1 + n/10%3) {
+			let p = (n/100 + k) % written.Len()
+			line = line + " " + written[p]
+			want[to] = want[to].Append(clean[p])
+		}
+		text = text.Append(line)
+	}
+	let wf = ParseWorkFile(strings.Join(text, "\n"), "ergo.work") catch {
+	case ParseError:
+		return false
+	}
+	let again = ParseWorkFile(FormatWorkFile(wf), "ergo.work") catch {
+	case ParseError:
+		return false
+	}
+	if !workReadsAre(wf, want) || !workReadsAre(again, want) {
+		return false
+	}
+	let at = declared + int(shape%uint32(lines.Len()+1))
+	let above = strings.Join(text[0:at], "\n") + "\n"
+	let below = "\n" + strings.Join(text[at:text.Len()], "\n")
+	for bad in []string{"reads ghost compiler", "reads t0", "reads t0 /etc", "reads t0 ..", "reads t0 ../x", "reads t0 compiler a/../../x"} {
+		if workRefusalLine(above+bad+below) != at+1 {
+			return false
+		}
+	}
+	workRefusalLine("version 3\nreads t compiler\ntask t make\n") == 2 && workRefusalLine("version 3\ntask t make\nreads t compiler\ngen t make\n") == 4
 }
 
 // ParseWorkFileMemoryLine: a memory line gives a declared task one size;
