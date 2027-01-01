@@ -1510,7 +1510,7 @@
       "to": "\tif totalMs >= SubagentSleepLimitMs()*1000 {",
       "rule": "Subagent foreground sleep >= 30s must be refused with Idle.",
       "killers": [
-        "modules/atlas/guard:law:ProcessAndSleepGuardLaw"
+        "modules/atlas/guard:law:AForegroundSleepIsRefusedForEveryActor"
       ]
     },
     {
@@ -10914,6 +10914,78 @@
       "rule": "A variable that may not reach a script has no known value there.",
       "killers": [
         "modules/atlas/guard:law:WhatTheGuardCannotEvaluateIsUnknown"
+      ]
+    },
+    {
+      "name": "atlas-guard-root-sleep-allowed",
+      "origin": "ATLAS-GUARD-REFUSES-A-FOREGROUND-SLEEP-OF-TEN-SECONDS-FOR-EVERY-ACTOR-WHERE-ONLY-A-SUBAGENTS-THIRTY-IS-REFUSED",
+      "file": "modules/atlas/guard/rules_process.ergo",
+      "decl": "CheckForegroundWait",
+      "from": "\tcase ActorKnown:\n\t}",
+      "to": "\tcase ActorKnown as ak:\n\t\tif ak.Role != ActorSubagent {\n\t\t\treturn option.None\n\t\t}\n\t}",
+      "rule": "A root's line that only waits 10 s or more is refused; the subagent's rule never reads a root.",
+      "killers": [
+        "modules/atlas/guard:law:AForegroundSleepIsRefusedForEveryActor"
+      ]
+    },
+    {
+      "name": "atlas-guard-wait-beside-work-refused",
+      "origin": "ATLAS-GUARD-REFUSES-A-FOREGROUND-SLEEP-OF-TEN-SECONDS-FOR-EVERY-ACTOR-WHERE-ONLY-A-SUBAGENTS-THIRTY-IS-REFUSED",
+      "file": "modules/atlas/guard/rules_process.ergo",
+      "decl": "waitedMs",
+      "from": "if name != \"sleep\" && !slices.Contains(waitIdlers, name) {",
+      "to": "if false && !slices.Contains(waitIdlers, name) {",
+      "rule": "A sleep in a line that also works is admitted.",
+      "killers": [
+        "modules/atlas/guard:law:AForegroundSleepIsRefusedForEveryActor"
+      ]
+    },
+    {
+      "name": "atlas-guard-detached-sleep-refused",
+      "origin": "ATLAS-GUARD-REFUSES-A-FOREGROUND-SLEEP-OF-TEN-SECONDS-FOR-EVERY-ACTOR-WHERE-ONLY-A-SUBAGENTS-THIRTY-IS-REFUSED",
+      "file": "modules/atlas/guard/rules_process.ergo",
+      "decl": "waitedMs",
+      "from": "(st.Op == \"&\" && !goesOn)",
+      "to": "(false && !goesOn)",
+      "rule": "A sleep the line leaves in the background holds no turn.",
+      "killers": [
+        "modules/atlas/guard:law:AForegroundSleepIsRefusedForEveryActor"
+      ]
+    },
+    {
+      "name": "atlas-guard-detached-group-refused",
+      "origin": "ATLAS-GUARD-REFUSES-A-FOREGROUND-SLEEP-OF-TEN-SECONDS-FOR-EVERY-ACTOR-WHERE-ONLY-A-SUBAGENTS-THIRTY-IS-REFUSED",
+      "file": "modules/atlas/guard/rules_process.ergo",
+      "decl": "waitedMs",
+      "from": "if strings.HasSuffix(strings.TrimSpace(text), \"&\") {",
+      "to": "if false && strings.HasSuffix(text, \"&\") {",
+      "rule": "A group the line leaves in the background holds no turn.",
+      "killers": [
+        "modules/atlas/guard:law:AForegroundSleepIsRefusedForEveryActor"
+      ]
+    },
+    {
+      "name": "atlas-guard-wait-that-writes-a-file-refused",
+      "origin": "ATLAS-GUARD-REFUSES-A-FOREGROUND-SLEEP-OF-TEN-SECONDS-FOR-EVERY-ACTOR-WHERE-ONLY-A-SUBAGENTS-THIRTY-IS-REFUSED",
+      "file": "modules/atlas/guard/rules_process.ergo",
+      "decl": "waitedMs",
+      "from": "if writesFile(st.Words) ||",
+      "to": "if (false && writesFile(st.Words)) ||",
+      "rule": "An idle command that writes a file is work.",
+      "killers": [
+        "modules/atlas/guard:law:AForegroundSleepIsRefusedForEveryActor"
+      ]
+    },
+    {
+      "name": "atlas-guard-wait-in-a-substitution-not-counted",
+      "origin": "ATLAS-GUARD-REFUSES-A-FOREGROUND-SLEEP-OF-TEN-SECONDS-FOR-EVERY-ACTOR-WHERE-ONLY-A-SUBAGENTS-THIRTY-IS-REFUSED",
+      "file": "modules/atlas/guard/rules_process.ergo",
+      "decl": "waitedMs",
+      "from": "\t\t\t\ttotalMs = totalMs + ms.Value",
+      "to": "\t\t\t\ttotalMs = totalMs + ms.Value*0",
+      "rule": "A sleep in a substitution holds the turn as one outside it does.",
+      "killers": [
+        "modules/atlas/guard:law:AForegroundSleepIsRefusedForEveryActor"
       ]
     },
     {

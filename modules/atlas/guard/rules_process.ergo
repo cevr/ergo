@@ -1,9 +1,19 @@
 import option
+import slices
 import strconv
 import strings
 
 // SubagentSleepLimitMs returns the 30-second foreground sleep refusal threshold in milliseconds.
 func SubagentSleepLimitMs() int64 { 30000 }
+
+// foregroundWaitLimitMs is the sleep from which a line that only waits is refused for every actor.
+func foregroundWaitLimitMs() int64 { 10000 }
+
+// waitIdlers are the commands that do no work of their own beside a sleep.
+let waitIdlers = []string{"echo", "printf", "true", ":", "date"}
+
+// foregroundWaitReason names only the ways out that Atlas's tools offer.
+let foregroundWaitReason = "a foreground sleep holds your turn and nothing can wake you early; do not sleep to wait: run the work with background: true or start it as a job, read its handle with the handles tool, or end your turn"
 
 func isPgrepOrPidof(words []ShellWord) bool {
 	if words.Len() == 0 {
@@ -287,7 +297,30 @@ func parseDurationOperandMs(raw string) option.Option[int64] {
 	option.Some[int64]{Value: int64(val * float64(unitMult))}
 }
 
-// CheckSleepCommand enforces the subagent 30-second foreground sleep limit while failing open if actor status is unreadable.
+// sleptMs returns the sum of a sleep command's durations, or 0 for any other command.
+func sleptMs(words []ShellWord) int64 {
+	let mut totalMs = int64(0)
+	if words.Len() == 0 || BasenamePosix(words[0].Text) != "sleep" {
+		return totalMs
+	}
+	let mut i = 1
+	for i < words.Len() {
+		let redirect = words[i].shellLineRedirect()
+		if redirect > 0 {
+			i = i + redirect
+			continue
+		}
+		match parseDurationOperandMs(words[i].Text) {
+		case option.Some[int64] as ms:
+			totalMs = totalMs + ms.Value
+		case option.None:
+		}
+		i = i + 1
+	}
+	totalMs
+}
+
+// CheckSleepCommand enforces the subagent 30-second foreground sleep limit, whatever else the line does, while failing open if actor status is unreadable.
 func CheckSleepCommand(cmd PlacedCommand, call ShellCall, ctx GuardContext) option.Option[GuardError] {
 	if call.Background {
 		return option.None
@@ -301,36 +334,134 @@ func CheckSleepCommand(cmd PlacedCommand, call ShellCall, ctx GuardContext) opti
 	if role != ActorSubagent {
 		return option.None
 	}
-	if cmd.Words.Len() < 2 || BasenamePosix(cmd.Words[0].Text) != "sleep" {
-		return option.None
-	}
-	let mut totalMs = int64(0)
-	let mut i = 1
-	for i < cmd.Words.Len() {
-		let op = cmd.Words[i].Text
-		if op == "--" {
-			i = i + 1
-			continue
-		}
-		if strings.HasPrefix(op, "-") {
-			i = i + 1
-			continue
-		}
-		match parseDurationOperandMs(op) {
-		case option.Some[int64] as ms:
-			totalMs = totalMs + ms.Value
-		case option.None:
-		}
-		i = i + 1
-	}
+	let totalMs = sleptMs(cmd.Words)
 	if totalMs >= SubagentSleepLimitMs() {
-		return option.Some[GuardError]{Value: Idle{Rule: RuleSubagentSleep, Reason: "subagent foreground sleep >= 30s wastes turn loop; wait on handles/events instead"}}
+		return option.Some[GuardError]{Value: Idle{Rule: RuleSubagentSleep, Reason: foregroundWaitReason}}
 	}
 	let _ = ctx
 	option.None
 }
 
-// ProcessAndSleepGuardLaw verifies server PID/pattern kill refusals, fail-closed unreadable procs, and subagent foreground sleep rules.
+// writesFile reports whether a redirection among words writes a file, which is work; /dev/null and another descriptor (2>&1) are none.
+func writesFile(words []ShellWord) bool {
+	let mut i = 0
+	for i < words.Len() {
+		let redirect = words[i].shellLineRedirect()
+		if redirect > 0 && i+redirect <= words.Len() && strings.Contains(words[i].Text, ">") && !strings.HasSuffix(words[i+redirect-1].Text, "/dev/null") {
+			return true
+		}
+		i = i + 1
+	}
+	false
+}
+
+// waitedMs returns how long the commands of text sleep in the foreground, or none when text does anything but wait: a command that is neither a sleep nor idle, a file it writes, or work it leaves in the background.
+func waitedMs(text string) option.Option[int64] fails BadShellSyntax {
+	// SplitStatements drops the operators after the last statement, so the & of a last (group) & is read here.
+	if strings.HasSuffix(strings.TrimSpace(text), "&") {
+		return option.None
+	}
+	let stmts = try SplitStatements(text)
+	let mut totalMs = int64(0)
+	for at, st in stmts {
+		let goesOn = shellLineGoesOn(stmts, at)
+		if writesFile(st.Words) || (goesOn && st.Op == "|") || (st.Op == "&" && !goesOn) || slices.Contains(st.Lead, "&") {
+			return option.None
+		}
+		if at > 0 && shellLineGoesOn(stmts, at-1) {
+			continue
+		}
+		let mut runs = st.Runs
+		for w in st.Words {
+			runs = runs.Concat(w.Runs)
+		}
+		for run in runs {
+			match try waitedMs(run) {
+			case option.Some[int64] as ms:
+				totalMs = totalMs + ms.Value
+			case option.None:
+				return option.None
+			}
+		}
+		let command = shellLineUnwrap(st.Words, Map[string, string]{}, "")
+		if command.Texts.Len() > 0 {
+			return option.None
+		}
+		if command.Words.Len() > 0 {
+			let name = BasenamePosix(command.Words[0].Text)
+			if name != "sleep" && !slices.Contains(waitIdlers, name) {
+				return option.None
+			}
+		}
+		totalMs = totalMs + sleptMs(command.Words)
+	}
+	option.Some[int64]{Value: totalMs}
+}
+
+// CheckForegroundWait refuses a foreground line whose only effect is to wait, for every actor the guard can read. A loop is no such line: its reserved words are neither a sleep nor idle.
+func CheckForegroundWait(call ShellCall) option.Option[GuardError] {
+	if call.Background {
+		return option.None
+	}
+	match call.Actor {
+	case ActorUnreadable:
+		return option.None
+	case ActorKnown:
+	}
+	let waited = waitedMs(call.Command) catch {
+	case BadShellSyntax:
+		return option.None
+	}
+	match waited {
+	case option.Some[int64] as ms:
+		if ms.Value >= foregroundWaitLimitMs() {
+			return option.Some[GuardError]{Value: Idle{Rule: RuleSubagentSleep, Reason: foregroundWaitReason}}
+		}
+		option.None
+	case option.None:
+		option.None
+	}
+}
+
+func sleepVerdict(line string, role ActorRole) GuardVerdict {
+	Evaluate(DefaultTestContext(), ShellCall{Command: line, Cwd: "/repo", Background: false, Actor: ActorKnown{Role: role}})
+}
+
+// AForegroundSleepIsRefusedForEveryActor: a foreground line that only waits, 10 s or more in all, is refused for a root and a subagent with one reason. A shorter wait, a line that also works, a background call and an actor that cannot be read are admitted. A subagent has a second, older rule: one sleep of 30 s or more is refused beside real work too, where a root's is admitted.
+law AForegroundSleepIsRefusedForEveryActor(seconds int, idleAt int, joinAt int, last bool) {
+	let idle = shellLinePick([]string{"echo waited", "date", "true", ":", "printf done", "printf '%s\n' ok"}, idleAt)
+	let join = shellLinePick([]string{"; ", " && ", " || ", "\n"}, joinAt)
+	let nap = "sleep \(shellLineWithin(seconds, 40))"
+	let padded = if last { idle + join + nap } else { nap + join + idle }
+	let refusal = option.Some[GuardError]{Value: Idle{Rule: RuleSubagentSleep, Reason: foregroundWaitReason}}
+	for role in []ActorRole{ActorRoot, ActorSubagent} {
+		if sleepVerdict(padded, role).Allowed != (shellLineWithin(seconds, 40) < 10) {
+			return false
+		}
+		for line in []string{
+			"sleep 10", "sleep 90; echo waited", "date && sleep 120", "date\nsleep 15\nprintf done", "true; sleep 20; :; printf '%s\\n' ok; echo waited; date", "sleep 5; sleep 5", "sleep 4 6", "echo $(sleep 20)", "sleep 10 >/dev/null 2>&1", "(sleep 1m)",
+		} {
+			if sleepVerdict(line, role) != (GuardVerdict{Allowed: false, Error: refusal}) {
+				return false
+			}
+		}
+		for line in []string{
+			"sleep 9; echo waited", "sleep 0.5 && date", "sleep 9 2>&1", "sleep 5; bun run build", "sleep 15; bun test x.test.ts", "echo start; sleep 15; git status", "echo $(git status); sleep 15", "sleep 15; echo done > out.txt", "sleep 15 & echo started", "(sleep 15; echo late) &",
+		} {
+			if !sleepVerdict(line, role).Allowed {
+				return false
+			}
+		}
+		if !Evaluate(DefaultTestContext(), ShellCall{Command: padded, Cwd: "/repo", Background: true, Actor: ActorKnown{Role: role}}).Allowed {
+			return false
+		}
+	}
+	let unread = Evaluate(DefaultTestContext(), ShellCall{Command: padded, Cwd: "/repo", Background: false, Actor: ActorUnreadable})
+	let works = "sleep 30; git status"
+	unread.Allowed && sleepVerdict(works, ActorRoot).Allowed && sleepVerdict(works, ActorSubagent) == (GuardVerdict{Allowed: false, Error: refusal}) && sleepVerdict("sleep 29; git status", ActorSubagent).Allowed
+}
+
+// ProcessAndSleepGuardLaw verifies server PID/pattern kill refusals, fail-closed unreadable procs, and foreground sleep rules.
 law ProcessAndSleepGuardLaw() {
 	let ctx = DefaultTestContext()
 	let k1 = Evaluate(ctx, ShellCall{Command: "kill -9 4242", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
@@ -341,7 +472,7 @@ law ProcessAndSleepGuardLaw() {
 	let kSafe = Evaluate(ctx, ShellCall{Command: "kill -9 99991", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
 	let sSubBad = Evaluate(ctx, ShellCall{Command: "sleep 10 25", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorSubagent}})
 	let sSubBg = Evaluate(ctx, ShellCall{Command: "sleep 60", Cwd: "/repo", Background: true, Actor: ActorKnown{Role: ActorSubagent}})
-	let sRootOk = Evaluate(ctx, ShellCall{Command: "sleep 60", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
+	let sRootWorks = Evaluate(ctx, ShellCall{Command: "sleep 60; make", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
 	let sFailOpen = Evaluate(ctx, ShellCall{Command: "sleep 120", Cwd: "/repo", Background: false, Actor: ActorUnreadable})
-	!k1.Allowed && !k2.Allowed && !kPipe.Allowed && !kSub.Allowed && !kBroadcast.Allowed && kSafe.Allowed && !sSubBad.Allowed && sSubBg.Allowed && sRootOk.Allowed && sFailOpen.Allowed
+	!k1.Allowed && !k2.Allowed && !kPipe.Allowed && !kSub.Allowed && !kBroadcast.Allowed && kSafe.Allowed && !sSubBad.Allowed && sSubBg.Allowed && sRootWorks.Allowed && sFailOpen.Allowed
 }
