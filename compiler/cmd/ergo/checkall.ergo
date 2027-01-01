@@ -2354,7 +2354,7 @@ law CheckWiredFuncFallbackMovesImportersKey(seed int) {
 	let extra = if useRecv {
 		"type Box { V int }\n\nextern go example.com/dep.Box.Get func (b Box) Get() int\n"
 	} else {
-		"type Box[T] { V T }\n\nfunc Wrap[T](x Box[T]) int needs wired[Box[T]] {\n\tlet _ = x\n\t1\n}\n"
+		"type Box[T wire] { V T }\n\nfunc Wrap[T wire](x Box[T]) int needs wired[Box[T]] {\n\tlet _ = x\n\t1\n}\n"
 	}
 	let mut extraFiles = checkallStandinStd(0, false)
 	extraFiles["/ws/ergo.mod"] = "module sample\ntrust go sample\n"
