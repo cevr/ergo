@@ -8,12 +8,15 @@ import compiler/budget
 import exec
 import filepath
 import fs
+import fstest
 import hex
 import option
+import os
 import sha256
 import slices
 import strconv
 import strings
+import sync
 
 // ScratchPrefix starts the name of the folder a task copy lives in.
 let ScratchPrefix = ".ergo-task-copy"
@@ -27,8 +30,8 @@ type ChildEnv {
 
 // StatedEnv is the environment a child gets: PATH, HOME and TMPDIR, the
 // host's GO* and CGO_* variables, each variable in names, then extra
-// (GOMAXPROCS and a lent budget grant), which win. Every entry is in the
-// key of the step that starts the child.
+// (GOMAXPROCS and a lent budget grant), which win. A generator's key holds
+// every entry; a task step's leaves out what runKeyEnv names.
 func StatedEnv(host []string, names []string, extra []string) ChildEnv {
 	let mut want = Map[string, bool]{"PATH": true, "HOME": true, "TMPDIR": true}
 	for n in names {
@@ -338,16 +341,29 @@ func runDrop(scratch string) needs fs.Files | fs.Writes {
 	}
 }
 
-// RunInCopy copies root into a scratch folder (CopyCommand), runs argv
-// there through exec.Runner with env (CopyChild), removes the copy and
-// answers whether the child passed and its output. A step runs in a copy
-// so that what it writes never reaches the tree and its verdict is of the
-// tree as it was keyed. It fails when there is no command, the copy cannot
-// be made or the child cannot start.
-func RunInCopy(root string, argv []string, env ChildEnv) (bool, string) fails RunFailure needs fs.Files | fs.Writes | exec.Runner {
-	if argv.Len() == 0 {
-		return RunFailure{Message: "no command"}
+// runExec runs c to its end: a command that does not start is a
+// RunFailure, one that ran and failed is its Result.
+func runExec(c exec.Command) exec.Result fails RunFailure needs exec.Runner {
+	exec.Runner.Run(c) catch {
+	case exec.NotFound as nf:
+		return RunFailure{Message: "exec: " + nf.Name + ": not found"}
+	case exec.Denied as dn:
+		return RunFailure{Message: "exec: " + dn.Name + ": permission denied"}
+	case exec.Failed as ff:
+		return RunFailure{Message: "exec: " + ff.Name + ": " + ff.Reason}
 	}
+}
+
+// runCopyWith runs the cp command c, which copies from root.
+func runCopyWith(root string, c exec.Command) fails RunFailure needs exec.Runner {
+	let copied = try runExec(c)
+	if copied.Status != 0 {
+		return RunFailure{Message: "copy of " + root + ": cp exit " + strconv.Itoa(copied.Status) + ": " + strings.TrimSpace(copied.Stderr)}
+	}
+}
+
+// runCopyWhole copies the whole tree at root into scratch (CopyCommand).
+func runCopyWhole(root string, scratch string) fails RunFailure needs fs.Files | exec.Runner {
 	let names = fs.Files.ReadDir(root) catch {
 	case fs.NotFound as nf:
 		return RunFailure{Message: nf.Path + ": not found"}
@@ -356,47 +372,129 @@ func RunInCopy(root string, argv []string, env ChildEnv) (bool, string) fails Ru
 	case fs.Failed as ff:
 		return RunFailure{Message: ff.Path + ": " + ff.Reason}
 	}
-	let hasGit = runHasGit(root)
-	let hasIndex = runHasIndex(root)
-	let scratch = try RunScratchDir(root)
 	let copy = CopyCommand(root, names, scratch)
 	if copy.Name != "" {
-		let copied = exec.Runner.Run(copy) catch {
-		case exec.NotFound as nf:
-			runDrop(scratch)
-			return RunFailure{Message: "exec: " + nf.Name + ": not found"}
-		case exec.Denied as dn:
-			runDrop(scratch)
-			return RunFailure{Message: "exec: " + dn.Name + ": permission denied"}
-		case exec.Failed as ff:
-			runDrop(scratch)
-			return RunFailure{Message: "exec: " + ff.Name + ": " + ff.Reason}
+		try runCopyWith(root, copy)
+	}
+}
+
+// runMkdir makes the folder path and its missing parents.
+func runMkdir(path string) fails RunFailure needs fs.Writes {
+	fs.Writes.MkdirAll(path) catch {
+	case fs.Denied as dn:
+		return RunFailure{Message: dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return RunFailure{Message: ff.Path + ": " + ff.Reason}
+	}
+}
+
+// runCopyReads copies what a step declared, and the tree's executable it
+// starts, into the folder tree, each at its own path: cp -a for the reads,
+// so a link stays a link and no file is a hard link to the tree's, and cp
+// -p for the executable, which follows a link to the program. A declared
+// .git folder is not copied: the child reads it through GIT_DIR.
+func runCopyReads(root string, tree string, inputs runInputs, env Map[string, string]) fails RunFailure needs fs.Files | fs.Writes | exec.Runner {
+	try runMkdir(tree)
+	let mut parents = []string{}
+	let mut groups = Map[string, []string]{}
+	for rel in inputs.Found {
+		if rel == ".git" && runHasGit(root) {
+			continue
 		}
-		if copied.Status != 0 {
-			runDrop(scratch)
-			return RunFailure{Message: "copy of " + root + ": cp exit " + strconv.Itoa(copied.Status) + ": " + strings.TrimSpace(copied.Stderr)}
+		let parent = filepath.Dir(rel)
+		let from = filepath.Join([]string{root, rel})
+		match groups.Get(parent) {
+		case option.Some{Value: froms}:
+			groups = groups.Put(parent, froms.Append(from))
+		case option.None:
+			parents = parents.Append(parent)
+			groups = groups.Put(parent, []string{from})
 		}
 	}
-	if hasIndex {
-		runCopyIndex(root, scratch) catch {
-		case RunFailure as f:
-			runDrop(scratch)
-			return f
+	for parent in parents {
+		let to = filepath.Join([]string{tree, parent})
+		try runMkdir(to)
+		match groups.Get(parent) {
+		case option.Some{Value: froms}:
+			try runCopyWith(root, exec.New("cp", slices.AppendAll([]string{"-a"}, froms).Append(to)).WithEnvFrom(env))
+		case option.None:
 		}
 	}
-	let res = exec.Runner.Run(CopyChild(root, hasGit, hasIndex, scratch, argv, env)) catch {
-	case exec.NotFound as nf:
+	if inputs.Executable == "" {
+		return
+	}
+	let program = filepath.Join([]string{tree, inputs.Executable})
+	let _ = fs.Files.Lstat(program) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		try runMkdir(filepath.Dir(program))
+		try runCopyWith(root, exec.New("cp", []string{"-p", filepath.Join([]string{root, inputs.Executable}), program}).WithEnvFrom(env))
+		return
+	}
+}
+
+// RunInCopy copies what step s reads of root into a scratch folder, runs
+// its command there through exec.Runner with env (CopyChild), removes the
+// copy and answers whether the child passed, its output and the digests of
+// its declared outputs. A step runs in a copy so that what it writes never
+// reaches the tree and its verdict is of the tree as it was keyed. A step
+// with no declared reads gets the whole tree (CopyCommand); one with
+// declared reads gets those alone, with a HOME and a TMPDIR beside them. It
+// fails when there is no command, the copy cannot be made or the child
+// cannot start.
+func RunInCopy(root string, s VerdictStep, inputs runInputs, env ChildEnv) (bool, string, []VerdictKeyPart) fails RunFailure needs fs.Files | fs.Writes | exec.Runner {
+	if s.Argv.Len() == 0 {
+		return RunFailure{Message: "no command"}
+	}
+	let scratch = try RunScratchDir(root)
+	let ran = runInScratch(root, scratch, s, inputs, env) catch {
+	case RunFailure as f:
 		runDrop(scratch)
-		return RunFailure{Message: "exec: " + nf.Name + ": not found"}
-	case exec.Denied as dn:
-		runDrop(scratch)
-		return RunFailure{Message: "exec: " + dn.Name + ": permission denied"}
-	case exec.Failed as ff:
-		runDrop(scratch)
-		return RunFailure{Message: "exec: " + ff.Name + ": " + ff.Reason}
+		return f
 	}
 	runDrop(scratch)
-	(res.Status == 0, res.Stdout + res.Stderr)
+	ran
+}
+
+// runInScratch is RunInCopy in the folder scratch, which its caller
+// removes. The child of a step with declared reads gets the tree's .git
+// only when the step declared it; else git finds no repository, and
+// GIT_CEILING_DIRECTORIES stops it from finding the .git the scratch
+// folder lies in.
+func runInScratch(root string, scratch string, s VerdictStep, inputs runInputs, env ChildEnv) (bool, string, []VerdictKeyPart) fails RunFailure needs fs.Files | fs.Writes | exec.Runner {
+	let declared = s.Paths.Len() > 0
+	let vars = env.Environ()
+	let tree = if declared { filepath.Join([]string{scratch, "tree"}) } else { scratch }
+	if declared {
+		try runCopyReads(root, tree, inputs, vars)
+	} else {
+		try runCopyWhole(root, tree)
+	}
+	let hasGit = runHasGit(root) && (!declared || slices.Contains(inputs.Found, ".git"))
+	let hasIndex = hasGit && runHasIndex(root)
+	if hasIndex {
+		try runCopyIndex(root, tree)
+	}
+	let mut child = CopyChild(root, hasGit, hasIndex, tree, s.Argv, env)
+	if declared {
+		let home = filepath.Join([]string{scratch, "home"})
+		let temp = filepath.Join([]string{scratch, "tmp"})
+		try runMkdir(home)
+		try runMkdir(temp)
+		child = child.WithEnv("HOME", home).WithEnv("TMPDIR", temp).WithEnv("GIT_CEILING_DIRECTORIES", scratch)
+	}
+	let res = try runExec(child)
+	let log = res.Stdout + res.Stderr
+	if res.Status != 0 {
+		return (false, log, []VerdictKeyPart{})
+	}
+	let mut fresh = Map[string, string]{}
+	let outputs = try runScan(tree, s.Outputs, vars, &fresh)
+	for p in outputs.Parts {
+		if strings.HasPrefix(p.Name, "missing ") {
+			return (false, "declared output " + strings.TrimPrefix(p.Name, "missing ") + " is missing after the run\n" + log, []VerdictKeyPart{})
+		}
+	}
+	(true, log, outputs.Parts)
 }
 
 // RunInCopyCopiesAsCpAndGitAnswers: the copy is one cp -a of every entry
@@ -549,6 +647,347 @@ func SnapshotParts(root string) []VerdictKeyPart needs fs.Files {
 	parts
 }
 
+// runInputs is what a step reads as its key's parts and, for a step with
+// declared reads, what its scratch folder holds: the declared entries the
+// tree has (Found) and the tree's file argv[0] names ("" for none).
+type runInputs {
+	Parts      []VerdictKeyPart,
+	Found      []string,
+	Executable string,
+}
+
+// runOutside reports whether the clean path p names no entry of the tree.
+func runOutside(p string) bool {
+	p == ".." || strings.HasPrefix(p, "/") || strings.HasPrefix(p, "../")
+}
+
+// runUnkeyed reports whether the entry name of a tree's top folder is no
+// input of "." (the whole tree): .git and a scratch copy.
+func runUnkeyed(name string) bool {
+	name == ".git" || strings.HasPrefix(name, ScratchPrefix)
+}
+
+// runDeclared is the declared paths, clean and sorted, without one that
+// lies below another. A path outside the tree is a failure.
+func runDeclared(paths []string) []string fails RunFailure {
+	let mut clean = []string{}
+	for p in paths {
+		let c = filepath.Clean(p)
+		if runOutside(c) {
+			return RunFailure{Message: "declared path " + p + " is outside the tree"}
+		}
+		clean = clean.Append(c)
+	}
+	runTops(clean)
+}
+
+// runTops is paths sorted, each once, without one that lies below another.
+func runTops(paths []string) []string {
+	let mut out = []string{}
+	for p in slices.Sort(paths) {
+		let (top, _) = strings.CutOrAll(p, "/")
+		let held = slices.Any(paths, func(dir string) bool {
+			p != dir && verdictUnder(p, dir) && !(dir == "." && runUnkeyed(top))
+		})
+		if !held && !slices.Contains(out, p) {
+			out = out.Append(p)
+		}
+	}
+	out
+}
+
+// runNames is the folder dir's listing without scratch copies.
+func runNames(dir string) []string fails RunFailure needs fs.Files {
+	let names = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound as nf:
+		return RunFailure{Message: nf.Path + ": not found"}
+	case fs.Denied as dn:
+		return RunFailure{Message: dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return RunFailure{Message: ff.Path + ": " + ff.Reason}
+	}
+	slices.Filter(names, func(n string) bool { !strings.HasPrefix(n, ScratchPrefix) })
+}
+
+// runGlob is the files and links of root that match pattern element by
+// element, as --affected matches a changed path; a folder is no match.
+func runGlob(root string, pattern string) []string needs fs.Files {
+	let mut at = []string{"."}
+	for element in strings.Split(pattern, "/") {
+		let mut next = []string{}
+		for dir in at {
+			let names = fs.Files.ReadDir(filepath.Join([]string{root, dir})) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				[]string{}
+			}
+			for n in names {
+				let hit = filepath.Match(element, n) catch {
+				case filepath.BadPattern:
+					false
+				}
+				if hit {
+					next = next.Append(filepath.Join([]string{dir, n}))
+				}
+			}
+		}
+		at = next
+	}
+	let mut out = []string{}
+	for p in at {
+		let info = fs.Files.Lstat(filepath.Join([]string{root, p})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		if !info.Dir {
+			out = out.Append(p)
+		}
+	}
+	out
+}
+
+// runLinkScript prints each of its arguments, links, and its target as
+// written, each ended by a NUL byte.
+let runLinkScript = "for p do printf '%s\\0' \"$p\"; readlink -n \"$p\" || exit 1; printf '\\0'; done"
+
+// runLinks is each symbolic link at or below the entries found of root,
+// by its path in root, and its target as written. The host's find and
+// readlink answer: fs.Files follows a link and cannot name its target.
+func runLinks(root string, found []string, env Map[string, string]) Map[string, string] fails RunFailure needs exec.Runner {
+	let mut links = Map[string, string]{}
+	if found.Len() == 0 {
+		return links
+	}
+	let mut args = []string{}
+	for p in found {
+		args = args.Append(filepath.Join([]string{root, p}))
+	}
+	let res = try runExec(exec.New("find", slices.AppendAll(args, []string{"-type", "l", "-exec", "sh", "-c", runLinkScript, "sh", "{}", "+"})).WithEnvFrom(env))
+	if res.Status != 0 {
+		return RunFailure{Message: "links of " + root + ": find exit " + strconv.Itoa(res.Status) + ": " + strings.TrimSpace(res.Stderr)}
+	}
+	let words = strings.Split(res.Stdout, "\x00")
+	let mut i = 0
+	for i+1 < words.Len() {
+		links = links.Put(strings.TrimPrefix(words[i], root+"/"), words[i+1])
+		i = i + 2
+	}
+	links
+}
+
+// runFileDigest is the digest of the file rel of root: its bytes, hashed
+// once for a table seen, and whether its owner may execute it.
+func runFileDigest(root string, rel string, seen mut Map[string, string]) string fails RunFailure needs fs.Files {
+	let path = filepath.Join([]string{root, rel})
+	let info = fs.Files.Stat(path) catch {
+	case fs.NotFound as nf:
+		return RunFailure{Message: nf.Path + ": not found"}
+	case fs.Denied as dn:
+		return RunFailure{Message: dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return RunFailure{Message: ff.Path + ": " + ff.Reason}
+	}
+	let mode = if (info.Perm/64)%2 == 1 { "+x" } else { "" }
+	match (*seen).Get(rel) {
+	case option.Some{Value: digest}:
+		return digest + mode
+	case option.None:
+	}
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound as nf:
+		return RunFailure{Message: nf.Path + ": not found"}
+	case fs.Denied as dn:
+		return RunFailure{Message: dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return RunFailure{Message: ff.Path + ": " + ff.Reason}
+	}
+	let digest = hex.Encode(sha256.Sum(text))
+	*seen = (*seen).Put(rel, digest)
+	digest + mode
+}
+
+// runScan reads the declared paths of root as key parts: a file by its
+// bytes and its executable bit, a symbolic link by its target as written,
+// a folder by its listing and everything below it, and a path the tree
+// does not hold as missing. seen is the run's table from a file's path to
+// the digest of its bytes, shared by the steps of one snapshot.
+func runScan(root string, paths []string, env Map[string, string], seen mut Map[string, string]) runInputs fails RunFailure needs fs.Files | exec.Runner {
+	let mut parts = []VerdictKeyPart{}
+	let mut found = []string{}
+	for p in try runDeclared(paths) {
+		if p == "." {
+			let names = slices.Filter(try runNames(root), func(n string) bool { !runUnkeyed(n) })
+			parts = parts.Append(VerdictKeyPart{Name: "dir ./", Digest: hex.Encode(sha256.Sum(strings.Join(names, "\n")))})
+			found = slices.AppendAll(found, names)
+			continue
+		}
+		if strings.Contains(p, "*") {
+			let hits = runGlob(root, p)
+			if hits.Len() == 0 {
+				parts = parts.Append(VerdictKeyPart{Name: "missing " + p, Digest: "-"})
+			}
+			found = slices.AppendAll(found, hits)
+			continue
+		}
+		let _ = fs.Files.Lstat(filepath.Join([]string{root, p})) catch {
+		case fs.NotFound:
+			parts = parts.Append(VerdictKeyPart{Name: "missing " + p, Digest: "-"})
+			continue
+		case fs.Denied as dn:
+			return RunFailure{Message: dn.Path + ": permission denied"}
+		case fs.Failed as ff:
+			return RunFailure{Message: ff.Path + ": " + ff.Reason}
+		}
+		found = found.Append(p)
+	}
+	found = runTops(found)
+	let links = try runLinks(root, found, env)
+	for top in found {
+		let walked = fs.Walk(filepath.Join([]string{root, top})) catch {
+		case fs.NotFound as nf:
+			return RunFailure{Message: nf.Path + ": not found"}
+		case fs.Denied as dn:
+			return RunFailure{Message: dn.Path + ": permission denied"}
+		case fs.Failed as ff:
+			return RunFailure{Message: ff.Path + ": " + ff.Reason}
+		}
+		for path in walked {
+			let rel = strings.TrimPrefix(path, root+"/")
+			if strings.HasPrefix(rel, ".git/"+ScratchPrefix) {
+				continue
+			}
+			match links.Get(rel) {
+			case option.Some{Value: target}:
+				parts = parts.Append(VerdictKeyPart{Name: "link " + rel, Digest: hex.Encode(sha256.Sum(target))})
+				continue
+			case option.None:
+			}
+			let info = fs.Files.Lstat(path) catch {
+			case fs.NotFound as nf:
+				return RunFailure{Message: nf.Path + ": not found"}
+			case fs.Denied as dn:
+				return RunFailure{Message: dn.Path + ": permission denied"}
+			case fs.Failed as ff:
+				return RunFailure{Message: ff.Path + ": " + ff.Reason}
+			}
+			if info.Dir {
+				parts = parts.Append(VerdictKeyPart{Name: "dir " + rel + "/", Digest: hex.Encode(sha256.Sum(strings.Join(try runNames(path), "\n")))})
+			} else {
+				parts = parts.Append(VerdictKeyPart{Name: "file " + rel, Digest: try runFileDigest(root, rel, seen)})
+			}
+		}
+	}
+	runInputs{Parts: parts, Found: found, Executable: ""}
+}
+
+// runExecutable is the path in root of the file argv0 names, or "" when it
+// names none: a bare name is looked up on PATH, not in the tree.
+func runExecutable(root string, argv0 string) string needs fs.Files {
+	let rel = filepath.Clean(strings.TrimPrefix(argv0, root+"/"))
+	if !strings.Contains(argv0, "/") || runOutside(rel) {
+		return ""
+	}
+	let info = fs.Files.Stat(filepath.Join([]string{root, rel})) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ""
+	}
+	if info.Dir { "" } else { rel }
+}
+
+// runKeyEnv is env without what is no input of a step: the core count
+// this run gives it (GOMAXPROCS) and, for a step with declared reads, the
+// host's HOME and TMPDIR, which its child does not get.
+func runKeyEnv(env ChildEnv, declared bool) ChildEnv {
+	let drop = if declared { []string{"GOMAXPROCS", "HOME", "TMPDIR"} } else { []string{"GOMAXPROCS"} }
+	ChildEnv{Entries: slices.Filter(env.Entries, func(kv string) bool {
+		!slices.Any(drop, func(name string) bool { strings.HasPrefix(kv, name+"=") || kv == "\x00unset "+name })
+	})}
+}
+
+// runRootNames are the files of the tree's root a tool finds when it
+// searches the parents of its folder, which the scratch folder lies below:
+// a child reads them undeclared, so they are in the key of every step. The
+// list goes when the scratch folder leaves the tree
+// (TASK-SCRATCH-FOLDER-LEAVES-THE-TREE).
+let runRootNames = []string{"ergo.work", "ergo.mod", "go.mod", "go.sum", "go.work"}
+
+// runRootParts is runRootNames of root as key parts, an absent one as "-",
+// so that creating it moves the key.
+func runRootParts(root string, seen mut Map[string, string]) []VerdictKeyPart fails RunFailure needs fs.Files {
+	let mut parts = []VerdictKeyPart{}
+	for name in runRootNames {
+		let _ = fs.Files.Stat(filepath.Join([]string{root, name})) catch {
+		case fs.NotFound:
+			parts = parts.Append(VerdictKeyPart{Name: "root file " + name, Digest: "-"})
+			continue
+		case fs.Denied as dn:
+			return RunFailure{Message: dn.Path + ": permission denied"}
+		case fs.Failed as ff:
+			return RunFailure{Message: ff.Path + ": " + ff.Reason}
+		}
+		parts = parts.Append(VerdictKeyPart{Name: "root file " + name, Digest: try runFileDigest(root, name, seen)})
+	}
+	parts
+}
+
+// runCommandKey is the parts of a step's key that are no read of the tree:
+// its command, its environment (runKeyEnv) and, for a step with declared
+// reads, the system and the processor it runs on.
+func runCommandKey(s VerdictStep, env ChildEnv, host os.Platform) []VerdictKeyPart {
+	let declared = s.Paths.Len() > 0
+	let mut parts = CommandParts(s.Argv, runKeyEnv(env, declared))
+	if declared {
+		parts = parts.Append(VerdictKeyPart{Name: "platform", Digest: hex.Encode(sha256.Sum(host.OS + "/" + host.Arch))})
+	}
+	parts
+}
+
+// runInputsOf is the inputs of step s as the tree at root now holds them:
+// for a step with declared reads, those, the tree's file its command
+// starts and the root's files a tool climbs to (runRootNames); for one with
+// none, the whole tree (SnapshotParts), which holds them all.
+func runInputsOf(root string, s VerdictStep, env ChildEnv, seen mut Map[string, string]) runInputs fails RunFailure needs fs.Files | exec.Runner {
+	let mut parts = runCommandKey(s, env, os.Current())
+	if s.Paths.Len() == 0 {
+		return runInputs{Parts: slices.AppendAll(parts, SnapshotParts(root)), Found: []string{}, Executable: ""}
+	}
+	let program = if s.Argv.Len() > 0 { runExecutable(root, s.Argv[0]) } else { "" }
+	if program != "" {
+		parts = parts.Append(VerdictKeyPart{Name: "executable " + program, Digest: try runFileDigest(root, program, seen)})
+	}
+	let reads = try runScan(root, s.Paths, env.Environ(), seen)
+	let climbed = try runRootParts(root, seen)
+	runInputs{Parts: slices.AppendAll(slices.AppendAll(parts, reads.Parts), climbed), Found: reads.Found, Executable: program}
+}
+
+// runOutputsMoved is "" when the tree at root holds each output of s with
+// the digest the stored pass text keeps, else the first one that moved.
+func runOutputsMoved(root string, s VerdictStep, env ChildEnv, stored string, seen mut Map[string, string]) string needs fs.Files | exec.Runner {
+	if s.Outputs.Len() == 0 {
+		return ""
+	}
+	let now = runScan(root, s.Outputs, env.Environ(), seen) catch {
+	case RunFailure as f:
+		return "output: " + f.Message
+	}
+	let (_, kept) = strings.CutOrAll(stored, "\n")
+	if VerdictEncodeParts(now.Parts) == kept {
+		return ""
+	}
+	let (before, after) = strings.CutOrAll(VerdictWhy(kept, true, now.Parts), "input ")
+	before + "output " + after
+}
+
+// runStepKey names step s in one run and for --why: its ID, and its
+// declared paths and outputs when it has any, since one command over other
+// reads is another step.
+func runStepKey(s VerdictStep) string {
+	let stepID = VerdictStepID(s.Verb, s.Member)
+	if s.Paths.Len() == 0 && s.Outputs.Len() == 0 {
+		return stepID
+	}
+	stepID + "\x00reads " + strings.Join(s.Paths, "\x00") + "\x00outputs " + strings.Join(s.Outputs, "\x00")
+}
+
 // runStoreRead reads key from the run's own entries, else from the
 // disk store under cache/task/verdicts when cache is not empty.
 func runStoreRead(cache string, mem Map[string, string], key string) option.Option[string] needs fs.Files {
@@ -601,10 +1040,22 @@ func CommandParts(argv []string, env ChildEnv) []VerdictKeyPart {
 // it unless mode is fresh, a failure is never kept, and --affected keeps
 // the steps VerdictAffected selects (steps with a changed read or no
 // reads, and every dependent) while marking the others unaffected.
+//
+// A step with declared reads is keyed by them alone and runs in a folder
+// that holds only them, so a relative read of any other path fails in the
+// child. The scratch folder lies in the tree, so a tool that searches its
+// parent folders finds the tree's root: the files of runRootNames are in
+// the key. An absolute path into the tree, or a climb to any other file of
+// it, is not caught and not keyed until the scratch folder leaves the tree
+// (TASK-SCRATCH-FOLDER-LEAVES-THE-TREE). Its reads are digested again
+// after the child exits, and a pass whose reads moved meanwhile is not
+// kept. A pass keeps the digests of the step's declared outputs and
+// replays only while the tree holds them. No step's key holds jobs.
 func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []VerdictStep, mode VerdictMode) VerdictReport needs fs.Files | fs.Writes | exec.Runner {
 	let mut rep = VerdictReport{Steps: []VerdictResult{}}
 	let mut done = Map[string, VerdictResult]{}
 	let mut mem = Map[string, string]{}
+	let mut seen = Map[string, string]{}
 	let mut sels = []VerdictSelection{}
 	if mode.Affected {
 		sels = VerdictAffected(steps, mode.Changed)
@@ -612,7 +1063,7 @@ func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []
 	for i in 0..steps.Len() {
 		let s = steps[i]
 		let affWhy = if mode.Affected { sels[i].Why } else { "" }
-		let stepID = VerdictStepID(s.Verb, s.Member)
+		let stepID = runStepKey(s)
 		let blocked = VerdictBlocked(s.After, rep.Steps, mode.Fresh)
 		if blocked != "" {
 			rep.Steps = rep.Steps.Append(VerdictResult{
@@ -633,11 +1084,6 @@ func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []
 		case option.None:
 		}
 		let env = StatedEnv(hostEnv, s.EnvNames, []string{"GOMAXPROCS=" + strconv.Itoa(jobs)})
-		let mut parts = CommandParts(s.Argv, env)
-		for p in SnapshotParts(root) {
-			parts = parts.Append(p)
-		}
-		let contentKey = VerdictKey(stepID, parts)
 		let mut res = VerdictResult{
 			Task:      s.Task, Step: s.Verb, Member: s.Member, Verdict: "", Replay: "",
 			Why:       "", AffectedWhy: affWhy, Class: s.Class, Ms: 0, Log: "", Seed: "", Contradicted: false,
@@ -649,15 +1095,29 @@ func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []
 			rep.Steps = rep.Steps.Append(res)
 			continue
 		}
+		let inputs = runInputsOf(root, s, env, &seen) catch {
+		case RunFailure as f:
+			res.Verdict = "fail"
+			res.Replay = "miss"
+			res.First = f.Message
+			res.Log = RunWriteLog(cache, s, stepID, f.Message)
+			done = done.Put(stepID, res)
+			rep.Steps = rep.Steps.Append(res)
+			continue
+		}
+		let parts = inputs.Parts
+		let contentKey = VerdictKey(stepID, parts)
 		let mut kept = false
 		let mut keptLog = ""
+		let mut moved = ""
 		match runStoreRead(cache, mem, contentKey) {
 		case option.Some[string] as hit:
-			kept = true
-			let trimmed = strings.TrimSuffix(hit.Value, "\n")
-			if strings.HasPrefix(trimmed, "pass ") {
-				keptLog = strings.TrimPrefix(trimmed, "pass ")
+			let (line, _) = strings.CutOrAll(hit.Value, "\n")
+			keptLog = strings.TrimPrefix(line, "pass ")
+			if !mode.Fresh {
+				moved = runOutputsMoved(root, s, env, hit.Value, &seen)
 			}
+			kept = moved == ""
 		case option.None:
 		}
 		if kept && !mode.Fresh {
@@ -670,6 +1130,8 @@ func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []
 		}
 		if kept {
 			res.Why = "--fresh"
+		} else if moved != "" {
+			res.Why = moved
 		} else {
 			let lastOpt = runStoreRead(cache, mem, VerdictLastKey(root, stepID))
 			let mut lastOk = false
@@ -683,17 +1145,17 @@ func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []
 			res.Why = VerdictWhy(lastText, lastOk, parts)
 		}
 		res.Replay = "miss"
-		let (pass1, log1) = RunInCopy(root, s.Argv, env) catch {
+		let (pass1, log1, outputs1) = RunInCopy(root, s, inputs, env) catch {
 		case RunFailure as f:
-			(false, f.Message)
+			(false, f.Message, []VerdictKeyPart{})
 		}
 		let mut pass = pass1
 		let mut log = log1
 		let mut flaky = false
 		if !pass && s.Retry {
-			let (pass2, log2) = RunInCopy(root, s.Argv, env) catch {
+			let (pass2, log2, _) = RunInCopy(root, s, inputs, env) catch {
 			case RunFailure as f:
-				(false, f.Message)
+				(false, f.Message, []VerdictKeyPart{})
 			}
 			log = log1 + "\n--- retry ---\n" + log2
 			pass = pass2
@@ -711,19 +1173,30 @@ func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []
 		if res.Verdict != "pass" {
 			res.First = runFirstLine(log)
 		}
+		seen = Map[string, string]{}
+		let now = runInputsOf(root, s, env, &seen) catch {
+		case RunFailure as f:
+			runInputs{Parts: []VerdictKeyPart{VerdictKeyPart{Name: "unread: " + f.Message, Digest: "-"}}, Found: []string{}, Executable: ""}
+		}
+		let nowKey = VerdictKey(stepID, now.Parts)
+		// A declared read that moved while the child ran: its pass is of
+		// neither tree. The next run names the part from the parts keyed.
+		let stale = s.Paths.Len() > 0 && nowKey != contentKey
+		if stale {
+			log = log + "\nthis run is not kept: " + VerdictWhy(VerdictEncodeParts(parts), true, now.Parts) + " while the step ran\n"
+		}
 		let logPath = RunWriteLog(cache, s, contentKey, log)
 		res.Log = logPath
-		let mut nowParts = CommandParts(s.Argv, env)
-		for p in SnapshotParts(root) {
-			nowParts = nowParts.Append(p)
-		}
-		let nowKey = VerdictKey(stepID, nowParts)
 		let lastKey = VerdictLastKey(root, stepID)
-		runStorePut(cache, lastKey, VerdictEncodeParts(nowParts))
-		mem = mem.Put(lastKey, VerdictEncodeParts(nowParts))
+		let last = VerdictEncodeParts(if stale { parts } else { now.Parts })
+		runStorePut(cache, lastKey, last)
+		mem = mem.Put(lastKey, last)
 		if res.Verdict == "pass" {
-			runStorePut(cache, nowKey, "pass "+logPath+"\n")
-			mem = mem.Put(nowKey, "pass "+logPath+"\n")
+			if !stale {
+				let text = "pass " + logPath + "\n" + (if outputs1.Len() == 0 { "" } else { VerdictEncodeParts(outputs1) })
+				runStorePut(cache, nowKey, text)
+				mem = mem.Put(nowKey, text)
+			}
 		} else if res.Verdict == "flaky" {
 		} else {
 			res.Contradicted = kept && mode.Fresh
@@ -732,4 +1205,188 @@ func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []
 		rep.Steps = rep.Steps.Append(res)
 	}
 	rep
+}
+
+// runLaw is the world of the law below: the memory tree and its links (a
+// path's target; the memory file system holds none). It is the law's
+// exec.Runner: it answers the runner's find and cp over the tree and plays
+// the program bin/tool.
+type runLaw {
+	Mem   fstest.Memory,
+	Links sync.Ref[Map[string, string]],
+} implements exec.Runner
+
+// runLawCopy copies the file or folder from to the path to.
+func runLawCopy(from string, to string) fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
+	for p in try fs.Walk(from) {
+		let at = to + strings.TrimPrefix(p, from)
+		let info = try fs.Files.Lstat(p)
+		if info.Dir {
+			try fs.Writes.MkdirAll(at)
+		} else {
+			try fs.Writes.WriteFileMode(at, try fs.Files.ReadFile(p), runMode(info.Perm))
+		}
+	}
+}
+
+// runLawChild plays c: cp and find as the host's, and bin/tool VERB PATH,
+// which reads PATH in its folder ("read"), writes it there ("write"),
+// writes the tree's own file as another program would ("edit"), or
+// passes only when git or its own HOME is there ("git", "home").
+func runLawChild(c exec.Command) bool fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
+	if c.Name == "cp" {
+		let to = c.Args[c.Args.Len()-1]
+		for from in c.Args[1 : c.Args.Len()-1] {
+			try runLawCopy(from, if c.Args[0] == "-a" { filepath.Join([]string{to, filepath.Base(from)}) } else { to })
+		}
+		return true
+	}
+	let path = filepath.Join([]string{c.Dir, c.Args[1]})
+	if c.Args[0] == "read" {
+		let _ = try fs.Files.ReadFile(path)
+	} else if c.Args[0] == "write" {
+		try fs.Writes.WriteFile(path, "made")
+	} else if c.Args[0] == "edit" {
+		try fs.Writes.WriteFile("/ws/"+c.Args[1], "edited")
+	} else if c.Args[0] == "git" {
+		return c.Env.Get("GIT_DIR") == (option.Some[string]{Value: "/ws/.git"})
+	} else {
+		return c.Env.Get("HOME") == (option.Some[string]{Value: filepath.Join([]string{filepath.Dir(c.Dir), "home"})})
+	}
+	true
+}
+
+// runLawFound is what find prints for c: each link below a folder it names.
+func runLawFound(r runLaw, c exec.Command) string {
+	let mut out = ""
+	for path, target in r.Links.Get() {
+		if slices.Any(c.Args, func(top string) bool { strings.HasPrefix(top, "/") && verdictUnder(path, top) }) {
+			out = out + path + "\x00" + target + "\x00"
+		}
+	}
+	out
+}
+
+func Run(r runLaw, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	if c.Name == "find" {
+		return exec.Result{Status: 0, Stdout: r.runLawFound(c), Stderr: ""}
+	}
+	let passed = with context { fs.Files: r.Mem, fs.Writes: r.Mem } {
+		runLawChild(c) catch {
+		case fs.NotFound as nf:
+			return exec.Result{Status: 1, Stdout: "", Stderr: nf.Path + ": not found"}
+		case fs.Denied | fs.Failed:
+			return exec.Result{Status: 1, Stdout: "", Stderr: "failed"}
+		}
+	}
+	exec.Result{Status: if passed { 0 } else { 1 }, Stdout: "", Stderr: ""}
+}
+
+func Start(r runLaw, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	exec.Ended(try r.Run(c), s)
+}
+
+func Env(_ runLaw) Map[string, string] { Map[string, string]{} }
+
+// runLawStep is the step bin/tool VERB PATH with its declared reads and
+// outputs.
+func runLawStep(verb string, path string, reads []string, outputs []string) VerdictStep {
+	VerdictStep{
+		Task:    "t", Verb: verb + " " + path, Member: ".", Class: "derived",
+		Argv:    []string{"bin/tool", verb, path}, EnvNames: []string{}, Paths: reads,
+		Outputs: outputs, Retry: false, After: []int{},
+	}
+}
+
+// runLawRun runs steps over r's tree with --jobs jobs and answers each
+// step's result. The host's HOME is named after jobs when the steps declare
+// reads: it is in the key of a step that declares none.
+func runLawRun(r runLaw, jobs int, steps []VerdictStep) []VerdictResult {
+	let home = if steps[0].Paths.Len() == 0 { "/home" } else { "/home/\(jobs)" }
+	with context { fs.Files: r.Mem, fs.Writes: r.Mem, exec.Runner: r } {
+		RunVerdicts("/ws", "/cache", []string{"PATH=/bin", "HOME=" + home}, jobs, steps, VerdictMode{Fresh: false, Affected: false, Changed: []string{}}).Steps
+	}
+}
+
+// runLawSays reports whether step s passes with the replay and why given.
+func runLawSays(r runLaw, jobs int, s VerdictStep, replay string, why string) bool {
+	let got = r.runLawRun(jobs, []VerdictStep{s})[0]
+	got.Verdict == "pass" && got.Replay == replay && got.Why == why
+}
+
+// TaskRunVerdictsReplaysUnrelatedEditAndFailsUndeclaredRead: a step with
+// declared reads replays its pass after an edit of any other file, with
+// another --jobs and under another HOME, and runs again, naming the part,
+// when the root's ergo.work, which its tool climbs to, appeared or moved, or
+// when a declared file's bytes or executable bit, a declared link's
+// target, a file below a declared folder or the tree's program it starts
+// moved; the key holds the platform. Its child finds no path it did not
+// declare, gets a HOME of its own, and git only when .git is declared. A
+// read that moves while the step runs leaves no pass, and a step passes
+// and replays only with its declared outputs there. A step with no
+// declared reads replays with another --jobs too.
+law TaskRunVerdictsReplaysUnrelatedEditAndFailsUndeclaredRead(n uint8) {
+	let mem = fstest.NewMemory()
+	let links = sync.NewRef[Map[string, string]](Map[string, string]{"/ws/ln": "in.txt"})
+	let r = runLaw{Mem: mem, Links: links}
+	let jobs = int(n) + 1
+	try mem.MkdirAll("/ws/src")
+	try mem.MkdirAll("/ws/bin")
+	try mem.MkdirAll("/ws/.git")
+	try mem.WriteFile("/ws/.git/HEAD", "ref")
+	try mem.WriteFile("/ws/in.txt", "v0")
+	try mem.WriteFile("/ws/other.txt", "v0")
+	try mem.WriteFile("/ws/ln", "")
+	try mem.WriteFile("/ws/src/a.txt", "v0")
+	try mem.WriteFile("/ws/bin/tool", "v0")
+
+	let s = runLawStep("read", "in.txt", []string{"in.txt", "ln", "src"}, []string{})
+	assert r.runLawSays(jobs, s, "miss", "no stored last run")
+	try mem.WriteFile("/ws/other.txt", "edited \(n)")
+	assert r.runLawSays(jobs, s, "hit", "")
+	assert r.runLawSays(jobs+1, s, "hit", "")
+	for text in []string{"version 3\n", "version 3\n\n"} {
+		try mem.WriteFile("/ws/ergo.work", text)
+		assert r.runLawSays(jobs, s, "miss", "input root file ergo.work changed")
+		assert r.runLawSays(jobs+1, s, "hit", "")
+	}
+	try mem.Chmod("/ws/in.txt", fs.SharedDir())
+	assert r.runLawSays(jobs, s, "miss", "input file in.txt changed")
+	try mem.WriteFile("/ws/in.txt", "v1")
+	assert r.runLawSays(jobs, s, "miss", "input file in.txt changed")
+	links.Set(Map[string, string]{"/ws/ln": "other.txt"})
+	assert r.runLawSays(jobs, s, "miss", "input link ln changed")
+	try mem.WriteFile("/ws/src/a.txt", "v1")
+	assert r.runLawSays(jobs, s, "miss", "input file src/a.txt changed")
+	try mem.WriteFile("/ws/bin/tool", "v1")
+	assert r.runLawSays(jobs, s, "miss", "input executable bin/tool changed")
+	let env = ChildEnv{Entries: []string{}}
+	assert runCommandKey(s, env, os.Platform{OS: "linux", Arch: "amd64"}) != runCommandKey(s, env, os.Platform{OS: "darwin", Arch: "arm64"})
+
+	let undeclared = r.runLawRun(jobs, []VerdictStep{runLawStep("read", "other.txt", []string{"in.txt"}, []string{})})[0]
+	assert undeclared.Verdict == "fail" && strings.HasSuffix(undeclared.First, "/other.txt: not found")
+	let own = r.runLawRun(jobs, []VerdictStep{
+		runLawStep("git", ".", []string{"in.txt"}, []string{}),
+		runLawStep("git", ".", []string{".git"}, []string{}),
+		runLawStep("home", ".", []string{"in.txt"}, []string{}),
+	})
+	assert own[0].Verdict == "fail" && own[1].Verdict == "pass" && own[2].Verdict == "pass"
+
+	let edits = runLawStep("edit", "in.txt", []string{"in.txt"}, []string{})
+	assert r.runLawSays(jobs, edits, "miss", "no stored last run")
+	assert r.runLawSays(jobs, edits, "miss", "input file in.txt changed")
+	assert r.runLawSays(jobs, edits, "hit", "")
+
+	let forgets = r.runLawRun(jobs, []VerdictStep{runLawStep("read", "in.txt", []string{"in.txt"}, []string{"out.txt"})})[0]
+	assert forgets.Verdict == "fail" && forgets.First == "declared output out.txt is missing after the run"
+	let makes = runLawStep("write", "out.txt", []string{"in.txt"}, []string{"out.txt"})
+	assert r.runLawSays(jobs, makes, "miss", "no stored last run")
+	assert r.runLawSays(jobs, makes, "miss", "new output missing out.txt")
+	try mem.WriteFile("/ws/out.txt", "made")
+	assert r.runLawSays(jobs, makes, "hit", "")
+
+	let whole = runLawStep("read", "other.txt", []string{}, []string{})
+	assert r.runLawSays(jobs, whole, "miss", "no stored last run")
+	assert r.runLawSays(jobs+1, whole, "hit", "")
+	true
 }

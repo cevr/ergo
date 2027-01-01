@@ -1069,7 +1069,7 @@ func taskRunArm(rest []string, opts taskOpts, workDir string, environ []string, 
 	}
 	let mut steps = []task.VerdictStep{}
 	for p in plan {
-		steps = steps.Append(task.VerdictStep{Task: p.Task, Verb: p.Verb, Member: ".", Class: "derived", Argv: p.Argv, EnvNames: p.EnvNames, Paths: p.Reads, Retry: false, After: p.After})
+		steps = steps.Append(task.VerdictStep{Task: p.Task, Verb: p.Verb, Member: ".", Class: "derived", Argv: p.Argv, EnvNames: p.EnvNames, Paths: p.Reads, Outputs: []string{}, Retry: false, After: p.After})
 	}
 	let rep = task.RunVerdicts(root, tooling.Cache, environ, opts.Jobs, steps, mode)
 	if taskRunReport(taskName, rep, opts.Fresh, opts.Json, opts.Why) {
