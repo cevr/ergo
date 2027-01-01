@@ -1,0 +1,2874 @@
+{
+ "schema": 11,
+ "page_size": 4096,
+ "page_count": 39379,
+ "freelist": 0,
+ "journal": "wal",
+ "tables": {
+  "closes": {
+   "rows": 704,
+   "bytes": 520192,
+   "pages": 127,
+   "columns": {
+    "kind": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": 7.9,
+     "max_bytes": 8,
+     "null_share": 0,
+     "distinct": 2
+    },
+    "key": {
+     "type": "TEXT",
+     "pk": 2,
+     "mean_bytes": 3.1,
+     "max_bytes": 27,
+     "null_share": 0,
+     "distinct": 704
+    },
+    "close_kind": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 4.1,
+     "max_bytes": 10,
+     "null_share": 0,
+     "distinct": 4
+    },
+    "reason": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 560.7,
+     "max_bytes": 4979,
+     "null_share": 0,
+     "distinct": 673
+    },
+    "closed_by": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "closed_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 629
+    },
+    "repo": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 6.9,
+     "max_bytes": 8,
+     "null_share": 0,
+     "distinct": 2
+    }
+   }
+  },
+  "commands": {
+   "rows": 39997,
+   "bytes": 36995072,
+   "pages": 9032,
+   "columns": {
+    "command_id": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": 72.6,
+     "max_bytes": 131,
+     "null_share": 0,
+     "distinct": 39997
+    },
+    "actor": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 19.5,
+     "max_bytes": 50,
+     "null_share": 0,
+     "distinct": 146
+    },
+    "at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 20598
+    },
+    "payload_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 650.5,
+     "max_bytes": 23226,
+     "null_share": 0,
+     "distinct": 39558
+    },
+    "payload_digest": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 64,
+     "max_bytes": 64,
+     "null_share": 0,
+     "distinct": 39558
+    }
+   }
+  },
+  "commitments": {
+   "rows": 0,
+   "bytes": 4096,
+   "pages": 1,
+   "columns": {
+    "id": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "title": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "kind": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "status": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "owner": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "lane": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "landed_sha": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "decision_note": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "created_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "updated_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "repo": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "run": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "meta_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "refs_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    }
+   }
+  },
+  "decisions": {
+   "rows": 8,
+   "bytes": 4096,
+   "pages": 1,
+   "columns": {
+    "repo": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": 8,
+     "max_bytes": 8,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "run": {
+     "type": "TEXT",
+     "pk": 2,
+     "mean_bytes": 7,
+     "max_bytes": 7,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "id": {
+     "type": "TEXT",
+     "pk": 3,
+     "mean_bytes": 10.3,
+     "max_bytes": 12,
+     "null_share": 0,
+     "distinct": 8
+    },
+    "category": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 6,
+     "max_bytes": 6,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "scope": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 4,
+     "max_bytes": 4,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "unit_id": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": 1,
+     "distinct": 0
+    },
+    "title": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 10.3,
+     "max_bytes": 12,
+     "null_share": 0,
+     "distinct": 8
+    },
+    "body": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 232.8,
+     "max_bytes": 262,
+     "null_share": 0,
+     "distinct": 8
+    },
+    "status": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 4,
+     "max_bytes": 4,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "supersedes": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": 1,
+     "distinct": 0
+    },
+    "actor": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 4,
+     "max_bytes": 4,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "created_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "owner": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 4,
+     "max_bytes": 4,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "review_by": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "refs_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": 1,
+     "distinct": 0
+    }
+   }
+  },
+  "documents": {
+   "rows": 686,
+   "bytes": 2850816,
+   "pages": 696,
+   "columns": {
+    "repo": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": 5.2,
+     "max_bytes": 8,
+     "null_share": 0,
+     "distinct": 3
+    },
+    "run": {
+     "type": "TEXT",
+     "pk": 2,
+     "mean_bytes": 7.8,
+     "max_bytes": 17,
+     "null_share": 0,
+     "distinct": 19
+    },
+    "unit_id": {
+     "type": "TEXT",
+     "pk": 3,
+     "mean_bytes": 0.2,
+     "max_bytes": 32,
+     "null_share": 0,
+     "distinct": 9
+    },
+    "name": {
+     "type": "TEXT",
+     "pk": 4,
+     "mean_bytes": 29.5,
+     "max_bytes": 73,
+     "null_share": 0,
+     "distinct": 591
+    },
+    "revision": {
+     "type": "INTEGER",
+     "pk": 5,
+     "mean_bytes": 1,
+     "max_bytes": 1,
+     "null_share": 0,
+     "distinct": 3
+    },
+    "digest": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 64,
+     "max_bytes": 64,
+     "null_share": 0,
+     "distinct": 638
+    },
+    "bytes": {
+     "type": "INTEGER",
+     "pk": 0,
+     "mean_bytes": 3.5,
+     "max_bytes": 5,
+     "null_share": 0,
+     "distinct": 392
+    },
+    "author": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 19.5,
+     "max_bytes": 50,
+     "null_share": 0,
+     "distinct": 143
+    },
+    "at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 686
+    },
+    "body": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 3622.8,
+     "max_bytes": 22933,
+     "null_share": 0,
+     "distinct": 638
+    }
+   }
+  },
+  "edges": {
+   "rows": 0,
+   "bytes": 4096,
+   "pages": 1,
+   "columns": {
+    "repo": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "run": {
+     "type": "TEXT",
+     "pk": 2,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "subject": {
+     "type": "TEXT",
+     "pk": 3,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "on_kind": {
+     "type": "TEXT",
+     "pk": 4,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "ref": {
+     "type": "TEXT",
+     "pk": 5,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "until": {
+     "type": "TEXT",
+     "pk": 6,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "why": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "next": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "since": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "met_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "met_by": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    }
+   }
+  },
+  "event_log": {
+   "rows": 6419,
+   "bytes": 2093056,
+   "pages": 511,
+   "columns": {
+    "id": {
+     "type": "INTEGER",
+     "pk": 1,
+     "mean_bytes": 3.8,
+     "max_bytes": 4,
+     "null_share": 0,
+     "distinct": 6419
+    },
+    "repo": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 7.3,
+     "max_bytes": 8,
+     "null_share": 0,
+     "distinct": 2
+    },
+    "run": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 9.8,
+     "max_bytes": 17,
+     "null_share": 0,
+     "distinct": 12
+    },
+    "kind": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 8.8,
+     "max_bytes": 13,
+     "null_share": 0,
+     "distinct": 3
+    },
+    "unit_id": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 17.1,
+     "max_bytes": 64,
+     "null_share": 0.1153,
+     "distinct": 915
+    },
+    "summary": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 117.4,
+     "max_bytes": 161,
+     "null_share": 0,
+     "distinct": 2570
+    },
+    "actor": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "created_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 5387
+    },
+    "source_key": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 95.8,
+     "max_bytes": 100,
+     "null_share": 0,
+     "distinct": 6419
+    }
+   }
+  },
+  "events": {
+   "rows": 82007,
+   "bytes": 95907840,
+   "pages": 23415,
+   "columns": {
+    "seq": {
+     "type": "INTEGER",
+     "pk": 1,
+     "mean_bytes": 4.9,
+     "max_bytes": 5,
+     "null_share": 0,
+     "distinct": 82007
+    },
+    "command_id": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 71.7,
+     "max_bytes": 131,
+     "null_share": 0,
+     "distinct": 39997
+    },
+    "payload_digest": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 64,
+     "max_bytes": 64,
+     "null_share": 0,
+     "distinct": 39558
+    },
+    "event_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 868.8,
+     "max_bytes": 23393,
+     "null_share": 0,
+     "distinct": 82006
+    }
+   }
+  },
+  "hand_backs": {
+   "rows": 0,
+   "bytes": 4096,
+   "pages": 1,
+   "columns": {
+    "repo": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "run": {
+     "type": "TEXT",
+     "pk": 2,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "unit_id": {
+     "type": "TEXT",
+     "pk": 3,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "role": {
+     "type": "TEXT",
+     "pk": 4,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "round": {
+     "type": "INTEGER",
+     "pk": 5,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "verdict": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "document": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "session_id": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "head": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "routing": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "routed_by": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "routed_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "why": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "recorded_by": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "recorded_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "refs_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    }
+   }
+  },
+  "land_queue": {
+   "rows": 0,
+   "bytes": 4096,
+   "pages": 1,
+   "columns": {
+    "repo": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "head": {
+     "type": "TEXT",
+     "pk": 2,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "run": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "branch": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "what": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "checks_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "state": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "landing": {
+     "type": "INTEGER",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "moved_by": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "moved_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "why": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    }
+   }
+  },
+  "landings": {
+   "rows": 0,
+   "bytes": 4096,
+   "pages": 1,
+   "columns": {
+    "repo": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "run": {
+     "type": "TEXT",
+     "pk": 2,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "landing_number": {
+     "type": "INTEGER",
+     "pk": 3,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "group_id": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "head": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "tips_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "summary": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "log_path": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "landed_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "base_head": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "coverage_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    }
+   }
+  },
+  "lanes": {
+   "rows": 0,
+   "bytes": 4096,
+   "pages": 1,
+   "columns": {
+    "host": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "path": {
+     "type": "TEXT",
+     "pk": 2,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "repo": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "branch": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "head": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "ahead": {
+     "type": "INTEGER",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "uncommitted": {
+     "type": "INTEGER",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "run": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "unit_id": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "session_id": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "activity": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "reported_by": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "reported_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "on_main": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    }
+   }
+  },
+  "project_paths": {
+   "rows": 0,
+   "bytes": 4096,
+   "pages": 1,
+   "columns": {
+    "key": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "host": {
+     "type": "TEXT",
+     "pk": 2,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "path": {
+     "type": "TEXT",
+     "pk": 3,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "seq": {
+     "type": "INTEGER",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    }
+   }
+  },
+  "projects": {
+   "rows": 5,
+   "bytes": 4096,
+   "pages": 1,
+   "columns": {
+    "key": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": 5.8,
+     "max_bytes": 8,
+     "null_share": 0,
+     "distinct": 5
+    },
+    "remote": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 22,
+     "max_bytes": 24,
+     "null_share": 0,
+     "distinct": 5
+    }
+   }
+  },
+  "questions": {
+   "rows": 698,
+   "bytes": 1662976,
+   "pages": 406,
+   "columns": {
+    "id": {
+     "type": "INTEGER",
+     "pk": 1,
+     "mean_bytes": 2.8,
+     "max_bytes": 3,
+     "null_share": 0,
+     "distinct": 698
+    },
+    "command_id": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 35.7,
+     "max_bytes": 37,
+     "null_share": 0,
+     "distinct": 698
+    },
+    "prompt": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 563.1,
+     "max_bytes": 2292,
+     "null_share": 0,
+     "distinct": 697
+    },
+    "assumption": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 118.3,
+     "max_bytes": 683,
+     "null_share": 0,
+     "distinct": 694
+    },
+    "concrete_action": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 118.3,
+     "max_bytes": 683,
+     "null_share": 0,
+     "distinct": 694
+    },
+    "status": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 8,
+     "max_bytes": 9,
+     "null_share": 0,
+     "distinct": 3
+    },
+    "answer": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 568,
+     "max_bytes": 4979,
+     "null_share": 0.0072,
+     "distinct": 665
+    },
+    "asked_by": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "asked_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 625
+    },
+    "answered_by": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0.0072,
+     "distinct": 1
+    },
+    "answered_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0.0072,
+     "distinct": 621
+    },
+    "session_id": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 30,
+     "max_bytes": 30,
+     "null_share": 0,
+     "distinct": 277
+    },
+    "target_session": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20.5,
+     "max_bytes": 30,
+     "null_share": 0,
+     "distinct": 3
+    },
+    "meta_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 185.3,
+     "max_bytes": 699,
+     "null_share": 0,
+     "distinct": 694
+    },
+    "refs_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": 1,
+     "distinct": 0
+    },
+    "repo": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 7,
+     "max_bytes": 8,
+     "null_share": 0,
+     "distinct": 2
+    }
+   }
+  },
+  "queue": {
+   "rows": 0,
+   "bytes": 4096,
+   "pages": 1,
+   "columns": {
+    "key": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "priority": {
+     "type": "INTEGER",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "title": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "body": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "status": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "tags_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "updated_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "session_id": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "meta_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "refs_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "repo": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    }
+   }
+  },
+  "receipts": {
+   "rows": 3103,
+   "bytes": 1028096,
+   "pages": 251,
+   "columns": {
+    "id": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": 79,
+     "max_bytes": 131,
+     "null_share": 0,
+     "distinct": 3103
+    },
+    "seq_order": {
+     "type": "INTEGER",
+     "pk": 0,
+     "mean_bytes": 5,
+     "max_bytes": 5,
+     "null_share": 0,
+     "distinct": 3103
+    },
+    "repo": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 4.7,
+     "max_bytes": 8,
+     "null_share": 0,
+     "distinct": 4
+    },
+    "run": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 4.5,
+     "max_bytes": 10,
+     "null_share": 0,
+     "distinct": 8
+    },
+    "unit_id": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 13.6,
+     "max_bytes": 48,
+     "null_share": 0.8811,
+     "distinct": 162
+    },
+    "kind": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 5.1,
+     "max_bytes": 6,
+     "null_share": 0,
+     "distinct": 4
+    },
+    "command": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 84.1,
+     "max_bytes": 2558,
+     "null_share": 0,
+     "distinct": 1438
+    },
+    "head": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 36.3,
+     "max_bytes": 40,
+     "null_share": 0,
+     "distinct": 779
+    },
+    "exit_code": {
+     "type": "INTEGER",
+     "pk": 0,
+     "mean_bytes": 1,
+     "max_bytes": 3,
+     "null_share": 0,
+     "distinct": 6
+    },
+    "exit_lines": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 0.9,
+     "max_bytes": 47,
+     "null_share": 0,
+     "distinct": 5
+    },
+    "recorded_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 895
+    },
+    "recorded_by": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 13.8,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 2
+    },
+    "tree": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 40,
+     "max_bytes": 40,
+     "null_share": 0.1189,
+     "distinct": 481
+    },
+    "duration_ms": {
+     "type": "INTEGER",
+     "pk": 0,
+     "mean_bytes": 3.9,
+     "max_bytes": 8,
+     "null_share": 0.1189,
+     "distinct": 2151
+    }
+   }
+  },
+  "reviews": {
+   "rows": 1283,
+   "bytes": 180224,
+   "pages": 44,
+   "columns": {
+    "kind": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": 8,
+     "max_bytes": 12,
+     "null_share": 0,
+     "distinct": 3
+    },
+    "key": {
+     "type": "TEXT",
+     "pk": 2,
+     "mean_bytes": 19.6,
+     "max_bytes": 87,
+     "null_share": 0,
+     "distinct": 1283
+    },
+    "owner": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "review_by": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 1188
+    },
+    "set_by": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "set_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 1188
+    },
+    "why": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 6,
+     "max_bytes": 6,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "repo": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 6.5,
+     "max_bytes": 8,
+     "null_share": 0,
+     "distinct": 2
+    }
+   }
+  },
+  "run_meta": {
+   "rows": 0,
+   "bytes": 4096,
+   "pages": 1,
+   "columns": {
+    "repo": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "run": {
+     "type": "TEXT",
+     "pk": 2,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "main_head": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "updated_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "lease_actor": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "lease_base_head": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "lease_since": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "lease_until": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "goal": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "plan": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    }
+   }
+  },
+  "schema_meta": {
+   "rows": 1,
+   "bytes": 4096,
+   "pages": 1,
+   "columns": {
+    "id": {
+     "type": "INTEGER",
+     "pk": 1,
+     "mean_bytes": 1,
+     "max_bytes": 1,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "schema_version": {
+     "type": "INTEGER",
+     "pk": 0,
+     "mean_bytes": 2,
+     "max_bytes": 2,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "next_question_id": {
+     "type": "INTEGER",
+     "pk": 0,
+     "mean_bytes": 3,
+     "max_bytes": 3,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "next_event_id": {
+     "type": "INTEGER",
+     "pk": 0,
+     "mean_bytes": 4,
+     "max_bytes": 4,
+     "null_share": 0,
+     "distinct": 1
+    }
+   }
+  },
+  "sessions": {
+   "rows": 1411,
+   "bytes": 4046848,
+   "pages": 988,
+   "columns": {
+    "id": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": 30,
+     "max_bytes": 30,
+     "null_share": 0,
+     "distinct": 1411
+    },
+    "rev": {
+     "type": "INTEGER",
+     "pk": 0,
+     "mean_bytes": 13,
+     "max_bytes": 13,
+     "null_share": 0,
+     "distinct": 1411
+    },
+    "repo": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 7.1,
+     "max_bytes": 8,
+     "null_share": 0,
+     "distinct": 2
+    },
+    "run": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": 1,
+     "distinct": 0
+    },
+    "unit_id": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 18.9,
+     "max_bytes": 64,
+     "null_share": 0.0695,
+     "distinct": 968
+    },
+    "role": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 10.1,
+     "max_bytes": 11,
+     "null_share": 0.0695,
+     "distinct": 2
+    },
+    "round": {
+     "type": "INTEGER",
+     "pk": 0,
+     "mean_bytes": 1,
+     "max_bytes": 1,
+     "null_share": 0.0702,
+     "distinct": 9
+    },
+    "parent": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 30,
+     "max_bytes": 30,
+     "null_share": 0,
+     "distinct": 19
+    },
+    "agent": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 9.6,
+     "max_bytes": 11,
+     "null_share": 0.0007,
+     "distinct": 4
+    },
+    "model": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 31.3,
+     "max_bytes": 38,
+     "null_share": 0.0128,
+     "distinct": 20
+    },
+    "host": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 27,
+     "max_bytes": 27,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "started": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 24,
+     "max_bytes": 24,
+     "null_share": 0.0078,
+     "distinct": 1400
+    },
+    "ended": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 24,
+     "max_bytes": 24,
+     "null_share": 0.0099,
+     "distinct": 1397
+    },
+    "outcome": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 8.9,
+     "max_bytes": 11,
+     "null_share": 0.0099,
+     "distinct": 4
+    },
+    "verdict": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 6,
+     "max_bytes": 8,
+     "null_share": 0.3919,
+     "distinct": 5
+    },
+    "file": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 83.5,
+     "max_bytes": 162,
+     "null_share": 0.4125,
+     "distinct": 772
+    },
+    "head": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": 1,
+     "distinct": 0
+    },
+    "session_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 1235.1,
+     "max_bytes": 1422,
+     "null_share": 0,
+     "distinct": 1411
+    },
+    "harness": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 17,
+     "max_bytes": 17,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "first_start": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 24,
+     "max_bytes": 24,
+     "null_share": 0.0078,
+     "distinct": 1400
+    }
+   }
+  },
+  "signals": {
+   "rows": 0,
+   "bytes": 4096,
+   "pages": 1,
+   "columns": {
+    "repo": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "run": {
+     "type": "TEXT",
+     "pk": 2,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "on_kind": {
+     "type": "TEXT",
+     "pk": 3,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "ref": {
+     "type": "TEXT",
+     "pk": 4,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    },
+    "actor": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": null,
+     "distinct": 0
+    }
+   }
+  },
+  "starts": {
+   "rows": 1777,
+   "bytes": 397312,
+   "pages": 97,
+   "columns": {
+    "call_id": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": 57.6,
+     "max_bytes": 61,
+     "null_share": 0,
+     "distinct": 1777
+    },
+    "session_id": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 30,
+     "max_bytes": 30,
+     "null_share": 0,
+     "distinct": 19
+    },
+    "child": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 30,
+     "max_bytes": 30,
+     "null_share": 0.565,
+     "distinct": 496
+    },
+    "agent": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 10,
+     "max_bytes": 11,
+     "null_share": 0,
+     "distinct": 6
+    },
+    "asked": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 10,
+     "max_bytes": 11,
+     "null_share": 0.1671,
+     "distinct": 7
+    },
+    "model": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 31.6,
+     "max_bytes": 38,
+     "null_share": 0.2099,
+     "distinct": 20
+    },
+    "outcome": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 7,
+     "max_bytes": 7,
+     "null_share": 0,
+     "distinct": 3
+    },
+    "why": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 143.4,
+     "max_bytes": 225,
+     "null_share": 0.9887,
+     "distinct": 13
+    },
+    "until": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 24,
+     "max_bytes": 24,
+     "null_share": 0.9916,
+     "distinct": 11
+    },
+    "recorded_by": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 1742
+    }
+   }
+  },
+  "units": {
+   "rows": 287,
+   "bytes": 90112,
+   "pages": 22,
+   "columns": {
+    "repo": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": 6.5,
+     "max_bytes": 8,
+     "null_share": 0,
+     "distinct": 2
+    },
+    "run": {
+     "type": "TEXT",
+     "pk": 2,
+     "mean_bytes": 9.3,
+     "max_bytes": 17,
+     "null_share": 0,
+     "distinct": 19
+    },
+    "id": {
+     "type": "TEXT",
+     "pk": 3,
+     "mean_bytes": 20.8,
+     "max_bytes": 50,
+     "null_share": 0,
+     "distinct": 287
+    },
+    "title": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20.8,
+     "max_bytes": 50,
+     "null_share": 0,
+     "distinct": 287
+    },
+    "requires_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 10,
+     "max_bytes": 10,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "lane": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 63,
+     "max_bytes": 93,
+     "null_share": 0,
+     "distinct": 287
+    },
+    "branch": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 30.9,
+     "max_bytes": 67,
+     "null_share": 0,
+     "distinct": 287
+    },
+    "status": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 5.1,
+     "max_bytes": 8,
+     "null_share": 0,
+     "distinct": 4
+    },
+    "head": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 8.9,
+     "max_bytes": 9,
+     "null_share": 0.4948,
+     "distinct": 121
+    },
+    "created_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 267
+    },
+    "updated_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 251
+    },
+    "owner": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "law": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": 1,
+     "distinct": 0
+    },
+    "round": {
+     "type": "INTEGER",
+     "pk": 0,
+     "mean_bytes": 1,
+     "max_bytes": 1,
+     "null_share": 0,
+     "distinct": 10
+    },
+    "phase": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 6.6,
+     "max_bytes": 9,
+     "null_share": 0,
+     "distinct": 4
+    },
+    "landed": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 9,
+     "max_bytes": 9,
+     "null_share": 0.5261,
+     "distinct": 112
+    },
+    "kind": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 4,
+     "max_bytes": 4,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "result": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": 1,
+     "distinct": 0
+    },
+    "spec_md": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": null,
+     "max_bytes": null,
+     "null_share": 1,
+     "distinct": 0
+    }
+   }
+  },
+  "verifications": {
+   "rows": 298,
+   "bytes": 73728,
+   "pages": 18,
+   "columns": {
+    "repo": {
+     "type": "TEXT",
+     "pk": 1,
+     "mean_bytes": 5.3,
+     "max_bytes": 8,
+     "null_share": 0,
+     "distinct": 2
+    },
+    "run": {
+     "type": "TEXT",
+     "pk": 2,
+     "mean_bytes": 7.8,
+     "max_bytes": 17,
+     "null_share": 0,
+     "distinct": 11
+    },
+    "id": {
+     "type": "TEXT",
+     "pk": 3,
+     "mean_bytes": 25.4,
+     "max_bytes": 64,
+     "null_share": 0,
+     "distinct": 298
+    },
+    "heads_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 38.6,
+     "max_bytes": 252,
+     "null_share": 0,
+     "distinct": 297
+    },
+    "units_json": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 25,
+     "max_bytes": 189,
+     "null_share": 0,
+     "distinct": 152
+    },
+    "round": {
+     "type": "INTEGER",
+     "pk": 0,
+     "mean_bytes": 1,
+     "max_bytes": 1,
+     "null_share": 0,
+     "distinct": 9
+    },
+    "verdict": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 7.4,
+     "max_bytes": 8,
+     "null_share": 0.094,
+     "distinct": 2
+    },
+    "findings_md": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 33.8,
+     "max_bytes": 55,
+     "null_share": 0.094,
+     "distinct": 270
+    },
+    "owner": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 1
+    },
+    "created_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 298
+    },
+    "updated_at": {
+     "type": "TEXT",
+     "pk": 0,
+     "mean_bytes": 20,
+     "max_bytes": 20,
+     "null_share": 0,
+     "distinct": 298
+    }
+   }
+  }
+ },
+ "indexes": [
+  {
+   "name": "idx_commitments_status_owner",
+   "table": "commitments",
+   "auto": false,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "status",
+    "owner",
+    "id"
+   ]
+  },
+  {
+   "name": "idx_decisions_filter",
+   "table": "decisions",
+   "auto": false,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "repo",
+    "run",
+    "status",
+    "category",
+    "created_at",
+    "id"
+   ]
+  },
+  {
+   "name": "idx_edges_open",
+   "table": "edges",
+   "auto": false,
+   "partial": true,
+   "bytes": 4096,
+   "columns": [
+    "repo",
+    "run",
+    "subject"
+   ]
+  },
+  {
+   "name": "idx_edges_target",
+   "table": "edges",
+   "auto": false,
+   "partial": true,
+   "bytes": 4096,
+   "columns": [
+    "on_kind",
+    "ref"
+   ]
+  },
+  {
+   "name": "idx_event_log_filter",
+   "table": "event_log",
+   "auto": false,
+   "partial": false,
+   "bytes": 458752,
+   "columns": [
+    "repo",
+    "run",
+    "kind",
+    "unit_id",
+    "id"
+   ]
+  },
+  {
+   "name": "idx_event_log_source_key",
+   "table": "event_log",
+   "auto": false,
+   "partial": true,
+   "bytes": 942080,
+   "columns": [
+    "repo",
+    "run",
+    "source_key"
+   ]
+  },
+  {
+   "name": "idx_events_command_id",
+   "table": "events",
+   "auto": false,
+   "partial": false,
+   "bytes": 8245248,
+   "columns": [
+    "command_id"
+   ]
+  },
+  {
+   "name": "idx_hand_backs_unrouted",
+   "table": "hand_backs",
+   "auto": false,
+   "partial": true,
+   "bytes": 4096,
+   "columns": [
+    "repo",
+    "run",
+    "unit_id"
+   ]
+  },
+  {
+   "name": "idx_land_queue_state",
+   "table": "land_queue",
+   "auto": false,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "repo",
+    "state",
+    "moved_at"
+   ]
+  },
+  {
+   "name": "idx_landings_recent",
+   "table": "landings",
+   "auto": false,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "repo",
+    "run",
+    "landing_number"
+   ]
+  },
+  {
+   "name": "idx_lanes_repo",
+   "table": "lanes",
+   "auto": false,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "repo",
+    "on_main"
+   ]
+  },
+  {
+   "name": "idx_questions_status",
+   "table": "questions",
+   "auto": false,
+   "partial": false,
+   "bytes": 20480,
+   "columns": [
+    "status",
+    "id"
+   ]
+  },
+  {
+   "name": "idx_queue_order",
+   "table": "queue",
+   "auto": false,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "status",
+    "priority",
+    "key"
+   ]
+  },
+  {
+   "name": "idx_receipts_unit_head",
+   "table": "receipts",
+   "auto": false,
+   "partial": false,
+   "bytes": 237568,
+   "columns": [
+    "repo",
+    "run",
+    "unit_id",
+    "head",
+    "seq_order"
+   ]
+  },
+  {
+   "name": "idx_reviews_due",
+   "table": "reviews",
+   "auto": false,
+   "partial": false,
+   "bytes": 45056,
+   "columns": [
+    "review_by"
+   ]
+  },
+  {
+   "name": "idx_sessions_first",
+   "table": "sessions",
+   "auto": false,
+   "partial": false,
+   "bytes": 106496,
+   "columns": [
+    "first_start",
+    "id"
+   ]
+  },
+  {
+   "name": "idx_sessions_open",
+   "table": "sessions",
+   "auto": false,
+   "partial": true,
+   "bytes": 4096,
+   "columns": [
+    "host",
+    "id"
+   ]
+  },
+  {
+   "name": "idx_sessions_unit",
+   "table": "sessions",
+   "auto": false,
+   "partial": false,
+   "bytes": 114688,
+   "columns": [
+    "repo",
+    "run",
+    "unit_id",
+    "id"
+   ]
+  },
+  {
+   "name": "idx_starts_session",
+   "table": "starts",
+   "auto": false,
+   "partial": false,
+   "bytes": 126976,
+   "columns": [
+    "session_id",
+    "at"
+   ]
+  },
+  {
+   "name": "idx_units_repo_run_status",
+   "table": "units",
+   "auto": false,
+   "partial": false,
+   "bytes": 20480,
+   "columns": [
+    "repo",
+    "run",
+    "status",
+    "id"
+   ]
+  },
+  {
+   "name": "idx_verifications_open",
+   "table": "verifications",
+   "auto": false,
+   "partial": true,
+   "bytes": 4096,
+   "columns": [
+    "repo",
+    "run",
+    "id"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_closes_1",
+   "table": "closes",
+   "auto": true,
+   "partial": false,
+   "bytes": 20480,
+   "columns": [
+    "kind",
+    "key"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_commands_1",
+   "table": "commands",
+   "auto": true,
+   "partial": false,
+   "bytes": 4190208,
+   "columns": [
+    "command_id"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_commitments_1",
+   "table": "commitments",
+   "auto": true,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "id"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_decisions_1",
+   "table": "decisions",
+   "auto": true,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "repo",
+    "run",
+    "id"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_documents_1",
+   "table": "documents",
+   "auto": true,
+   "partial": false,
+   "bytes": 49152,
+   "columns": [
+    "repo",
+    "run",
+    "unit_id",
+    "name",
+    "revision"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_edges_1",
+   "table": "edges",
+   "auto": true,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "repo",
+    "run",
+    "subject",
+    "on_kind",
+    "ref",
+    "until"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_hand_backs_1",
+   "table": "hand_backs",
+   "auto": true,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "repo",
+    "run",
+    "unit_id",
+    "role",
+    "round"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_land_queue_1",
+   "table": "land_queue",
+   "auto": true,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "repo",
+    "head"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_landings_1",
+   "table": "landings",
+   "auto": true,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "repo",
+    "run",
+    "landing_number"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_lanes_1",
+   "table": "lanes",
+   "auto": true,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "host",
+    "path"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_project_paths_1",
+   "table": "project_paths",
+   "auto": true,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "key",
+    "host",
+    "path"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_projects_1",
+   "table": "projects",
+   "auto": true,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "key"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_questions_1",
+   "table": "questions",
+   "auto": true,
+   "partial": false,
+   "bytes": 45056,
+   "columns": [
+    "command_id"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_queue_1",
+   "table": "queue",
+   "auto": true,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "key"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_receipts_1",
+   "table": "receipts",
+   "auto": true,
+   "partial": false,
+   "bytes": 331776,
+   "columns": [
+    "id"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_reviews_1",
+   "table": "reviews",
+   "auto": true,
+   "partial": false,
+   "bytes": 53248,
+   "columns": [
+    "kind",
+    "key"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_run_meta_1",
+   "table": "run_meta",
+   "auto": true,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "repo",
+    "run"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_sessions_1",
+   "table": "sessions",
+   "auto": true,
+   "partial": false,
+   "bytes": 102400,
+   "columns": [
+    "id"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_signals_1",
+   "table": "signals",
+   "auto": true,
+   "partial": false,
+   "bytes": 4096,
+   "columns": [
+    "repo",
+    "run",
+    "on_kind",
+    "ref"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_starts_1",
+   "table": "starts",
+   "auto": true,
+   "partial": false,
+   "bytes": 135168,
+   "columns": [
+    "call_id"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_units_1",
+   "table": "units",
+   "auto": true,
+   "partial": false,
+   "bytes": 20480,
+   "columns": [
+    "repo",
+    "run",
+    "id"
+   ]
+  },
+  {
+   "name": "sqlite_autoindex_verifications_1",
+   "table": "verifications",
+   "auto": true,
+   "partial": false,
+   "bytes": 20480,
+   "columns": [
+    "repo",
+    "run",
+    "id"
+   ]
+  }
+ ],
+ "commands_by_kind": {
+  "ReportSession": {
+   "rows": 22044,
+   "mean_bytes": 643.8,
+   "max_bytes": 864
+  },
+  "RecordLedgerEvent": {
+   "rows": 6419,
+   "mean_bytes": 426.1,
+   "max_bytes": 499
+  },
+  "RecordStart": {
+   "rows": 3887,
+   "mean_bytes": 455.5,
+   "max_bytes": 742
+  },
+  "RecordRunReceipt": {
+   "rows": 2734,
+   "mean_bytes": 319.3,
+   "max_bytes": 2787
+  },
+  "PlanUnit": {
+   "rows": 1034,
+   "mean_bytes": 201.1,
+   "max_bytes": 243
+  },
+  "PutDocument": {
+   "rows": 947,
+   "mean_bytes": 4837.1,
+   "max_bytes": 23226
+  },
+  "AskQuestion": {
+   "rows": 698,
+   "mean_bytes": 1197.4,
+   "max_bytes": 3344
+  },
+  "AnswerQuestion": {
+   "rows": 693,
+   "mean_bytes": 648.2,
+   "max_bytes": 5682
+  },
+  "RecordVerification": {
+   "rows": 574,
+   "mean_bytes": 282.4,
+   "max_bytes": 693
+  },
+  "RecordReceipt": {
+   "rows": 369,
+   "mean_bytes": 205.3,
+   "max_bytes": 375
+  },
+  "OpenUnit": {
+   "rows": 287,
+   "mean_bytes": 308.3,
+   "max_bytes": 440
+  },
+  "AcceptUnit": {
+   "rows": 151,
+   "mean_bytes": 102.7,
+   "max_bytes": 132
+  },
+  "ObserveLand": {
+   "rows": 136,
+   "mean_bytes": 123.6,
+   "max_bytes": 145
+  },
+  "CloseUnit": {
+   "rows": 11,
+   "mean_bytes": 202.7,
+   "max_bytes": 274
+  },
+  "RecordDecision": {
+   "rows": 8,
+   "mean_bytes": 491.3,
+   "max_bytes": 520
+  },
+  "SetProject": {
+   "rows": 5,
+   "mean_bytes": 151,
+   "max_bytes": 156
+  }
+ }
+}

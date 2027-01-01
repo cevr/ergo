@@ -1,0 +1,15 @@
+{"store":"1x","name":"schema","plan":["SCAN schema_meta"]}
+{"store":"1x","name":"units","plan":["SEARCH units USING INDEX sqlite_autoindex_units_1 (repo=?)","USE TEMP B-TREE FOR ORDER BY"]}
+{"store":"1x","name":"table-units","plan":["SEARCH units USING INDEX sqlite_autoindex_units_1 (repo=?)"]}
+{"store":"1x","name":"table-handbacks","plan":["SEARCH hand_backs USING INDEX sqlite_autoindex_hand_backs_1 (repo=?)","USE TEMP B-TREE FOR LAST TERM OF ORDER BY"]}
+{"store":"1x","name":"table-verifications","plan":["SEARCH verifications USING INDEX sqlite_autoindex_verifications_1 (repo=?)","USE TEMP B-TREE FOR LAST 2 TERMS OF ORDER BY"]}
+{"store":"1x","name":"batches","plan":["SEARCH verifications USING INDEX sqlite_autoindex_verifications_1 (repo=? AND run=?)","USE TEMP B-TREE FOR ORDER BY"]}
+{"store":"1x","name":"sessions-dock","plan":["SEARCH sessions USING INDEX idx_sessions_unit (repo=?)","USE TEMP B-TREE FOR ORDER BY"]}
+{"store":"1x","name":"sessions-parent","plan":["SEARCH sessions USING INDEX idx_sessions_unit (repo=?)","USE TEMP B-TREE FOR ORDER BY"]}
+{"store":"1x","name":"sessions-since","plan":["SEARCH sessions USING INDEX idx_sessions_unit (repo=?)","USE TEMP B-TREE FOR ORDER BY"]}
+{"store":"1x","name":"sessions-host-open","plan":["SEARCH sessions USING INDEX idx_sessions_open (host=?)","USE TEMP B-TREE FOR ORDER BY"]}
+{"store":"1x","name":"step-roots","plan":["SCAN sessions","USE TEMP B-TREE FOR GROUP BY"]}
+{"store":"1x","name":"plans","plan":["SCAN commands"]}
+{"store":"1x","name":"question","plan":["SEARCH questions USING COVERING INDEX sqlite_autoindex_questions_1 (command_id=?)"]}
+{"store":"1x","name":"events after a cursor (every call, every 2 s)","plan":["SEARCH events USING INTEGER PRIMARY KEY (rowid>?)"]}
+{"store":"1x","name":"events from 0 (the child's start)","plan":["SEARCH events USING INTEGER PRIMARY KEY (rowid>?)"]}

@@ -1,0 +1,10 @@
+{"store":"1x","binary":"installed","on":"store","n":7,"ready_ms":268.803,"tools_list_ms":0.408,"cpu_ms":296.87,"minstr":4820.889,"peak_mb":253.845,"foot_mb":253.845}
+{"store":"1x","binary":"installed","on":"empty","n":7,"ready_ms":12.906,"tools_list_ms":0.291,"cpu_ms":13.115,"minstr":149.369,"peak_mb":10.907,"foot_mb":10.907}
+{"store":"1x","binary":"orch-go","on":"store","n":7,"ready_ms":261.652,"tools_list_ms":0.377,"cpu_ms":297.181,"minstr":4919.213,"peak_mb":254.36,"foot_mb":254.36}
+{"store":"1x","binary":"orch-go","on":"empty","n":7,"ready_ms":13.187,"tools_list_ms":0.323,"cpu_ms":13.577,"minstr":149.86,"peak_mb":11.048,"foot_mb":11.048}
+{"store":"3x","binary":"installed","on":"store","n":7,"ready_ms":848.52,"tools_list_ms":0.466,"cpu_ms":920.427,"minstr":14119.789,"peak_mb":724.923,"foot_mb":724.923}
+{"store":"3x","binary":"installed","on":"empty","n":7,"ready_ms":13.715,"tools_list_ms":0.356,"cpu_ms":14.111,"minstr":149.942,"peak_mb":10.907,"foot_mb":10.907}
+{"store":"10x","binary":"installed","on":"store","n":7,"ready_ms":4799.199,"tools_list_ms":2.869,"cpu_ms":3799.467,"minstr":49470.283,"peak_mb":2463.815,"foot_mb":2463.815}
+{"store":"10x","binary":"installed","on":"empty","n":7,"ready_ms":15.144,"tools_list_ms":0.466,"cpu_ms":15.551,"minstr":149.202,"peak_mb":10.891,"foot_mb":10.891}
+{"store":"100x","binary":"installed","on":"store","n":7,"ready_ms":3658.837,"tools_list_ms":0.592,"cpu_ms":3901.395,"minstr":49660.491,"peak_mb":2407.862,"foot_mb":2407.862}
+{"store":"100x","binary":"installed","on":"empty","n":7,"ready_ms":16.85,"tools_list_ms":0.392,"cpu_ms":15.611,"minstr":149.348,"peak_mb":10.891,"foot_mb":10.891}

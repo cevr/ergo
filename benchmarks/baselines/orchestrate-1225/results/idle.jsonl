@@ -1,0 +1,4 @@
+{"store":"1x","binary":"installed","on":"store","seconds":60.003,"cpu_ms_per_s":0.057,"child_cpu_ms_per_s":0,"minstr_per_s":0.149,"foot_mb":252.766,"peak_mb":252.766}
+{"store":"1x","binary":"installed","on":"empty","seconds":60.021,"cpu_ms_per_s":0.052,"child_cpu_ms_per_s":0,"minstr_per_s":0.11,"foot_mb":11.126,"peak_mb":11.126}
+{"store":"1x","binary":"orch-go","on":"store","seconds":60.023,"cpu_ms_per_s":0.042,"child_cpu_ms_per_s":0,"minstr_per_s":0.134,"foot_mb":251.798,"peak_mb":251.798}
+{"store":"1x","binary":"orch-go","on":"empty","seconds":60.039,"cpu_ms_per_s":0.046,"child_cpu_ms_per_s":0,"minstr_per_s":0.126,"foot_mb":11.376,"peak_mb":11.376}

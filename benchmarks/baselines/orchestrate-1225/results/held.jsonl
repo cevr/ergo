@@ -1,0 +1,4 @@
+{"store":"1x","binary":"installed","name":"session-report","n":20,"answer_ms":9.525,"next_read_ms":183.436}
+{"store":"1x","binary":"installed","name":"event-record","n":20,"answer_ms":8.792,"next_read_ms":7.425}
+{"store":"1x","binary":"orch-go","name":"session-report","n":20,"answer_ms":11.935,"next_read_ms":233.872}
+{"store":"1x","binary":"orch-go","name":"event-record","n":20,"answer_ms":10.743,"next_read_ms":9.342}
