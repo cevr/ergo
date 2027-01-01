@@ -1,0 +1,65 @@
+// The base's answers in memory: BaseAnswers keeps them in a table, and
+// ScriptedBase is a base whose runs end as a script says and which keeps
+// what each run was asked.
+
+import landqueue/queue
+import option
+import slices
+import sync
+
+// keptAnswer is one row of the table.
+type keptAnswer { Base string, Node string, Name string, Answer queue.BaseAnswer }
+
+// BaseAnswers is queue.BaseAnswers in memory, the newest row first.
+type BaseAnswers { rows sync.Ref[[]keptAnswer] } implements queue.BaseAnswers
+
+// NewBaseAnswers is a table that keeps nothing yet.
+func NewBaseAnswers() BaseAnswers { BaseAnswers{rows: sync.NewRef([]keptAnswer{})} }
+
+// Get is the newest answer kept for the name.
+func Get(a BaseAnswers, base string, node string, name string) option.Option[queue.BaseAnswer] {
+	for k in a.rows.Get() {
+		if k.Base == base && k.Node == node && k.Name == name {
+			return option.Some[queue.BaseAnswer]{Value: k.Answer}
+		}
+	}
+	option.None
+}
+
+// Keep puts the answer before the rows kept so far; memory never fails.
+func Keep(a BaseAnswers, base string, node string, name string, answer queue.BaseAnswer) fails queue.StoreFailed {
+	a.rows.Set([]keptAnswer{keptAnswer{Base: base, Node: node, Name: name, Answer: answer}}.Concat(a.rows.Get()))
+}
+
+// BaseAsked is one run of a ScriptedBase: the question and the names.
+type BaseAsked { Question queue.BaseQuestion, Names []string }
+
+// ScriptedBase is queue.BaseRun over a script: how the node's whole
+// command ends at the base, every name that fails there included.
+type ScriptedBase { end queue.BaseEnd, asked sync.Ref[[]BaseAsked] } implements queue.BaseRun
+
+// NewScriptedBase is a base where every run ends as end.
+func NewScriptedBase(end queue.BaseEnd) ScriptedBase {
+	ScriptedBase{end: end, asked: sync.NewRef([]BaseAsked{})}
+}
+
+// Ask is the script's end, its failing names cut to those asked about.
+func Ask(b ScriptedBase, q queue.BaseQuestion, names []string) queue.BaseEnd {
+	b.asked.Set(b.asked.Get().Append(BaseAsked{Question: q, Names: names}))
+	match b.end {
+	case queue.BaseRan as r:
+		queue.BaseRan{Failing: slices.Filter(r.Failing, func(n string) bool { slices.Contains(names, n) })}
+	case queue.BaseCut as c:
+		c
+	}
+}
+
+// Asked is every run so far, in order.
+func Asked(b ScriptedBase) []BaseAsked { b.asked.Get() }
+
+// overBase is a fresh table and a base where two names fail, for the laws
+// of queue.BaseAnswers and queue.BaseRun.
+let overBase = context {
+	queue.BaseAnswers: NewBaseAnswers(),
+	queue.BaseRun:     NewScriptedBase(queue.BaseRan{Failing: []string{"TestA", "TestB"}}),
+}

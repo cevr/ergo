@@ -1,0 +1,72 @@
+// Whether a name fails at the base: the question, the answers kept between
+// batches, and the run that finds the ones nothing is kept for.
+
+import option
+import slices
+
+// BaseQuestion is a node asked about at a base commit: Base the commit,
+// Node the node's key, which says everything but the commit that can move
+// the answer (the command, the host's platform), and Command the node's
+// argv.
+type BaseQuestion { Base string, Node string, Command []string }
+
+// FailsAtBase is a name that fails at the base.
+type FailsAtBase {}
+
+// PassesAtBase is a name that does not fail at the base.
+type PassesAtBase {}
+
+// BaseAnswer is what a run at the base said of one name.
+type BaseAnswer = FailsAtBase | PassesAtBase
+
+// BaseAnswers keeps the answers of the runs at a base, by the base's
+// commit, the node's key and the name.
+type BaseAnswers {
+	// Get is the answer kept for a name, None when nothing is kept; a store
+	// that cannot be read has nothing kept.
+	Get(base string, node string, name string) option.Option[BaseAnswer],
+	// Keep keeps a name's answer, in place of the one kept before.
+	Keep(base string, node string, name string, answer BaseAnswer) fails StoreFailed,
+
+	// KeptAnswerIsItsOwnNamesOnly: what Keep kept, Get gives back, and
+	// what is kept for another base, another node or another name does not
+	// move.
+	law KeptAnswerIsItsOwnNamesOnly(base string, node string, name string, answer BaseAnswer) {
+		let otherBase = Get(base+"'", node, name)
+		let otherNode = Get(base, node+"'", name)
+		let otherName = Get(base, node, name+"'")
+		Keep(base, node, name, answer) catch {
+		case StoreFailed:
+			return true
+		}
+		Get(base, node, name) == (option.Some[BaseAnswer]{Value: answer}) && Get(base+"'", node, name) == otherBase && Get(base, node+"'", name) == otherNode && Get(base, node, name+"'") == otherName
+	},
+}
+
+// BaseRan is a run at the base that ended: Failing is those of the names
+// asked about that fail there.
+type BaseRan { Failing []string }
+
+// BaseCut is a run at the base that says nothing of any name: no lane, no
+// build, a deadline, a log without names.
+type BaseCut { Why string }
+
+// BaseEnd is how a run at the base ended.
+type BaseEnd = BaseRan | BaseCut
+
+// BaseRun runs a node's command at the base for only the names given.
+type BaseRun {
+	// Ask runs q's command at q's base for names alone.
+	Ask(q BaseQuestion, names []string) BaseEnd,
+
+	// RunNamesOnlyWhatItWasAsked: a run that ran names as failing only
+	// names it was asked about.
+	law RunNamesOnlyWhatItWasAsked(q BaseQuestion, names []string) {
+		match Ask(q, names) {
+		case BaseRan as r:
+			slices.All(r.Failing, func(n string) bool { slices.Contains(names, n) })
+		case BaseCut:
+			true
+		}
+	},
+}

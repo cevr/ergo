@@ -1,0 +1,104 @@
+// Which names of a red node fail at the base too, each asked once for a
+// base, a node and a name.
+
+import landqueue/memory
+import landqueue/queue
+import option
+import slices
+
+// NotAnswered is a question whose run at the base was cut: nothing is
+// known of the names, and none of them passes.
+type NotAnswered { Why string }
+
+// AtBase is those of names that fail at q's base, each once, in names'
+// order. A name whose answer is kept is not run again; the others are run
+// together, once, and their answers kept. A cut run keeps nothing.
+func AtBase(q queue.BaseQuestion, names []string) []string fails NotAnswered needs queue.BaseAnswers | queue.BaseRun {
+	let asked = slices.Dedupe(names)
+	let mut failing = []string{}
+	let mut unknown = []string{}
+	for name in asked {
+		match queue.BaseAnswers.Get(q.Base, q.Node, name) {
+		case option.Some[queue.BaseAnswer] as kept:
+			if kept.Value == queue.FailsAtBase {
+				failing = failing.Append(name)
+			}
+		case option.None:
+			unknown = unknown.Append(name)
+		}
+	}
+	if unknown.Len() > 0 {
+		match queue.BaseRun.Ask(q, unknown) {
+		case queue.BaseRan as r:
+			for name in unknown {
+				let red = slices.Contains(r.Failing, name)
+				if red {
+					failing = failing.Append(name)
+				}
+				keepAnswer(q, name, if red { queue.FailsAtBase } else { queue.PassesAtBase })
+			}
+		case queue.BaseCut as c:
+			return NotAnswered{Why: c.Why}
+		}
+	}
+	slices.Filter(asked, func(n string) bool { slices.Contains(failing, n) })
+}
+
+// keepAnswer keeps a name's answer; a store that refuses it costs the next
+// question a run, never this one its answer.
+func keepAnswer(q queue.BaseQuestion, name string, answer queue.BaseAnswer) needs queue.BaseAnswers {
+	queue.BaseAnswers.Keep(q.Base, q.Node, name, answer) catch {
+	case queue.StoreFailed:
+	}
+}
+
+// BaseAnswerIsAskedOncePerBaseNodeAndName: over questions on two bases,
+// two nodes and three names, each asked twice, a question runs exactly the
+// names no run answered yet for its base and node, in one run, or none
+// when there are none, and answers the names that fail there; a cut run is
+// not answered and keeps nothing, so the second asking runs the same names.
+law BaseAnswerIsAskedOncePerBaseNodeAndName(asks []probeAsk, failing []int) {
+	let kept = memory.NewBaseAnswers()
+	let mut known = []string{}
+	let mut ok = true
+	for a in asks {
+		let q = queue.BaseQuestion{Base: if a.Base { "b1" } else { "b0" }, Node: if a.Node { "n1" } else { "n0" }, Command: []string{"go", "test"}}
+		let names = slices.Transform(a.Names, probeName)
+		let key = func(n string) string { q.Base + " " + q.Node + " " + n }
+		let red = slices.Transform(failing, probeKey)
+		let atBase = slices.Filter([]string{"T0", "T1", "T2"}, func(n string) bool { slices.Contains(red, key(n)) })
+		for cut in []bool{a.Cut, false} {
+			let seen = known
+			let fresh = slices.Filter(slices.Dedupe(names), func(n string) bool { !slices.Contains(seen, key(n)) })
+			let end queue.BaseEnd = if cut { queue.BaseCut{Why: "a deadline"} } else { queue.BaseRan{Failing: atBase} }
+			let base = memory.NewScriptedBase(end)
+			let got = with context { queue.BaseAnswers: kept, queue.BaseRun: base } { probed(q, names) }
+			let lost = cut && fresh.Len() > 0
+			let want = slices.Filter(slices.Dedupe(names), func(n string) bool { slices.Contains(atBase, n) })
+			ok = ok && memory.Asked(base) == (if fresh.Len() > 0 { []memory.BaseAsked{memory.BaseAsked{Question: q, Names: fresh}} } else { []memory.BaseAsked{} })
+			ok = ok && got == (if lost { option.None } else { option.Some[[]string]{Value: want} })
+			if !lost {
+				known = known.Concat(slices.Transform(fresh, key))
+			}
+		}
+	}
+	ok
+}
+
+// probeAsk is one question of the law: its base, its node, the names it
+// asks about, and whether its first run is cut.
+type probeAsk { Base bool, Node bool, Names []int, Cut bool }
+
+func probeName(n int) string { "T\(pick(n, 3))" }
+
+// probeKey is a base, a node and a name by number.
+func probeKey(n int) string { "b\(pick(n, 2)) n\(pick(n/2, 2)) " + probeName(n/4) }
+
+// probed is AtBase's answer, None when it is not answered.
+func probed(q queue.BaseQuestion, names []string) option.Option[[]string] needs queue.BaseAnswers | queue.BaseRun {
+	let failing = AtBase(q, names) catch {
+	case NotAnswered:
+		return option.None
+	}
+	option.Some{Value: failing}
+}
