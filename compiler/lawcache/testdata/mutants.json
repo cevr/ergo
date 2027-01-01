@@ -128,6 +128,162 @@
       "anchor": {
         "tests": ["compiler/lawcache:RegistrySharesMemoryAndTrimEvictsLRU"]
       }
+    },
+    {
+      "name": "law-verdict-key-omits-tier",
+      "origin": "wf10 COMPILER-LAWCACHE-ENDED-VERDICT",
+      "file": "compiler/lawcache/keys.ergo",
+      "decl": "EndedKey",
+      "from": "\t\ttier,\n",
+      "to": "\t\ttier[0:0],\n",
+      "rule": "An ended verdict is read back only on the tier that gave it.",
+      "killers": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"],
+      "anchor": {
+        "tests": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"]
+      }
+    },
+    {
+      "name": "lawcache-ended-key-omits-platform",
+      "origin": "wf10 COMPILER-LAWCACHE-ENDED-VERDICT",
+      "file": "compiler/lawcache/keys.ergo",
+      "decl": "EndedKey",
+      "from": "\t\tspec.OS,\n\t\tspec.Arch,\n",
+      "to": "",
+      "rule": "An ended verdict is read back only on the operating system and architecture that gave it.",
+      "killers": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"],
+      "anchor": {
+        "tests": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"]
+      }
+    },
+    {
+      "name": "lawcache-ended-key-omits-package",
+      "origin": "wf10 COMPILER-LAWCACHE-ENDED-VERDICT",
+      "file": "compiler/lawcache/keys.ergo",
+      "decl": "EndedKey",
+      "from": "\t\tspec.Package,\n",
+      "to": "",
+      "rule": "An ended verdict is read back only for the package it was given in.",
+      "killers": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"],
+      "anchor": {
+        "tests": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"]
+      }
+    },
+    {
+      "name": "lawcache-ended-key-omits-name",
+      "origin": "wf10 COMPILER-LAWCACHE-ENDED-VERDICT",
+      "file": "compiler/lawcache/keys.ergo",
+      "decl": "EndedKey",
+      "from": "\t\tspec.Name,\n",
+      "to": "",
+      "rule": "An ended verdict is read back only for the obligation it is about.",
+      "killers": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"],
+      "anchor": {
+        "tests": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"]
+      }
+    },
+    {
+      "name": "lawcache-ended-key-omits-inputs",
+      "origin": "wf10 COMPILER-LAWCACHE-ENDED-VERDICT",
+      "file": "compiler/lawcache/keys.ergo",
+      "decl": "EndedKey",
+      "from": "\t\tspec.Inputs,\n",
+      "to": "",
+      "rule": "An ended verdict is read back only for the inputs it was given on.",
+      "killers": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"],
+      "anchor": {
+        "tests": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"]
+      }
+    },
+    {
+      "name": "law-verdict-key-omits-compiler-id",
+      "origin": "wf10 COMPILER-LAWCACHE-ENDED-VERDICT",
+      "file": "compiler/lawcache/store.ergo",
+      "decl": "entryNameInto",
+      "from": "\tKeyInto(&u.scratch.Buf, []string{compiler, key})\n",
+      "to": "\tlet _ = compiler\n\tKeyInto(&u.scratch.Buf, []string{\"\", key})\n",
+      "rule": "A verdict is read back only by the compiler that gave it.",
+      "killers": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"],
+      "anchor": {
+        "tests": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"]
+      }
+    },
+    {
+      "name": "law-caches-untracked-host-open",
+      "origin": "wf10 COMPILER-LAWCACHE-ENDED-VERDICT",
+      "file": "compiler/lawcache/store.ergo",
+      "decl": "KeepEnded",
+      "from": "\tif reach == MayReachHost {\n",
+      "to": "\tif false && reach == MayReachHost {\n",
+      "rule": "An obligation that may read the host is never kept: its key does not name what it read.",
+      "killers": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"],
+      "anchor": {
+        "tests": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"]
+      }
+    },
+    {
+      "name": "lawcache-ended-failure-is-kept",
+      "origin": "wf10 COMPILER-LAWCACHE-ENDED-VERDICT",
+      "file": "compiler/lawcache/store.ergo",
+      "decl": "KeepEnded",
+      "from": "\tif !strings.HasPrefix(text, \"ok \") {\n",
+      "to": "\tif false && !strings.HasPrefix(text, \"ok \") {\n",
+      "rule": "Only a text whose first line begins with ok is kept: a REFUSED or a DISAGREE is no pass.",
+      "killers": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"],
+      "anchor": {
+        "tests": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"]
+      }
+    },
+    {
+      "name": "lawcache-ended-fail-line-is-kept",
+      "origin": "wf10 COMPILER-LAWCACHE-ENDED-VERDICT",
+      "file": "compiler/lawcache/store.ergo",
+      "decl": "KeepEnded",
+      "from": "\tif IsFailureText(text) {\n",
+      "to": "\tif false && IsFailureText(text) {\n",
+      "rule": "A text with a FAIL line is no pass, whatever its first line says, and is not written.",
+      "killers": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"],
+      "anchor": {
+        "tests": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"]
+      }
+    },
+    {
+      "name": "lawcache-ended-cut-entry-is-a-hit",
+      "origin": "wf10 COMPILER-LAWCACHE-ENDED-VERDICT",
+      "file": "compiler/lawcache/store.ergo",
+      "decl": "endedText",
+      "from": "\tif data != endedEntry(text) {\n",
+      "to": "\tif false && data != endedEntry(text) {\n",
+      "rule": "An entry whose text does not agree with its digest is a miss.",
+      "killers": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"],
+      "anchor": {
+        "tests": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"]
+      }
+    },
+    {
+      "name": "lawcache-ended-kept-in-memory-only",
+      "origin": "wf10 COMPILER-LAWCACHE-ENDED-VERDICT",
+      "file": "compiler/lawcache/store.ergo",
+      "decl": "KeepEnded",
+      "from": "\tif !keepEntry(s, EndedKey(spec), endedEntry(text)) {\n",
+      "to": "\tif keepEntry(Store{..s, hasDisk: false}, EndedKey(spec), endedEntry(text)) {\n",
+      "rule": "When KeepEnded returns, the entry is on the disk: no later call writes it.",
+      "killers": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"],
+      "anchor": {
+        "tests": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"]
+      }
+    },
+    {
+      "name": "lawcache-ended-replay-ignores-fresh",
+      "origin": "wf10 COMPILER-LAWCACHE-ENDED-VERDICT",
+      "file": "compiler/lawcache/store.ergo",
+      "decl": "ReplayEnded",
+      "from": "\tmatch Get(s, EndedKey(spec)) {\n",
+      "to": "\tmatch Get(Store{..s, state: sync.NewRef(emptyStoreState())}, EndedKey(spec)) {\n",
+      "rule": "After Fresh no ended verdict from before it is read back.",
+      "killers": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"],
+      "anchor": {
+        "tests": ["compiler/lawcache:law:AnEndedVerdictIsReadBackOnlyUnderItsWholeKey"]
+      }
     }
   ]
 }
