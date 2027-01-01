@@ -1300,13 +1300,44 @@ func extractShellHeadCommands(words []ShellWord) []string {
 	out
 }
 
-// scanSubstBody reads a substitution in the unquoted text of a word by its parentheses alone, and one with a here-document as scanParenSubst does.
+// shellLinePastPlain returns the index past the quoted text, the escaped byte, the backtick pair or the comment that starts at i, or i where none does or its quote never closes.
+func shellLinePastPlain(bs []byte, i int) int {
+	if bs[i] == byte('\\') && i+1 < bs.Len() {
+		return i + 2
+	}
+	if bs[i] == byte('\'') {
+		let (_, past) = readSingleQuoted(bs, i) catch {
+		case BadShellSyntax:
+			return i
+		}
+		return past
+	}
+	if bs[i] == byte('"') {
+		let (_, past, _) = readDoubleQuoted(bs, i) catch {
+		case BadShellSyntax:
+			return i
+		}
+		return past
+	}
+	if bs[i] == byte('`') {
+		let (_, past) = shellLineBacktickBody(bs, i, false)
+		return past
+	}
+	if isCommentHash(bs, i, 1) { skipToNewline(bs, i) } else { i }
+}
+
+// scanSubstBody reads a substitution in the unquoted text of a word: a parenthesis in a quote or a comment there is plain, a quote that never closes is text that quoting made literal, and a substitution with a here-document ends where scanParenSubst says.
 func scanSubstBody(bs []byte, i int) (option.Option[string], int) {
 	let n = bs.Len()
 	let start = i + 2
 	let mut depth = 1
 	let mut j = start
 	for j < n && depth > 0 {
+		let plain = shellLinePastPlain(bs, j)
+		if plain > j {
+			j = plain
+			continue
+		}
 		if bs[j] == byte('(') {
 			depth = depth + 1
 		} else if bs[j] == byte(')') {
@@ -3266,11 +3297,10 @@ func shellLinePick(from []string, n int) string {
 	from[((n%from.Len())+from.Len())%from.Len()]
 }
 
-// shellLineRunIn returns one line per context in which a shell runs command. The guard refuses an escaped backtick pair as malformed in an argument and in an assignment on the line of a reserved word, so such a command gets the assignment form and a line of its own.
+// shellLineRunIn returns one line per context in which a shell runs command. In the form whose word opens with a literal $(, only the tokenizer sees the substitution.
 func shellLineRunIn(command string) []string {
 	let ticked = shellLineTicked(command)
 	let nested = strings.Contains(command, "`")
-	let gap = if strings.Contains(command, "\\`") { "\n" } else { " " }
 	[]string{
 		"v=$(" + command + ")",
 		"v=\"$(" + command + ")\"",
@@ -3279,21 +3309,22 @@ func shellLineRunIn(command string) []string {
 		"env V=$(" + command + ") ls",
 		"echo $(" + command + ")",
 		"echo \"a $(" + command + ") b\"",
-		if nested { "w=" + ticked } else { "echo " + ticked },
-		if nested { "w=\"" + strings.ReplaceAll(ticked, "\"", "\\\"") + "\"" } else { "echo \"`echo \"a b\"; " + command + "`\"" },
+		"echo " + ticked,
+		if nested { "echo \"" + strings.ReplaceAll(ticked, "\"", "\\\"") + "\"" } else { "echo \"`echo \"a b\"; " + command + "`\"" },
 		"echo $(echo '('; " + command + ")",
+		"echo '$('\"$(" + command + ")\"",
 		"ls > $(" + command + ")",
 		"cat <<<\"$(" + command + ")\"",
 		"<<<$(" + command + ") cat",
 		"cat <<< a\n" + command,
-		"if true; then" + gap + command + "; fi",
-		"for v in a b; do" + gap + command + "; done",
-		"if false; then ls; else" + gap + command + "; fi",
-		"if false; then ls; elif" + gap + command + "; then ls; fi",
-		"if" + gap + command + "; then ls; fi",
-		"if" + gap + "! " + command + "; then ls; fi",
-		"while" + gap + command + "; do ls; done",
-		"until" + gap + command + "; do ls; done",
+		"if true; then " + command + "; fi",
+		"for v in a b; do " + command + "; done",
+		"if false; then ls; else " + command + "; fi",
+		"if false; then ls; elif " + command + "; then ls; fi",
+		"if " + command + "; then ls; fi",
+		"if ! " + command + "; then ls; fi",
+		"while " + command + "; do ls; done",
+		"until " + command + "; do ls; done",
 		"! " + command,
 	}
 }
@@ -4017,6 +4048,42 @@ law AnUnknownWrapperHidesNoRemoval(refusedAt int, admittedAt int, nameAt int, wr
 		return false
 	}
 	shellLineVerdict("for x in "+refused+"; do ls; done").Allowed && shellLineVerdict(made+" \"it's text\" watch --unknown-flag chromium 'chromium loads'").Allowed && shellLineVerdict("d=$(mktemp -d) && "+made+" rm -rf \"$d\"").Allowed && !shellLineVerdict("x='"+refused+"'; "+made+" \"$x\"").Allowed
+}
+
+// shellLineNested returns one line per form in which command runs one to three substitutions deep. A backtick pair in a backtick pair is escaped once per depth.
+func shellLineNested(command string) []string {
+	let ticked = shellLineTicked(command)
+	let twice = shellLineTicked("echo " + ticked)
+	let thrice = shellLineTicked("echo " + twice)
+	[]string{
+		"echo $(" + command + ")",
+		"echo \"$(" + command + ")\" b",
+		"echo $(echo \"$(" + command + ")\")",
+		"echo \"$(echo $(echo \"$(" + command + ")\"))\"",
+		"echo $(echo " + ticked + ")",
+		"echo " + shellLineTicked("echo $("+command+")"),
+		"echo " + twice,
+		"echo " + thrice,
+		"echo \"" + strings.ReplaceAll(twice, "\"", "\\\"") + "\"",
+		"if true; then echo " + twice + "; fi",
+		"if true; then v=" + twice + "; fi",
+	}
+}
+
+// ASubstitutionsQuotesAreItsOwn: a parenthesis that a quote, a backslash or a comment makes plain neither ends a substitution nor opens one in it, at a depth of one to three. The command after it gets the verdict the guard gives it alone, and what stands after the substitution is still seen.
+law ASubstitutionsQuotesAreItsOwn(refusedAt int, admittedAt int, plainAt int) {
+	let refused = shellLinePick([]string{"rm -rf /repo", "rm -rf ..", "git reset --hard", "git clean -fdx", "kill -9 4242", "sleep 60"}, refusedAt)
+	let admitted = shellLinePick([]string{"ls", "rm -rf out/build", "git status | cat"}, admittedAt)
+	let plain = shellLinePick([]string{"grep ')' f", "grep \")\" f", "grep \\) f", "grep '(' f", "echo \"it's )\" ')\"'", "echo \\' \\)", "echo `echo ')'`", "ls # it's )"}, plainAt)
+	for command in []string{refused, admitted} {
+		let alone = shellLineVerdict(command)
+		for line in shellLineNested(plain + "\n" + command) {
+			if shellLineVerdict(line) != alone || shellLineVerdict(line+"\nrm -rf /repo").Allowed {
+				return false
+			}
+		}
+	}
+	true
 }
 
 // SplitAndTrackCdLaw verifies cd updates working directory across ; and && while preserving PosixWithin semantics.

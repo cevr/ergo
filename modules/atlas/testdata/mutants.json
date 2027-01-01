@@ -11071,6 +11071,18 @@
       "killers": [
         "modules/atlas/guard:law:AnUnknownWrapperHidesNoRemoval"
       ]
+    },
+    {
+      "name": "guard-substitution-ends-at-a-quoted-parenthesis",
+      "origin": "ATLAS-GUARD-READS-A-NESTED-BACKTICK-PAIR-AND-A-QUOTED-PARENTHESIS-IN-A-SUBSTITUTION-WHERE-IT-REFUSES-BOTH",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanSubstBody",
+      "from": "if plain > j {",
+      "to": "if false && plain > j {",
+      "rule": "A quoted parenthesis does not end the substitution around it.",
+      "killers": [
+        "modules/atlas/guard:law:ASubstitutionsQuotesAreItsOwn"
+      ]
     }
   ]
 }
