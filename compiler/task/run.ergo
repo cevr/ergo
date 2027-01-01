@@ -1209,8 +1209,8 @@ func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []
 
 // runLaw is the world of the law below: the memory tree and its links (a
 // path's target; the memory file system holds none). It is the law's
-// exec.Runner: it answers the runner's find and cp over the tree and plays
-// the program bin/tool.
+// exec.Runner: it answers the runner's find and cp over the tree, plays the
+// program bin/tool, and finds no other.
 type runLaw {
 	Mem   fstest.Memory,
 	Links sync.Ref[Map[string, string]],
@@ -1270,6 +1270,9 @@ func runLawFound(r runLaw, c exec.Command) string {
 func Run(r runLaw, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
 	if c.Name == "find" {
 		return exec.Result{Status: 0, Stdout: r.runLawFound(c), Stderr: ""}
+	}
+	if c.Name != "cp" && !strings.HasSuffix(c.Name, "bin/tool") {
+		return exec.NotFound{Name: c.Name}
 	}
 	let passed = with context { fs.Files: r.Mem, fs.Writes: r.Mem } {
 		runLawChild(c) catch {
