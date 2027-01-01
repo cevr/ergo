@@ -43,8 +43,9 @@ let NatTasksRace = uint32(385)
 // the value or the failure; Defected, the first defect's Reason and site
 // and the count of Defects, -1 when its unwinding raised more) and a Set its first
 // failure (Failed and Val) and whether it admits members (Closed).
-// Observed is whether a Wait, Stop or exitOf took a Task's exit. Sleeps
-// are the deadlines the body armed on a time.Timeline.
+// Observed is whether a Wait, Stop or exitOf took a Task's exit, and Used
+// whether a Wait, Stop, Close or exitOf used its handle: a Task is waited
+// for once (a Set's Wait may be called again, and leaves Used). Sleeps are the deadlines the body armed on a time.Timeline.
 //
 // A Set keeps its members' first defect that ended it in the defect
 // fields, and Observed once a Wait, Stop or Close raised it. Decide is
@@ -61,6 +62,7 @@ type nativesTasksCell {
 	FaultNode uint32,
 	Defects   int,
 	Observed  bool,
+	Used      bool,
 	Sleeps    []nativesTasksSleep,
 	Decide    Val,
 	Started   int,
@@ -119,7 +121,7 @@ func nativesTasksAsleep(vm VM, c nativesTasksCell) bool {
 
 // nativesTasksPlain is a cell with no defect.
 func nativesTasksPlain(failed bool, closed bool, v Val) nativesTasksCell {
-	nativesTasksCell{Failed: failed, Closed: closed, Val: v, Defected: false, Reason: "", FaultFile: uint32(0), FaultNode: uint32(0), Defects: 0, Observed: false, Sleeps: []nativesTasksSleep{}, Decide: UnitVal(), Started: 0}
+	nativesTasksCell{Failed: failed, Closed: closed, Val: v, Defected: false, Reason: "", FaultFile: uint32(0), FaultNode: uint32(0), Defects: 0, Observed: false, Used: false, Sleeps: []nativesTasksSleep{}, Decide: UnitVal(), Started: 0}
 }
 
 // nativesTasksExit is one exit action scope.OnExit registered: Fn runs
@@ -711,7 +713,8 @@ func nativesTasksRace(prog mut Program, vm mut VM, args []Val, file uint32, node
 // nativesTasksMethod runs a method of a task.Task (Wait, Stop) or a
 // tasks.Set (Wait, Stop, Close, Len). A Task has ended at its start, so
 // Wait gives its value or fails with its failure, and Stop changes
-// nothing; a Set has no member running, so Len is 0, Wait fails with the
+// nothing; once one of them or exitOf used the Task, Wait is a defect and
+// Stop does nothing, as in stage 0's taskV.opCall. A Set has no member running, so Len is 0, Wait fails with the
 // failure that ended it, and Stop and Close end its admission. The first
 // Wait, Stop or Close of a Set a member's defect ended raises the defect.
 func nativesTasksMethod(prog mut Program, vm mut VM, recv Val, methodName string, args []Val, file uint32, node uint32) {
@@ -725,6 +728,17 @@ func nativesTasksMethod(prog mut Program, vm mut VM, recv Val, methodName string
 	if recv.Tag == TagTask && recv.Data == uint64(1) {
 		nativesTasksDefectMethod(prog, vm, c, methodName, file, node)
 		return
+	}
+	if recv.Tag == TagTask && (methodName == "Wait" || methodName == "Stop" || methodName == "Close") {
+		if c.Used {
+			if methodName == "Wait" {
+				setVMFault(vm, CtlDefect, "task: Wait on a task that was already waited for, stopped or released", file, node)
+				return
+			}
+			pushVMVal(vm, UnitVal())
+			return
+		}
+		vm.TaskCells[idx].Used = true
 	}
 	if recv.Tag == TagTask && c.Defected && (methodName == "Wait" || methodName == "Stop") {
 		// Wait and Stop raise a task's defect in the caller.
@@ -916,8 +930,9 @@ func nativesTasksAbsorb(c mut nativesTasksCell, vm mut VM) bool {
 // nativesTasksExitNative runs std task's exitOf, exitValue, exitReason
 // and exitDefect on a Task cell, as runtime/v1's TaskExit, TaskValue,
 // TaskReason and TaskDefect do: exitOf takes the exit (0 a value, 2 a
-// defect; a failure is raised as the failure), exitDefect gives the
-// Defect view of the cell (a TagTask value whose Data is 1).
+// defect; a failure is raised as the failure) and is a defect on a used
+// Task; exitDefect gives the Defect view of the cell (a TagTask value
+// whose Data is 1). The other three read the exit after exitOf took it.
 func nativesTasksExitNative(prog mut Program, vm mut VM, id uint32, args []Val, file uint32, node uint32) {
 	let t = if args.Len() > 0 { args[0] } else { UnitVal() }
 	let idx = int(t.Aux)
@@ -929,6 +944,11 @@ func nativesTasksExitNative(prog mut Program, vm mut VM, id uint32, args []Val, 
 	nativesTasksRelease(prog, args)
 	let c = vm.TaskCells[idx]
 	if id == NatTaskExitOf {
+		if c.Used {
+			setVMFault(vm, CtlDefect, "task: ExitOf on a task that was already waited for, stopped or released", file, node)
+			return
+		}
+		vm.TaskCells[idx].Used = true
 		if nativesTasksAsleep(*vm, c) {
 			// The evaluator ran the body to its end at its start; on the
 			// Go route it still sleeps, and ExitOf waits for it.
@@ -1101,13 +1121,12 @@ law TransformIsTheLoopOfItsCalls(xs []int, k int, at int) {
 }
 
 // TaskWaitGivesItsBodysExit: Wait on the Task task.Go started gives the
-// value its body returned, or fails with the failure it returned, at
-// each Wait.
+// value its body returned, or fails with the failure it returned.
 // Mutant: eval-task-go-wait-gives-unit.
 law TaskWaitGivesItsBodysExit(a int, failing bool) {
 	let body = if failing { "return bad{N: " + strconv.Itoa(a) + "}" } else { strconv.Itoa(a) + " * 2" }
 	let want = if failing { "0 - " + strconv.Itoa(a) } else { strconv.Itoa(a) + " * 2" }
-	let src = "import task\n\ntype bad { N int }\n\nfunc wait(t task.Task[int, bad]) int {\n\tlet v = t.Wait() catch {\n\tcase bad as b:\n\t\treturn 0 - b.N\n\t}\n\tv\n}\n\ntest T {\n\tlet t = task.Go(func() int fails bad {\n\t\t" + body + "\n\t})\n\tassert wait(t) == " + want + " && wait(t) == " + want + "\n}\n"
+	let src = "import task\n\ntype bad { N int }\n\nfunc wait(t task.Task[int, bad]) int {\n\tlet v = t.Wait() catch {\n\tcase bad as b:\n\t\treturn 0 - b.N\n\t}\n\tv\n}\n\ntest T {\n\tlet t = task.Go(func() int fails bad {\n\t\t" + body + "\n\t})\n\tassert wait(t) == " + want + "\n}\n"
 	nativesTasksStatus(src) == StatusPassed
 }
 
@@ -1279,6 +1298,48 @@ law ExitOfContainsATaskDefect(kind uint8, depth uint8, wrote bool) {
 		return out.Status == StatusSkipped && strings.HasPrefix(out.Reason, skip)
 	}
 	out.Status == StatusPassed
+}
+
+// TheEvaluatorTakesATaskOnce: of three uses drawn out of Wait, Stop and
+// task.ExitOf on one Task, whose body gives a value or defects, the first
+// takes the task's exit (Wait and Stop raise its defect, ExitOf contains
+// it); after it a Stop does nothing, and the first Wait or ExitOf is the
+// defect that names it, as in stage 0's evaluator (taskV). The draw makes the
+// first use an ExitOf in half the cases and a later one a Stop in three of
+// four, so a body's defect that no later use raises comes up in 9 cases of 64.
+// Mutant: eval-task-stop-leaves-the-task-unused.
+// Mutant: eval-task-exitof-leaves-the-task-unused.
+// Mutant: eval-task-second-stop-raises-the-defect-again.
+// Mutant: eval-task-exitof-of-a-used-task-gives-its-exit.
+law TheEvaluatorTakesATaskOnce(a uint8, b uint8, c uint8, defects bool) {
+	let bodyDefect = "runtime error: integer divide by zero"
+	let mut want = ""
+	let mut calls = ""
+	let mut firstUse = 0
+	for i, o in []uint8{a, b, c} {
+		let k = if i == 0 { []int{2, 0, 1, 2, 2, 1, 0, 2}[int(o%uint8(8))] } else { []int{1, 0, 1, 2, 1, 1, 1, 1}[int(o%uint8(8))] }
+		if i == 0 {
+			firstUse = k
+		}
+		calls = calls + []string{"\tseen = seen + wait(t)\n", "\tt.Stop()\n", "\tseen = seen + exit(t)\n"}[k]
+		if want != "" {
+			continue
+		}
+		if i == 0 {
+			want = if defects && k != 2 { bodyDefect } else { "" }
+		} else if k != 1 {
+			want = "task: " + (if k == 0 { "Wait" } else { "ExitOf" }) + " on a task that was already waited for, stopped or released"
+		}
+	}
+	sometimes want == "" && defects
+	let body = if defects { "1 / zero" } else { "7" }
+	let first = if firstUse == 1 { "0" } else if defects { "1" } else { "7" }
+	let src = "import task\n\ntype never {}\n\nfunc wait(t task.Task[int, never]) int {\n\tt.Wait() catch {\n\tcase never:\n\t\t100\n\t}\n}\n\nfunc exit(t task.Task[int, never]) int {\n\tmatch task.ExitOf(t) {\n\tcase task.Done[int] as d:\n\t\td.Value\n\tcase task.Failed[never]:\n\t\t100\n\tcase task.Defected:\n\t\t1\n\t}\n}\n\ntest T {\n\tlet xs = []int{1, 2}\n\tlet zero = xs.Len() - xs.Len()\n\tlet mut seen = 0\n\tlet t = task.Go(func() int fails never defects {\n\t\tif zero > 0 {\n\t\t\treturn never\n\t\t}\n\t\t" + body + "\n\t})\n\tseen = seen + zero\n" + calls + "\tassert seen == " + first + "\n}\n"
+	let out = nativesTasksOutcomeOver(nativesTasksExitStubs, src)
+	if want == "" {
+		return out.Status == StatusPassed
+	}
+	out.Status == StatusDefect && out.Reason == want
 }
 
 // nativesTasksOutcomeOver runs the one test of mainSrc, a package main
